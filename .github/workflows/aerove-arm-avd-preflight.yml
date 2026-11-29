@@ -1,0 +1,41 @@
+name: AEROVE hosted ARM emulator preflight
+'on':
+  push:
+    branches: [dot/aerove-arm-avd-preflight-20261130]
+    paths: [.github/workflows/aerove-arm-avd-preflight.yml]
+permissions: {}
+jobs:
+  preflight:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-arm-avd-preflight-20261130'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 4
+    steps:
+      - name: Inspect ARM virtualization without installing or launching anything
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          test "$(uname -m)" = aarch64
+          python3 - <<'PY'
+          import fcntl
+          import os
+          import stat
+          p = '/dev/kvm'
+          try:
+              mode = os.stat(p).st_mode
+              if not stat.S_ISCHR(mode):
+                  print('kvm=not-character-device')
+              else:
+                  fd = os.open(p, os.O_RDWR | os.O_CLOEXEC)
+                  try:
+                      print('kvmApi=' + str(fcntl.ioctl(fd, 0xae00)))
+                  finally:
+                      os.close(fd)
+          except OSError as e:
+              print(f'kvmUnavailableErrno={e.errno}')
+          sdk = os.environ.get('ANDROID_HOME', '')
+          print('sdkRootConfigured=' + str(bool(sdk)).lower())
+          for binary in ('emulator/emulator', 'platform-tools/adb'):
+              print(binary + '=' + str(bool(sdk) and os.access(os.path.join(sdk, binary), os.X_OK)).lower())
+          print('guestBooted=false')
+          PY
