@@ -1,7 +1,7 @@
 name: AEROVE profile Sync regression
 on:
   push:
-    branches: [dot/aerove-profile-sync-regression-r2-20261130]
+    branches: [dot/aerove-sync-group-refresh-20261130]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,13 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
           submodules: recursive
+      - name: Verify source and diagnostic scope
+        run: |
+          test "$(git rev-parse HEAD^)" = 'ec7c892e9d2c50536c552a17695a22cd72436b19'
+          printf '%s\n' \
+            .github/workflows/aerove-profile-sync-regression.yml \
+            apps/aerove/test/providers/setup_action_test.dart \
+            | diff -u - <(git diff --name-only HEAD^ HEAD)
       - uses: ./.github/actions/flutter
         with:
           flutter-version: '3.47.6'
@@ -31,13 +38,6 @@ jobs:
           (cd apps/aerove && flutter pub get)
           (cd packages/aerove_client && dart run intl_utils:generate)
           (cd packages/aerove_client && dart run build_runner build --delete-conflicting-outputs)
-      - name: Verify source and diagnostic scope
-        run: |
-          test "$(git rev-parse HEAD^)" = '8005dbcafff2ffe1d61b1dee2755ec6117544fa9'
-          printf '%s\n' \
-            .github/workflows/aerove-profile-sync-regression.yml \
-            apps/aerove/test/providers/profile_sync_integration_test.dart \
-            | diff -u - <(git diff --name-only HEAD^ HEAD)
       - name: Profile Sync and source confirmation regressions
         working-directory: apps/aerove
         run: |
@@ -45,3 +45,9 @@ jobs:
             test/providers/profile_sync_integration_test.dart \
             test/providers/action_test.dart \
             test/common/source_application_test.dart
+      - name: Confirmed setup refreshes proxy groups without accepting stale reads
+        working-directory: apps/aerove
+        run: |
+          flutter test --no-pub --concurrency 1 --reporter expanded \
+            --plain-name 'confirmed application refreshes same-profile proxy groups' \
+            test/providers/setup_action_test.dart

@@ -17,6 +17,7 @@ import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/proxy_read.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/scheduler.dart';
@@ -2624,6 +2625,97 @@ void main() {
         verify(() => core.refreshAppliedSetup(any())).called(1);
       },
     );
+
+    test('confirmed application refreshes same-profile proxy groups from the '
+        'new graph and ignores a delayed old-controller response', () async {
+      const oldGroup = 'SYNC-OLD';
+      const newGroup = 'SYNC-NEW';
+      ProxiesData response(String name) => ProxiesData(
+        all: [name],
+        proxies: {
+          name: <String, dynamic>{
+            'name': name,
+            'type': 'Selector',
+            'all': <String>[],
+          },
+        },
+      );
+
+      final profile = Profile.normal(label: 'Sync group fixture');
+      final core = _MockCoreHandlerInterface();
+      final oldReadStarted = Completer<void>();
+      final oldRead = Completer<ProxiesData>();
+      final setupStarted = Completer<void>();
+      final applyReceipt = Completer<String>();
+      final events = <String>[];
+      when(() => core.getProfileBase(any())).thenAnswer(
+        (_) async => const ProfileBase(config: {}, digest: 'sync-fixture'),
+      );
+      when(() => core.setupConfig(any())).thenAnswer((_) {
+        events.add('apply requested');
+        setupStarted.complete();
+        return applyReceipt.future;
+      });
+      when(core.getProxies).thenAnswer((_) {
+        if (!oldReadStarted.isCompleted) {
+          events.add('old graph read requested');
+          oldReadStarted.complete();
+          return oldRead.future;
+        }
+        expect(applyReceipt.isCompleted, isTrue);
+        events.add('new graph read requested');
+        return Future.value(response(newGroup));
+      });
+      when(core.getExternalProviders).thenAnswer((_) async => []);
+
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, id) => nullProfileSetupState.copyWith(profileId: id),
+          ),
+          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped.read(groupsProvider.notifier).value = [
+        Group(type: GroupType.Selector, name: oldGroup, all: []),
+      ];
+
+      final proxies = scoped.read(proxiesActionProvider.notifier);
+      final pendingOld = proxies.updateGroups();
+      const deadline = Duration(seconds: 10);
+      await oldReadStarted.future.timeout(deadline);
+      final setup = scoped.read(setupActionProvider.notifier);
+      final pendingApply = setup.applyProfileConfirmed(force: true);
+      try {
+        await setupStarted.future.timeout(deadline);
+        expect(scoped.read(groupsProvider).map((group) => group.name), [oldGroup]);
+        expect(events, ['old graph read requested', 'apply requested']);
+        applyReceipt.complete('');
+        expect(await pendingApply.timeout(deadline), isTrue);
+
+        oldRead.complete(response(oldGroup));
+        expect(await pendingOld.timeout(deadline), isFalse);
+        expect(scoped.read(currentProfileIdProvider), profile.id);
+        expect(scoped.read(groupsProvider).map((group) => group.name), [newGroup]);
+        expect(scoped.read(groupsReadFailedProvider), isFalse);
+        expect(events, [
+          'old graph read requested',
+          'apply requested',
+          'new graph read requested',
+        ]);
+      } finally {
+        if (!applyReceipt.isCompleted) applyReceipt.complete('test cancelled');
+        if (!oldRead.isCompleted) oldRead.complete(response(oldGroup));
+        await Future.wait<Object?>([
+          pendingApply.then<Object?>((value) => value, onError: (Object error) => error),
+          pendingOld.then<Object?>((value) => value, onError: (Object error) => error),
+        ]).timeout(deadline);
+      }
+    });
 
     for (final supersede in [false, true]) {
       test(
