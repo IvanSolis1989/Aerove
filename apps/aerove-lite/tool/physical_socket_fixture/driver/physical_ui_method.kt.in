@@ -76,3 +76,126 @@
         receipt.put("physicalDiagnosticCollected", true).put("releaseAccepted", false)
         stage = "physical-diagnostic-collected"
     }
+
+    @Test
+    fun profileSyncReplacesRunningProxyGroup() = scenario {
+        require(requiredArg("profileSyncIsolatedEmulator") == "true")
+        val emulator = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("getprop ro.kernel.qemu"))
+            .bufferedReader().use { it.readLine()?.trim() }
+        check(emulator == "1") { "This scenario must not run on a physical device" }
+        functionalReceipt("isolated-emulator-profile-sync")
+        val sourceUrl = controlledUrl("profileUrl")
+        require(sourceUrl.path?.matches(Regex("/profile/[a-f0-9]{32}\\.yaml")) == true &&
+            sourceUrl.query == null) { "Expected a one-run synthetic profile URL" }
+        val oldGroup = "AEROVE-LAB-READBACK"
+        val newGroup = "AEROVE-LAB-READBACK-UPDATED"
+        val beforeSha = requiredArg("profileSyncBeforeSha256")
+        val afterSha = requiredArg("profileSyncAfterSha256")
+        require(listOf(beforeSha, afterSha).all { it.matches(Regex("[a-f0-9]{64}")) } && beforeSha != afterSha)
+        val app = context.applicationContext as LiteApplication
+        val label = profileLabel()
+
+        fun applied(expectedSha: String): dev.aerove.lite.flutter.MeowRuntimeSnapshot? {
+            val state = app.vpn.value
+            if (state.phase != VpnPhase.Running || state.endpoint == null || !state.listening || state.suspended) return null
+            val identity = app.flutterRuntimeIdentity.value ?: return null
+            if (!app.flutterRuntimeIdentityIsCurrent(identity) || app.runtimeHandoffs.readAppliedIdentity() != identity ||
+                identity.proof.serviceOwner != state.serviceOwner ||
+                identity.proof.sessionGeneration != state.sessionGeneration) return null
+            val active = app.runtimeHandoffs.readLastApplied() ?: return null
+            return active.takeIf {
+                it.revision == identity.revision && it.intentEpoch == identity.intentEpoch &&
+                    it.handoff.compiledSha256 == identity.compiledSha256 && it.handoff.sourceSha256 == expectedSha &&
+                    JSONObject(it.handoff.notificationJson).getString("currentProfileName") == label &&
+                    app.vpn.value === state && app.flutterRuntimeIdentityIsCurrent(identity)
+            }
+        }
+        fun readGroup(sha: String, present: String, absent: String): JSONObject {
+            navigate("Proxies")
+            val snapshot = applied(sha) ?: error("Expected source is not the active native revision")
+            val native = app.vpn.value
+            val identity = checkNotNull(app.flutterRuntimeIdentity.value)
+            val endpoint = checkNotNull(native.endpoint)
+            val groups = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(10_000) {
+                    dev.aerove.lite.data.CoreApiClient(dev.aerove.lite.data.ControlEndpoint(endpoint.port, endpoint.secret))
+                        .use { it.groups() }
+                }
+            }
+            val group = groups.singleOrNull { it.name == present }
+            check(group != null && group.nodes.map { it.name }.sorted() == listOf("DIRECT", "REJECT"))
+            check(groups.none { it.name == absent }) { "Obsolete group remained in the active controller" }
+            val visible = awaitNode("visible active proxy group $present") {
+                it.packageName?.toString() == PACKAGE && matches(it, present)
+            }
+            check(findLabel(absent) == null) { "Obsolete group remained visible in Proxies" }
+            action("sync-controller-and-ui-group", visible, present)
+            check(app.vpn.value.endpoint === endpoint && app.flutterRuntimeIdentity.value == identity &&
+                applied(sha)?.revision == snapshot.revision) { "Runtime changed during readback" }
+            val network = ownedVpn().single()
+            return JSONObject().put("sourceId", snapshot.handoff.sourceId)
+                .put("sourceSha256", sha).put("compiledSha256", snapshot.handoff.compiledSha256)
+                .put("runtimeRevision", snapshot.revision).put("visibleGroup", present)
+                .put("absentGroup", absent).put("networkHandle", network.networkHandle.toString())
+                .put("serviceOwner", native.serviceOwner).put("sessionGeneration", native.sessionGeneration)
+        }
+
+        launch(); requireLabel("Dashboard"); checkNoVpn()
+        functionalNetworkSettings(allowChanges = true)
+        navigate("Profiles")
+        check(findLabel(label) == null) { "Sync requires a fresh lab profile" }
+        openProfileForm(); fillProfile(label); click("Submit")
+        awaitCondition("production imported original lab profile", 60_000) {
+            findLabel("Import from link") == null && findLabel(label)?.isEditable == false
+        }
+        click(label)
+        awaitCondition("original lab profile selected") { findLabel(label)?.let(::selected) == true }
+        navigate("Dashboard")
+        choose("Rule")
+        startRealVpn()
+        var failure: Throwable? = null
+        try {
+            stage = "profile-sync-baseline"
+            awaitCondition("old profile native application", 45_000) { applied(beforeSha) != null }
+            val before = readGroup(beforeSha, oldGroup, newGroup)
+            receipt.put("profileSyncBaseline", before)
+            val nonce = java.util.UUID.randomUUID().toString()
+            val permit = JSONObject().put("qaToken", token).put("nonce", nonce)
+                .put("baseline", before).put("nextSourceSha256", afterSha)
+            val marker = File(root, "profile-sync-baseline.json")
+            val partial = File(root, "profile-sync-baseline.partial")
+            partial.writeText(permit.toString() + "\n")
+            check(!marker.exists() && partial.renameTo(marker))
+            val ackFile = File(root, "profile-sync-advanced.json")
+            awaitCondition("host switched the same isolated subscription URL", 60_000) { ackFile.isFile }
+            val ack = JSONObject(ackFile.readText())
+            check(ack.getString("qaToken") == token && ack.getString("nonce") == nonce &&
+                ack.getString("baselineRequestSha256") == digest(marker.readBytes()) && ack.getString("sourceSha256") == afterSha)
+
+            stage = "profile-sync-ui"
+            navigate("Profiles")
+            check(findLabel(label)?.let(::selected) == true)
+            cancelLongPressProfile(label); click("Sync")
+            awaitCondition("production Sync applied new native source", 60_000) { applied(afterSha) != null }
+            val after = readGroup(afterSha, newGroup, oldGroup)
+            check(after.getString("sourceId") == before.getString("sourceId")) { "Sync replaced the selected profile ID" }
+            check(after.getString("runtimeRevision") != before.getString("runtimeRevision") &&
+                after.getString("compiledSha256") != before.getString("compiledSha256")) { "New group did not produce a new applied projection" }
+            receipt.put("profileSyncUpdated", after).put("profileSyncControllerAndUiPassed", true)
+                .put("vpnSessionPreserved", listOf("networkHandle", "serviceOwner", "sessionGeneration").all {
+                    before.getString(it) == after.getString(it)
+                })
+        } catch (error: Throwable) {
+            failure = error
+            throw error
+        } finally {
+            try {
+                navigate("Dashboard")
+                if (ownedVpn().isNotEmpty()) stopRealVpn()
+            } catch (cleanup: Throwable) {
+                if (failure == null) throw cleanup
+                failure.addSuppressed(cleanup)
+            }
+        }
+        stage = "profile-sync-candidate-stopped"
+    }

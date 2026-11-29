@@ -1,8 +1,8 @@
-name: AEROVE grouped proxy acceptance ARM64 build
+name: AEROVE emulator Sync selector ARM64 build
 'on':
   push:
     branches:
-      - dot/aerove-grouped-arm64-20261128
+      - dot/aerove-emulator-profile-sync-20261130
     paths:
       - '.github/workflows/aerove-grouped-arm64.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-grouped-arm64-20261128' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-emulator-profile-sync-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -19,17 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify exact tested application and test-only delta
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = da768bb897d8ea68c7ebe4997b96feebf442e4ea
-          test "$(git rev-parse HEAD~2)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
-          test "$(git rev-parse 'HEAD~2^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
-          expected=$(printf '%s\n' '.github/workflows/aerove-grouped-arm64.yml' 'apps/aerove-lite/tool/physical_socket_fixture/driver/PhysicalRunEvidence.kt' 'apps/aerove-lite/tool/physical_socket_fixture/driver/ProductionPhysicalVpnBridge.kt' 'apps/aerove-lite/tool/physical_socket_fixture/driver/physical_ui_method.kt.in')
+          test "$(git rev-parse HEAD^)" = 8fe21f677da099df5c2b561c444fc21fb772cb45
+          test "$(git rev-parse HEAD~3)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
+          test "$(git rev-parse 'HEAD~3^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
+          expected=$(printf '%s\n' '.github/workflows/aerove-grouped-arm64.yml' 'apps/aerove-lite/tool/physical_socket_fixture/driver/physical_ui_method.kt.in')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
           printf 'Application source: %s\nTest build source: %s\n' '8005dbcafff2ffe1d61b1dee2755ec6117544fa9' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check bounded Gradle failure disclosure
