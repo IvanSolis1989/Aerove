@@ -2,7 +2,7 @@ name: AEROVE emulator Sync selector ARM64 build
 'on':
   push:
     branches:
-      - dot/aerove-emulator-profile-sync-20261130
+      - dot/aerove-emulator-profile-sync-r2-20261130
     paths:
       - '.github/workflows/aerove-grouped-arm64.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-emulator-profile-sync-20261130' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-emulator-profile-sync-r2-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -19,16 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify exact tested application and test-only delta
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 8fe21f677da099df5c2b561c444fc21fb772cb45
-          test "$(git rev-parse HEAD~3)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
-          test "$(git rev-parse 'HEAD~3^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
+          test "$(git rev-parse HEAD^)" = 44dfca7a5eaa152a955596cd2af31e10211bcb21
+          test "$(git rev-parse HEAD~2)" = 8fe21f677da099df5c2b561c444fc21fb772cb45
+          test "$(git rev-parse HEAD~4)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
+          test "$(git rev-parse 'HEAD~4^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
           expected=$(printf '%s\n' '.github/workflows/aerove-grouped-arm64.yml' 'apps/aerove-lite/tool/physical_socket_fixture/driver/physical_ui_method.kt.in')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
           printf 'Application source: %s\nTest build source: %s\n' '8005dbcafff2ffe1d61b1dee2755ec6117544fa9' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -143,7 +144,37 @@ jobs:
           timeout --signal=TERM --kill-after=15s 20m "${flags[@]}" > "$temp/pair.log" 2>&1 || rc=$?
           python3 "$fixture/packaging_probe.py" assembly "$temp/pair.log" "$rc" "$((SECONDS-started))" "$PWD" \
             "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" | tee -a "$GITHUB_STEP_SUMMARY"
-          if (( rc != 0 )); then exit "$rc"; fi
+          if (( rc != 0 )); then
+            python3 - "$temp/pair.log" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          import sys
+
+          pattern = re.compile(r'^e: (?:file://)?/[^:\r\n]+/(FlutterProductionUiTest\.kt)(?::(\d{1,6}):(\d{1,6}):|: \((\d{1,6}), (\d{1,6})\):)\s*(.*)$')
+          seen = set()
+          with open(sys.argv[1], encoding='utf-8', errors='replace') as log:
+              for line in log:
+                  match = pattern.match(line)
+                  if not match:
+                      continue
+                  name, row, col, alt_row, alt_col, msg = match.groups()
+                  category = 'other'
+                  if 'suspend function' in msg.lower() or 'suspension functions' in msg.lower():
+                      category = 'suspend-call'
+                  elif msg.startswith('Unresolved reference'):
+                      category = 'unresolved-reference'
+                  elif msg.startswith(('Argument type mismatch', 'Return type mismatch', 'Type mismatch')):
+                      category = 'type-mismatch'
+                  elif msg.startswith('Cannot access'):
+                      category = 'visibility'
+                  item = f'{name}:{row or alt_row}:{col or alt_col} {category}'
+                  if item not in seen:
+                      print(item)
+                      seen.add(item)
+                  if len(seen) == 12:
+                      break
+          PY
+            exit "$rc"
+          fi
           install -d -m 700 "$temp/separate-uid-fixture"
           env -u AEROVE_LITE_KEYSTORE_PASSWORD -u AEROVE_LITE_KEYSTORE_PATH \
             bash "$fixture/build_ephemeral_fixture.sh" "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar" \

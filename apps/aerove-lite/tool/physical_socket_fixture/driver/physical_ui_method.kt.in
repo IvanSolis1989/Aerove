@@ -99,10 +99,16 @@
             val state = app.vpn.value
             if (state.phase != VpnPhase.Running || state.endpoint == null || !state.listening || state.suspended) return null
             val identity = app.flutterRuntimeIdentity.value ?: return null
-            if (!app.flutterRuntimeIdentityIsCurrent(identity) || app.runtimeHandoffs.readAppliedIdentity() != identity ||
+            if (!app.flutterRuntimeIdentityIsCurrent(identity) ||
                 identity.proof.serviceOwner != state.serviceOwner ||
                 identity.proof.sessionGeneration != state.sessionGeneration) return null
-            val active = app.runtimeHandoffs.readLastApplied() ?: return null
+            // The instrumentation scenario polls synchronously off the app's main thread.
+            val active = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(5_000) {
+                    if (app.runtimeHandoffs.readAppliedIdentity() != identity) return@withTimeout null
+                    app.runtimeHandoffs.readLastApplied()
+                }
+            } ?: return null
             return active.takeIf {
                 it.revision == identity.revision && it.intentEpoch == identity.intentEpoch &&
                     it.handoff.compiledSha256 == identity.compiledSha256 && it.handoff.sourceSha256 == expectedSha &&
