@@ -152,7 +152,7 @@
             launch()
         }
         requireLabel("Dashboard"); checkNoVpn()
-        functionalNetworkSettings(allowChanges = true)
+        // This lane exercises Sync at production defaults, not network-settings editing.
         navigate("Profiles")
         check(findLabel(label) == null) { "Sync requires a fresh lab profile" }
         openProfileForm(); fillProfile(label); click("Submit")
@@ -163,9 +163,9 @@
         awaitCondition("original lab profile selected") { findLabel(label)?.let(::selected) == true }
         navigate("Dashboard")
         choose("Rule")
-        startRealVpn()
         var failure: Throwable? = null
         try {
+            startRealVpn()
             stage = "profile-sync-baseline"
             awaitCondition("old profile native application", 45_000) { applied(beforeSha) != null }
             val before = readGroup(beforeSha, oldGroup, newGroup)
@@ -177,6 +177,7 @@
             val partial = File(root, "profile-sync-baseline.partial")
             partial.writeText(permit.toString() + "\n")
             check(!marker.exists() && partial.renameTo(marker))
+            stage = "profile-sync-host-switch"
             val ackFile = File(root, "profile-sync-advanced.json")
             awaitCondition("host switched the same isolated subscription URL", 60_000) { ackFile.isFile }
             val ack = JSONObject(ackFile.readText())
@@ -200,12 +201,16 @@
             failure = error
             throw error
         } finally {
+            val failureStage = stage
             try {
+                stage = "profile-sync-cleanup"
                 navigate("Dashboard")
                 if (ownedVpn().isNotEmpty()) stopRealVpn()
             } catch (cleanup: Throwable) {
                 if (failure == null) throw cleanup
                 failure.addSuppressed(cleanup)
+            } finally {
+                if (failure != null) stage = failureStage
             }
         }
         stage = "profile-sync-candidate-stopped"

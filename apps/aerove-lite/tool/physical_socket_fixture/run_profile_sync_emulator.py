@@ -24,9 +24,16 @@ RECEIPT_KEYS = ("qaToken", "source", "tree", "apkSha256", "workflow", "runAttemp
 FAILURE_STAGES = {
     "initialization": "initialization-or-consent",
     "actual-functional-network-settings": "network-settings",
+    "first-launch": "initialization-or-consent",
+    "select-copy-statement": "initialization-or-consent",
+    "actual-restatement": "initialization-or-consent",
     "profile-import-form": "profile-import",
+    "actual-start-vpn": "start-vpn",
     "profile-sync-baseline": "baseline-group",
-    "profile-sync-ui": "sync-update-or-stop",
+    "profile-sync-host-switch": "host-subscription-switch",
+    "profile-sync-ui": "sync-update",
+    "profile-sync-cleanup": "stop-vpn",
+    "actual-stop-vpn": "stop-vpn",
 }
 
 
@@ -94,7 +101,7 @@ def run(args):
         values = dict(
             qaToken=token, source=args.source, tree=args.tree, apkSha256=args.apk_sha256,
             workflow=args.workflow, runAttempt=str(args.attempt), profileSyncIsolatedEmulator="true",
-            profileLabel=token, profileUrl=url, mixedProxyPort=str(args.mixed_port),
+            profileLabel=token, profileUrl=url,
             profileSyncFreshConsent="true" if args.fresh_fixture_consent else "false",
             profileSyncBeforeSha256=before["profileSourceSha256"],
             profileSyncAfterSha256=after["profileSourceSha256"],
@@ -170,10 +177,9 @@ def main():
         parser.add_argument("--" + name, required=True, type=lambda v: pattern(v, r"[0-9a-f]{40}"))
     parser.add_argument("--workflow", required=True, type=lambda v: pattern(v, r"[0-9]{1,20}"))
     parser.add_argument("--attempt", required=True, type=int)
-    parser.add_argument("--mixed-port", required=True, type=int)
     args = parser.parse_args()
-    if not 1 <= args.attempt <= 99 or not 1024 <= args.mixed_port <= 49151:
-        parser.error("Attempt or mixed port out of range")
+    if not 1 <= args.attempt <= 99:
+        parser.error("Attempt out of range")
     print(json.dumps(run(args), sort_keys=True))
 
 

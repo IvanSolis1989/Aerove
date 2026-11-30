@@ -43,7 +43,13 @@ class FailureStageTest(unittest.TestCase):
                       stage="profile-sync-ui", error="secret debug text")
         def raw(**changes):
             return json.dumps(failed | changes).encode()
-        self.assertEqual(failure_stage(raw(), pins), "sync-update-or-stop")
+        self.assertEqual(failure_stage(raw(), pins), "sync-update")
+        self.assertEqual(failure_stage(raw(stage="actual-start-vpn"), pins), "start-vpn")
+        self.assertEqual(failure_stage(raw(stage="actual-stop-vpn"), pins), "stop-vpn")
+        self.assertEqual(failure_stage(raw(stage="profile-sync-host-switch"), pins),
+                         "host-subscription-switch")
+        self.assertEqual(failure_stage(raw(stage="actual-restatement"), pins),
+                         "initialization-or-consent")
         self.assertEqual(failure_stage(raw(stage="secret debug text"), pins),
                          "unknown-android-stage")
         for mismatch in ("qaToken", "source", "tree", "apkSha256", "workflow", "runAttempt"):
