@@ -2,14 +2,14 @@ name: AEROVE API 35 emulator preflight
 'on':
   push:
     branches:
-      - dot/aerove-api35-avd-probe-20261130
+      - dot/aerove-api35-avd-probe-r2-20261130
     paths:
       - '.github/workflows/aerove-api35-avd-probe.yml'
 permissions:
   contents: read
 jobs:
   avd:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-avd-probe-20261130' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-avd-probe-r2-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -38,31 +38,43 @@ jobs:
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
           [[ -r /dev/kvm && -w /dev/kvm ]]
+          stage=host-adb-discovery
+          host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          adb="$host_sdk/platform-tools/adb"
+          [[ -x "$adb" ]]
+          stage=host-adb-version
+          "$adb" version >"$work/adb-version.log" 2>&1
           stage=official-archives
           curl -fLsS --retry 2 --max-time 180 --output "$work/emulator.zip" https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip 2>"$work/download.log"
           curl -fLsS --retry 2 --max-time 300 --output "$work/image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip 2>>"$work/download.log"
           test "$(stat -c %s "$work/emulator.zip")" = 350068887
           test "$(stat -c %s "$work/image.zip")" = 1738815903
           (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c; printf '%s\n' '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum -c)
-          stage=isolated-setup
+          stage=unpack-archives
           sdk="$work/sdk"
           img="$sdk/system-images/android-35/google_apis/x86_64"
           mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd/probe.avd"
           unzip -q "$work/emulator.zip" -d "$sdk"
           unzip -q "$work/image.zip" -d "$work/unpacked"
+          stage=system-image-layout
           mv "$work/unpacked/x86_64" "$img"
           test -f "$img/system.img"
           test -f "$img/source.properties"
           export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
-          adb=$(command -v adb)
-          [[ -x "$adb" ]]
+          stage=isolated-sdk
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
           ln -s "$(dirname "$adb")" "$sdk/platform-tools"
           emu="$sdk/emulator/emulator"
+          [[ -x "$emu" ]]
+          stage=emulator-accel-check
           "$emu" -accel-check >"$work/accel.log" 2>&1
           serial=emulator-5560
+          stage=adb-daemon
           "$adb" start-server >"$work/adb.log" 2>&1
-          test -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')"
+          stage=adb-ownership
+          devices=$("$adb" devices 2>>"$work/adb.log")
+          test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+          stage=avd-metadata
           printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-35\n' "$work/avd/probe.avd" >"$work/avd/probe.ini"
           cat >"$work/avd/probe.avd/config.ini" <<'AVD'
           AvdId=probe
