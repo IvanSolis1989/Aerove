@@ -95,22 +95,26 @@ class ImportFaultEvidenceTest(unittest.TestCase):
         import shutil
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from stage_import_trace import ACTION, CONTROLLER, MEOW, MODEL, prepare
+        from stage_import_trace import ACTION, BOOT, CONTROLLER, CORE_ACTION, HOST, MEOW, MODEL, PINS, prepare
         repo = Path(__file__).resolve().parents[4]
         with TemporaryDirectory() as room:
             root = Path(room).resolve()
-            for path in (ACTION, CONTROLLER, MEOW, MODEL):
+            for path in PINS:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(repo / path, root / path)
             output = prepare(root)
-            self.assertEqual(set(output), {ACTION, CONTROLLER, MEOW, MODEL})
+            self.assertEqual(set(output), set(PINS))
+            self.assertIn("AEROVE-QA startup consent-accepted", output[BOOT])
+            self.assertIn("AEROVE-QA startup connection-ready", output[MEOW])
+            self.assertIn("AEROVE-QA startup action-error:", output[CORE_ACTION])
+            self.assertIn("AEROVE-QA startup native-capabilities-error:", output[HOST])
             self.assertIn("traceImport?.call('candidate-write');", output[CONTROLLER])
             self.assertIn("traceImport?.call('validator-dispatch');", output[MEOW])
             self.assertIn("traceImport?.call('core-validation');", output[MODEL])
             self.assertIn("await _commitPreparedImport", output[ACTION])
             self.assertNotIn("aerove-import-", (root / ACTION).read_text())
             (root / ACTION).write_text("mutated")
-            with self.assertRaisesRegex(ValueError, "Exact regular Dart source"):
+            with self.assertRaisesRegex(ValueError, "Exact regular application source"):
                 prepare(root)
 
 

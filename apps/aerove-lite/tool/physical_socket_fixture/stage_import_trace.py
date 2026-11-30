@@ -7,7 +7,15 @@ MODEL = Path("packages/aerove_client/lib/models/profile.dart")
 ACTION = Path("packages/aerove_client/lib/providers/actions/profiles.dart")
 CONTROLLER = Path("packages/aerove_client/lib/core/controller.dart")
 MEOW = Path("packages/aerove_client/lib/core/meow.dart")
+BOOT = Path("packages/aerove_client/lib/bootstrap.dart")
+ACTION_LIBRARY = Path("packages/aerove_client/lib/providers/action.dart")
+CORE_ACTION = Path("packages/aerove_client/lib/providers/actions/core.dart")
+HOST = Path("apps/aerove-lite/app/src/main/java/dev/aerove/lite/flutter/MeowFlutterHost.kt")
 PINS = {
+    ACTION_LIBRARY: "edb62acef9f2eed8df26f757e634a3944273ce0dc35a0629764a7305ebd714df",
+    BOOT: "98db1da3e66c437865fd7f91ab9bac4d42e11793d0058c1c14b740199f7b8b43",
+    CORE_ACTION: "5df330df1e7fbc57a198f7639b28afa53f6b73b53f5c0d1a83125b36fa59332c",
+    HOST: "ded9ed07505adc36cbabbff2349312a05f7e9c8c7e5d2a015203e026a4ed7c1b",
     CONTROLLER: "7c795555047eff376d7d22efc85dc6281bafa05887fd670cb099b32a15e9ac1d",
     MEOW: "b9821f72747b926ed78604bc17ec7d377d9115b594e4de1058d69852d05858e4",
     MODEL: "afe0f7c95d960337476b8f9a35e982186e453f23013d7f083bf49ab42c4da5d3",
@@ -26,7 +34,7 @@ def prepare(root):
     for relative, expected in PINS.items():
         path = root / relative
         if path.resolve() != path or sha256(path.read_bytes()).hexdigest() != expected:
-            raise ValueError("Exact regular Dart source required")
+            raise ValueError("Exact regular application source required")
         inputs[relative] = path.read_text(encoding="utf-8")
     p = inputs[MODEL]
     start = p.index("  Future<PreparedProfileUpdate> prepareUpdate({")
@@ -156,7 +164,78 @@ def prepare(root):
       var response = await _service.invokeMethod(""")
     m = once(m, """      response = await resolveSpilledResponse(response, method: call.method);""", """      traceImport?.call('validator-reply');
       response = await resolveSpilledResponse(response, method: call.method);""")
-    return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m}
+    m = once(m, "show ValueListenable;", "show ValueListenable, debugPrint;")
+    start = m.index("  Future<CoreLifecycleResult> start() async {")
+    stop = m.index("  Future<void> _invalidate", start)
+    method = m[start:stop]
+    for anchor, before, after in [
+        ("    _ensureOpen();", "queued", None),
+        ("    return _queue(() async {", None, "entered"),
+        ("      final error = await _service.init();", "init-enter", "init-return"),
+        ("        final state = await _readSharedState();", "state-read-enter", "state-read-return"),
+        ("        final syncError = await _service.syncState(state);", "sync-enter", "sync-return"),
+        ("        _connection.complete();", "connection-ready", None),
+        ("      } catch (_) {", None, "cleanup-enter"),
+    ]:
+        indent = anchor[:len(anchor) - len(anchor.lstrip())]
+        lines = []
+        if before:
+            lines.append(f"{indent}debugPrint('AEROVE-QA startup {before}');")
+        lines.append(anchor)
+        if after:
+            after_indent = indent + ("  " if anchor.endswith("{") else "")
+            lines.append(f"{after_indent}debugPrint('AEROVE-QA startup {after}');")
+        method = once(method, anchor, "\n".join(lines))
+    m = m[:start] + method + m[stop:]
+    qa_import = "import 'package:flutter/foundation.dart' as startup_qa show debugPrint;"
+    action_library = once(inputs[ACTION_LIBRARY], "import 'package:flutter/services.dart';",
+                          qa_import + "\nimport 'package:flutter/services.dart';")
+    b = once(inputs[BOOT], "import 'package:flutter/services.dart';",
+             qa_import + "\nimport 'package:flutter/services.dart';")
+    b = once(b, "    await _handleFailedPreference();",
+             "    startup_qa.debugPrint('AEROVE-QA startup preferences-enter');\n    await _handleFailedPreference();")
+    b = once(b, "    if (!await _handlerDisclaimer()) {",
+             "    startup_qa.debugPrint('AEROVE-QA startup consent-enter');\n    if (!await _handlerDisclaimer()) {")
+    b = once(b, "    await _showCrashRecoveryTip();",
+             "    startup_qa.debugPrint('AEROVE-QA startup consent-accepted');\n    await _showCrashRecoveryTip();")
+    b = once(b, "    await _container.read(coreActionProvider.notifier).startCore();",
+             "    startup_qa.debugPrint('AEROVE-QA startup action-enter');\n    await _container.read(coreActionProvider.notifier).startCore();")
+    a_core = once(inputs[CORE_ACTION], "      await _applyLifecycleResult(result);",
+                  """      await _applyLifecycleResult(result);
+      startup_qa.debugPrint('AEROVE-QA startup action-return');""")
+    a_core = once(a_core, """    } catch (error) {
+      ref.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;""",
+                  """    } catch (error) {
+      final qaKind = switch (error) {
+        MissingPluginException() => 'plugin-missing',
+        TimeoutException() => 'timeout',
+        PlatformException(code: 'method_failed') => 'platform-method-failed',
+        PlatformException(code: 'detached') => 'platform-detached',
+        PlatformException(code: 'cancelled') => 'platform-cancelled',
+        PlatformException() => 'platform-other',
+        StateError() => 'state',
+        ArgumentError() => 'argument',
+        TypeError() => 'type',
+        _ => 'other',
+      };
+      startup_qa.debugPrint('AEROVE-QA startup action-error:$qaKind');
+      ref.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;""")
+    h = once(inputs[HOST], "                        MeowNativeCore.readCapabilities()",
+             """                        android.util.Log.i("MeowFlutter", "AEROVE-QA startup native-capabilities-enter")
+                        try {
+                            MeowNativeCore.readCapabilities()
+                        } catch (failure: Throwable) {
+                            val bucket = when (failure) {
+                                is LinkageError -> "linkage"
+                                is IllegalArgumentException -> "invalid-capabilities"
+                                is org.json.JSONException -> "invalid-json"
+                                else -> "other"
+                            }
+                            android.util.Log.i("MeowFlutter", "AEROVE-QA startup native-capabilities-error:$bucket")
+                            throw failure
+                        }
+                        android.util.Log.i("MeowFlutter", "AEROVE-QA startup native-capabilities-return")""")
+    return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library, CORE_ACTION: a_core, HOST: h}
 
 
 def main():
@@ -167,7 +246,7 @@ def main():
     output = prepare(root)
     for path, content in output.items():
         (root / path).write_text(content, encoding="utf-8")
-    print("Staged pinned test-only import trace; not a release build")
+    print("Staged pinned test-only import and startup traces; not a release build")
 
 
 if __name__ == "__main__":
