@@ -153,9 +153,48 @@
         }
         requireLabel("Dashboard"); checkNoVpn()
         // This lane exercises Sync at production defaults, not network-settings editing.
+        stage = "profile-sync-import-profiles"
         navigate("Profiles")
+        // The dock selection can precede the empty page settling.
+        val emptyCaption = "Add a profile to get started"
+        fun visibleAppNode(node: AccessibilityNodeInfo) =
+            node.isVisibleToUser && node.packageName?.toString() == PACKAGE
+        fun captions(node: AccessibilityNodeInfo) =
+            listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+        awaitNode("settled empty production Profiles page") {
+            visibleAppNode(it) && captions(it).any { value -> emptyCaption in value.lines() }
+        }
         check(findLabel(label) == null) { "Sync requires a fresh lab profile" }
-        openProfileForm()
+
+        stage = "profile-sync-import-add"
+        click("Add profile")
+        stage = "profile-sync-import-menu"
+        // Unlike the repeated Add profile title, the File subtitle proves the menu is open.
+        val fileDescription = "Upload a profile file directly"
+        awaitNode("production add-profile methods") {
+            visibleAppNode(it) && captions(it).any { value -> fileDescription in value.lines() }
+        }
+        stage = "profile-sync-import-link-locate"
+        val linkTitle = "Link"
+        val linkDescription = "Obtain a profile from a subscription link or a proxy share link"
+        fun linkRow(node: AccessibilityNodeInfo) = visibleAppNode(node) &&
+            captions(node).any { value -> value == linkTitle || value.lines() == listOf(linkTitle, linkDescription) }
+        // Flutter may expose the subtitle separately or merge it into the clickable row.
+        // Require a unique advertised click target, not screen coordinates or a partial text match.
+        var link: AccessibilityNodeInfo? = null
+        awaitCondition("unique actionable production Link row") {
+            link = nodes().filter(::linkRow).mapNotNull(::clickTarget).distinct().singleOrNull()
+            link != null
+        }
+        stage = "profile-sync-import-link-click"
+        val target = checkNotNull(link)
+        check(target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Link action rejected" }
+        action("click", target, linkTitle)
+        stage = "profile-sync-import-dialog"
+        requireLabel("Import from link")
+        awaitNode("production link form URL field") {
+            visibleAppNode(it) && it.isEditable && (it.hintText?.toString() == "Required" || matches(it, "Required"))
+        }
         stage = "profile-sync-import-fields"
         fillProfile(label)
         stage = "profile-sync-import-submit"
