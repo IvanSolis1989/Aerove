@@ -1,13 +1,13 @@
 name: AEROVE Lite attachment failure regression
 'on':
   push:
-    branches: [dot/aerove-meow-attachment-regression-20261130]
+    branches: [dot/aerove-meow-attachment-regression-v2-20261130]
     paths: ['.github/workflows/aerove-meow-attachment-regression.yml']
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-meow-attachment-regression-20261130'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-meow-attachment-regression-v2-20261130'
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     steps:
@@ -15,24 +15,32 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+          submodules: recursive
       - name: Verify diagnostic branch scope
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 2878dbfcbe037759707bfe2b2c16f26d96f3b1f5
-          expected=$(printf '%s\n' '.github/workflows/aerove-meow-attachment-regression.yml' 'apps/aerove/test/core/meow_test.dart' 'packages/aerove_client/lib/core/meow.dart')
+          test "$(git rev-parse HEAD^)" = 3f56d258b42e49a871f6641633112f0266dcb408
+          expected=$(printf '%s\n' '.github/workflows/aerove-meow-attachment-regression.yml')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
       - uses: ./.github/actions/flutter
         with:
           flutter-version: '3.47.6'
           channel: stable
           cache: false
-      - name: Resolve locked Dart packages for host tests
+      - name: Prepare generated client files and locked Dart packages
+        id: prepare
         run: |
           set -euo pipefail
           sed -i 's/build_assets: true/build_assets: false/g' apps/aerove/pubspec.yaml packages/aerove_client/pubspec.yaml
           (cd packages/aerove_client && flutter pub get --enforce-lockfile)
           (cd apps/aerove && flutter pub get --enforce-lockfile)
+          (cd packages/aerove_client && dart run intl_utils:generate)
+          (cd packages/aerove_client && dart run build_runner build --delete-conflicting-outputs)
+      - uses: ./.github/actions/aerove-test-font
+        id: fixture_font
+        with:
+          system-fonts: 'false'
       - name: Prove old code masks the earlier startup failure
         shell: bash
         run: |
@@ -41,30 +49,58 @@ jobs:
           original="$RUNNER_TEMP/meow-after.dart"
           cp "$source" "$original"
           trap 'cp "$original" "$source"' EXIT
-          git show "HEAD^:$source" > "$source"
+          git show "2878dbfcbe037759707bfe2b2c16f26d96f3b1f5:$source" > "$source"
+          ! cmp -s "$source" "$original"
           set +e
           (cd apps/aerove && flutter test --no-pub --concurrency 1 --machine --dart-define=AEROVE_TEST_SUITE_PRODUCT=true test/core/meow_test.dart --name 'known attachment failure releases waiting requests') > "$RUNNER_TEMP/attachment-before.jsonl" 2>&1
           rc=$?
           set -e
-          test "$rc" -eq 1
-          python3 - "$RUNNER_TEMP/attachment-before.jsonl" <<'PY'
-          import json, sys
+          python3 - "$RUNNER_TEMP/attachment-before.jsonl" "$rc" <<'PY'
+          from collections import Counter
+          import json, re, sys
           names = {}
+          counts = Counter()
           reproduced = set()
-          for line in open(sys.argv[1], encoding="utf-8"):
-              try:
-                  row = json.loads(line)
-              except ValueError:
-                  continue
-              if row.get("type") == "testStart":
-                  names[row["test"]["id"]] = row["test"]["name"]
-              if row.get("type") == "error" and "TimeoutException" in row.get("error", ""):
-                  name = names.get(row["testID"], "")
-                  if name.startswith("known attachment failure releases waiting requests"):
-                      reproduced.add(name)
-          assert len(reproduced) == 2, "Did not observe the two expected startup-masking failures"
+          target = "known attachment failure releases waiting requests"
+          load_error = False
+          compile_error = False
+          setup_error = False
+          clean_failures = set()
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              for line in stream:
+                  start = line.find("{")
+                  try:
+                      row = json.loads(line[start:]) if start >= 0 else None
+                  except ValueError:
+                      row = None
+                  if not isinstance(row, dict):
+                      compile_error |= bool(re.search(r"\.dart:\d+:\d+: Error:|Compilation failed", line))
+                      setup_error |= bool(re.search(r"unable to find directory entry|No file or variants found for asset|Failed to build native assets", line, re.I))
+                      continue
+                  kind = row.get("type")
+                  if kind in {"start", "allTests", "testStart", "error", "testDone", "done"}:
+                      counts[kind] += 1
+                  if kind == "testStart":
+                      names[row["test"]["id"]] = row["test"]["name"]
+                  if kind == "error":
+                      name = names.get(row.get("testID"), "")
+                      error = str(row.get("error", ""))
+                      load_error |= name.startswith("loading ") or "Failed to load " in error
+                      compile_error |= ".dart:" in error and ": Error:" in error
+                      if name.startswith(target) and "TimeoutException" in error:
+                          reproduced.add(name)
+                  if kind == "testDone" and row.get("result") in {"error", "failure"}:
+                      name = names.get(row.get("testID"), "")
+                      if name.startswith(target):
+                          clean_failures.add(name)
+          selected = sum(v.startswith(target) for v in names.values())
+          print("Baseline test event counts:", {key: counts[key] for key in ("start", "allTests", "testStart", "error", "testDone", "done")})
+          print(f"Baseline evidence: exit={int(sys.argv[2])} selected={selected} expected-timeouts={len(reproduced)} "
+                f"failed-tests={len(clean_failures)} load-error={load_error} compile-error={compile_error} asset-error={setup_error}")
+          assert int(sys.argv[2]) == 1 and selected == 2 and len(reproduced & clean_failures) == 2
           print("Baseline reproduced: init and shared-state failure both strand pending requests.")
           PY
       - name: Verify fixed Meow attachment and lifecycle suite
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.fixture_font.outcome == 'success' }}
         working-directory: apps/aerove
         run: flutter test --no-pub --concurrency 1 --reporter expanded --dart-define=AEROVE_TEST_SUITE_PRODUCT=true test/core/meow_test.dart
