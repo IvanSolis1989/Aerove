@@ -72,8 +72,14 @@ FAILURE_STAGES = {
 }
 
 
-def failure_stage(raw, values):
-    """Return only a fixed safe category from a matching failed receipt."""
+IMPORT_PHASES = {"prepare", "fetch", "decode", "temp-write", "core-validation",
+                 "file-staging", "database-commit"}
+IMPORT_KINDS = {"core-bad-argument", "core-method-failed", "core-other",
+                "validation-message", "filesystem", "format", "sqlite-physical-owner",
+                "sqlite-physical-path", "sqlite-restart-required", "state", "other"}
+
+
+def failed_receipt(raw, values):
     if not raw or len(raw) > 512 * 1024:
         return None
     try:
@@ -84,9 +90,22 @@ def failure_stage(raw, values):
         return None
     if receipt.get("scenarioPassed") is not False or receipt.get("status") != "failed":
         return None
-    stage = receipt.get("stage")
+    return receipt
+
+
+def failure_stage(raw, values):
+    receipt = failed_receipt(raw, values)
+    stage = receipt.get("stage") if receipt is not None else None
     return FAILURE_STAGES.get(stage, "unknown-android-stage") if isinstance(stage, str) else None
 
+
+def import_fault(raw, values):
+    receipt = failed_receipt(raw, values)
+    marker = receipt.get("importFailure") if receipt is not None else None
+    if not isinstance(marker, str) or len(marker) > 96:
+        return None
+    phase, _, kind = marker.partition(":")
+    return marker if phase in IMPORT_PHASES and kind in IMPORT_KINDS else None
 
 
 def instrumentation_evidence(raw, token):
@@ -149,13 +168,14 @@ def verify_target(call, app_sha, runner_sha):
 class HostSyncFailure(RuntimeError):
     """Only fixed stages and safe counters may cross the CI logging boundary."""
 
-    def __init__(self, stage, android_phase=None, responses=None, checkpoint=None, terminal=None):
+    def __init__(self, stage, android_phase=None, responses=None, checkpoint=None, terminal=None, app_fault=None):
         super().__init__(stage)
         self.stage = stage
         self.android_phase = android_phase
         self.responses = responses
         self.checkpoint = checkpoint
         self.terminal = terminal
+        self.app_fault = app_fault
 
     def lines(self):
         yield f"Host phase: {self.stage}"
@@ -165,6 +185,8 @@ class HostSyncFailure(RuntimeError):
             yield f"Android checkpoint: {self.checkpoint}"
         if self.terminal:
             yield f"Instrumentation terminal: {self.terminal}"
+        if self.app_fault:
+            yield f"App import fault: {self.app_fault}"
         if self.responses is not None:
             baseline, updated = ("yes" if sent else "no" for sent in self.responses)
             yield f"Fixture HTTP receipts: baseline={baseline} updated={updated}"
@@ -177,18 +199,18 @@ def run(args):
     except Exception as cause:
         stage = evidence["stage"]
         responses = None
-        android_phase = None
+        android_phase, app_fault = None, None
         state = evidence.get("fixture")
         if state is not None:
             responses = tuple(row["responses"] > 0 for row in state.receipt()["revisions"])
         read_receipt = evidence.get("read_failed_android_phase")
         if read_receipt is not None:
             try:
-                android_phase = read_receipt()
+                android_phase, app_fault = read_receipt()
             except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
                 pass
         checkpoint, terminal = evidence.get("instrumentation", (None, None))
-        raise HostSyncFailure(stage, android_phase, responses, checkpoint, terminal) from cause
+        raise HostSyncFailure(stage, android_phase, responses, checkpoint, terminal, app_fault) from cause
 
 
 def _run(args, evidence):
@@ -216,8 +238,9 @@ def _run(args, evidence):
         )
         def read_failed_android_phase():
             if boot_id(call) != initial_boot:
-                return None
-            return failure_stage(call("shell", "cat", remote + "/receipt.json", check=False), values)
+                return None, None
+            raw = call("shell", "cat", remote + "/receipt.json", check=False)
+            return failure_stage(raw, values), import_fault(raw, values)
 
         evidence["read_failed_android_phase"] = read_failed_android_phase
         evidence["stage"] = "instrumentation-launch"

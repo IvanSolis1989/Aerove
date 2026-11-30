@@ -278,24 +278,42 @@
                 else -> "profile-sync-import-error-dialog"
             }
         }
+        val fixtureKey = checkNotNull(sourceUrl.path).substringAfterLast('/').removeSuffix(".yaml")
+        check(fixtureKey.matches(Regex("[a-f0-9]{32}")))
+        fun recordImportFault() {
+            runCatching {
+                val report = File(storage, "aerove-import-$fixtureKey.diag")
+                if (report.isFile && report.canonicalFile == report.absoluteFile && report.length() in 1L..96L) {
+                    val bytes = report.inputStream().use { it.readNBytes(97) }
+                    val marker = bytes.toString(Charsets.US_ASCII)
+                    if (marker.matches(Regex("[a-z-]{1,32}:[a-z-]{1,32}"))) {
+                        receipt.put("importFailure", marker)
+                    }
+                }
+            }
+        }
         var committed: Long? = null
         checkpointStage("profile-sync-import-db-path")
-        awaitCondition("readable database with the exact synthetic profile committed", 55_000) {
-            stage = "profile-sync-import-db-path"
-            if (!database.isFile) return@awaitCondition false
-            check(database.canonicalFile == database.absoluteFile) { "Non-canonical Flutter database child" }
-            committed = try {
-                firstCommittedProfileId()
-            } catch (_: android.database.sqlite.SQLiteException) {
-                return@awaitCondition false
+        try {
+            awaitCondition("readable database with the exact synthetic profile committed", 55_000) {
+                stage = "profile-sync-import-db-path"
+                if (!database.isFile) return@awaitCondition false
+                check(database.canonicalFile == database.absoluteFile) { "Non-canonical Flutter database child" }
+                committed = try {
+                    firstCommittedProfileId()
+                } catch (_: android.database.sqlite.SQLiteException) {
+                    return@awaitCondition false
+                }
+                stage = "profile-sync-import-row"
+                if (committed != null) return@awaitCondition true
+                importErrorDialog()?.let {
+                    checkpointStage(it)
+                    error("Production import displayed a classified error")
+                }
+                false
             }
-            stage = "profile-sync-import-row"
-            if (committed != null) return@awaitCondition true
-            importErrorDialog()?.let {
-                checkpointStage(it)
-                error("Production import displayed a classified error")
-            }
-            false
+        } finally {
+            recordImportFault()
         }
         val profileFile = File(storage, "profiles/${checkNotNull(committed)}.yaml")
         checkpointStage("profile-sync-import-file")

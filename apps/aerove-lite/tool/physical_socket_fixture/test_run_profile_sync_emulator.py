@@ -74,6 +74,42 @@ class FailureStageTest(unittest.TestCase):
         self.assertIsNone(failure_stage(raw(error="x" * (512 * 1024)), pins))
 
 
+class ImportFaultEvidenceTest(unittest.TestCase):
+    def test_bound_to_pinned_failed_receipt_and_both_allowlists(self):
+        from run_profile_sync_emulator import import_fault
+        pins = {key: "owned-" + key for key in RECEIPT_KEYS}
+        signed = dict(pins, status="failed", scenarioPassed=False,
+                      importFailure="database-commit:sqlite-physical-path")
+        def read(**changes):
+            return import_fault(json.dumps(signed | changes).encode(), pins)
+        self.assertEqual(read(), "database-commit:sqlite-physical-path")
+        self.assertIsNone(read(qaToken="different-run"))
+        self.assertIsNone(read(scenarioPassed=True))
+        self.assertIsNone(read(importFailure="fetch:secret-value"))
+        self.assertIsNone(read(importFailure="secret-stage:filesystem"))
+        self.assertIsNone(read(importFailure="fetch:filesystem:secret"))
+
+    def test_overlay_only_accepts_exact_unmodified_sources(self):
+        import shutil
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from stage_import_trace import ACTION, MODEL, prepare
+        repo = Path(__file__).resolve().parents[4]
+        with TemporaryDirectory() as room:
+            root = Path(room).resolve()
+            for path in (ACTION, MODEL):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(repo / path, root / path)
+            output = prepare(root)
+            self.assertEqual(set(output), {ACTION, MODEL})
+            self.assertIn("traceImport?.call('core-validation');", output[MODEL])
+            self.assertIn("await _commitPreparedImport", output[ACTION])
+            self.assertNotIn("aerove-import-", (root / ACTION).read_text())
+            (root / ACTION).write_text("mutated")
+            with self.assertRaisesRegex(ValueError, "Exact regular Dart source"):
+                prepare(root)
+
+
 class CheckpointEvidenceTest(unittest.TestCase):
     def test_token_bound_progress_ignores_spoofed_and_unknown_output(self):
         from run_profile_sync_emulator import instrumentation_evidence
