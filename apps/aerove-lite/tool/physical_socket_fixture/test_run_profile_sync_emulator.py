@@ -70,6 +70,33 @@ class FailureStageTest(unittest.TestCase):
         self.assertIsNone(failure_stage(raw(error="x" * (512 * 1024)), pins))
 
 
+class CheckpointEvidenceTest(unittest.TestCase):
+    def test_token_bound_progress_ignores_spoofed_and_unknown_output(self):
+        from run_profile_sync_emulator import instrumentation_evidence
+        own, other = "sync-" + "1"*32, "sync-" + "2"*32
+        raw = "\n".join([
+            f"INSTRUMENTATION_STATUS: aeroveSyncProgress={own}:first-launch",
+            f"INSTRUMENTATION_STATUS: aeroveSyncProgress={other}:profile-sync-import-card",
+            f"INSTRUMENTATION_STATUS: aeroveSyncProgress={own}:profile-sync-import-submit",
+            f"INSTRUMENTATION_STATUS: aeroveSyncProgress={own}:raw-secret",
+            "INSTRUMENTATION_STATUS_CODE: -2",
+            "INSTRUMENTATION_CODE: -1",
+        ]).encode()
+        self.assertEqual(instrumentation_evidence(raw, own), ("import-submit", "test-failed"))
+        self.assertEqual(instrumentation_evidence(raw, "unowned"), (None, None))
+
+    def test_bounds_and_prioritizes_am_protocol_terminals(self):
+        from run_profile_sync_emulator import instrumentation_evidence
+        token = "sync-" + "1"*32
+        self.assertEqual(instrumentation_evidence(b"normal output; Process crashed.", token), (None, None))
+        for raw, wanted in (
+            (b"INSTRUMENTATION_FAILED: internal failure data", "instrumentation-rejected"),
+            (b"INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0", "process-crashed"),
+            (b"INSTRUMENTATION_CODE: -1", "framework-exited"),
+        ):
+            self.assertEqual(instrumentation_evidence(raw, token), (None, wanted))
+
+
 class HostFailureEvidenceTest(unittest.TestCase):
     def test_bad_baseline_marker_reports_only_fixed_phase_and_real_http_receipt(self):
         import subprocess

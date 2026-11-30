@@ -80,6 +80,17 @@
     @Test
     fun profileSyncReplacesRunningProxyGroup() = scenario {
         require(requiredArg("profileSyncIsolatedEmulator") == "true")
+        val status = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        var lastCheckpoint: String? = null
+        fun checkpointStage(value: String) {
+            stage = value
+            if (lastCheckpoint == value) return
+            lastCheckpoint = value
+            runCatching {
+                status.sendStatus(0, Bundle().apply { putString("aeroveSyncProgress", "$token:$value") })
+            }
+        }
+        checkpointStage("initialization")
         val emulator = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("getprop ro.kernel.qemu"))
             .bufferedReader().use { it.readLine()?.trim() }
         check(emulator == "1") { "This scenario must not run on a physical device" }
@@ -147,13 +158,14 @@
         }
 
         if (arguments.getString("profileSyncFreshConsent") == "true") {
+            checkpointStage("first-launch")
             completeProductionConsent(screenshots = false)
         } else {
             launch()
         }
         requireLabel("Dashboard"); checkNoVpn()
         // This lane exercises Sync at production defaults, not network-settings editing.
-        stage = "profile-sync-import-profiles"
+        checkpointStage("profile-sync-import-profiles")
         navigate("Profiles")
         // The dock selection can precede the empty page settling.
         val emptyCaption = "Add a profile to get started"
@@ -166,15 +178,15 @@
         }
         check(findLabel(label) == null) { "Sync requires a fresh lab profile" }
 
-        stage = "profile-sync-import-add"
+        checkpointStage("profile-sync-import-add")
         click("Add profile")
-        stage = "profile-sync-import-menu"
+        checkpointStage("profile-sync-import-menu")
         // Unlike the repeated Add profile title, the File subtitle proves the menu is open.
         val fileDescription = "Upload a profile file directly"
         awaitNode("production add-profile methods") {
             visibleAppNode(it) && captions(it).any { value -> fileDescription in value.lines() }
         }
-        stage = "profile-sync-import-link-locate"
+        checkpointStage("profile-sync-import-link-locate")
         val linkTitle = "Link"
         val linkDescription = "Obtain a profile from a subscription link or a proxy share link"
         fun linkRow(node: AccessibilityNodeInfo) = visibleAppNode(node) &&
@@ -186,27 +198,27 @@
             link = nodes().filter(::linkRow).mapNotNull(::clickTarget).distinct().singleOrNull()
             link != null
         }
-        stage = "profile-sync-import-link-click"
+        checkpointStage("profile-sync-import-link-click")
         val target = checkNotNull(link)
         check(target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Link action rejected" }
         action("click", target, linkTitle)
-        stage = "profile-sync-import-dialog"
+        checkpointStage("profile-sync-import-dialog")
         requireLabel("Import from link")
         awaitNode("production link form URL field") {
             visibleAppNode(it) && it.isEditable && (it.hintText?.toString() == "Required" || matches(it, "Required"))
         }
-        stage = "profile-sync-import-fields"
+        checkpointStage("profile-sync-import-fields")
         fillProfile(label)
-        stage = "profile-sync-import-submit"
+        checkpointStage("profile-sync-import-submit")
         click("Submit")
-        stage = "profile-sync-import-dismiss"
+        checkpointStage("profile-sync-import-dismiss")
         awaitCondition("production URL form dismissed") {
             findLabel("Import from link") == null &&
                 nodes().none { visibleAppNode(it) && it.isEditable && it.text?.toString() == sourceUrl.toString() }
         }
         // Flutter Lite resolves its Android support directory before opening storage.
         // Normalize only the trusted framework root, never an untrusted child.
-        stage = "profile-sync-import-db-root"
+        checkpointStage("profile-sync-import-db-root")
         val storage = app.filesDir.canonicalFile
         check(storage.isDirectory) { "Canonical Flutter storage directory missing" }
         val database = File(storage, "database.sqlite")
@@ -229,6 +241,7 @@
             }
         }
         var committed: Long? = null
+        checkpointStage("profile-sync-import-db-path")
         awaitCondition("readable database with the exact synthetic profile committed", 55_000) {
             stage = "profile-sync-import-db-path"
             if (!database.isFile) return@awaitCondition false
@@ -242,12 +255,12 @@
             committed != null
         }
         val profileFile = File(storage, "profiles/${checkNotNull(committed)}.yaml")
-        stage = "profile-sync-import-file"
+        checkpointStage("profile-sync-import-file")
         awaitCondition("canonical committed source file for exact lab row", 8_000) {
             profileFile.isFile && profileFile.canonicalFile == profileFile.absoluteFile &&
                 profileFile.length() in 1L..(4L * 1024L * 1024L)
         }
-        stage = "profile-sync-import-digest"
+        checkpointStage("profile-sync-import-digest")
         val source = profileFile.inputStream().use { it.readNBytes(4 * 1024 * 1024 + 1) }
         check(source.size <= 4 * 1024 * 1024 && digest(source) == beforeSha) {
             "Committed lab source differs from the pinned baseline"
@@ -255,19 +268,20 @@
 
         fun isVisibleProfileCard(node: AccessibilityNodeInfo) = visibleAppNode(node) && !node.isEditable &&
             captions(node).any { value -> value == label || value.lines().firstOrNull() == label }
-        stage = "profile-sync-import-card"
+        checkpointStage("profile-sync-import-card")
         awaitNode("visible real lab profile card", ::isVisibleProfileCard)
-        stage = "profile-sync-import-select"
+        checkpointStage("profile-sync-import-select")
         // Do not make the selection on the test's behalf; first import must select it.
         awaitNode("automatically selected lab profile card") { isVisibleProfileCard(it) && selected(it) }
-        stage = "profile-sync-outbound-mode"
+        checkpointStage("profile-sync-outbound-mode")
         navigate("Dashboard")
         if (!selected(reveal("Rule"))) choose("Rule")
         awaitCondition("Rule mode selected before VPN start") { findLabel("Rule")?.let(::selected) == true }
         var failure: Throwable? = null
         try {
+            checkpointStage("actual-start-vpn")
             startRealVpn()
-            stage = "profile-sync-baseline"
+            checkpointStage("profile-sync-baseline")
             awaitCondition("old profile native application", 45_000) { applied(beforeSha) != null }
             val before = readGroup(beforeSha, oldGroup, newGroup)
             receipt.put("profileSyncBaseline", before)
@@ -278,19 +292,19 @@
             val partial = File(root, "profile-sync-baseline.partial")
             partial.writeText(permit.toString() + "\n")
             check(!marker.exists() && partial.renameTo(marker))
-            stage = "profile-sync-host-switch"
+            checkpointStage("profile-sync-host-switch")
             val ackFile = File(root, "profile-sync-advanced.json")
             awaitCondition("host switched the same isolated subscription URL", 60_000) { ackFile.isFile }
             val ack = JSONObject(ackFile.readText())
             check(ack.getString("qaToken") == token && ack.getString("nonce") == nonce &&
                 ack.getString("baselineRequestSha256") == digest(marker.readBytes()) && ack.getString("sourceSha256") == afterSha)
 
-            stage = "profile-sync-ui"
+            checkpointStage("profile-sync-ui")
             navigate("Profiles")
             val card = awaitNode("same selected visible lab profile before Sync") {
                 isVisibleProfileCard(it) && selected(it)
             }
-            stage = "profile-sync-menu"
+            checkpointStage("profile-sync-menu")
             var opened = false
             var ancestor: AccessibilityNodeInfo? = card
             repeat(6) {
@@ -305,11 +319,11 @@
             }
             check(opened) { "No advertised long-click for the lab profile" }
             requireLabel("Sync")
-            stage = "profile-sync-submit"
+            checkpointStage("profile-sync-submit")
             click("Sync")
-            stage = "profile-sync-wait-native"
+            checkpointStage("profile-sync-wait-native")
             awaitCondition("production Sync applied new native source", 60_000) { applied(afterSha) != null }
-            stage = "profile-sync-readback"
+            checkpointStage("profile-sync-readback")
             val after = readGroup(afterSha, newGroup, oldGroup)
             check(after.getString("sourceId") == before.getString("sourceId")) { "Sync replaced the selected profile ID" }
             check(after.getString("runtimeRevision") != before.getString("runtimeRevision") &&
@@ -324,7 +338,8 @@
         } finally {
             val failureStage = stage
             try {
-                stage = "profile-sync-cleanup"
+                if (failure == null) checkpointStage("profile-sync-cleanup")
+                else stage = "profile-sync-cleanup"
                 navigate("Dashboard")
                 if (ownedVpn().isNotEmpty()) stopRealVpn()
             } catch (cleanup: Throwable) {
@@ -334,5 +349,5 @@
                 if (failure != null) stage = failureStage
             }
         }
-        stage = "profile-sync-candidate-stopped"
+        checkpointStage("profile-sync-candidate-stopped")
     }

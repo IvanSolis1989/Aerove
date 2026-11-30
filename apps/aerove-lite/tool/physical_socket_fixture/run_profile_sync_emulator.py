@@ -60,6 +60,7 @@ FAILURE_STAGES = {
     "profile-sync-ui": "sync-update",
     "profile-sync-cleanup": "stop-vpn",
     "actual-stop-vpn": "stop-vpn",
+    "profile-sync-candidate-stopped": "candidate-stopped",
 }
 
 
@@ -78,6 +79,32 @@ def failure_stage(raw, values):
     stage = receipt.get("stage")
     return FAILURE_STAGES.get(stage, "unknown-android-stage") if isinstance(stage, str) else None
 
+
+
+def instrumentation_evidence(raw, token):
+    """Summarize only literal am protocol records from this token's bounded log."""
+    if not re.fullmatch(r"sync-[0-9a-f]{32}", token):
+        return None, None
+    checkpoint = None
+    outcomes = set()
+    for line in raw.decode("utf-8", "replace").splitlines():
+        prefix = f"INSTRUMENTATION_STATUS: aeroveSyncProgress={token}:"
+        if line.startswith(prefix):
+            stage = FAILURE_STAGES.get(line[len(prefix):])
+            if stage is not None:
+                checkpoint = stage
+        elif re.fullmatch(r"INSTRUMENTATION_RESULT: shortMsg=Process crashed\.?", line):
+            outcomes.add("process-crashed")
+        elif re.fullmatch(r"INSTRUMENTATION_FAILED: [^\r\n]{1,400}", line):
+            outcomes.add("instrumentation-rejected")
+        elif re.fullmatch(r"INSTRUMENTATION_STATUS_CODE: -[12]", line):
+            outcomes.add("test-failed")
+        elif re.fullmatch(r"INSTRUMENTATION_CODE: -?\d{1,4}", line):
+            outcomes.add("framework-exited")
+    # A framework exit line can accompany failure, so prefer the specific signal.
+    outcome = next((x for x in ("process-crashed", "instrumentation-rejected",
+                              "test-failed", "framework-exited") if x in outcomes), None)
+    return checkpoint, outcome
 
 
 def pattern(value, regex):
@@ -114,16 +141,22 @@ def verify_target(call, app_sha, runner_sha):
 class HostSyncFailure(RuntimeError):
     """Only fixed stages and safe counters may cross the CI logging boundary."""
 
-    def __init__(self, stage, android_phase=None, responses=None):
+    def __init__(self, stage, android_phase=None, responses=None, checkpoint=None, terminal=None):
         super().__init__(stage)
         self.stage = stage
         self.android_phase = android_phase
         self.responses = responses
+        self.checkpoint = checkpoint
+        self.terminal = terminal
 
     def lines(self):
         yield f"Host phase: {self.stage}"
         if self.android_phase:
             yield f"Android phase: {self.android_phase}"
+        if self.checkpoint:
+            yield f"Android checkpoint: {self.checkpoint}"
+        if self.terminal:
+            yield f"Instrumentation terminal: {self.terminal}"
         if self.responses is not None:
             baseline, updated = ("yes" if sent else "no" for sent in self.responses)
             yield f"Fixture HTTP receipts: baseline={baseline} updated={updated}"
@@ -146,7 +179,8 @@ def run(args):
                 android_phase = read_receipt()
             except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
                 pass
-        raise HostSyncFailure(stage, android_phase, responses) from cause
+        checkpoint, terminal = evidence.get("instrumentation", (None, None))
+        raise HostSyncFailure(stage, android_phase, responses, checkpoint, terminal) from cause
 
 
 def _run(args, evidence):
@@ -215,7 +249,16 @@ def _run(args, evidence):
                     if exit_code != 0:
                         raise RuntimeError("Android instrumentation process failed")
                 finally:
-                    if process.poll() is None:
+                    log.flush()
+                    log.seek(max(0, log.seek(0, 2) - 256 * 1024))
+                    checkpoint, terminal = instrumentation_evidence(log.read(256 * 1024), token)
+                    rc = process.poll()
+                    if terminal is None and rc is not None:
+                        terminal = "adb-nonzero" if rc else "adb-exited"
+                    if terminal is None and evidence["stage"] == "baseline-marker":
+                        terminal = "marker-wait-ended"
+                    evidence["instrumentation"] = checkpoint, terminal
+                    if rc is None:
                         process.kill()
                         process.wait(timeout=5)
             log.seek(0)
