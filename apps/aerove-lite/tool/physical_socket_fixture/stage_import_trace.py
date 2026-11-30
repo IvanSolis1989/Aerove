@@ -268,8 +268,14 @@ private fun logMeowHostFailure(""")
             throw failure
         }
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-return")
+        val payloadShape = when {
+            encoded == null -> "null"
+            encoded.isEmpty() -> "empty"
+            else -> "nonempty"
+        }
+        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-payload:$payloadShape")
         return try {
-            MeowCapabilitiesCodec.decode(encoded).also {
+            MeowCapabilitiesCodec.decode(encoded ?: throw NullPointerException("No native capability result")).also {
                 android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-return")
             }
         } catch (failure: Throwable) {
@@ -307,6 +313,16 @@ private fun logMeowHostFailure(""")
         }
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-exception:$phase:${kind(failure)}:${kind(failure.cause)}:$site:$shape")
     }""")
+    cap = once(cap, "external fun capabilities(): String",
+               "external fun capabilities(): String?")
+    for selector, stage in [
+        ("        val row = JSONObject(json)\n        val baseFields=setOf(", "json-object"),
+        ("        val baseFields=setOf(", "top-level"),
+        ('        val raw = row.getJSONObject("source")', "source"),
+        ('        val compiled = row.identifiers("compiledFeatures")', "features"),
+    ]:
+        cap = once(cap, selector,
+                   f'        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-phase:{stage}")\n{selector}')
     return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library,
             CORE_ACTION: a_core, HOST: h, CAPABILITIES: cap}
 
