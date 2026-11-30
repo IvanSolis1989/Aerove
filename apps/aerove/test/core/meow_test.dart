@@ -846,6 +846,65 @@ void main() {
     expect((await core.start()).outcome, CoreLifecycleOutcome.applied);
   });
 
+  for (final failDuringSync in [false, true]) {
+    test('known attachment failure releases waiting requests '
+        '(sync: $failDuringSync) and permits retry', () async {
+      final nativeInit = Completer<String>();
+      service.initialize = () => nativeInit.future;
+      if (failDuringSync) service.syncError = 'invalid synthetic state';
+      final disconnected = throwsA(
+        isA<CoreMethodException>().having(
+          (error) => error.code,
+          'code',
+          'transport_disconnected',
+        ),
+      );
+      final pending = core.invokeMethod<bool>(method: CoreMethod.getIsInit);
+      final checked = expectLater(pending, disconnected);
+      final started = expectLater(core.start(), throwsStateError);
+      nativeInit.complete(failDuringSync ? '' : 'synthetic init failure');
+      await started;
+      await checked.timeout(const Duration(seconds: 1));
+      await expectLater(
+        core.invokeMethod<bool>(method: CoreMethod.getIsInit),
+        disconnected,
+      ).timeout(const Duration(seconds: 1));
+      expect(service.requests, isEmpty);
+      expect(service.cancelled, isEmpty);
+
+      service.initialize = null;
+      service.syncError = '';
+      final retry = core.start();
+      final firstAfterRetry = core.invokeMethod<bool>(
+        method: CoreMethod.getIsInit,
+      );
+      expect((await retry).outcome, CoreLifecycleOutcome.applied);
+      expect(await firstAfterRetry, isTrue);
+      expect(service.requests, hasLength(1));
+    });
+  }
+
+  test('superseded init failure does not poison the next attachment', () async {
+    final firstInit = Completer<String>();
+    service.initialize = () => firstInit.future;
+    final first = expectLater(core.start(), throwsStateError);
+    await Future<void>.delayed(Duration.zero);
+    expect(service.calls, ['init']);
+
+    final stopping = core.stop();
+    service.initialize = null;
+    final retry = core.start();
+    final pending = core.invokeMethod<bool>(method: CoreMethod.getIsInit);
+    firstInit.completeError(StateError('obsolete synthetic startup failure'));
+
+    await first;
+    await stopping;
+    expect((await retry).outcome, CoreLifecycleOutcome.applied);
+    expect(await pending, isTrue);
+    expect(service.calls, ['init', 'shutdown', 'init', 'syncState']);
+    expect(service.requests, hasLength(1));
+  });
+
   test('close supersedes an attachment that has not finished', () async {
     final ready = Completer<String>();
     service.initialize = () => ready.future;
