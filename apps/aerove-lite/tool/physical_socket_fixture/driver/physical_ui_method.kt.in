@@ -204,11 +204,19 @@
             findLabel("Import from link") == null &&
                 nodes().none { visibleAppNode(it) && it.isEditable && it.text?.toString() == sourceUrl.toString() }
         }
-        val database = File(app.filesDir, "database.sqlite")
-        fun firstCommittedProfileId(): Long? =
-            android.database.sqlite.SQLiteDatabase.openDatabase(database.path, null,
+        // Flutter Lite resolves its Android support directory before opening storage.
+        // Normalize only the trusted framework root, never an untrusted child.
+        stage = "profile-sync-import-db-root"
+        val storage = app.filesDir.canonicalFile
+        check(storage.isDirectory) { "Canonical Flutter storage directory missing" }
+        val database = File(storage, "database.sqlite")
+        fun firstCommittedProfileId(): Long? {
+            stage = "profile-sync-import-db-open"
+            return android.database.sqlite.SQLiteDatabase.openDatabase(database.path, null,
                 android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                stage = "profile-sync-import-db-schema"
                 check(db.version == 23) { "Unexpected Flutter profile storage schema" }
+                stage = "profile-sync-import-db-query"
                 db.rawQuery("SELECT id, type FROM profiles WHERE label = ? AND url = ? LIMIT 2",
                     arrayOf(label, sourceUrl.toString())).use cursor@{ rows ->
                     if (!rows.moveToFirst()) return@cursor null
@@ -219,10 +227,12 @@
                     id
                 }
             }
+        }
         var committed: Long? = null
         awaitCondition("readable database with the exact synthetic profile committed", 55_000) {
-            stage = "profile-sync-import-db"
-            if (!database.isFile || database.canonicalFile != database.absoluteFile) return@awaitCondition false
+            stage = "profile-sync-import-db-path"
+            if (!database.isFile) return@awaitCondition false
+            check(database.canonicalFile == database.absoluteFile) { "Non-canonical Flutter database child" }
             committed = try {
                 firstCommittedProfileId()
             } catch (_: android.database.sqlite.SQLiteException) {
@@ -231,7 +241,7 @@
             stage = "profile-sync-import-row"
             committed != null
         }
-        val profileFile = File(app.filesDir, "profiles/${checkNotNull(committed)}.yaml")
+        val profileFile = File(storage, "profiles/${checkNotNull(committed)}.yaml")
         stage = "profile-sync-import-file"
         awaitCondition("canonical committed source file for exact lab row", 8_000) {
             profileFile.isFile && profileFile.canonicalFile == profileFile.absoluteFile &&

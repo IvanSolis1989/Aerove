@@ -47,6 +47,9 @@ class FailureStageTest(unittest.TestCase):
         for step in ("profiles", "add", "menu", "link-locate", "link-click", "dialog",
                      "fields", "submit", "result", "dismiss", "db", "row", "file", "digest", "card", "select"):
             self.assertEqual(failure_stage(raw(stage=f"profile-sync-import-{step}"), pins), f"import-{step}")
+        for step in ("root", "path", "open", "schema", "query"):
+            self.assertEqual(failure_stage(raw(stage=f"profile-sync-import-db-{step}"), pins),
+                             f"import-db-{step}")
         for step in ("menu", "submit", "wait-native", "readback"):
             self.assertEqual(failure_stage(raw(stage=f"profile-sync-{step}"), pins), f"sync-{step}")
         self.assertEqual(failure_stage(raw(stage="profile-sync-outbound-mode"), pins), "outbound-mode")
