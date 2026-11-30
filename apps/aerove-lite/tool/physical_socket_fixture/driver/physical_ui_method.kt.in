@@ -229,15 +229,53 @@
                 stage = "profile-sync-import-db-schema"
                 check(db.version == 23) { "Unexpected Flutter profile storage schema" }
                 stage = "profile-sync-import-db-query"
-                db.rawQuery("SELECT id, type FROM profiles WHERE label = ? AND url = ? LIMIT 2",
-                    arrayOf(label, sourceUrl.toString())).use cursor@{ rows ->
+                db.rawQuery("SELECT id, type, label, url FROM profiles WHERE url = ? OR label = ? LIMIT 2",
+                    arrayOf(sourceUrl.toString(), label)).use cursor@{ rows ->
                     if (!rows.moveToFirst()) return@cursor null
                     val id = rows.getLong(0)
+                    val sameLabel = rows.getString(2) == label
+                    val sameUrl = rows.getString(3) == sourceUrl.toString()
                     check(id > 0 && rows.getString(1) == "url" && !rows.moveToNext()) {
                         "Invalid or ambiguous committed lab profile"
                     }
+                    if (!sameLabel) {
+                        checkpointStage("profile-sync-import-label")
+                        error("Matching URL persisted without the requested label")
+                    }
+                    if (!sameUrl) {
+                        checkpointStage("profile-sync-import-url")
+                        error("Matching label persisted without the requested URL")
+                    }
                     id
                 }
+            }
+        }
+        fun importErrorDialog(): String? {
+            val visible = nodes().filter(::visibleAppNode)
+            if (!listOf("Add profile", "Confirm", "Cancel").all { expected ->
+                    visible.any { matches(it, expected) }
+                }) return null
+            val lines = visible.flatMap(::captions).flatMap { it.lines() }.map { it.trim() }
+            return when {
+                lines.any { it.contains("The SQLite physical OS owner is not qualified") } ->
+                    "profile-sync-import-error-sql-owner"
+                lines.any { it.contains("rule_sql_process_restart_required") ||
+                    it.contains("Previous rule writer is still alive") ||
+                    it.contains("Rule business SQL did not commit") ||
+                    it.contains("Rule owner database/home changed") } ->
+                    "profile-sync-import-error-sql"
+                lines.any { it.startsWith("Meow method failed [validateConfig") } ->
+                    "profile-sync-import-error-native"
+                lines.any { (it.firstOrNull() == '$' && it.getOrNull(1)?.let { next -> next in listOf('.', '[', ':') } == true) ||
+                    it.startsWith("FormatException:") } ->
+                    "profile-sync-import-error-config"
+                lines.any { it.startsWith("The request timed out.") ||
+                    it.startsWith("Couldn't connect to the server.") ||
+                    it.startsWith("Couldn't resolve the server address.") ||
+                    it.startsWith("Secure connection failed.") ||
+                    it.startsWith("The request was cancelled") } ->
+                    "profile-sync-import-error-http"
+                else -> "profile-sync-import-error-dialog"
             }
         }
         var committed: Long? = null
@@ -252,7 +290,12 @@
                 return@awaitCondition false
             }
             stage = "profile-sync-import-row"
-            committed != null
+            if (committed != null) return@awaitCondition true
+            importErrorDialog()?.let {
+                checkpointStage(it)
+                error("Production import displayed a classified error")
+            }
+            false
         }
         val profileFile = File(storage, "profiles/${checkNotNull(committed)}.yaml")
         checkpointStage("profile-sync-import-file")

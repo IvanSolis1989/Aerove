@@ -2,7 +2,7 @@ name: AEROVE API 35 isolated VPN Sync
 'on':
   push:
     branches:
-      - dot/aerove-api35-real-sync-r8-20261130
+      - dot/aerove-api35-real-sync-r9-20261130
     paths:
       - '.github/workflows/aerove-api35-real-sync.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r8-20261130' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r9-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -19,17 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 15
+          fetch-depth: 16
           persist-credentials: false
       - name: Verify exact tested application and test-only delta
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f21ee7d1ca9cdc7328ba9b307b3f40d956f6fc14
-          test "$(git rev-parse HEAD~10)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
-          test "$(git rev-parse HEAD~14)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
-          test "$(git rev-parse 'HEAD~14^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
+          test "$(git rev-parse HEAD^)" = a5d4c0d0e52df7cad96523e6319529b0df13fd29
+          test "$(git rev-parse HEAD~11)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
+          test "$(git rev-parse HEAD~15)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
+          test "$(git rev-parse 'HEAD~15^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
           expected=$(printf '%s\n' '.github/workflows/aerove-api35-real-sync.yml' 'apps/aerove-lite/tool/physical_socket_fixture/driver/physical_ui_method.kt.in' 'apps/aerove-lite/tool/physical_socket_fixture/run_profile_sync_emulator.py' 'apps/aerove-lite/tool/physical_socket_fixture/test_run_profile_sync_emulator.py')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
           printf 'Application source: %s\nTest build source: %s\n' '8005dbcafff2ffe1d61b1dee2755ec6117544fa9' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -344,8 +344,8 @@ jobs:
           set -e
           if (( result != 0 )); then
             grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof)' "$work/sync.log" | sort -u || true
-            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
-            grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
             grep -Ex 'Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)' "$work/sync.log" | sort -u || true
             grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
             exit "$result"
