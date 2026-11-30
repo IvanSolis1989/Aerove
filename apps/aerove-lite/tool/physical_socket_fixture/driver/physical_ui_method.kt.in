@@ -199,15 +199,61 @@
         fillProfile(label)
         stage = "profile-sync-import-submit"
         click("Submit")
-        stage = "profile-sync-import-result"
-        awaitCondition("production imported original lab profile", 60_000) {
-            findLabel("Import from link") == null && findLabel(label)?.isEditable == false
+        stage = "profile-sync-import-dismiss"
+        awaitCondition("production URL form dismissed") {
+            findLabel("Import from link") == null &&
+                nodes().none { visibleAppNode(it) && it.isEditable && it.text?.toString() == sourceUrl.toString() }
         }
+        val database = File(app.filesDir, "database.sqlite")
+        fun firstCommittedProfileId(): Long? =
+            android.database.sqlite.SQLiteDatabase.openDatabase(database.path, null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                check(db.version == 23) { "Unexpected Flutter profile storage schema" }
+                db.rawQuery("SELECT id, type FROM profiles WHERE label = ? AND url = ? LIMIT 2",
+                    arrayOf(label, sourceUrl.toString())).use cursor@{ rows ->
+                    if (!rows.moveToFirst()) return@cursor null
+                    val id = rows.getLong(0)
+                    check(id > 0 && rows.getString(1) == "url" && !rows.moveToNext()) {
+                        "Invalid or ambiguous committed lab profile"
+                    }
+                    id
+                }
+            }
+        var committed: Long? = null
+        awaitCondition("readable database with the exact synthetic profile committed", 55_000) {
+            stage = "profile-sync-import-db"
+            if (!database.isFile || database.canonicalFile != database.absoluteFile) return@awaitCondition false
+            committed = try {
+                firstCommittedProfileId()
+            } catch (_: android.database.sqlite.SQLiteException) {
+                return@awaitCondition false
+            }
+            stage = "profile-sync-import-row"
+            committed != null
+        }
+        val profileFile = File(app.filesDir, "profiles/${checkNotNull(committed)}.yaml")
+        stage = "profile-sync-import-file"
+        awaitCondition("canonical committed source file for exact lab row", 8_000) {
+            profileFile.isFile && profileFile.canonicalFile == profileFile.absoluteFile &&
+                profileFile.length() in 1L..(4L * 1024L * 1024L)
+        }
+        stage = "profile-sync-import-digest"
+        val source = profileFile.inputStream().use { it.readNBytes(4 * 1024 * 1024 + 1) }
+        check(source.size <= 4 * 1024 * 1024 && digest(source) == beforeSha) {
+            "Committed lab source differs from the pinned baseline"
+        }
+
+        fun isVisibleProfileCard(node: AccessibilityNodeInfo) = visibleAppNode(node) && !node.isEditable &&
+            captions(node).any { value -> value == label || value.lines().firstOrNull() == label }
+        stage = "profile-sync-import-card"
+        awaitNode("visible real lab profile card", ::isVisibleProfileCard)
         stage = "profile-sync-import-select"
-        click(label)
-        awaitCondition("original lab profile selected") { findLabel(label)?.let(::selected) == true }
+        // Do not make the selection on the test's behalf; first import must select it.
+        awaitNode("automatically selected lab profile card") { isVisibleProfileCard(it) && selected(it) }
+        stage = "profile-sync-outbound-mode"
         navigate("Dashboard")
-        choose("Rule")
+        if (!selected(reveal("Rule"))) choose("Rule")
+        awaitCondition("Rule mode selected before VPN start") { findLabel("Rule")?.let(::selected) == true }
         var failure: Throwable? = null
         try {
             startRealVpn()
@@ -231,9 +277,29 @@
 
             stage = "profile-sync-ui"
             navigate("Profiles")
-            check(findLabel(label)?.let(::selected) == true)
-            cancelLongPressProfile(label); click("Sync")
+            val card = awaitNode("same selected visible lab profile before Sync") {
+                isVisibleProfileCard(it) && selected(it)
+            }
+            stage = "profile-sync-menu"
+            var opened = false
+            var ancestor: AccessibilityNodeInfo? = card
+            repeat(6) {
+                val row = ancestor ?: return@repeat
+                if (!opened && visibleAppNode(row) && row.isEnabled && row.isLongClickable &&
+                    row.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK } &&
+                    row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                    action("profile-long-click", row, label)
+                    opened = true
+                }
+                ancestor = row.parent
+            }
+            check(opened) { "No advertised long-click for the lab profile" }
+            requireLabel("Sync")
+            stage = "profile-sync-submit"
+            click("Sync")
+            stage = "profile-sync-wait-native"
             awaitCondition("production Sync applied new native source", 60_000) { applied(afterSha) != null }
+            stage = "profile-sync-readback"
             val after = readGroup(afterSha, newGroup, oldGroup)
             check(after.getString("sourceId") == before.getString("sourceId")) { "Sync replaced the selected profile ID" }
             check(after.getString("runtimeRevision") != before.getString("runtimeRevision") &&

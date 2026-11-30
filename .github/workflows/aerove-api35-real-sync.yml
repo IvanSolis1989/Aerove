@@ -2,7 +2,7 @@ name: AEROVE API 35 isolated VPN Sync
 'on':
   push:
     branches:
-      - dot/aerove-api35-real-sync-r4-20261130
+      - dot/aerove-api35-real-sync-r5-20261130
     paths:
       - '.github/workflows/aerove-api35-real-sync.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r4-20261130' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r5-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -19,17 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 11
+          fetch-depth: 12
           persist-credentials: false
       - name: Verify exact tested application and test-only delta
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 94c8b6b9e4c07168814c46178f6a11c276cc651f
-          test "$(git rev-parse HEAD~6)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
-          test "$(git rev-parse HEAD~10)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
-          test "$(git rev-parse 'HEAD~10^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
+          test "$(git rev-parse HEAD^)" = b8a552016a2f67c1a0b406da1d9db1b78dfc63f1
+          test "$(git rev-parse HEAD~7)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
+          test "$(git rev-parse HEAD~11)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
+          test "$(git rev-parse 'HEAD~11^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
           expected=$(printf '%s\n' '.github/workflows/aerove-api35-real-sync.yml' 'apps/aerove-lite/tool/physical_socket_fixture/driver/physical_ui_method.kt.in' 'apps/aerove-lite/tool/physical_socket_fixture/run_profile_sync_emulator.py' 'apps/aerove-lite/tool/physical_socket_fixture/test_run_profile_sync_emulator.py')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
           printf 'Application source: %s\nTest build source: %s\n' '8005dbcafff2ffe1d61b1dee2755ec6117544fa9' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -343,7 +343,7 @@ jobs:
           result=$?
           set -e
           if (( result != 0 )); then
-            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-row|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|unknown-android-stage)$' "$work/sync.log" | sort -u || true
             grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
             exit "$result"
           fi
