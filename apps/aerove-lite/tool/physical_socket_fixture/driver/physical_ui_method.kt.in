@@ -146,7 +146,12 @@
                 .put("serviceOwner", native.serviceOwner).put("sessionGeneration", native.sessionGeneration)
         }
 
-        launch(); requireLabel("Dashboard"); checkNoVpn()
+        if (arguments.getString("profileSyncFreshConsent") == "true") {
+            completeProductionConsent(screenshots = false)
+        } else {
+            launch()
+        }
+        requireLabel("Dashboard"); checkNoVpn()
         functionalNetworkSettings(allowChanges = true)
         navigate("Profiles")
         check(findLabel(label) == null) { "Sync requires a fresh lab profile" }

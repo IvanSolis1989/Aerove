@@ -1,0 +1,181 @@
+"""Run the Sync selector on one explicitly owned, pre-provisioned AVD.
+
+Use a clean test install with the real first-run consent completed in-app and
+English selected. A clean fixture may exercise the real consent UI with an
+explicit flag; this command does not install or change locale.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from uuid import uuid4
+
+from profile_sync_host_barrier import advance_from_baseline, verify_completed
+from profile_sync_loopback import serve_emulator
+
+APP = "dev.aerove.lite"
+TEST = APP + ".platform.test"
+RUNNER = TEST + "/dev.aerove.lite.platformqa.AcceptanceCheckpointRunner"
+SELECTOR = APP + ".FlutterProductionUiTest#profileSyncReplacesRunningProxyGroup"
+RECEIPT_KEYS = ("qaToken", "source", "tree", "apkSha256", "workflow", "runAttempt")
+FAILURE_STAGES = {
+    "initialization": "initialization-or-consent",
+    "actual-functional-network-settings": "network-settings",
+    "profile-import-form": "profile-import",
+    "profile-sync-baseline": "baseline-group",
+    "profile-sync-ui": "sync-update-or-stop",
+}
+
+
+def failure_stage(raw, values):
+    """Return only a fixed safe category from a matching failed receipt."""
+    if not raw or len(raw) > 512 * 1024:
+        return None
+    try:
+        receipt = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(receipt, dict) or any(receipt.get(k) != values[k] for k in RECEIPT_KEYS):
+        return None
+    if receipt.get("scenarioPassed") is not False or receipt.get("status") != "failed":
+        return None
+    stage = receipt.get("stage")
+    return FAILURE_STAGES.get(stage, "unknown-android-stage") if isinstance(stage, str) else None
+
+
+
+def pattern(value, regex):
+    if re.fullmatch(regex, value) is None:
+        raise ValueError("Invalid emulator test input")
+    return value
+
+
+def boot_id(call):
+    return pattern(call("shell", "cat", "/proc/sys/kernel/random/boot_id").decode().strip(),
+                   r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+
+
+def verify_target(call, app_sha, runner_sha):
+    if call("shell", "getprop", "ro.kernel.qemu").strip() != b"1":
+        raise RuntimeError("Refusing non-emulator target")
+    if call("shell", "getprop", "sys.boot_completed").strip() != b"1":
+        raise RuntimeError("Android has not booted")
+    sdk = call("shell", "getprop", "ro.build.version.sdk").strip()
+    abi = call("shell", "getprop", "ro.product.cpu.abilist").strip().split(b",")
+    if not sdk.isdigit() or int(sdk) < 33 or b"arm64-v8a" not in abi:
+        raise RuntimeError("Need an Android 13+ AVD that supports ARM64 APKs")
+    for package, expected in ((APP, app_sha), (TEST, runner_sha)):
+        paths = call("shell", "pm", "path", package).decode().splitlines()
+        if len(paths) != 1 or not paths[0].startswith("package:"):
+            raise RuntimeError("Expected exactly one pre-provisioned APK per package")
+        path = pattern(paths[0][8:], r"/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk")
+        actual = call("shell", "sha256sum", path).decode().split()
+        if not actual or actual[0] != expected:
+            raise RuntimeError("Installed package does not match its approved fingerprint")
+    return boot_id(call)
+
+
+def run(args):
+    prefix = [str(Path(args.adb).resolve(strict=True)), "-s",
+              pattern(args.serial, r"emulator-[0-9]{4,5}")]
+
+    def call(*parts, check=True):
+        return subprocess.run([*prefix, *parts], capture_output=True, check=check, timeout=12).stdout
+
+    initial_boot = verify_target(call, args.apk_sha256, args.runner_sha256)
+    token = "sync-" + uuid4().hex
+    remote = f"/sdcard/Android/data/{APP}/files/flutter-production-qa/{token}"
+    with tempfile.TemporaryDirectory(prefix="aerove-sync-") as temporary, serve_emulator() as (_, url, state):
+        work = Path(temporary)
+        before, after = state.receipt()["revisions"]
+        values = dict(
+            qaToken=token, source=args.source, tree=args.tree, apkSha256=args.apk_sha256,
+            workflow=args.workflow, runAttempt=str(args.attempt), profileSyncIsolatedEmulator="true",
+            profileLabel=token, profileUrl=url, mixedProxyPort=str(args.mixed_port),
+            profileSyncFreshConsent="true" if args.fresh_fixture_consent else "false",
+            profileSyncBeforeSha256=before["profileSourceSha256"],
+            profileSyncAfterSha256=after["profileSourceSha256"],
+        )
+        def android_failure(reason):
+            try:
+                if boot_id(call) == initial_boot:
+                    raw = call("shell", "cat", remote + "/receipt.json", check=False)
+                    if stage := failure_stage(raw, values):
+                        return RuntimeError(f"{reason}; Android phase: {stage}")
+            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
+                pass
+            return RuntimeError(reason)
+
+        command = [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", SELECTOR]
+        for key, value in values.items():
+            command.extend(("-e", key, value))
+        with (work / "instrument.log").open("w+b") as log:
+            with subprocess.Popen([*command, RUNNER], stdout=log, stderr=subprocess.STDOUT) as process:
+                try:
+                    deadline = time.monotonic() + (250 if args.fresh_fixture_consent else 175)
+                    marker = b""
+                    while process.poll() is None and time.monotonic() < deadline:
+                        marker = call("shell", "cat", remote + "/profile-sync-baseline.json", check=False)
+                        if marker:
+                            break
+                        time.sleep(0.25)
+                    if not marker:
+                        raise android_failure("No verified initial native and UI group before Sync")
+                    if boot_id(call) != initial_boot:
+                        raise RuntimeError("Emulator restarted before Sync")
+                    ack = work / "ack.json"
+                    ack.write_bytes(advance_from_baseline(marker, token, state))
+                    call("push", str(ack), remote + "/profile-sync-advanced.partial")
+                    call("shell", "mv", remote + "/profile-sync-advanced.partial",
+                         remote + "/profile-sync-advanced.json")
+                    try:
+                        exit_code = process.wait(timeout=105)
+                    except subprocess.TimeoutExpired:
+                        raise android_failure("Android Sync or VPN cleanup timed out") from None
+                    if exit_code != 0:
+                        raise android_failure("Android instrumentation process failed")
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait(timeout=5)
+            log.seek(0)
+            result = log.read(256 * 1024).decode("utf-8", "replace")
+        if not re.search(r"\bOK \(1 test(?:s)?\)", result) or "FAILURES!!!" in result:
+            raise android_failure("Android did not report one successful Sync test")
+        raw = call("shell", "cat", remote + "/receipt.json")
+        identity = json.loads(raw)
+        for key in ("qaToken", "source", "tree", "apkSha256", "workflow"):
+            if identity.get(key) != values[key]:
+                raise RuntimeError("Final receipt does not match the installed build and attempt")
+        if identity.get("runAttempt") != str(args.attempt):
+            raise RuntimeError("Unexpected build attempt in receipt")
+        if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
+            raise RuntimeError("Emulator restarted during Sync")
+        return verify_completed(raw, marker, token, state)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--confirm-owned-avd", action="store_true", required=True)
+    parser.add_argument("--fresh-fixture-consent", action="store_true",
+                        help="Exercise first-run consent on the disposable clean test install")
+    parser.add_argument("--adb", required=True)
+    parser.add_argument("--serial", required=True)
+    for name in ("apk-sha256", "runner-sha256"):
+        parser.add_argument("--" + name, required=True, type=lambda v: pattern(v, r"[0-9a-f]{64}"))
+    for name in ("source", "tree"):
+        parser.add_argument("--" + name, required=True, type=lambda v: pattern(v, r"[0-9a-f]{40}"))
+    parser.add_argument("--workflow", required=True, type=lambda v: pattern(v, r"[0-9]{1,20}"))
+    parser.add_argument("--attempt", required=True, type=int)
+    parser.add_argument("--mixed-port", required=True, type=int)
+    args = parser.parse_args()
+    if not 1 <= args.attempt <= 99 or not 1024 <= args.mixed_port <= 49151:
+        parser.error("Attempt or mixed port out of range")
+    print(json.dumps(run(args), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
