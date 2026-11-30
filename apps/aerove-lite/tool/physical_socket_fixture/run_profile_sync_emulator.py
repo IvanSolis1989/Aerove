@@ -73,10 +73,14 @@ FAILURE_STAGES = {
 
 
 IMPORT_PHASES = {"prepare", "fetch", "decode", "temp-write", "core-validation",
-                 "file-staging", "database-commit"}
+                 "file-staging", "database-commit",
+                 "age-check", "projection", "candidate-path", "candidate-encode", "candidate-write", "validator-call",
+                 "validator-connection", "validator-dispatch", "validator-reply", "validator-result", "candidate-cleanup", "share-link-conversion"}
 IMPORT_KINDS = {"core-bad-argument", "core-method-failed", "core-other",
                 "validation-message", "filesystem", "format", "sqlite-physical-owner",
-                "sqlite-physical-path", "sqlite-restart-required", "state", "other"}
+                "sqlite-physical-path", "sqlite-restart-required", "state", "other",
+                "core-path", "core-encoding", "core-size", "timeout", "platform", "plugin-missing",
+                "type", "unsupported", "unimplemented", "argument", "dart-error"}
 
 
 def failed_receipt(raw, values):

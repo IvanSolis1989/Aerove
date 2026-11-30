@@ -5,7 +5,11 @@ from pathlib import Path
 
 MODEL = Path("packages/aerove_client/lib/models/profile.dart")
 ACTION = Path("packages/aerove_client/lib/providers/actions/profiles.dart")
+CONTROLLER = Path("packages/aerove_client/lib/core/controller.dart")
+MEOW = Path("packages/aerove_client/lib/core/meow.dart")
 PINS = {
+    CONTROLLER: "7c795555047eff376d7d22efc85dc6281bafa05887fd670cb099b32a15e9ac1d",
+    MEOW: "b9821f72747b926ed78604bc17ec7d377d9115b594e4de1058d69852d05858e4",
     MODEL: "afe0f7c95d960337476b8f9a35e982186e453f23013d7f083bf49ab42c4da5d3",
     ACTION: "16cafd48a07ffc62ed3456e1bee17c60f74f33558235e03d9f957b69935a996e",
 }
@@ -62,7 +66,8 @@ def prepare(root):
     try {
       final pending = await profile.prepareUpdate(
         validate: (path, key) =>
-            _core.validateProfile(path, key, (value) => report = value),
+            _core.validateProfile(path, key, (value) => report = value,
+                fixture == null ? null : (marker) { phase = marker; }),
         isCurrent: () => ref.mounted,
         traceImport: fixture == null ? null : (value) => phase = value,
       );
@@ -74,6 +79,9 @@ def prepare(root):
           final kind = switch (error) {
             CoreMethodException(code: 'bad_argument') => 'core-bad-argument',
             CoreMethodException(code: 'method_failed') => 'core-method-failed',
+            CoreMethodException(code: 'path_error') => 'core-path',
+            CoreMethodException(code: 'invalid_encoding') => 'core-encoding',
+            CoreMethodException(code: 'input_too_large') => 'core-size',
             CoreMethodException() => 'core-other',
             MessageException() => 'validation-message',
             FileSystemException() => 'filesystem',
@@ -85,6 +93,14 @@ def prepare(root):
             StateError(message: 'rule_sql_process_restart_required') =>
               'sqlite-restart-required',
             StateError() => 'state',
+            TimeoutException() => 'timeout',
+            PlatformException() => 'platform',
+            MissingPluginException() => 'plugin-missing',
+            TypeError() => 'type',
+            UnsupportedError() => 'unsupported',
+            UnimplementedError() => 'unimplemented',
+            ArgumentError() => 'argument',
+            Error() => 'dart-error',
             _ => 'other',
           };
           final home = await appPath.homeDirPath;
@@ -96,7 +112,51 @@ def prepare(root):
       }
       rethrow;
     }''')
-    return {MODEL: p, ACTION: a}
+    c = inputs[CONTROLLER]
+    start = c.index("  Future<String> validateProfile(")
+    stop = c.index("  Future<List<String>> validateProxies", start)
+    method = c[start:stop]
+    method = once(method, "    void Function(SubscriptionCompatibilityReport)? onCompatibility,", """    void Function(SubscriptionCompatibilityReport)? onCompatibility,
+    void Function(String)? traceImport,""")
+    method = once(method, "    final file = File(path);", "    traceImport?.call('age-check');\n    final file = File(path);")
+    method = once(method, "      final projection = await", "      traceImport?.call('projection');\n      final projection = await")
+    method = once(method, "      final candidate = File", "      traceImport?.call('candidate-path');\n      final candidate = File")
+    method = once(method, """        await candidate.safeWriteAsString(
+          await encodeYamlTask(projection.config),
+        );
+        final message = await validateConfig(candidate.path);
+        if (message.isEmpty) onCompatibility?.call(projection.report);""", """        traceImport?.call('candidate-encode');
+        final encoded = await encodeYamlTask(projection.config);
+        traceImport?.call('candidate-write');
+        await candidate.safeWriteAsString(encoded);
+        traceImport?.call('validator-call');
+        final message = await (traceImport == null
+            ? validateConfig(candidate.path)
+            : runZoned(() => validateConfig(candidate.path),
+                zoneValues: {#aeroveQaImportTrace: traceImport}));
+        traceImport?.call('validator-result');
+        if (message.isEmpty) onCompatibility?.call(projection.report);""")
+    method = once(method, "        await candidate.safeDelete();", """        try {
+          await candidate.safeDelete();
+        } catch (_) {
+          traceImport?.call('candidate-cleanup');
+          rethrow;
+        }""")
+    method = once(method, "      final proxies = await _interface.convertProxies(path);",
+                  "      traceImport?.call('share-link-conversion');\n      final proxies = await _interface.convertProxies(path);")
+    c = c[:start] + method + c[stop:]
+    m = once(inputs[MEOW], """      await Future.any([connection, call.response.future.then<void>((_) {})])
+          .timeout(connectionTimeout);""", """      final traceImport = call.method == CoreMethod.validateConfig
+          ? Zone.current[#aeroveQaImportTrace] as void Function(String)?
+          : null;
+      traceImport?.call('validator-connection');
+      await Future.any([connection, call.response.future.then<void>((_) {})])
+          .timeout(connectionTimeout);""")
+    m = once(m, """      var response = await _service.invokeMethod(""", """      traceImport?.call('validator-dispatch');
+      var response = await _service.invokeMethod(""")
+    m = once(m, """      response = await resolveSpilledResponse(response, method: call.method);""", """      traceImport?.call('validator-reply');
+      response = await resolveSpilledResponse(response, method: call.method);""")
+    return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m}
 
 
 def main():

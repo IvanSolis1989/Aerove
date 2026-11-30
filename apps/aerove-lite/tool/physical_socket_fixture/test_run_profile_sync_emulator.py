@@ -88,20 +88,24 @@ class ImportFaultEvidenceTest(unittest.TestCase):
         self.assertIsNone(read(importFailure="fetch:secret-value"))
         self.assertIsNone(read(importFailure="secret-stage:filesystem"))
         self.assertIsNone(read(importFailure="fetch:filesystem:secret"))
+        self.assertEqual(read(importFailure="validator-connection:timeout"), "validator-connection:timeout")
+        self.assertEqual(read(importFailure="projection:type"), "projection:type")
 
     def test_overlay_only_accepts_exact_unmodified_sources(self):
         import shutil
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from stage_import_trace import ACTION, MODEL, prepare
+        from stage_import_trace import ACTION, CONTROLLER, MEOW, MODEL, prepare
         repo = Path(__file__).resolve().parents[4]
         with TemporaryDirectory() as room:
             root = Path(room).resolve()
-            for path in (ACTION, MODEL):
+            for path in (ACTION, CONTROLLER, MEOW, MODEL):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(repo / path, root / path)
             output = prepare(root)
-            self.assertEqual(set(output), {ACTION, MODEL})
+            self.assertEqual(set(output), {ACTION, CONTROLLER, MEOW, MODEL})
+            self.assertIn("traceImport?.call('candidate-write');", output[CONTROLLER])
+            self.assertIn("traceImport?.call('validator-dispatch');", output[MEOW])
             self.assertIn("traceImport?.call('core-validation');", output[MODEL])
             self.assertIn("await _commitPreparedImport", output[ACTION])
             self.assertNotIn("aerove-import-", (root / ACTION).read_text())
