@@ -44,6 +44,9 @@ class FailureStageTest(unittest.TestCase):
         def raw(**changes):
             return json.dumps(failed | changes).encode()
         self.assertEqual(failure_stage(raw(), pins), "sync-update")
+        for step in ("fields", "submit", "result", "select"):
+            self.assertEqual(failure_stage(raw(stage=f"profile-sync-import-{step}"), pins), f"import-{step}")
+        self.assertEqual(failure_stage(raw(stage="profile-import-form"), pins), "import-form")
         self.assertEqual(failure_stage(raw(stage="actual-start-vpn"), pins), "start-vpn")
         self.assertEqual(failure_stage(raw(stage="actual-stop-vpn"), pins), "stop-vpn")
         self.assertEqual(failure_stage(raw(stage="profile-sync-host-switch"), pins),

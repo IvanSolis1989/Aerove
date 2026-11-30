@@ -27,7 +27,11 @@ FAILURE_STAGES = {
     "first-launch": "initialization-or-consent",
     "select-copy-statement": "initialization-or-consent",
     "actual-restatement": "initialization-or-consent",
-    "profile-import-form": "profile-import",
+    "profile-import-form": "import-form",
+    "profile-sync-import-fields": "import-fields",
+    "profile-sync-import-submit": "import-submit",
+    "profile-sync-import-result": "import-result",
+    "profile-sync-import-select": "import-select",
     "actual-start-vpn": "start-vpn",
     "profile-sync-baseline": "baseline-group",
     "profile-sync-host-switch": "host-subscription-switch",
@@ -107,6 +111,9 @@ def run(args):
             profileSyncAfterSha256=after["profileSourceSha256"],
         )
         def android_failure(reason):
+            counts = state.receipt()["revisions"]
+            before_served, after_served = ("yes" if item["responses"] > 0 else "no" for item in counts)
+            print(f"Fixture HTTP receipts: baseline={before_served} updated={after_served}")
             try:
                 if boot_id(call) == initial_boot:
                     raw = call("shell", "cat", remote + "/receipt.json", check=False)

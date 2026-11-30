@@ -155,10 +155,16 @@
         // This lane exercises Sync at production defaults, not network-settings editing.
         navigate("Profiles")
         check(findLabel(label) == null) { "Sync requires a fresh lab profile" }
-        openProfileForm(); fillProfile(label); click("Submit")
+        openProfileForm()
+        stage = "profile-sync-import-fields"
+        fillProfile(label)
+        stage = "profile-sync-import-submit"
+        click("Submit")
+        stage = "profile-sync-import-result"
         awaitCondition("production imported original lab profile", 60_000) {
             findLabel("Import from link") == null && findLabel(label)?.isEditable == false
         }
+        stage = "profile-sync-import-select"
         click(label)
         awaitCondition("original lab profile selected") { findLabel(label)?.let(::selected) == true }
         navigate("Dashboard")
