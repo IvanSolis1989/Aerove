@@ -1,0 +1,118 @@
+name: AEROVE API 35 emulator preflight
+'on':
+  push:
+    branches:
+      - dot/aerove-api35-avd-probe-20261130
+    paths:
+      - '.github/workflows/aerove-api35-avd-probe.yml'
+permissions:
+  contents: read
+jobs:
+  avd:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-avd-probe-20261130' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Boot isolated API 35 with no application APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=kvm
+          work=$(mktemp -d "$RUNNER_TEMP/aerove-avd.XXXXXX")
+          pid=
+          cleanup() {
+            rc=$?
+            if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+              kill "$pid" 2>/dev/null || true
+              for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+              kill -KILL "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            printf 'AVD stage: %s (rc=%s; no app built, installed, or accepted)\n' "$stage" "$rc" | tee -a "$GITHUB_STEP_SUMMARY"
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          stage=official-archives
+          curl -fLsS --retry 2 --max-time 180 --output "$work/emulator.zip" https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 --output "$work/image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip 2>>"$work/download.log"
+          test "$(stat -c %s "$work/emulator.zip")" = 350068887
+          test "$(stat -c %s "$work/image.zip")" = 1738815903
+          (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c; printf '%s\n' '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum -c)
+          stage=isolated-setup
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-35/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd/probe.avd"
+          unzip -q "$work/emulator.zip" -d "$sdk"
+          unzip -q "$work/image.zip" -d "$work/unpacked"
+          mv "$work/unpacked/x86_64" "$img"
+          test -f "$img/system.img"
+          test -f "$img/source.properties"
+          export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
+          adb=$(command -v adb)
+          [[ -x "$adb" ]]
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          ln -s "$(dirname "$adb")" "$sdk/platform-tools"
+          emu="$sdk/emulator/emulator"
+          "$emu" -accel-check >"$work/accel.log" 2>&1
+          serial=emulator-5560
+          "$adb" start-server >"$work/adb.log" 2>&1
+          test -z "$("$adb" devices | tail -n +2 | tr -d '[:space:]')"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-35\n' "$work/avd/probe.avd" >"$work/avd/probe.ini"
+          cat >"$work/avd/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          avd.ini.displayname=probe
+          abi.type=x86_64
+          disk.dataPartition.size=2048M
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.height=1920
+          hw.lcd.width=1080
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          PlayStore.enabled=false
+          AVD
+          stage=emulator-start
+          "$emu" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader >"$work/emu.log" 2>&1 &
+          pid=$!
+          guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          end=$((SECONDS+300))
+          stage=adb-shell
+          until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-before-shell; exit 1; }
+            ((SECONDS < end)) || exit 1
+            sleep 2
+          done
+          stage=android-boot
+          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-after-shell; exit 1; }
+            ((SECONDS < end)) || exit 1
+            sleep 2
+          done
+          stage=framework-services
+          [[ $(guest getprop ro.build.version.sdk) == 35 ]]
+          b=$(guest wm size)
+          grep -Eq '^Physical size: [0-9]+x[0-9]+$' <<<"$b"
+          b=$(guest cmd package path android)
+          [[ $b == package:* ]]
+          stage=arm64-advertisement
+          abis=$(guest getprop ro.product.cpu.abilist)
+          [[ ",$abis," == *,arm64-v8a,* ]]
+          bridge=$(guest getprop ro.dalvik.vm.native.bridge)
+          [[ $bridge =~ ^lib[a-zA-Z0-9_.-]+\.so$ ]]
+          stage=stable-framework
+          for i in {1..10}; do
+            sleep 3
+            kill -0 "$pid"
+            [[ $(guest getprop sys.boot_completed) == 1 ]]
+          done
+          stage=ready-for-arm64-functional-attempt
