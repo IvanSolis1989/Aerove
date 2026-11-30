@@ -2,7 +2,7 @@ name: AEROVE API 35 isolated VPN Sync
 'on':
   push:
     branches:
-      - dot/aerove-api35-real-sync-r12-20261130
+      - dot/aerove-api35-real-sync-r13-20261130
     paths:
       - '.github/workflows/aerove-api35-real-sync.yml'
 permissions:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r12-20261130' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-api35-real-sync-r13-20261130' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -19,18 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 19
+          fetch-depth: 20
           persist-credentials: false
       - name: Verify exact tested application and test-only delta
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = dce0e57a163c149d20162d5207f3c68c1294dd9d
-          test "$(git rev-parse HEAD~14)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
-          test "$(git rev-parse HEAD~18)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
-          test "$(git rev-parse 'HEAD~18^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
-          expected=$(printf '%s\n' '.github/workflows/aerove-api35-real-sync.yml' 'apps/aerove-lite/tool/physical_socket_fixture/stage_import_trace.py' 'apps/aerove-lite/tool/physical_socket_fixture/test_run_profile_sync_emulator.py')
+          test "$(git rev-parse HEAD^)" = 2878dbfcbe037759707bfe2b2c16f26d96f3b1f5
+          test "$(git rev-parse HEAD~15)" = e2c7c4084145e72315a46685bbff26ec26a3eb82
+          test "$(git rev-parse HEAD~19)" = 8005dbcafff2ffe1d61b1dee2755ec6117544fa9
+          test "$(git rev-parse 'HEAD~19^{tree}')" = 0fc33865dad1eb3b6442ec453bc7b9f1b1f0583e
+          expected=$(printf '%s\n' '.github/workflows/aerove-api35-real-sync.yml' 'apps/aerove-lite/tool/physical_socket_fixture/stage_import_trace.py')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
           printf 'Application base source (test-only import and startup tracing enabled): %s\nTest build source: %s\n' '8005dbcafff2ffe1d61b1dee2755ec6117544fa9' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check bounded Gradle failure disclosure
@@ -352,7 +352,7 @@ jobs:
             # Export fixed stage tokens only, never raw guest logs or exception text.
             timeout 10 "$adb" -s "$serial" logcat -d -v raw -s flutter:I MeowFlutter:I 2>>"$work/adb.log" |
               tr -d '\r' |
-              grep -Ex 'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|other))' |
+              grep -Ex 'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))' |
               head -n 60 || true
             grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
             exit "$result"

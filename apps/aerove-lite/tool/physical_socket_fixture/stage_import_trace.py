@@ -229,12 +229,32 @@ def prepare(root):
                                 is LinkageError -> "linkage"
                                 is IllegalArgumentException -> "invalid-capabilities"
                                 is org.json.JSONException -> "invalid-json"
-                                else -> "other"
+                                else -> {
+                                    val detail = failure.message.orEmpty()
+                                    val feature = listOf("ss", "trojan", "vless", "vless-vision",
+                                        "vless-encryption", "ech-tls-tunnel", "vmess", "snell",
+                                        "hysteria2", "mux", "kcptun", "anytls", "trusttunnel",
+                                        "trusttunnel-h3", "direct", "http", "socks5")
+                                        .firstOrNull { exactQaCapabilityError(detail, "capabilityFactoryRejected:$it") }
+                                    when {
+                                        exactQaCapabilityError(detail, "runtime unavailable") -> "executor-unavailable"
+                                        exactQaCapabilityError(detail, "capabilitySourceIdentityInvalid") -> "source-identity"
+                                        exactQaCapabilityError(detail, "JNI operation failed") -> "jni-operation"
+                                        feature != null -> "factory-$feature"
+                                        detail.startsWith("Rust panic: ") -> "rust-panic"
+                                        else -> "other"
+                                    }
+                                }
                             }
                             android.util.Log.i("MeowFlutter", "AEROVE-QA startup native-capabilities-error:$bucket")
                             throw failure
                         }
                         android.util.Log.i("MeowFlutter", "AEROVE-QA startup native-capabilities-return")""")
+    h = once(h, "private fun logMeowHostFailure(", """// jni 0.22.4 ThrowRuntimeExAndDefault uses this fixed display prefix.
+private fun exactQaCapabilityError(message: String, expected: String): Boolean =
+    message == expected || message == "Rust error: $expected"
+
+private fun logMeowHostFailure(""")
     return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library, CORE_ACTION: a_core, HOST: h}
 
 
