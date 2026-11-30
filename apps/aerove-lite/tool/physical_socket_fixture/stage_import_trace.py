@@ -11,7 +11,9 @@ BOOT = Path("packages/aerove_client/lib/bootstrap.dart")
 ACTION_LIBRARY = Path("packages/aerove_client/lib/providers/action.dart")
 CORE_ACTION = Path("packages/aerove_client/lib/providers/actions/core.dart")
 HOST = Path("apps/aerove-lite/app/src/main/java/dev/aerove/lite/flutter/MeowFlutterHost.kt")
+CAPABILITIES = Path("apps/aerove-lite/app/src/main/java/dev/aerove/lite/core/MeowNativeCore.kt")
 PINS = {
+    CAPABILITIES: "e0532a248065061be25a3f93c42149a0815845a9458cefec1af4cfccaad95d81",
     ACTION_LIBRARY: "edb62acef9f2eed8df26f757e634a3944273ce0dc35a0629764a7305ebd714df",
     BOOT: "98db1da3e66c437865fd7f91ab9bac4d42e11793d0058c1c14b740199f7b8b43",
     CORE_ACTION: "5df330df1e7fbc57a198f7639b28afa53f6b73b53f5c0d1a83125b36fa59332c",
@@ -255,7 +257,58 @@ private fun exactQaCapabilityError(message: String, expected: String): Boolean =
     message == expected || message == "Rust error: $expected"
 
 private fun logMeowHostFailure(""")
-    return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library, CORE_ACTION: a_core, HOST: h}
+    cap = once(inputs[CAPABILITIES],
+               "    fun readCapabilities() = MeowCapabilitiesCodec.decode(capabilities())",
+               """    fun readCapabilities(): MeowCapabilities {
+        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-enter")
+        val encoded = try {
+            capabilities()
+        } catch (failure: Throwable) {
+            reportQaCapabilityException("jni", failure)
+            throw failure
+        }
+        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-return")
+        return try {
+            MeowCapabilitiesCodec.decode(encoded).also {
+                android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-return")
+            }
+        } catch (failure: Throwable) {
+            reportQaCapabilityException("decode", failure)
+            throw failure
+        }
+    }
+
+    private fun reportQaCapabilityException(phase: String, failure: Throwable) {
+        fun kind(cause: Throwable?): String = when (cause) {
+            null -> "none"
+            is NullPointerException -> "null-pointer"
+            is ClassCastException -> "class-cast"
+            is org.json.JSONException -> "json"
+            is IllegalArgumentException -> "illegal-argument"
+            is IllegalStateException -> "illegal-state"
+            is UnsupportedOperationException -> "unsupported-operation"
+            is SecurityException -> "security"
+            is LinkageError -> "linkage"
+            is RuntimeException -> if (cause.javaClass == RuntimeException::class.java) "runtime" else "runtime-subclass"
+            is Error -> "error"
+            is Exception -> "exception"
+            else -> "other"
+        }
+        val site = when {
+            failure.stackTrace.any { it.isNativeMethod && it.methodName == "capabilities" } -> "jni-frame"
+            failure.stackTrace.any { it.className == MeowCapabilitiesCodec::class.java.name } -> "codec-frame"
+            else -> "other-frame"
+        }
+        val shape = when {
+            failure.message.isNullOrEmpty() -> "missing-message"
+            failure.message?.startsWith("Rust error: ") == true -> "rust-error"
+            failure.message?.startsWith("Rust panic: ") == true -> "rust-panic"
+            else -> "other-message"
+        }
+        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-exception:$phase:${kind(failure)}:${kind(failure.cause)}:$site:$shape")
+    }""")
+    return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library,
+            CORE_ACTION: a_core, HOST: h, CAPABILITIES: cap}
 
 
 def main():
