@@ -106,7 +106,45 @@ def verify_target(call, app_sha, runner_sha):
     return boot_id(call)
 
 
+class HostSyncFailure(RuntimeError):
+    """Only fixed stages and safe counters may cross the CI logging boundary."""
+
+    def __init__(self, stage, android_phase=None, responses=None):
+        super().__init__(stage)
+        self.stage = stage
+        self.android_phase = android_phase
+        self.responses = responses
+
+    def lines(self):
+        yield f"Host phase: {self.stage}"
+        if self.android_phase:
+            yield f"Android phase: {self.android_phase}"
+        if self.responses is not None:
+            baseline, updated = ("yes" if sent else "no" for sent in self.responses)
+            yield f"Fixture HTTP receipts: baseline={baseline} updated={updated}"
+
+
 def run(args):
+    evidence = {"stage": "target-identity"}
+    try:
+        return _run(args, evidence)
+    except Exception as cause:
+        stage = evidence["stage"]
+        responses = None
+        android_phase = None
+        state = evidence.get("fixture")
+        if state is not None:
+            responses = tuple(row["responses"] > 0 for row in state.receipt()["revisions"])
+        read_receipt = evidence.get("read_failed_android_phase")
+        if read_receipt is not None:
+            try:
+                android_phase = read_receipt()
+            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
+                pass
+        raise HostSyncFailure(stage, android_phase, responses) from cause
+
+
+def _run(args, evidence):
     prefix = [str(Path(args.adb).resolve(strict=True)), "-s",
               pattern(args.serial, r"emulator-[0-9]{4,5}")]
 
@@ -114,9 +152,11 @@ def run(args):
         return subprocess.run([*prefix, *parts], capture_output=True, check=check, timeout=12).stdout
 
     initial_boot = verify_target(call, args.apk_sha256, args.runner_sha256)
+    evidence["stage"] = "fixture-setup"
     token = "sync-" + uuid4().hex
     remote = f"/sdcard/Android/data/{APP}/files/flutter-production-qa/{token}"
     with tempfile.TemporaryDirectory(prefix="aerove-sync-") as temporary, serve_emulator() as (_, url, state):
+        evidence["fixture"] = state
         work = Path(temporary)
         before, after = state.receipt()["revisions"]
         values = dict(
@@ -127,55 +167,58 @@ def run(args):
             profileSyncBeforeSha256=before["profileSourceSha256"],
             profileSyncAfterSha256=after["profileSourceSha256"],
         )
-        def android_failure(reason):
-            counts = state.receipt()["revisions"]
-            before_served, after_served = ("yes" if item["responses"] > 0 else "no" for item in counts)
-            print(f"Fixture HTTP receipts: baseline={before_served} updated={after_served}")
-            try:
-                if boot_id(call) == initial_boot:
-                    raw = call("shell", "cat", remote + "/receipt.json", check=False)
-                    if stage := failure_stage(raw, values):
-                        return RuntimeError(f"{reason}; Android phase: {stage}")
-            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
-                pass
-            return RuntimeError(reason)
+        def read_failed_android_phase():
+            if boot_id(call) != initial_boot:
+                return None
+            return failure_stage(call("shell", "cat", remote + "/receipt.json", check=False), values)
 
+        evidence["read_failed_android_phase"] = read_failed_android_phase
+        evidence["stage"] = "instrumentation-launch"
         command = [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", SELECTOR]
         for key, value in values.items():
             command.extend(("-e", key, value))
         with (work / "instrument.log").open("w+b") as log:
             with subprocess.Popen([*command, RUNNER], stdout=log, stderr=subprocess.STDOUT) as process:
                 try:
+                    evidence["stage"] = "baseline-marker"
                     deadline = time.monotonic() + (250 if args.fresh_fixture_consent else 175)
                     marker = b""
                     while process.poll() is None and time.monotonic() < deadline:
-                        marker = call("shell", "cat", remote + "/profile-sync-baseline.json", check=False)
+                        try:
+                            marker = call("shell", "cat", remote + "/profile-sync-baseline.json", check=False)
+                        except subprocess.TimeoutExpired:
+                            # A busy emulator can delay one poll; the absolute deadline still applies.
+                            continue
                         if marker:
                             break
                         time.sleep(0.25)
                     if not marker:
-                        raise android_failure("No verified initial native and UI group before Sync")
+                        raise RuntimeError("No verified initial native and UI group before Sync")
+                    evidence["stage"] = "baseline-boot-identity"
                     if boot_id(call) != initial_boot:
                         raise RuntimeError("Emulator restarted before Sync")
+                    evidence["stage"] = "baseline-proof"
                     ack = work / "ack.json"
                     ack.write_bytes(advance_from_baseline(marker, token, state))
+                    evidence["stage"] = "baseline-ack-push"
                     call("push", str(ack), remote + "/profile-sync-advanced.partial")
+                    evidence["stage"] = "baseline-ack-publish"
                     call("shell", "mv", remote + "/profile-sync-advanced.partial",
                          remote + "/profile-sync-advanced.json")
-                    try:
-                        exit_code = process.wait(timeout=105)
-                    except subprocess.TimeoutExpired:
-                        raise android_failure("Android Sync or VPN cleanup timed out") from None
+                    evidence["stage"] = "instrumentation-wait"
+                    exit_code = process.wait(timeout=105)
                     if exit_code != 0:
-                        raise android_failure("Android instrumentation process failed")
+                        raise RuntimeError("Android instrumentation process failed")
                 finally:
                     if process.poll() is None:
                         process.kill()
                         process.wait(timeout=5)
             log.seek(0)
             result = log.read(256 * 1024).decode("utf-8", "replace")
+        evidence["stage"] = "instrumentation-result"
         if not re.search(r"\bOK \(1 test(?:s)?\)", result) or "FAILURES!!!" in result:
-            raise android_failure("Android did not report one successful Sync test")
+            raise RuntimeError("Android did not report one successful Sync test")
+        evidence["stage"] = "final-build-receipt"
         raw = call("shell", "cat", remote + "/receipt.json")
         identity = json.loads(raw)
         for key in ("qaToken", "source", "tree", "apkSha256", "workflow"):
@@ -183,8 +226,10 @@ def run(args):
                 raise RuntimeError("Final receipt does not match the installed build and attempt")
         if identity.get("runAttempt") != str(args.attempt):
             raise RuntimeError("Unexpected build attempt in receipt")
+        evidence["stage"] = "final-target-identity"
         if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
             raise RuntimeError("Emulator restarted during Sync")
+        evidence["stage"] = "final-sync-proof"
         return verify_completed(raw, marker, token, state)
 
 
@@ -204,7 +249,12 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.attempt <= 99:
         parser.error("Attempt out of range")
-    print(json.dumps(run(args), sort_keys=True))
+    try:
+        print(json.dumps(run(args), sort_keys=True))
+    except HostSyncFailure as failure:
+        for line in failure.lines():
+            print(line)
+        parser.exit(1)
 
 
 if __name__ == "__main__":

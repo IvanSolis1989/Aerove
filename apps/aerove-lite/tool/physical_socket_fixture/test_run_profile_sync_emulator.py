@@ -67,5 +67,78 @@ class FailureStageTest(unittest.TestCase):
         self.assertIsNone(failure_stage(raw(error="x" * (512 * 1024)), pins))
 
 
+class HostFailureEvidenceTest(unittest.TestCase):
+    def test_bad_baseline_marker_reports_only_fixed_phase_and_real_http_receipt(self):
+        import subprocess
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from urllib.request import urlopen
+
+        import run_profile_sync_emulator as runner
+
+        test_values = {}
+        boot = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+        class Instrument:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def poll(self):
+                return getattr(self, "rc", None)
+
+            def kill(self):
+                self.rc = -9
+
+            def wait(self, timeout):
+                return self.rc
+
+        def start(command, **_kw):
+            for index, flag in enumerate(command):
+                if flag == "-e":
+                    test_values[command[index + 1]] = command[index + 2]
+            url = test_values["profileUrl"].replace("10.0.2.2:", "127.0.0.1:")
+            with urlopen(url, timeout=3) as response:
+                self.assertGreater(len(response.read()), 0)
+            return Instrument()
+
+        def adb(command, **_kw):
+            if command[-1].endswith("/profile-sync-baseline.json"):
+                raw = b'{"raw-secret": "should not be visible"}'
+            elif command[-1].endswith("/receipt.json"):
+                raw = json.dumps(dict({k: test_values[k] for k in RECEIPT_KEYS},
+                                      stage="profile-sync-import-card", status="failed",
+                                      scenarioPassed=False, error="raw-secret")).encode()
+            else:
+                raise AssertionError("Unexpected mock command")
+            return subprocess.CompletedProcess(command, 0, stdout=raw)
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "adb"
+            path.touch()
+            args = SimpleNamespace(adb=path, serial="emulator-5554", apk_sha256="a"*64,
+                                   runner_sha256="b"*64, source="c"*40, tree="d"*40, workflow="99",
+                                   attempt=1, fresh_fixture_consent=True)
+            with patch.object(runner, "verify_target", return_value=boot), \
+                    patch.object(runner, "boot_id", return_value=boot), \
+                    patch.object(runner.subprocess, "Popen", side_effect=start), \
+                    patch.object(runner.subprocess, "run", side_effect=adb):
+                with self.assertRaises(runner.HostSyncFailure) as failure:
+                    runner.run(args)
+            self.assertEqual(list(failure.exception.lines()), [
+                "Host phase: baseline-proof",
+                "Android phase: import-card",
+                "Fixture HTTP receipts: baseline=yes updated=no",
+            ])
+
+        with patch.object(runner, "_run", side_effect=ValueError("raw-secret")):
+            with self.assertRaises(runner.HostSyncFailure) as failure:
+                runner.run(None)
+        self.assertEqual(list(failure.exception.lines()), ["Host phase: target-identity"])
+
 if __name__ == "__main__":
     unittest.main()
