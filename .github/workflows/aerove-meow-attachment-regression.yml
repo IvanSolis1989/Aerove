@@ -1,26 +1,28 @@
 name: AEROVE Lite attachment failure regression
 'on':
   push:
-    branches: [dot/aerove-meow-attachment-regression-v2-20261130]
+    branches: [dot/aerove-meow-attachment-regression-v3-20261130]
     paths: ['.github/workflows/aerove-meow-attachment-regression.yml']
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-meow-attachment-regression-v2-20261130'
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/dot/aerove-meow-attachment-regression-v3-20261130'
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
           submodules: recursive
       - name: Verify diagnostic branch scope
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 3f56d258b42e49a871f6641633112f0266dcb408
+          test "$(git rev-parse HEAD^)" = dc49b6383fc5690d79f6e470117006877796523b
+          test "$(git rev-parse HEAD~3)" = 2878dbfcbe037759707bfe2b2c16f26d96f3b1f5
+          git cat-file -e 'HEAD~3:packages/aerove_client/lib/core/meow.dart'
           expected=$(printf '%s\n' '.github/workflows/aerove-meow-attachment-regression.yml')
           test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
       - uses: ./.github/actions/flutter
