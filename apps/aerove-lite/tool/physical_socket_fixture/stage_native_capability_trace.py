@@ -3,6 +3,7 @@
 The policy delegates unchanged to jni 0.22.4 ThrowRuntimeExAndDefault. API source
 references are https://docs.rs/jni/0.22.4/jni/errors/trait.ErrorPolicy.html and
 https://docs.rs/jni/0.22.4/jni/vm/struct.JavaVM.html#method.singleton.
+Summary mode uses the stock policy and emits one fixed token after resolution.
 No original exception, JSON, input, handle or address is logged.
 """
 import argparse
@@ -19,10 +20,11 @@ TOKEN_REGEX = (r"AEROVE-QA native (?:"
                r"(?:capability|invalid-status)-(?:entry|entry-vm-(?:ready|missing)|closure-enter|"
                r"closure-vm-(?:ready|missing)|return-(?:null|nonnull))|"
                r"capability-(?:json-ready|string-created-(?:null|nonnull)|closure-ok)|"
+               r"capability-summary-(?:before-closure|before-json|before-string|string-created)-(?:null|nonnull)|"
                r"policy-(?:error|panic|internal-jni|internal-panic)|"
                r"pending-(?:none|both|check-only|occurred-only|unstable))")
 
-HELPER = r'''// Test-only fixed-token observer; original error policy remains authoritative.
+LOG_HELPER = r'''// Test-only fixed-token observer; original error policy remains authoritative.
 #[cfg(target_os = "android")]
 #[link(name = "log")]
 unsafe extern "C" {
@@ -35,7 +37,9 @@ fn qa_native_trace(token: &'static std::ffi::CStr) {
     #[cfg(not(target_os = "android"))]
     let _ = token;
 }
-fn qa_native_pending(env: &mut jni::Env<'_>, trace: bool) {
+'''
+
+HELPER = LOG_HELPER + r'''fn qa_native_pending(env: &mut jni::Env<'_>, trace: bool) {
     if trace {
         let before = env.exception_check();
         let occurred = env.exception_occurred().is_some();
@@ -131,6 +135,32 @@ TRACED_CAPABILITY = '''pub extern "system" fn Java_dev_aerove_lite_core_MeowNati
 }'''
 
 
+SUMMARY_CAPABILITY = '''pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_capabilities<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>) -> JString<'local> {
+    enum Stage { BeforeClosure, BeforeJson, BeforeString, StringCreated }
+
+    let mut stage = Stage::BeforeClosure;
+    let result = env.with_env(|env| -> Result<JString<'local>, BridgeError> {
+        stage = Stage::BeforeJson;
+        let json = executor()?.block_on(crate::capabilities::json())?;
+        stage = Stage::BeforeString;
+        let string = env.new_string(json)?;
+        stage = Stage::StringCreated;
+        Ok(string)
+    }).resolve::<ThrowRuntimeExAndDefault>();
+    qa_native_trace(match (stage, result.is_null()) {
+        (Stage::BeforeClosure, true) => c"AEROVE-QA native capability-summary-before-closure-null",
+        (Stage::BeforeClosure, false) => c"AEROVE-QA native capability-summary-before-closure-nonnull",
+        (Stage::BeforeJson, true) => c"AEROVE-QA native capability-summary-before-json-null",
+        (Stage::BeforeJson, false) => c"AEROVE-QA native capability-summary-before-json-nonnull",
+        (Stage::BeforeString, true) => c"AEROVE-QA native capability-summary-before-string-null",
+        (Stage::BeforeString, false) => c"AEROVE-QA native capability-summary-before-string-nonnull",
+        (Stage::StringCreated, true) => c"AEROVE-QA native capability-summary-string-created-null",
+        (Stage::StringCreated, false) => c"AEROVE-QA native capability-summary-string-created-nonnull",
+    });
+    result
+}'''
+
+
 def traced_status():
     body = STATUS.replace("    env.with_env(", '''    let trace = handle == -1;
     if trace {
@@ -160,39 +190,46 @@ def once(source, old, new):
     return source.replace(old, new, 1)
 
 
-def transform(raw):
+def transform(raw, *, summary_only=False):
     if hashlib.sha256(raw).hexdigest() != PIN:
         raise ValueError("Exact stock Meow JNI source required")
     source = raw.decode("utf-8")
-    source = once(source, ANCHOR, HELPER + ANCHOR)
-    source = once(source, STATUS, traced_status())
-    return once(source, CAPABILITY, TRACED_CAPABILITY).encode("utf-8")
+    helper = LOG_HELPER if summary_only else HELPER
+    capability = SUMMARY_CAPABILITY if summary_only else TRACED_CAPABILITY
+    source = once(source, ANCHOR, helper + ANCHOR)
+    if not summary_only:
+        source = once(source, STATUS, traced_status())
+    return once(source, CAPABILITY, capability).encode("utf-8")
 
 
-def verify(raw):
+def verify(raw, *, summary_only=False):
     source = raw.decode("utf-8")
-    source = once(source, HELPER + ANCHOR, ANCHOR)
-    source = once(source, traced_status(), STATUS)
-    stock = once(source, TRACED_CAPABILITY, CAPABILITY).encode("utf-8")
-    if transform(stock) != raw:
+    helper = LOG_HELPER if summary_only else HELPER
+    capability = SUMMARY_CAPABILITY if summary_only else TRACED_CAPABILITY
+    source = once(source, helper + ANCHOR, ANCHOR)
+    if not summary_only:
+        source = once(source, traced_status(), STATUS)
+    stock = once(source, capability, CAPABILITY).encode("utf-8")
+    if transform(stock, summary_only=summary_only) != raw:
         raise ValueError("Native staged bytes differ from the fixed diagnostic")
 
 
-def self_test(repository):
+def self_test(repository, *, summary_only=False):
     stock = subprocess.check_output(["git", "show", "HEAD:" + RELATIVE.as_posix()], cwd=repository)
-    staged = transform(stock)
-    verify(staged)
+    staged = transform(stock, summary_only=summary_only)
+    verify(staged, summary_only=summary_only)
     literals = re.findall(rb'c"(AEROVE-QA native [^"]+)"', staged)
     if not literals or any(re.fullmatch(TOKEN_REGEX, token.decode()) is None for token in literals):
         raise ValueError("Unrecognized native log token")
     for invalid in (stock + b"\n", staged, stock.replace(b"let json = executor()", b"let json = changed()", 1)):
         try:
-            transform(invalid)
+            transform(invalid, summary_only=summary_only)
         except ValueError:
             continue
         raise ValueError("Non-stock native source was accepted")
+    token = b"capability-summary-string-created-nonnull" if summary_only else b"capability-json-ready"
     try:
-        verify(staged.replace(b"capability-json-ready", b"capability-other-token", 1))
+        verify(staged.replace(token, b"capability-other-token", 1), summary_only=summary_only)
     except ValueError:
         pass
     else:
@@ -206,20 +243,24 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--verify", action="store_true")
     modes.add_argument("--self-test", action="store_true")
+    parser.add_argument("--summary-only", action="store_true", help="trace only the capability return")
     args = parser.parse_args()
     if args.self_test:
-        digest, tokens = self_test(args.repository.resolve(strict=True))
+        repository = args.repository.resolve(strict=True)
+        digest, tokens = self_test(repository)
         print(f"Native trace self-check passed; stagedSha256={digest} fixedTokens={tokens}")
+        digest, tokens = self_test(repository, summary_only=True)
+        print(f"Native summary self-check passed; stagedSha256={digest} fixedTokens={tokens}")
     else:
         target = args.repository.resolve(strict=True) / RELATIVE
         if target.is_symlink() or not target.is_file():
             parser.error("Regular native bridge source required")
         if args.verify:
-            verify(target.read_bytes())
+            verify(target.read_bytes(), summary_only=args.summary_only)
             print("Exact test-only native capability trace verified")
         else:
-            staged = transform(target.read_bytes())
-            verify(staged)
+            staged = transform(target.read_bytes(), summary_only=args.summary_only)
+            verify(staged, summary_only=args.summary_only)
             target.write_bytes(staged)
             print("Staged fixed-token native capability trace; not release acceptance")
 

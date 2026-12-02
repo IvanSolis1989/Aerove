@@ -19,31 +19,34 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 9
+          fetch-depth: 10
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
-          test "$(git rev-parse HEAD~2)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~3)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~4)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~5)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~6)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~7)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~8)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~8^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~2)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~3)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~4)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~5)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~6)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~7)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~8)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~9)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~9^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
+          expected_delta=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
+            "$fixture/stage_native_capability_trace.py" | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected_delta"
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
             "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~8 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~9 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -102,27 +105,30 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: apps/aerove-lite/meow-native -> target
-          key: lite-aarch64-linux-android-28.2.13676358-rust1.98.1-stock-jni
+          key: lite-aarch64-linux-android-28.2.13676358-rust1.98.1-jni-return-summary
           cache-workspace-crates: true
           cache-directories: |-
             apps/aerove-lite/meow-native/.upstream
             apps/aerove-lite/meow-native/build
-      - name: Rebuild the pinned Rust bridge from stock source
+      - name: Rebuild the pinned Rust bridge with the JNI return summary
         shell: bash
         env:
           RUSTUP_TOOLCHAIN: 1.98.1
         run: |
           set -euo pipefail
           source=apps/aerove-lite/meow-native/src/meow_jni.rs
-          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_native_capability_trace.py --self-test .
-          source_blob=$(git rev-parse "HEAD:$source")
-          test "$(git hash-object "$source")" = "$source_blob"
-          printf 'mode=stock\nsource=%s\nblob=%s\nsha256=%s\n' \
-            "$source" "$source_blob" "$(sha256sum "$source" | cut -d' ' -f1)" \
-            | tee "$RUNNER_TEMP/aerove-evidence/native-stock-source.txt"
+          fixture=apps/aerove-lite/tool/physical_socket_fixture
+          python3 "$fixture/stage_native_capability_trace.py" --self-test .
+          stock_blob=$(git rev-parse "HEAD:$source")
+          test "$(git hash-object --no-filters "$source")" = "$stock_blob"
+          stock_sha=$(sha256sum "$source" | cut -d' ' -f1)
+          python3 "$fixture/stage_native_capability_trace.py" --summary-only .
+          printf 'mode=summary-only\nsource=%s\nstockBlob=%s\nstockSha256=%s\nsha256=%s\n' \
+            "$source" "$stock_blob" "$stock_sha" "$(sha256sum "$source" | cut -d' ' -f1)" \
+            | tee "$RUNNER_TEMP/aerove-evidence/native-summary-source.txt"
           python3 apps/aerove-lite/tool/ci_artifacts.py native \
             --abi arm64-v8a --target aarch64-linux-android --ndk "$ANDROID_NDK_HOME"
-          test "$(git hash-object "$source")" = "$source_blob"
+          python3 "$fixture/stage_native_capability_trace.py" --summary-only --verify .
           current=apps/aerove-lite/app/src/main/jniLibs/arm64-v8a/libaerove_meow_core.so
           original="$RUNNER_TEMP/373-inputs/core/jniLibs/arm64-v8a/libaerove_meow_core.so"
           sha256sum "$current" | cut -d' ' -f1 > "$RUNNER_TEMP/aerove-evidence/native-sha256.txt"
