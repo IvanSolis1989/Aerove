@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aerove.qa.standardlogtree">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <instrumentation
+        android:name="dev.aerove.qa.standardlogtree.SnapshotInstrumentation"
+        android:targetPackage="dev.aerove.qa.standardlogtree" />
+    <application android:allowBackup="false" android:testOnly="true" />
+</manifest>

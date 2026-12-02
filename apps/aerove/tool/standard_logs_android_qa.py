@@ -1,5 +1,7 @@
 """Exercise stock Standard log-filter controls on one pre-provisioned owned AVD."""
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "com.follow.clash.dev"
 ACTIVITY = PACKAGE + "/com.follow.clash.MainActivity"
+OBSERVER = "dev.aerove.qa.standardlogtree/dev.aerove.qa.standardlogtree.SnapshotInstrumentation"
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network access service, "
              "and has no partnership, agency, or guarantee relationship with any provider of such services.")
 LEVELS = {"Reset", "debug", "info", "warning", "error", "silent"}
@@ -26,8 +29,12 @@ GENERAL = "General"
 LOGCAT = "Logcat"
 UI_DUMP_TIMEOUT = 15
 UI_DUMP_MAX_BYTES = 1024 * 1024
+OBSERVER_XML_MAX_BYTES = 256 * 1024
+OBSERVER_MAX_NODES = 512
 EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, NO_MATCHING_LOGS, FILTER, TOOLS, GENERAL, LOGCAT, "More", "Resources",
                    "Close", "Back", *LEVELS}
+OBSERVER_LABELS = EVIDENCE_LABELS | {"Clear search"}
+OBSERVER_FLAGS = {"enabled", "clickable", "checkable", "checked", "selected", "scrollable"}
 
 
 class UiWaitTimeout(TimeoutError):
@@ -36,6 +43,69 @@ class UiWaitTimeout(TimeoutError):
 
 class UiDumpIdleTimeout(TimeoutError):
     pass
+
+
+class ObserverReceiptError(ValueError):
+    pass
+
+
+def observer_receipt(raw):
+    if len(raw) > 4 * ((OBSERVER_XML_MAX_BYTES + 2) // 3) + 2048:
+        raise ObserverReceiptError("oversized-receipt")
+    fields = {}
+    codes = []
+    for line in raw.splitlines():
+        if line.startswith(b"INSTRUMENTATION_CODE: "):
+            codes.append(line.removeprefix(b"INSTRUMENTATION_CODE: "))
+        elif line.startswith(b"INSTRUMENTATION_RESULT: "):
+            key, separator, value = line.removeprefix(b"INSTRUMENTATION_RESULT: ").partition(b"=")
+            if not separator or key in fields:
+                raise ObserverReceiptError("invalid-receipt")
+            fields[key] = value
+        elif line.strip():
+            raise ObserverReceiptError("invalid-receipt")
+    status = fields.get(b"status")
+    if fields.get(b"schema") != b"1":
+        raise ObserverReceiptError("invalid-receipt")
+    if fields.keys() == {b"schema", b"status"}:
+        if codes == [b"0"] and status in (b"limit", b"snapshot-error"):
+            raise ObserverReceiptError(status.decode("ascii"))
+        if codes == [b"-1"] and status in (b"empty", b"foreign-window"):
+            return status.decode("ascii"), ET.Element("hierarchy")
+    if (codes != [b"-1"] or status != b"tree" or fields.get(b"package") != PACKAGE.encode() or
+            fields.keys() != {b"schema", b"status", b"package", b"width", b"height", b"nodes", b"tree"}):
+        raise ObserverReceiptError("invalid-receipt")
+    measurements = [fields[key] for key in (b"width", b"height", b"nodes")]
+    if not all(re.fullmatch(rb"[1-9][0-9]{0,3}", number) for number in measurements):
+        raise ObserverReceiptError("invalid-measurements")
+    width, height, count = map(int, measurements)
+    if width > 8192 or height > 8192 or count > OBSERVER_MAX_NODES:
+        raise ObserverReceiptError("invalid-measurements")
+    try:
+        payload = base64.b64decode(fields[b"tree"], validate=True)
+        if len(payload) > OBSERVER_XML_MAX_BYTES:
+            raise ObserverReceiptError("oversized-tree")
+        if not payload.startswith(b"<hierarchy>"):
+            raise ObserverReceiptError("invalid-tree")
+        root = ET.fromstring(payload)
+    except (binascii.Error, ET.ParseError) as error:
+        raise ObserverReceiptError("invalid-tree") from error
+    nodes = list(root.iter("node"))
+    if (root.tag != "hierarchy" or root.attrib or root.text or len(root) != 1 or
+            len(nodes) != count or len(list(root.iter())) != count + 1):
+        raise ObserverReceiptError("invalid-tree")
+    for node in nodes:
+        attributes = node.attrib
+        if (attributes.keys() != OBSERVER_FLAGS | {"package", "bounds", "text", "content-desc"} or
+                attributes["package"] != PACKAGE or node.text or node.tail or
+                any(attributes[flag] not in ("true", "false") for flag in OBSERVER_FLAGS) or
+                any(line not in OBSERVER_LABELS for key in ("text", "content-desc")
+                    for line in attributes[key].splitlines())):
+            raise ObserverReceiptError("invalid-node")
+        rect = bounds(node)
+        if attributes["bounds"] != "[0,0][0,0]" and (rect is None or rect[2] > width or rect[3] > height):
+            raise ObserverReceiptError("invalid-node-bounds")
+    return "tree", root
 
 
 def bounds(node):
@@ -180,6 +250,20 @@ class Smoke:
                               timeout=min(timeout, remaining)).stdout
 
     def tree(self):
+        if self.result["uiTreeTransport"] == "observer":
+            raw = self.adb("shell", "-T", "am", "instrument", "-w", "-r", OBSERVER,
+                           timeout=UI_DUMP_TIMEOUT, operation="ui-observer-snapshot")
+            status, root = observer_receipt(raw)
+            self.result["lastObserverStatus"] = status
+            if status == "tree":
+                self.result["observerHierarchyCount"] += 1
+        else:
+            root = self.guest_file_tree()
+        self.last_tree = root
+        self.last_tree_stage = self.stage
+        return root
+
+    def guest_file_tree(self):
         if self.dump_directory is None:
             directory = f"/data/local/tmp/aerove-standard-logs-{uuid.uuid4().hex}"
             self.adb("shell", "-T", "mkdir", "-m", "700", directory, operation="ui-tree-directory")
@@ -201,8 +285,6 @@ class Smoke:
         root = ET.fromstring(raw)
         if root.tag != "hierarchy":
             raise ValueError("ui-tree")
-        self.last_tree = root
-        self.last_tree_stage = self.stage
         return root
 
     def observe_liveness(self, failure=False):
@@ -386,6 +468,8 @@ class Smoke:
         self.mark("open-tools")
         self.tap(TOOLS)
         self.probe_tools_shell()
+        self.result.update(uiTreeTransport="observer", observerApkSha256=self.args.observer_sha256,
+                           observerHierarchyCount=0)
         self.mark("confirm-tools-route")
         self.wait(tools_open)
         self.mark("open-general")
@@ -466,9 +550,12 @@ def main():
     parser.add_argument("--adb", required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--observer-sha256", required=True)
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-[0-9]{4,5}", args.serial):
         parser.error("An owned emulator serial is required")
+    if not re.fullmatch(r"[0-9a-f]{64}", args.observer_sha256):
+        parser.error("An exact observer APK digest is required")
     args.out.mkdir(parents=True, exist_ok=False)
     smoke = Smoke(args)
     try:
@@ -482,6 +569,9 @@ def main():
             kind = "guest-ui-idle-timeout"
         elif isinstance(failure, UiWaitTimeout):
             kind = "ui-wait-timeout"
+        elif isinstance(failure, ObserverReceiptError):
+            kind = "ui-observer-receipt"
+            smoke.result["observerFailure"] = failure.args[0]
         elif isinstance(failure, TimeoutError):
             kind = "smoke-deadline"
         elif isinstance(failure, ET.ParseError) or (isinstance(failure, ValueError) and failure.args == ("ui-tree",)):
