@@ -19,35 +19,34 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 18
+          fetch-depth: 19
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f840576c9419c9a7784180e868f95f60a9b66392
-          test "$(git rev-parse HEAD~2)" = eda433ded469cf1b858b7926f0dc832b724d387d
-          test "$(git rev-parse HEAD~3)" = c76aa1814f777df2b0a550a9647d899ffec70990
-          test "$(git rev-parse HEAD~4)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
-          test "$(git rev-parse HEAD~5)" = 014399ba86e9afba35bde04c6099fdfb393604ba
-          test "$(git rev-parse HEAD~6)" = d6435cb86430cc4649648b509c652f27f8ece2cb
-          test "$(git rev-parse HEAD~7)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
-          test "$(git rev-parse HEAD~8)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
-          test "$(git rev-parse HEAD~9)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
-          test "$(git rev-parse HEAD~10)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
-          test "$(git rev-parse HEAD~11)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~12)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~13)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~14)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~15)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~16)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~17)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~17^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
+          test "$(git rev-parse HEAD~2)" = f840576c9419c9a7784180e868f95f60a9b66392
+          test "$(git rev-parse HEAD~3)" = eda433ded469cf1b858b7926f0dc832b724d387d
+          test "$(git rev-parse HEAD~4)" = c76aa1814f777df2b0a550a9647d899ffec70990
+          test "$(git rev-parse HEAD~5)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
+          test "$(git rev-parse HEAD~6)" = 014399ba86e9afba35bde04c6099fdfb393604ba
+          test "$(git rev-parse HEAD~7)" = d6435cb86430cc4649648b509c652f27f8ece2cb
+          test "$(git rev-parse HEAD~8)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
+          test "$(git rev-parse HEAD~9)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
+          test "$(git rev-parse HEAD~10)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~11)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~12)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~13)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~14)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~15)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~16)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~17)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~18)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~18^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
-          expected_delta=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
-            "$fixture/prepare_physical_overlay.py" "$fixture/driver/physical_ui_method.kt.in" | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected_delta"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/ephemeral_triple_receipt.py" "$fixture/flutter_only_report.py" "$fixture/packaging_probe.py" \
@@ -57,7 +56,7 @@ jobs:
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_profile_sync_loopback.py" \
             "$fixture/test_run_profile_sync_emulator.py" apps/aerove-lite/meow-native/src/meow_jni.rs \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~17 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~18 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -535,11 +534,11 @@ jobs:
           stage=host-adb-version
           "$adb" version >"$work/adb-version.log" 2>&1
           stage=official-archives
-          curl -fLsS --retry 2 --max-time 180 --output "$work/emulator.zip" https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 180 --output "$work/emulator.zip" https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip 2>"$work/download.log"
           curl -fLsS --retry 2 --max-time 300 --output "$work/image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip 2>>"$work/download.log"
-          test "$(stat -c %s "$work/emulator.zip")" = 350068887
+          test "$(stat -c %s "$work/emulator.zip")" = 349658551
           test "$(stat -c %s "$work/image.zip")" = 1738815903
-          (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c; printf '%s\n' '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum -c)
+          (cd "$work"; printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' | sha256sum -c; printf '%s\n' '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum -c)
           stage=unpack-archives
           sdk="$work/sdk"
           img="$sdk/system-images/android-35/google_apis/x86_64"
@@ -557,6 +556,11 @@ jobs:
           ln -s "$(dirname "$adb")" "$sdk/platform-tools"
           emu="$sdk/emulator/emulator"
           [[ -x "$emu" ]]
+          stage=emulator-identity
+          timeout --kill-after=5s 20s "$emu" -no-window -version >"$work/emulator-version.log" 2>&1
+          grep -Eq 'Android emulator version 37\.2\.13\.0 \(build_id 16740729\)' "$work/emulator-version.log"
+          printf '%s\n' 'version=37.2.13.0' 'buildId=16740729' 'archiveBytes=349658551' \
+            'archiveSha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd' >"$evidence/emulator.txt"
           stage=emulator-accel-check
           "$emu" -accel-check >"$work/accel.log" 2>&1
           serial=emulator-5560
