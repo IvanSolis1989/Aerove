@@ -133,10 +133,38 @@
             val native = app.vpn.value
             val identity = checkNotNull(app.flutterRuntimeIdentity.value)
             val endpoint = checkNotNull(native.endpoint)
-            val groups = kotlinx.coroutines.runBlocking {
+            val (groups, routedTraffic) = kotlinx.coroutines.runBlocking {
                 kotlinx.coroutines.withTimeout(10_000) {
                     dev.aerove.lite.data.CoreApiClient(dev.aerove.lite.data.ControlEndpoint(endpoint.port, endpoint.secret))
-                        .use { it.groups() }
+                        .use { client ->
+                            val groups = client.groups()
+                            val route = client.routeSnapshot()
+                            check(route.coreEpoch.toString() == identity.proof.coreEpoch)
+                            val probe = JSONObject(client.protocolProbe(sourceUrl.toString(), "", emptyMap(),
+                                timeoutMillis = 5_000, maxBody = 4_096, coreEpoch = route.coreEpoch))
+                            val current = client.routeSnapshot()
+                            check(current.coreEpoch == route.coreEpoch && current.routeVersion == route.routeVersion &&
+                                probe.getString("core-epoch") == route.coreEpoch.toString() &&
+                                probe.getString("route-version") == route.routeVersion.toString()) {
+                                "Native route changed during the controlled HTTP request"
+                            }
+                            check(!probe.has("error") && probe.getInt("status-code") == 200 &&
+                                probe.getString("url") == sourceUrl.toString()) { "Controlled native HTTP request failed" }
+                            val bodySha = digest(probe.getString("body").toByteArray(Charsets.UTF_8))
+                            check(bodySha == sha) { "Native HTTP response differs from the active synthetic revision" }
+                            check(probe.getString("rule") == "IP-CIDR" &&
+                                probe.getString("rule-payload") == "10.0.2.2/32") {
+                                "Native HTTP request did not use the declared Rule resolver"
+                            }
+                            val chains = probe.getJSONArray("chains")
+                            check(chains.length() == 0 || chains.length() == 1 && chains.getString(0) == "DIRECT") {
+                                "Native HTTP request returned an unexpected outbound chain"
+                            }
+                            val traffic = JSONObject().put("httpStatus", 200).put("bodySha256", bodySha)
+                                .put("rule", "IP-CIDR").put("rulePayload", "10.0.2.2/32").put("chains", chains)
+                                .put("coreEpoch", route.coreEpoch.toString()).put("routeVersion", route.routeVersion.toString())
+                            groups to traffic
+                        }
                 }
             }
             val group = groups.singleOrNull { it.name == present }
@@ -155,6 +183,7 @@
                 .put("runtimeRevision", snapshot.revision).put("visibleGroup", present)
                 .put("absentGroup", absent).put("networkHandle", network.networkHandle.toString())
                 .put("serviceOwner", native.serviceOwner).put("sessionGeneration", native.sessionGeneration)
+                .put("coreEpoch", identity.proof.coreEpoch).put("routedTraffic", routedTraffic)
         }
 
         if (arguments.getString("profileSyncFreshConsent") == "true") {

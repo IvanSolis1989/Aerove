@@ -19,7 +19,10 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                 return dict(sourceId="7", sourceSha256=which["profileSourceSha256"],
                             runtimeRevision=revision, compiledSha256=revision * 64,
                             visibleGroup=visible, absentGroup=absent,
-                            networkHandle="1", serviceOwner=1, sessionGeneration=1)
+                            networkHandle="1", serviceOwner=1, sessionGeneration=1, coreEpoch="7",
+                            routedTraffic=dict(httpStatus=200, bodySha256=which["profileSourceSha256"],
+                                               rule="IP-CIDR", rulePayload="10.0.2.2/32", chains=["DIRECT"],
+                                               coreEpoch="7", routeVersion="3"))
             a = group(before, OLD, NEW, "a")
             b = group(after, NEW, OLD, "b")
             marker = dict(qaToken="fixture", nonce=str(uuid4()), baseline=a,
@@ -31,7 +34,9 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                 self.assertIn(OLD.encode(), response.read())
             self.assertTrue(state.wait_sent(0))
             for bad in (dict(marker, qaToken="other"), dict(marker, nonce="bad"),
-                        dict(marker, nextSourceSha256="0" * 64)):
+                        dict(marker, nextSourceSha256="0" * 64),
+                        dict(marker, baseline=dict(a, routedTraffic=None)),
+                        dict(marker, baseline=dict(a, routedTraffic=dict(a["routedTraffic"], rule="")))):
                 with self.assertRaises(ValueError):
                     advance_from_baseline(wire(bad), "fixture", state)
             ack = json.loads(advance_from_baseline(raw, "fixture", state))
@@ -54,6 +59,7 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             self.assertTrue(state.wait_sent(1))
             result = verify_completed(wire(receipt), raw, "fixture", state)
             self.assertTrue(result["profileSyncVerified"])
+            self.assertTrue(result["routingTrafficVerified"])
             self.assertTrue(result["stopReconnectVerified"])
             self.assertTrue(result["finalVpnStopped"])
             for bad in (dict(receipt, qaToken="other"), dict(receipt, scenarioPassed=False),
@@ -84,6 +90,18 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             ):
                 with self.subTest(field=field, evidence=evidence), self.assertRaises(ValueError):
                     verify_completed(wire(dict(receipt, **{field: evidence})), raw, "fixture", state)
+            for field in ("profileSyncUpdated", "profileSyncReconnected"):
+                applied = receipt[field]
+                traffic = applied["routedTraffic"]
+                for bad in (None, dict(traffic, httpStatus=404), dict(traffic, httpStatus=True),
+                            dict(traffic, bodySha256=before["profileSourceSha256"]),
+                            dict(traffic, rule=""), dict(traffic, rule="MATCH"),
+                            dict(traffic, rulePayload="10.0.2.3/32"), dict(traffic, chains=["REJECT"]),
+                            dict(traffic, coreEpoch="8"), dict(traffic, routeVersion="00"),
+                            dict(traffic, routeVersion=str(2**64)), dict(traffic, rawBody="private")):
+                    with self.subTest(field=field, traffic=bad), self.assertRaises(ValueError):
+                        verify_completed(wire(dict(receipt, **{field: dict(applied, routedTraffic=bad)})),
+                                         raw, "fixture", state)
 
 
 if __name__ == "__main__":

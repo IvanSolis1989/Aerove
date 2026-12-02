@@ -12,29 +12,31 @@ jobs:
   probe:
     if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/handoff/dot-aerove-r15-20261202' && github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 110
     env:
       FLUTTER_VERSION: '3.47.6'
       NDK_VERSION: '28.2.13676358'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD^1^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~2)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~2^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
+            "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~2 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -68,6 +70,7 @@ jobs:
         run: |
           set -eu
           sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' "ndk;$NDK_VERSION"
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
           rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android
           (cd apps/aerove/plugins/rust_api/rust && rustup override set 1.99.0)
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
@@ -89,6 +92,59 @@ jobs:
             gh api "repos/IvanSolis1989/Aerove/actions/artifacts/$id/zip" > "$RUNNER_TEMP/373-zips/$id.zip"
           done
           python3 apps/aerove-lite/tool/physical_socket_fixture/stage_original373.py "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: apps/aerove-lite/meow-native -> target
+          key: lite-aarch64-linux-android-28.2.13676358-rust1.98.1
+          cache-workspace-crates: true
+          cache-directories: |-
+            apps/aerove-lite/meow-native/.upstream
+            apps/aerove-lite/meow-native/build
+      - name: Rebuild the pinned Rust bridge with bounded JNI diagnostics
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: 1.98.1
+        run: |
+          set -euo pipefail
+          source=apps/aerove-lite/meow-native/src/meow_jni.rs
+          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_native_capability_trace.py --self-test .
+          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_native_capability_trace.py .
+          sha256sum "$source" > "$RUNNER_TEMP/aerove-evidence/native-overlay.txt"
+          python3 apps/aerove-lite/tool/ci_artifacts.py native \
+            --abi arm64-v8a --target aarch64-linux-android --ndk "$ANDROID_NDK_HOME"
+          current=apps/aerove-lite/app/src/main/jniLibs/arm64-v8a/libaerove_meow_core.so
+          original="$RUNNER_TEMP/373-inputs/core/jniLibs/arm64-v8a/libaerove_meow_core.so"
+          sha256sum "$current" | cut -d' ' -f1 > "$RUNNER_TEMP/aerove-evidence/native-sha256.txt"
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for label in original current; do
+            printf '%s\n' "$label"
+            "$readelf" --dyn-syms --wide "${!label}" | awk '
+              $4 == "FUNC" && $7 != "UND" && $8 ~ /^Java_dev_aerove_lite_core_MeowNativeCore_(capabilities|status)$/ {
+                sub(/^Java_dev_aerove_lite_core_MeowNativeCore_/, "", $8)
+                print $8, $3
+                count++
+              }
+              END { if (count != 2) exit 1 }'
+          done | tee "$RUNNER_TEMP/aerove-evidence/native-symbol-sizes.txt"
+          objdump="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          python3 - "$objdump" "$original" "$current" <<'PY' | tee "$RUNNER_TEMP/aerove-evidence/native-symbol-bodies.txt"
+          import re, subprocess, sys
+          for label, library in zip(("original", "current"), sys.argv[2:], strict=True):
+              for name in ("capabilities", "status"):
+                  symbol = "Java_dev_aerove_lite_core_MeowNativeCore_" + name
+                  decoded = subprocess.check_output([
+                      sys.argv[1], "--disassemble-symbols=" + symbol, "--no-show-raw-insn", library
+                  ], text=True)
+                  ops = [re.sub(r"\s+", " ", match.group(1).strip()) for match in
+                         re.finditer(r"^\s*[0-9a-f]+:\s+([^\n]+)", decoded, re.M)]
+                  if ops and ops[0] == "bti c":
+                      ops = ops[1:]
+                  returns_zero = ops in (["mov x0, xzr", "ret"], ["mov x0, #0", "ret"],
+                                          ["mov x0, #0x0", "ret"], ["mov w0, wzr", "ret"],
+                                          ["mov w0, #0", "ret"], ["mov w0, #0x0", "ret"])
+                  kind = "constant-zero-return" if returns_zero else ("other" if ops else "unobserved")
+                  print(f"{label} {name} {kind}")
+          PY
       - name: Stage overlay and locked dependencies
         shell: bash
         run: |
@@ -98,12 +154,9 @@ jobs:
           cp -a "$RUNNER_TEMP/physical-overlay/." .
           python3 "$fixture/stage_import_trace.py" .
           python3 "$fixture/keep_boundary.py" stage .
-          python3 "$fixture/diagnostic_native_origin.py" . "$RUNNER_TEMP/373-inputs"
           app=apps/aerove-lite
           mkdir -p "$app/app/src/main/jniLibs" "$app/meow-native/build"
-          cp -a "$RUNNER_TEMP/373-inputs/core/jniLibs/." "$app/app/src/main/jniLibs/"
           cp -a "$RUNNER_TEMP/373-inputs/helper/jniLibs/." "$app/app/src/main/jniLibs/"
-          cp "$RUNNER_TEMP/373-inputs/core/provenance.json" "$app/meow-native/build/arm64-v8a-receipt.json"
           python3 "$fixture/kotlin_mirror_prefetch.py" "$GRADLE_USER_HOME"
           (cd "$app" && flutter pub get --enforce-lockfile)
           python3 tooling/sqlite_hook_prefetch.py "$app" --target android-arm64
@@ -115,7 +168,6 @@ jobs:
           test ! -e "$target_config/config.toml" && test ! -e "$target_config/config"
           printf '[env]\nBINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = { value = "--sysroot=%s -resource-dir=%s -isystem %s/include", force = true }\n' "$sysroot" "$resource" "$resource" > "$target_config/config.toml"
       - name: Verify ARM64 app, runner and fixture without publishing
-        id: pair
         shell: bash
         working-directory: apps/aerove-lite
         run: |
@@ -198,35 +250,6 @@ jobs:
             --analyzer "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" \
             --fixture-dir "$temp/separate-uid-fixture" | tee "$RUNNER_TEMP/aerove-sync-triplet.json" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/aerove-sync-triplet.json" "$RUNNER_TEMP/aerove-evidence/triplet.json"
-          # Probe the failing Kotlin declaration after sealing the matching signed APKs.
-          (
-            source_file=app/src/main/java/dev/aerove/lite/core/MeowNativeCore.kt
-            cp "$source_file" "$temp/fixed.kt"
-            trap 'cp "$temp/fixed.kt" "$source_file"' EXIT
-            python3 - "$source_file" <<'PY'
-          from pathlib import Path
-          import sys
-          p = Path(sys.argv[1])
-          text = p.read_text()
-          decl = "@JvmStatic external fun capabilities(): String\n"
-          assert text.count(decl) == 1
-          p.write_text(text.replace(decl, decl.rstrip() + "?\n"))
-          PY
-            code=0
-            timeout --kill-after=10s 4m "${flags[@]:0:${#flags[@]}-2}" :app:compileReleaseKotlin \
-              >"$temp/nullable.log" 2>&1 || code=$?
-            python3 - "$temp/nullable.log" "$code" <<'PY' | tee "$RUNNER_TEMP/aerove-evidence/nullable.txt"
-          import re, sys
-          from pathlib import Path
-          for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
-              location = re.search(r"MeowAndroidHost\.kt:(\d{1,6}):(\d{1,6})\b", line)
-              if sys.argv[2] == "1" and location and "type mismatch" in line.lower() and "String?" in line:
-                  print("MeowAndroidHost.kt:" + ":".join(location.groups()) + " nullable-argument-type-mismatch")
-                  break
-          else:
-              print("expected-nullable-diagnostic-unconfirmed")
-          PY
-          )
       - name: Execute live VPN profile Sync without publishing
         shell: bash
         run: |
@@ -361,6 +384,16 @@ jobs:
           readarray -t digests <<<"$pins"
           test "${#digests[@]}" = 2
           printf '%s  %s\n' "${digests[0]}" "$app" "${digests[1]}" "$runner" | sha256sum -c --status
+          python3 - "$app" "$RUNNER_TEMP/aerove-evidence/native-sha256.txt" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          from zipfile import ZipFile
+          expected = Path(sys.argv[2]).read_text().strip()
+          with ZipFile(sys.argv[1]) as apk, apk.open("lib/arm64-v8a/libaerove_meow_core.so") as core:
+              if hashlib.file_digest(core, "sha256").hexdigest() != expected:
+                  raise SystemExit("APK Meow bytes differ from the verified native build")
+          print("The installed APK input contains the verified native bridge bytes")
+          PY
           stage=emulator-fresh-packages
           for package in dev.aerove.lite dev.aerove.lite.platform.test; do
             listing=$(guest pm list packages "$package")
@@ -383,17 +416,22 @@ jobs:
             --attempt "$GITHUB_RUN_ATTEMPT" >"$work/sync.log" 2>&1
           result=$?
           set -e
+          # Export fixed stage tokens only, never raw guest logs or exception text.
+          timeout 10 "$adb" -s "$serial" logcat -d -v raw -s flutter:I MeowFlutter:I 2>>"$work/adb.log" |
+            tr -d '\r' |
+            grep -Ex 'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))' |
+            head -n 100 | tee "$RUNNER_TEMP/aerove-evidence/startup.txt" || true
+          native_filter=$(PYTHONPATH=apps/aerove-lite/tool/physical_socket_fixture \
+            python3 -c 'from stage_native_capability_trace import TOKEN_REGEX; print(TOKEN_REGEX.replace("(?:", "("))')
+          timeout 10 "$adb" -s "$serial" logcat -d -v raw -s MeowNativeQA:I 2>>"$work/adb.log" |
+            tr -d '\r' | grep -Ex "$native_filter" |
+            head -n 96 | tee "$RUNNER_TEMP/aerove-evidence/native-runtime.txt" || true
           if (( result != 0 )); then
             grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof)' "$work/sync.log" | sort -u || true
             grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
             grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
             grep -Ex 'Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)' "$work/sync.log" | sort -u || true
             grep -Ex 'App import fault: (prepare|fetch|decode|temp-write|core-validation|file-staging|database-commit|age-check|projection|candidate-path|candidate-encode|candidate-write|validator-call|validator-connection|validator-dispatch|validator-reply|validator-result|candidate-cleanup|share-link-conversion):(core-bad-argument|core-method-failed|core-other|validation-message|filesystem|format|sqlite-physical-owner|sqlite-physical-path|sqlite-restart-required|state|other|core-path|core-encoding|core-size|timeout|platform|plugin-missing|type|unsupported|unimplemented|argument|dart-error)' "$work/sync.log" | sort -u || true
-            # Export fixed stage tokens only, never raw guest logs or exception text.
-            timeout 10 "$adb" -s "$serial" logcat -d -v raw -s flutter:I MeowFlutter:I 2>>"$work/adb.log" |
-              tr -d '\r' |
-              grep -Ex 'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))' |
-              head -n 100 | tee "$RUNNER_TEMP/aerove-evidence/startup.txt" || true
             grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
             exit "$result"
           fi
@@ -403,13 +441,11 @@ jobs:
               result = json.load(f)
           assert result['profileSyncVerified'] is True and result['releaseAccepted'] is False
           assert type(result['vpnSessionPreserved']) is bool
+          assert result['routingTrafficVerified'] is True
           assert result['stopReconnectVerified'] is True and result['finalVpnStopped'] is True
-          print(json.dumps({k: result[k] for k in ('profileSyncVerified','vpnSessionPreserved','stopReconnectVerified','finalVpnStopped','releaseAccepted')}, sort_keys=True))
+          print(json.dumps({k: result[k] for k in ('profileSyncVerified','routingTrafficVerified','vpnSessionPreserved','stopReconnectVerified','finalVpnStopped','releaseAccepted')}, sort_keys=True))
           PY
           stage=profile-sync-controller-and-ui-verified
-      - name: Check expected nullable compiler diagnostic
-        if: ${{ !cancelled() && steps.pair.outcome == 'success' }}
-        run: grep -Eq '^MeowAndroidHost\.kt:[0-9]+:[0-9]+ nullable-argument-type-mismatch$' "$RUNNER_TEMP/aerove-evidence/nullable.txt"
       - name: Save bounded diagnostic evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
