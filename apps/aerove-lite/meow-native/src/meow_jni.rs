@@ -243,7 +243,13 @@ pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_hostPolicyComman
 pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_capabilities<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>) -> JString<'local> {
     env.with_env(|env| -> Result<JString<'local>, BridgeError> {
         let json = executor()?.block_on(crate::capabilities::json())?;
-        Ok(env.new_string(json)?)
+        if !json.is_ascii() {
+            return Ok(env.new_string(json)?);
+        }
+        let invalid = || BridgeError("invalid capability JNI text".into());
+        let bytes = std::ffi::CString::new(json.as_bytes()).map_err(|_| invalid())?;
+        let checked = jni::strings::JNIStr::from_cstr(bytes.as_c_str()).ok_or_else(invalid)?;
+        Ok(JString::from_jni_str(env, checked)?)
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
