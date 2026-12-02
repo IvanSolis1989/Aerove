@@ -19,31 +19,28 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~2)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~3)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~4)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~4^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~2)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~3)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~4)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~5)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~5^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
-          expected_delta=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
-            "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
-            "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
-            "$fixture/stage_native_capability_trace.py" "$fixture/test_profile_sync_host_barrier.py" | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected_delta"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
             "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~4 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~5 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -271,7 +268,7 @@ jobs:
           observer="$work/fixed_observer.py"
           evidence="$RUNNER_TEMP/aerove-evidence"
           cat >"$observer" <<'PY'
-          import os, re, signal, subprocess, sys, threading, time
+          import json, os, re, signal, subprocess, sys, threading, time
           from pathlib import Path
 
           mode, folder, temporary, adb, serial, emulator_pid, collector_pid, point = sys.argv[1:]
@@ -318,6 +315,28 @@ jobs:
               for kind, pattern in patterns.items():
                   if re.search(pattern, text, re.I):
                       emit("runtime-faults.txt", f"Runtime fault: {origin}:{kind}", 64, unique=True)
+              if origin == "emulator" and re.search(r"\bKernel panic - not syncing\b", text):
+                  emit("runtime-faults.txt", "Runtime fault: emulator:guest-kernel-panic", 64, unique=True)
+
+          def memory_events():
+              def read_counter(path, key):
+                  try:
+                      match = re.search(rf"^{key} ([0-9]+)$", path.read_text(), re.M)
+                      return int(match[1]) if match else None
+                  except OSError:
+                      return None
+
+              events = {"host_oom_kill": read_counter(Path("/proc/vmstat"), "oom_kill"),
+                        "cgroup_oom": None, "cgroup_oom_kill": None}
+              try:
+                  membership = re.search(r"^0::(/.*)$", Path("/proc/self/cgroup").read_text(), re.M)
+              except OSError:
+                  membership = None
+              if membership:
+                  path = Path("/sys/fs/cgroup") / membership[1].lstrip("/") / "memory.events"
+                  events["cgroup_oom"] = read_counter(path, "oom")
+                  events["cgroup_oom_kill"] = read_counter(path, "oom_kill")
+              return events
 
           def process_state(value):
               if not value.isdigit():
@@ -343,9 +362,20 @@ jobs:
               except subprocess.TimeoutExpired:
                   return -1, b"", True
 
-          if mode == "snapshot":
+          if mode == "memory-baseline":
+              (work / "memory-baseline.json").write_text(json.dumps(memory_events()), encoding="ascii")
+          elif mode == "snapshot":
               if point not in {"pre", "post", "exit"}:
                   raise SystemExit(2)
+              baseline_path = work / "memory-baseline.json"
+              if baseline_path.is_file():
+                  baseline = json.loads(baseline_path.read_text(encoding="ascii"))
+                  deltas = []
+                  for key, value in memory_events().items():
+                      start = baseline[key]
+                      delta = value - start if value is not None and start is not None and value >= start else "unavailable"
+                      deltas.append(f"{key}={delta}")
+                  emit("runtime-state.txt", f"Memory event deltas: {point} " + " ".join(deltas), 12)
               rc, value, expired = query("get-state")
               state = ("timeout" if expired else value.decode("ascii") if value in
                        {b"device", b"offline", b"unauthorized", b"missing"} else "unavailable")
@@ -417,16 +447,17 @@ jobs:
             python3 "$observer" snapshot "$evidence" "$work" "$adb" "$serial" "$pid" "$collector" "$1"
           }
           cleanup() {
-            rc=$?
+            local rc=$? exit_status=0 exit_origin=before-cleanup state
             snapshot exit || true
             stop_collector
-            if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-              kill "$pid" 2>/dev/null || true
-              for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-              kill -KILL "$pid" 2>/dev/null || true
-              wait "$pid" 2>/dev/null || true
-            fi
             if [[ -n "$pid" ]]; then
+              if kill "$pid" 2>/dev/null; then
+                exit_origin=cleanup-requested
+                for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+                kill -KILL "$pid" 2>/dev/null || true
+              fi
+              wait "$pid" 2>/dev/null || exit_status=$?
+              printf 'Emulator exit: %s status=%s\n' "$exit_origin" "$exit_status" | tee -a "$evidence/runtime-state.txt"
               if kill -0 "$pid" 2>/dev/null; then state=alive; else state=stopped; fi
               printf 'Emulator cleanup: %s\n' "$state" >>"$evidence/runtime-state.txt"
             fi
@@ -496,7 +527,8 @@ jobs:
           PlayStore.enabled=false
           AVD
           stage=emulator-start
-          "$emu" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader >"$work/emu.log" 2>&1 &
+          python3 "$observer" memory-baseline "$evidence" "$work" "$adb" "$serial" "" "" launch
+          "$emu" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader -show-kernel >"$work/emu.log" 2>&1 &
           pid=$!
           guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
           end=$((SECONDS+300))
