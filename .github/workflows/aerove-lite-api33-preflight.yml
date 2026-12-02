@@ -54,8 +54,7 @@ jobs:
           stage=host-sdk-tools
           host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           adb="$host_sdk/platform-tools/adb"
-          avdmanager="$host_sdk/cmdline-tools/latest/bin/avdmanager"
-          [[ -x "$adb" && -x "$avdmanager" ]]
+          [[ -x "$adb" ]]
 
           stage=official-archives
           curl -fLsS --retry 2 --max-time 180 -o "$work/emulator.zip" \
@@ -86,7 +85,6 @@ jobs:
           export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
           ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
-          ln -s "$host_sdk/cmdline-tools" "$sdk/cmdline-tools"
           emu="$sdk/emulator/emulator"
 
           stage=emulator-identity
@@ -97,15 +95,29 @@ jobs:
           timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
 
           stage=avd-metadata
-          printf 'no\n' | timeout 30 "$avdmanager" create avd --name probe \
-            --package 'system-images;android-33;google_apis;x86_64' --device pixel_6 \
-            --path "$ANDROID_AVD_HOME/probe.avd" >"$work/avdmanager.log" 2>&1
-          config="$ANDROID_AVD_HOME/probe.avd/config.ini"
-          test -f "$config"
-          grep -Eq '^image\.sysdir\.1=system-images/android-33/google_apis/x86_64/?[[:space:]]*$' "$config"
-          sed -i '/^[[:space:]]*hw\.cpu\.ncore[[:space:]]*=/d; /^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$config"
-          printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$config"
-          printf 'avdDevice=pixel_6\ngraphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+          mkdir "$ANDROID_AVD_HOME/probe.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
+            "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
+          # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
+          cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          avd.ini.displayname=probe
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.height=2400
+          hw.lcd.width=1080
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          PlayStore.enabled=false
+          AVD
+          printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
+          printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
 
           stage=adb-ownership
           timeout 10 "$adb" start-server >"$work/adb.log" 2>&1
@@ -143,7 +155,12 @@ jobs:
           [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
           fingerprint=$(guest getprop ro.build.fingerprint)
           [[ "$fingerprint" == google/sdk_gphone64_x86_64/emu64x:13/* ]]
+          size=$(guest wm size)
+          density=$(guest wm density)
+          grep -Fxq 'Physical size: 1080x2400' <<< "$size"
+          grep -Fxq 'Physical density: 420' <<< "$density"
           printf 'guestApi=33\nguestPrimaryAbi=x86_64\n' >> "$receipt"
+          printf 'guestDisplayVerified=true\n' >> "$receipt"
           stage=stable-shell
           for i in {1..10}; do
             sleep 3
