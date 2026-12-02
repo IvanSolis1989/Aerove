@@ -19,7 +19,8 @@ TOKEN_REGEX = (r"AEROVE-QA native (?:"
                r"(?:capability|invalid-status)-(?:entry|entry-vm-(?:ready|missing)|closure-enter|"
                r"closure-vm-(?:ready|missing)|return-(?:null|nonnull))|"
                r"capability-(?:json-ready|string-created-(?:null|nonnull)|closure-ok)|"
-               r"policy-(?:error|panic|internal-jni|internal-panic)|pending-(?:yes|no))")
+               r"policy-(?:error|panic|internal-jni|internal-panic)|"
+               r"pending-(?:none|both|check-only|occurred-only|unstable))")
 
 HELPER = r'''// Test-only fixed-token observer; original error policy remains authoritative.
 #[cfg(target_os = "android")]
@@ -36,8 +37,16 @@ fn qa_native_trace(token: &'static std::ffi::CStr) {
 }
 fn qa_native_pending(env: &mut jni::Env<'_>, trace: bool) {
     if trace {
-        qa_native_trace(if env.exception_check() { c"AEROVE-QA native pending-yes" }
-            else { c"AEROVE-QA native pending-no" });
+        let before = env.exception_check();
+        let occurred = env.exception_occurred().is_some();
+        let after = env.exception_check();
+        qa_native_trace(match (before, occurred, after) {
+            (false, false, false) => c"AEROVE-QA native pending-none",
+            (true, true, true) => c"AEROVE-QA native pending-both",
+            (true, false, true) => c"AEROVE-QA native pending-check-only",
+            (false, true, false) => c"AEROVE-QA native pending-occurred-only",
+            _ => c"AEROVE-QA native pending-unstable",
+        });
     }
 }
 struct QaNativeTracePolicy;

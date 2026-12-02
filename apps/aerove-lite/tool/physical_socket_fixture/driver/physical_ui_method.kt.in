@@ -363,10 +363,43 @@
         checkpointStage("profile-sync-import-select")
         // Do not make the selection on the test's behalf; first import must select it.
         awaitNode("automatically selected lab profile card") { isVisibleProfileCard(it) && selected(it) }
-        checkpointStage("profile-sync-outbound-mode")
+        checkpointStage("profile-sync-outbound-dashboard")
         navigate("Dashboard")
-        if (!selected(reveal("Rule"))) choose("Rule")
-        awaitCondition("Rule mode selected before VPN start") { findLabel("Rule")?.let(::selected) == true }
+        checkpointStage("profile-sync-outbound-mode")
+        val modeNames = listOf("Rule", "Global", "Direct")
+        val modeLabels = modeNames.map { "Outbound mode: $it" }
+        fun currentModeControl(): Pair<Int, AccessibilityNodeInfo>? {
+            val controls = nodes().mapNotNull { node ->
+                val index = modeLabels.indexOfFirst { matches(node, it) }
+                if (visibleAppNode(node) && index >= 0 && clickTarget(node) != null) index to node else null
+            }
+            check(controls.size <= 1) { "Ambiguous production outbound mode control" }
+            return controls.singleOrNull()
+        }
+        var currentMode: Pair<Int, AccessibilityNodeInfo>? = null
+        awaitCondition("visible production cyclic outbound mode") {
+            currentMode = currentModeControl()
+            currentMode != null
+        }
+        val initialMode = checkNotNull(currentMode).first
+        var modeTaps = 0
+        while (checkNotNull(currentMode).first != 0 && modeTaps < 2) {
+            checkpointStage("profile-sync-outbound-cycle")
+            val previous = checkNotNull(currentMode)
+            val expected = (previous.first + 1) % modeNames.size
+            performClick(previous.second)
+            action("cycle-outbound-mode", previous.second, modeNames[expected].lowercase())
+            modeTaps++
+            awaitCondition("next production outbound mode semantic label") {
+                currentMode = currentModeControl()
+                currentMode?.first == expected
+            }
+        }
+        check(checkNotNull(currentMode).first == 0) { "Production outbound mode did not reach Rule" }
+        checkpointStage("profile-sync-outbound-rule")
+        receipt.put("outboundModeUi", JSONObject().put("initial", modeNames[initialMode].lowercase())
+            .put("current", "rule").put("tapCount", modeTaps))
+        action("verified-rule-mode", checkNotNull(currentMode).second, "rule")
         fun stoppedNetwork(previous: JSONObject): JSONObject {
             checkNoVpn()
             requireLabel("Start")

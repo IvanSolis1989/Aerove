@@ -257,7 +257,9 @@ private fun exactQaCapabilityError(message: String, expected: String): Boolean =
 private fun logMeowHostFailure(""")
     cap = once(inputs[CAPABILITIES],
                "    fun readCapabilities() = MeowCapabilitiesCodec.decode(capabilities())",
-               """    fun readCapabilities(): MeowCapabilities {
+               """    private val qaPostDecodeProbeStarted = java.util.concurrent.atomic.AtomicBoolean()
+
+    fun readCapabilities(): MeowCapabilities {
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-enter")
         val encoded = try {
             // Observe JNI's raw return without changing the Kotlin declaration or its other callers.
@@ -278,22 +280,9 @@ private fun logMeowHostFailure(""")
         }
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-payload:$payloadShape")
         if (encoded == null) {
-            // Negative handles cannot be allocated; status cannot reach a live session or network.
-            val errorPolicy = try {
-                val result = MeowNativeCore::class.java.getDeclaredMethod("status", java.lang.Long.TYPE)
-                    .invoke(null, -1L)
-                if (result == null) "null" else "unexpected-return"
-            } catch (failure: java.lang.reflect.InvocationTargetException) {
-                val cause = failure.targetException
-                if (cause.javaClass == RuntimeException::class.java &&
-                    (cause.message == "invalid core handle" || cause.message == "Rust error: invalid core handle"))
-                    "expected-exception" else "other-exception"
-            } catch (_: Throwable) {
-                "bridge-error"
-            }
-            android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-error-policy:$errorPolicy")
+            reportQaInvalidHandleProbe(afterDecode = false)
         }
-        return try {
+        val decoded = try {
             MeowCapabilitiesCodec.decode(encoded ?: throw NullPointerException("No native capability result")).also {
                 android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-return")
             }
@@ -301,6 +290,28 @@ private fun logMeowHostFailure(""")
             reportQaCapabilityException("decode", failure)
             throw failure
         }
+        if (qaPostDecodeProbeStarted.compareAndSet(false, true)) {
+            reportQaInvalidHandleProbe(afterDecode = true)
+        }
+        return decoded
+    }
+
+    private fun reportQaInvalidHandleProbe(afterDecode: Boolean) {
+        // Negative handles cannot be allocated; status cannot reach a live session or network.
+        val errorPolicy = try {
+            val result = MeowNativeCore::class.java.getDeclaredMethod("status", java.lang.Long.TYPE)
+                .invoke(null, -1L)
+            if (result == null) "null" else "unexpected-return"
+        } catch (failure: java.lang.reflect.InvocationTargetException) {
+            val cause = failure.targetException
+            if (cause.javaClass == RuntimeException::class.java &&
+                (cause.message == "invalid core handle" || cause.message == "Rust error: invalid core handle"))
+                "expected-exception" else "other-exception"
+        } catch (_: Throwable) {
+            "bridge-error"
+        }
+        val marker = if (afterDecode) "capability-error-policy-after-decode" else "capability-error-policy"
+        android.util.Log.i("MeowFlutter", "AEROVE-QA startup $marker:$errorPolicy")
     }
 
     private fun reportQaCapabilityException(phase: String, failure: Throwable) {

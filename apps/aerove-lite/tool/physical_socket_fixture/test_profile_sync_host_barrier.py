@@ -45,6 +45,7 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                 advance_from_baseline(raw, "fixture", state)
             receipt = dict(qaToken="fixture", scenarioPassed=True, profileSyncControllerAndUiPassed=True,
                            profileSyncBaseline=a, profileSyncUpdated=b, vpnSessionPreserved=True,
+                           outboundModeUi=dict(initial="global", current="rule", tapCount=2),
                            profileSyncReconnectPassed=True,
                            profileSyncStopped=dict(previousNetworkHandle="1", ownedVpnCount=0,
                                                    uiStartVisible=True, elapsedRealtimeMs=100),
@@ -60,12 +61,16 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             result = verify_completed(wire(receipt), raw, "fixture", state)
             self.assertTrue(result["profileSyncVerified"])
             self.assertTrue(result["routingTrafficVerified"])
+            self.assertTrue(result["ruleModeUiVerified"])
             self.assertTrue(result["stopReconnectVerified"])
             self.assertTrue(result["finalVpnStopped"])
             for bad in (dict(receipt, qaToken="other"), dict(receipt, scenarioPassed=False),
                         dict(receipt, profileSyncUpdated=dict(b, sourceId="8")),
                         dict(receipt, profileSyncUpdated=dict(b, visibleGroup=OLD)),
-                        dict(receipt, vpnSessionPreserved=False)):
+                        dict(receipt, vpnSessionPreserved=False),
+                        dict(receipt, outboundModeUi=None),
+                        dict(receipt, outboundModeUi=dict(initial="global", current="direct", tapCount=1)),
+                        dict(receipt, outboundModeUi=dict(initial="global", current="rule", tapCount=1))):
                 with self.assertRaises(ValueError):
                     verify_completed(wire(bad), raw, "fixture", state)
             resumed, stopped, final = (receipt[key] for key in

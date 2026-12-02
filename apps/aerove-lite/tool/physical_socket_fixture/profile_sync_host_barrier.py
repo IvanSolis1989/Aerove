@@ -75,6 +75,12 @@ def verify_completed(raw, marker, token, state):
              and row.get("scenarioPassed") is True
              and row.get("profileSyncControllerAndUiPassed") is True,
              "Missing successful device-native and visible UI evidence")
+    mode = row.get("outboundModeUi")
+    phases = {"rule": 0, "global": 2, "direct": 1}
+    _require(isinstance(mode, dict) and type(mode.get("initial")) is str
+             and mode["initial"] in phases and mode.get("current") == "rule"
+             and type(mode.get("tapCount")) is int and mode["tapCount"] == phases[mode["initial"]],
+             "Missing dashboard Rule mode proof")
     old, new = state.receipt()["revisions"]
     _require(old["responses"] >= 1 and new["responses"] >= 1, "Both HTTP revisions must have been served")
     before, after = row.get("profileSyncBaseline"), row.get("profileSyncUpdated")
@@ -99,6 +105,7 @@ def verify_completed(raw, marker, token, state):
     _require(type(reconnected.get("elapsedRealtimeMs")) is int
              and stopped["elapsedRealtimeMs"] < reconnected["elapsedRealtimeMs"] < final["elapsedRealtimeMs"],
              "VPN stop and reconnect evidence is out of order")
-    return {"profileSyncVerified": True, "routingTrafficVerified": True, "vpnSessionPreserved": session_preserved,
+    return {"profileSyncVerified": True, "routingTrafficVerified": True, "ruleModeUiVerified": True,
+            "vpnSessionPreserved": session_preserved,
             "stopReconnectVerified": True, "finalVpnStopped": True,
             "releaseAccepted": False}
