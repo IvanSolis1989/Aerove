@@ -46,6 +46,8 @@ Aerove 独立管理产品需求、版本和发布。FlClash 是保留版权与�
 
 Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d05276fac09b0e` 的 [`ServicePlugin.syncState`](https://github.com/chen08209/FlClash/blob/8d4f9744948751f1273fe871e1d05276fac09b0e/android/app/src/main/kotlin/com/follow/clash/plugins/ServicePlugin.kt) 与 [`ServiceState`](https://github.com/chen08209/FlClash/blob/8d4f9744948751f1273fe871e1d05276fac09b0e/android/app/src/main/kotlin/com/follow/clash/ServiceState.kt)。复用本项目标准版已保留的离线同步合同，在 Lite 原 owner 与严格解码器中适配；未复制上游整段实现或引入依赖，保留既有版权和许可。
 
+2026-12-02 核对仓库迁移后的 [concord-net/FlClash v0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) 与提交 deba70d80d2af509171f9c6465de9d14719f0399。日志页筛选入口参照 [0db670d42205d774b95fa4f0e2f438301f05d330](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330)，共享 Flutter 候选使用本项目的控件、筛选状态与日志列表。许可证为 [GPL-3.0](https://github.com/concord-net/FlClash/blob/deba70d80d2af509171f9c6465de9d14719f0399/LICENSE)，沿用既有版权和许可证。适用版本与验证记录见[采纳表](UPSTREAM_ADOPTION.md)。
+
 #### [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 
 **固定版本 / revision：** `v1.19.33` / `3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8`

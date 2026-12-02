@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/selection_sheet.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -57,6 +58,7 @@ class _LogsViewState extends ConsumerState<LogsView>
     isFollowing: () => _listController.value.autoScrollToEnd,
   );
   Timer? _feedTimer;
+  LogLevel? _displayLogLevel;
 
   @override
   void initState() {
@@ -73,12 +75,40 @@ class _LogsViewState extends ConsumerState<LogsView>
 
   List<IconButtonData> _buildActions() {
     return [
+      _filterAction(),
       IconButtonData(
         glyph: AppGlyphs.export,
         tooltip: context.appLocalizations.exportLogs,
         onPressed: _handleExport,
       ),
     ];
+  }
+
+  IconButtonData _filterAction() => IconButtonData(
+    glyph: AppGlyphs.filter,
+    tooltip: context.appLocalizations.filter,
+    isSelected: _displayLogLevel != null,
+    onPressed: _showLogFilter,
+  );
+
+  Future<void> _showLogFilter() async {
+    await Navigator.of(context).push<void>(
+      PagedSheetRoute(
+        builder: (context) => SelectionSheet<LogLevel?>(
+          title: context.appLocalizations.filter,
+          sections: const [
+            SelectionSection(items: [null, ...LogLevel.values]),
+          ],
+          labelBuilder: (level) =>
+              level?.name ?? context.appLocalizations.reset,
+          selectedOf: (_) => _displayLogLevel,
+          onSelected: (level) {
+            setState(() => _displayLogLevel = level);
+            Navigator.of(context).pop();
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -126,16 +156,20 @@ class _LogsViewState extends ConsumerState<LogsView>
     final appLocalizations = context.appLocalizations;
     return CommonScaffold(
       iconActions: _buildActions(),
+      searchActions: [_filterAction()],
       onKeywordsUpdate: _listController.updateKeywords,
       searchState: AppBarSearchState(onSearch: _listController.search),
       title: appLocalizations.logs,
       body: ValueListenableBuilder<LogsState>(
         valueListenable: _listController,
         builder: (context, state, _) {
-          final logs = state.list;
+          final level = _displayLogLevel;
+          final logs = level == null
+              ? state.list
+              : state.list.where((log) => log.logLevel == level).toList();
           return NullStatusSwitcher(
             isEmpty: logs.isEmpty,
-            isSearching: state.isSearching,
+            isSearching: state.isSearching || level != null,
             nullStatus: NullStatus(
               illustration: NullStatusIllustration.logs,
               label: appLocalizations.nullTip(appLocalizations.logs),

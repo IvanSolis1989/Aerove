@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/selection_sheet.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -23,8 +24,12 @@ void main() {
     (i) => Log(payload: 'log $i', dateTime: '2024-01-01 12:00:$i'),
   );
 
-  Future<void> pumpLogsView(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1400, 1000);
+  Future<void> pumpLogsView(
+    WidgetTester tester, {
+    Size size = const Size(1400, 1000),
+    List<Log>? logs,
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -32,6 +37,7 @@ void main() {
     container = ProviderContainer();
     addTearDown(container.dispose);
     globalState.container = container;
+    container.read(viewSizeProvider.notifier).value = size;
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -40,7 +46,7 @@ void main() {
       ),
     );
     final notifier = container.read(logsProvider.notifier);
-    for (final log in seedLogs()) {
+    for (final log in logs ?? seedLogs()) {
       notifier.add(log);
     }
     await tester.pump(const Duration(milliseconds: 301));
@@ -50,6 +56,150 @@ void main() {
   const hintKey = ValueKey('scrollbarHintPill');
 
   Finder hintFinder() => find.byKey(hintKey);
+
+  const filterLogs = [
+    Log(logLevel: LogLevel.debug, payload: 'alpha debug', dateTime: '10:00:00'),
+    Log(
+      logLevel: LogLevel.info,
+      payload: 'alpha warning-word',
+      dateTime: '10:00:01',
+    ),
+    Log(
+      logLevel: LogLevel.warning,
+      payload: 'alpha warning',
+      dateTime: '10:00:02',
+    ),
+    Log(
+      logLevel: LogLevel.warning,
+      payload: 'beta warning',
+      dateTime: '10:00:03',
+    ),
+    Log(logLevel: LogLevel.error, payload: 'beta error', dateTime: '10:00:04'),
+  ];
+
+  List<String> shownPayloads(WidgetTester tester) => tester
+      .widgetList<LogItem>(find.byType(LogItem))
+      .map((item) => item.log.payload)
+      .toList();
+
+  Future<void> chooseLogFilter(WidgetTester tester, String label) async {
+    await tester.tap(find.byTooltip('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SelectionSheet<LogLevel?>),
+        matching: find.text(label),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final (name, size) in [
+    ('phone', const Size(390, 844)),
+    ('desktop', const Size(1400, 1000)),
+  ]) {
+    testWidgets('$name filters displayed levels alongside search and reset', (
+      tester,
+    ) async {
+      await pumpLogsView(tester, size: size, logs: filterLogs);
+      final originalConfig = container.read(patchClashConfigProvider);
+      var configWrites = 0;
+      final subscription = container.listen(
+        patchClashConfigProvider,
+        (_, _) => configWrites++,
+      );
+      addTearDown(subscription.close);
+      expect(find.byTooltip('Export logs'), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.byTooltip('Filter'),
+          matching: find.byType(TonalButtonGroup),
+        ),
+        findsOneWidget,
+      );
+
+      await chooseLogFilter(tester, 'warning');
+      expect(
+        shownPayloads(tester),
+        unorderedEquals(['alpha warning', 'beta warning']),
+      );
+
+      await tester.tap(find.byTooltip('Filter'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        shownPayloads(tester),
+        unorderedEquals(['alpha warning', 'beta warning']),
+      );
+
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'alpha');
+      await tester.pumpAndSettle();
+      expect(shownPayloads(tester), ['alpha warning']);
+
+      await chooseLogFilter(tester, 'Reset');
+      expect(
+        shownPayloads(tester),
+        unorderedEquals(['alpha debug', 'alpha warning-word', 'alpha warning']),
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'alpha',
+      );
+      expect(container.read(patchClashConfigProvider), originalConfig);
+      expect(configWrites, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
+
+  testWidgets(
+    'level filtering intersects existing keyword chips and new logs',
+    (tester) async {
+      await pumpLogsView(tester, logs: filterLogs);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(LogItem),
+              matching: find.text('warning'),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(CommonChip, 'warning'), findsOneWidget);
+      await chooseLogFilter(tester, 'debug');
+      expect(shownPayloads(tester), isEmpty);
+      await chooseLogFilter(tester, 'Reset');
+      expect(
+        shownPayloads(tester),
+        unorderedEquals(['alpha warning', 'beta warning']),
+      );
+      await tester.tap(find.widgetWithText(CommonChip, 'warning'));
+      await tester.pumpAndSettle();
+      await chooseLogFilter(tester, 'warning');
+      container.read(logsProvider.notifier)
+        ..add(const Log(payload: 'new info', dateTime: '10:00:05'))
+        ..add(
+          const Log(
+            logLevel: LogLevel.warning,
+            payload: 'new warning',
+            dateTime: '10:00:06',
+          ),
+        );
+      await tester.pump(const Duration(milliseconds: 301));
+      await tester.pumpAndSettle();
+      expect(
+        shownPayloads(tester),
+        unorderedEquals(['alpha warning', 'beta warning', 'new warning']),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 
   testWidgets('holding the scrollbar thumb floats the time hint beside it', (
     tester,
