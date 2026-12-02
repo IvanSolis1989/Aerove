@@ -15,19 +15,20 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify exact link candidate and test scope
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 46b79c1e17153f57745bdb385648f926262871c8
+          test "$(git rev-parse HEAD^)" = eae5fd17c5ed5553c004ec34fdea74c7fa647f5a
+          codec=00bef75d0108a257d95fb1d417a7bdb9fca124f3
+          test "$(git rev-parse HEAD~3)" = "$codec"
           data=apps/aerove-lite/app/src
+          git diff --quiet "$codec" HEAD -- "$data/main/java/dev/aerove/lite/data/ProfileLinkDecoder.kt" \
+            "$data/main/java/dev/aerove/lite/data/ProfileLinkEncoder.kt"
           expected=$(printf '%s\n' .github/workflows/aerove-lite-links-qa.yml \
-            "$data/main/java/dev/aerove/lite/data/ProfileLinkDecoder.kt" \
-            "$data/main/java/dev/aerove/lite/data/ProfileLinkEncoder.kt" \
-            "$data/test/java/dev/aerove/lite/data/ProfileLinkDecoderTest.kt" \
-            "$data/test/java/dev/aerove/lite/data/ProfileLinkEncoderTest.kt" | LC_ALL=C sort)
+            "$data/test/java/dev/aerove/lite/data/ProfileLinkDecoderTest.kt" | LC_ALL=C sort)
           test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
           mkdir "$RUNNER_TEMP/lite-link-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nscope=android-jvm-unit\n' \
@@ -70,6 +71,7 @@ jobs:
           package = "dev.aerove.lite.data."
           required = {
               ("ProfileLinkDecoderTest", "vlessHttpUpgradeLinksUseTheFixedMeowTransport"),
+              ("ProfileLinkDecoderTest", "httpUpgradeLinksRejectUnrepresentableOptionsAndOtherProtocols"),
               ("ProfileLinkEncoderTest", "nativeVlessHttpUpgradeRoundTripsWithoutDroppingFields"),
               ("ProfileLinkEncoderTest", "matchesStandardGoOracleIncludingAllTwelveProtocolsAndTransports"),
           }
