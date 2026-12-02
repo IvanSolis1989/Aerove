@@ -48,18 +48,23 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private static final String EMPTY = "No Logs yet";
     private static final String NO_MATCHES = "No matching results";
     private static final String CLEAR_SEARCH = "Clear search";
+    private static final List<String> GENERAL_LANDMARKS = Arrays.asList(
+            "Startup and background", "Requests and updates", "Inbound", "Connection", "Core",
+            "Logs and diagnostics", "Log level", LOGCAT);
     private static final List<String> LEVELS = Arrays.asList(RESET, "debug", "info", WARNING, "error", "silent");
     private static final Set<String> LABELS = new HashSet<>(Arrays.asList(
             AGREE, RESTATE, CONFIRM, GOT_IT, DASHBOARD, TOOLS, GENERAL, LOGCAT, LOGS, EXPORT, FILTER,
             EMPTY, NO_MATCHES, CLEAR_SEARCH));
+    private static final int MAX_SCROLL_STEPS = 6;
     private static final int MAX_NODES = 512;
     private static final int MAX_DEPTH = 64;
     private static final long WAIT_MS = 22_000;
-    private static final long POST_SWIPE_WAIT_MS = 800;
+    private static final long POST_SCROLL_WAIT_MS = 800;
     private static final long SESSION_MS = 145_000;
 
     static {
         LABELS.addAll(LEVELS);
+        LABELS.addAll(GENERAL_LANDMARKS);
     }
 
     private final List<String> actions = new ArrayList<>();
@@ -70,6 +75,9 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private String phase = "observer-connect";
     private int hierarchyCount;
     private int swipes;
+    private int generalScrollActions;
+    private int generalScrollMoves;
+    private AccessibilityNodeInfo generalListIdentity;
     private AccessibilityNodeInfo consentField;
     private boolean consentPrompted;
     private boolean restatementVerified;
@@ -192,7 +200,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
         await(page -> page.hasTitle(GENERAL) && page.targets(GENERAL).isEmpty());
 
         mark("enable-logcat");
-        Item logcat = control(LOGCAT, 1);
+        Item logcat = findLogcat();
         List<Item> controls = logcat.checkableDescendants();
         if (controls.isEmpty()) {
             throw new Failure("logcat-toggle-semantics");
@@ -261,49 +269,89 @@ public final class SnapshotInstrumentation extends Instrumentation {
         return waitFor(page -> expected.equals(page.emptyState()), 6000) != null;
     }
 
+    private Item findLogcat() throws Failure {
+        Rect displayTouchable = touchBounds();
+        Page ready = waitFor(page -> page.generalRoute() && page.generalListCount > 0, WAIT_MS);
+        if (ready == null) {
+            throw new Failure("general-list-unavailable");
+        }
+        ready.requireGeneralList();
+        Page initial = snapshot(true);
+        try {
+            initial.requireGeneralList();
+            generalListIdentity = initial.retainedGeneralList;
+            Page current = initial;
+            for (int step = 0; step <= MAX_SCROLL_STEPS; step++) {
+                if (logcatReady(current, displayTouchable)) {
+                    return unique(current.generalList.targets(LOGCAT));
+                }
+                if (step == MAX_SCROLL_STEPS || (!current.generalScrollForward && logcatBounds != null)) {
+                    break;
+                }
+                if (!current.generalScrollForward) {
+                    throw new Failure("general-scroll-unavailable");
+                }
+                generalScrollActions++;
+                if (!generalListIdentity.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    throw new Failure("general-scroll-rejected");
+                }
+                current = awaitGeneralScroll(current, displayTouchable);
+            }
+            throw new Failure(logcatBounds == null ? "missing-control" : "unsafe-logcat-bounds");
+        } finally {
+            generalListIdentity = null;
+            initial.releaseNodes();
+        }
+    }
+
+    private Page awaitGeneralScroll(Page before, Rect displayTouchable) throws Failure {
+        Page next = waitFor(page -> page.generalRoute() && page.generalListCount == 1
+                && logcatReady(page, displayTouchable), POST_SCROLL_WAIT_MS);
+        if (next == null) {
+            next = snapshot();
+        }
+        next.requireGeneralList();
+        if (next.generalAdvancedFrom(before)) {
+            generalScrollMoves++;
+        } else if (!logcatReady(next, displayTouchable)) {
+            // Never issue another action without observing forward progress on the same list.
+            throw new Failure("general-scroll-no-movement");
+        }
+        return next;
+    }
+
+    private boolean logcatReady(Page page, Rect displayTouchable) {
+        List<Item> found = page.generalList.targets(LOGCAT);
+        return found.size() > 1 || found.size() == 1
+                && safeToggle(found.get(0).bounds, page.generalList.bounds, displayTouchable);
+    }
+
     private Item control(String label, int direction) throws Failure {
-        final boolean toggle = LOGCAT.equals(label);
-        final Rect displayTouchable = toggle ? touchBounds() : null;
-        int attempts = direction == 0 ? 0 : 6;
+        int attempts = direction == 0 ? 0 : MAX_SCROLL_STEPS;
         for (int attempt = 0; attempt <= attempts; attempt++) {
             Page page = await(candidate -> !candidate.targets(label).isEmpty()
                     || (direction != 0 && !candidate.scrollBounds().isEmpty()));
             List<Item> found = page.targets(label);
-            Rect pane = page.scrollBounds();
             if (found.size() > 1) {
                 throw new Failure("ambiguous-control");
             }
             if (found.size() == 1) {
-                Item item = found.get(0);
-                if (!toggle || safeToggle(item.bounds, pane, displayTouchable)) {
-                    return item;
-                }
+                return found.get(0);
             }
             if (attempt == attempts) {
                 break;
             }
-            if (toggle && !pane.intersect(displayTouchable)) {
-                break;
-            }
+            Rect pane = page.scrollBounds();
             if (pane.isEmpty()) {
                 throw new Failure("scroll-area-unavailable");
             }
             swipe(pane, direction);
-            Page afterSwipe = waitFor(candidate -> controlVisible(candidate, label, displayTouchable),
-                    POST_SWIPE_WAIT_MS);
+            Page afterSwipe = waitFor(candidate -> !candidate.targets(label).isEmpty(), POST_SCROLL_WAIT_MS);
             if (afterSwipe != null) {
                 return unique(afterSwipe.targets(label));
             }
         }
-        throw new Failure(toggle && logcatBounds != null ? "unsafe-logcat-bounds" : "missing-control");
-    }
-
-    private boolean controlVisible(Page page, String label, Rect displayTouchable) {
-        List<Item> found = page.targets(label);
-        if (found.size() != 1) {
-            return found.size() > 1;
-        }
-        return displayTouchable == null || safeToggle(found.get(0).bounds, page.scrollBounds(), displayTouchable);
+        throw new Failure("missing-control");
     }
 
     private boolean safeToggle(Rect row, Rect pane, Rect displayTouchable) {
@@ -444,12 +492,14 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
     private Bundle receipt(String status) {
         Bundle result = new Bundle();
-        result.putInt("schema", 3);
+        result.putInt("schema", 4);
         result.putString("status", status);
         result.putString("phase", phase);
         result.putString("actions", actions.isEmpty() ? "none" : String.join(",", actions));
         result.putInt("hierarchies", hierarchyCount);
         result.putInt("swipes", swipes);
+        result.putInt("generalScrollActions", generalScrollActions);
+        result.putInt("generalScrollMoves", generalScrollMoves);
         result.putBoolean("consentPrompted", consentPrompted);
         result.putBoolean("restatementVerified", restatementVerified);
         result.putBoolean("realConsentCompleted", consentCompleted);
@@ -491,6 +541,11 @@ public final class SnapshotInstrumentation extends Instrumentation {
         private Item editor;
         private AccessibilityNodeInfo retainedEditor;
         private AccessibilityNodeInfo retainedConfirm;
+        private AccessibilityNodeInfo retainedGeneralList;
+        private Item generalList;
+        private int generalListCount;
+        private boolean generalScrollForward;
+        private int[] generalLandmarkTops;
         private int confirmCount;
         private boolean sameEditor;
         private boolean editorFocused;
@@ -509,6 +564,10 @@ public final class SnapshotInstrumentation extends Instrumentation {
             if (retainedConfirm != null) {
                 retainedConfirm.recycle();
                 retainedConfirm = null;
+            }
+            if (retainedGeneralList != null) {
+                retainedGeneralList.recycle();
+                retainedGeneralList = null;
             }
         }
 
@@ -578,6 +637,79 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 }
             }
             item.end = nodes.size();
+            if ("enable-logcat".equals(phase) && item.enabled && item.scrollable && !item.bounds.isEmpty()
+                    && role != null && "android.widget.ScrollView".contentEquals(role)) {
+                noteGeneralList(node, item);
+            }
+        }
+
+        private void noteGeneralList(AccessibilityNodeInfo node, Item item) {
+            if (generalListIdentity != null && !generalListIdentity.equals(node)) {
+                return;
+            }
+            int[] tops = new int[GENERAL_LANDMARKS.size()];
+            Arrays.fill(tops, Integer.MAX_VALUE);
+            for (Item child : item.nodes()) {
+                if (child == item || child.bounds.isEmpty() || !Rect.intersects(child.bounds, item.bounds)) {
+                    continue;
+                }
+                for (String label : child.labels) {
+                    int index = GENERAL_LANDMARKS.indexOf(label);
+                    if (index >= 0) {
+                        tops[index] = Math.min(tops[index], child.bounds.top);
+                    }
+                }
+            }
+            if (generalListIdentity == null && Arrays.stream(tops).allMatch(top -> top == Integer.MAX_VALUE)) {
+                return;
+            }
+            if (++generalListCount == 1) {
+                generalList = item;
+                generalLandmarkTops = tops;
+                generalScrollForward = node.getActionList().stream()
+                        .anyMatch(action -> action.getId() == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                if (retainNodes) {
+                    retainedGeneralList = AccessibilityNodeInfo.obtain(node);
+                }
+            }
+        }
+
+        private boolean generalRoute() {
+            return hasTitle(GENERAL) && targets(GENERAL).isEmpty();
+        }
+
+        private void requireGeneralList() throws Failure {
+            if (generalListCount > 1) {
+                throw new Failure("general-list-ambiguous");
+            }
+            if (!generalRoute() || generalListCount != 1) {
+                throw new Failure("general-list-unavailable");
+            }
+        }
+
+        private boolean generalAdvancedFrom(Page before) {
+            int length = GENERAL_LANDMARKS.size();
+            int firstBefore = length;
+            int firstAfter = length;
+            int lastBefore = -1;
+            int lastAfter = -1;
+            for (int i = 0; i < length; i++) {
+                int oldTop = before.generalLandmarkTops[i];
+                int newTop = generalLandmarkTops[i];
+                if (oldTop != Integer.MAX_VALUE) {
+                    firstBefore = Math.min(firstBefore, i);
+                    lastBefore = i;
+                }
+                if (newTop != Integer.MAX_VALUE) {
+                    firstAfter = Math.min(firstAfter, i);
+                    lastAfter = i;
+                    if (oldTop != Integer.MAX_VALUE && newTop < oldTop) {
+                        return true;
+                    }
+                }
+            }
+            return firstBefore < length && firstAfter < length && firstAfter >= firstBefore
+                    && (firstAfter > firstBefore || lastAfter > lastBefore);
         }
 
         List<Item> targets(String label) {

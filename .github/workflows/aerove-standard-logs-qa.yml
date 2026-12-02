@@ -24,19 +24,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 31
+          fetch-depth: 32
           persist-credentials: false
       - name: Verify the exact Standard product and QA source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 2d5b5aa6cd87c813760dcdc47489dbd7f008fb07
-          test "$(git rev-parse 'HEAD^^{tree}')" = 289ac236ede6ba8f746d22f9348d43288458264b
+          test "$(git rev-parse HEAD^)" = b9bda259910bd138d6f6755f4f8a9d07e437f53c
+          test "$(git rev-parse 'HEAD^^{tree}')" = a624c765b8f036dcc7e7845821910fbcf2df9c0b
+          test "$(git rev-parse HEAD~2)" = 2d5b5aa6cd87c813760dcdc47489dbd7f008fb07
+          test "$(git rev-parse 'HEAD~2^{tree}')" = 289ac236ede6ba8f746d22f9348d43288458264b
           product_commit=ec299fb0a6f5023a85937dfba6b5214e850b4823
-          test "$(git rev-parse HEAD~2)" = "$product_commit"
+          test "$(git rev-parse HEAD~3)" = "$product_commit"
           test "$(git rev-parse "$product_commit^{tree}")" = cdf5c634450b2eab3e545b9598cccd15d546df3d
           baseline=e2256c474c7237b490980d926d1d9a32c8034dac
-          test "$(git rev-parse HEAD~3)" = "$baseline"
+          test "$(git rev-parse HEAD~4)" = "$baseline"
           test "$(git rev-parse "$baseline^{tree}")" = 5660eeb7fa470599c0d6cb272a218f471b13ffd6
           test "$(git rev-parse "$baseline^")" = 2a1736c8ce212fb9d915a48d1eaf2fd14dc9cafd
           test "$(git rev-parse "$baseline~2")" = c76b8843343bdef9ba2bf349dad957aff00f46a0
@@ -73,11 +75,15 @@ jobs:
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           product=$(printf '%s\n' apps/aerove/build_config.yaml apps/aerove/core/Clash.Meta \
             apps/aerove/core/go.mod apps/aerove/core/go.sum apps/aerove/core/mihomo-upstream.json)
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
+          direct=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
+            apps/aerove/tool/standard_logs_android_qa.py \
+            apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
+          test "$(git diff --name-only HEAD^ HEAD)" = "$direct"
           test "$(git diff --name-only "$baseline~6" "$baseline~3")" = .github/workflows/aerove-standard-mihomo-qa.yml
           test "$(git diff --name-only "$baseline~27" "$baseline")" = "$expected"
           test "$(git diff --name-only "$baseline" "$product_commit")" = "$product"
-          test "$(git diff --name-only "$product_commit" HEAD^)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git diff --name-only "$product_commit" HEAD~2)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git diff --name-only HEAD~2 HEAD^)" = .github/workflows/aerove-standard-logs-qa.yml
           test "$(git diff --name-only "$baseline~27" HEAD)" = "$(LC_ALL=C sort -u <<<"$expected"$'\n'"$product")"
           test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = "$AEROVE_LOGS_MIHOMO_COMMIT"

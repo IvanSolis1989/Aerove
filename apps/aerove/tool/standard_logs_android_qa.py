@@ -30,6 +30,8 @@ SESSION_FAILURES = {
     "session-deadline", "input-rejected", "hierarchy-limit", "restatement-field-unavailable",
     "restatement-action-rejected", "restatement-readback-unverified",
     "confirmation-control-unavailable", "confirmation-action-rejected",
+    "general-list-unavailable", "general-list-ambiguous", "general-scroll-unavailable",
+    "general-scroll-rejected", "general-scroll-no-movement",
 }
 class ObserverReceiptError(ValueError):
     pass
@@ -80,21 +82,23 @@ def observer_receipt(raw):
         else:
             raise ObserverReceiptError("invalid-receipt")
     required = {b"schema", b"status", b"phase", b"actions", b"hierarchies", b"swipes", b"consentPrompted",
+                b"generalScrollActions", b"generalScrollMoves",
                 b"restatementVerified", b"realConsentCompleted", b"logcatChecked", b"logsOpened",
                 b"warningSelected", b"resetSelected", b"emptyTransition"}
     geometry_fields = {b"logcatBounds", b"logcatTapArea"}
-    if (fields.keys() != required and fields.keys() != required | geometry_fields) or fields[b"schema"] != b"3":
+    if (fields.keys() != required and fields.keys() != required | geometry_fields) or fields[b"schema"] != b"4":
         raise ObserverReceiptError("invalid-receipt")
     status = fields[b"status"].decode("ascii", errors="replace")
     if fields[b"phase"] != phases[-1].encode() or (
             (status == "passed" and codes != [b"-1"]) or
             (status != "passed" and (status not in SESSION_FAILURES or codes != [b"0"]))):
         raise ObserverReceiptError("invalid-receipt")
-    numeric = [fields[key] for key in (b"hierarchies", b"swipes")]
+    numeric = [fields[key] for key in (b"hierarchies", b"swipes", b"generalScrollActions", b"generalScrollMoves")]
     if not all(re.fullmatch(rb"(0|[1-9][0-9]{0,3})", item) for item in numeric):
         raise ObserverReceiptError("invalid-counts")
-    hierarchies, swipes = map(int, numeric)
-    if swipes > 18:
+    hierarchies, swipes, scroll_actions, scroll_moves = map(int, numeric)
+    if swipes > 12 or not 0 <= scroll_moves <= scroll_actions <= 6 or (
+            scroll_actions and "enable-logcat" not in phases):
         raise ObserverReceiptError("invalid-counts")
     bool_keys = (b"consentPrompted", b"restatementVerified", b"realConsentCompleted", b"logcatChecked",
                  b"logsOpened", b"warningSelected", b"resetSelected", b"emptyTransition")
@@ -107,6 +111,7 @@ def observer_receipt(raw):
     if not (actions == SESSION_ACTIONS[:len(actions)] or actions == no_logcat_tap[:len(actions)]):
         raise ObserverReceiptError("invalid-actions")
     result = dict(observerStatus=status, observerPhases=phases, observerHierarchyCount=hierarchies, observerSwipes=swipes,
+                  generalScrollActions=scroll_actions, generalScrollMoves=scroll_moves,
                   consentPrompted=prompted, restatementVerified=verified_text, realConsentCompleted=consent,
                   logcatEnabledSemantic=logcat, logsRouteObserved=logs, warningSelectionSemanticsObserved=warning,
                   resetSelectionSemanticsObserved=reset, selectedLevelVerified=warning and reset,
@@ -125,7 +130,8 @@ def observer_receipt(raw):
         row = placement.get("bounds")
         area = placement.get("safeTapArea")
         if (tuple(phases) != expected_phases or actions not in (SESSION_ACTIONS, no_logcat_tap) or
-                hierarchies == 0 or not (prompted and verified_text and consent and logcat and logs) or
+                hierarchies == 0 or scroll_actions - scroll_moves > 1 or
+                not (prompted and verified_text and consent and logcat and logs) or
                 not result["filterEffectVerified"] or
                 row is None or area is None or not (
                     area[0] < (row[0] + row[2]) // 2 < area[2] and area[1] < row[1] < row[3] < area[3])):
