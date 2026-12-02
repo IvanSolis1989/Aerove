@@ -20,7 +20,8 @@ EXPORT_LOGS = "Export logs"
 EMPTY_LOGS = "No Logs yet"
 FILTER = "Filter"
 TOOLS = "Tools"
-EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, "General", "More", "Resources",
+GENERAL = "General"
+EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, "More", "Resources",
                    "Close", "Back", *LEVELS}
 
 
@@ -67,9 +68,20 @@ def logs_open(root):
         matches(node, EMPTY_LOGS) and bounds(node) for node in root.iter("node"))
 
 
+def has_title(root, label):
+    return any(matches(node, label) and node.get("clickable") == "false" and bounds(node)
+               for node in root.iter("node"))
+
+
 def tools_open(root):
-    return any(selected(node) for node in targets(root, TOOLS)) and any(
-        matches(node, TOOLS) and node.get("clickable") == "false" and bounds(node) for node in root.iter("node"))
+    return has_title(root, TOOLS) and any(selected(node) for node in targets(root, TOOLS))
+
+
+def scroll_bounds(root):
+    panes = (bounds(node) for node in root.iter("node") if node.get("package") == PACKAGE and
+             node.get("scrollable") == "true")
+    return max((pane for pane in panes if pane), default=None,
+               key=lambda pane: (pane[2] - pane[0]) * (pane[3] - pane[1]))
 
 
 def tree_evidence(root):
@@ -134,27 +146,21 @@ class Smoke:
         self.result["actions"].append(label)
 
     def control(self, label, toward=None):
+        def ready(root):
+            found = targets(root, label)
+            pane = scroll_bounds(root) if toward and not found else None
+            return (found, pane) if found or pane else None
+
         max_swipes = 6 if toward else 0
         for attempt in range(max_swipes + 1):
-            root = self.tree()
-            found = targets(root, label)
+            _, (found, pane) = self.wait(ready)
             if len(found) == 1:
                 return found[0]
             if len(found) > 1:
                 raise ValueError("ambiguous-control")
-            if toward is None:
-                root, found = self.wait(lambda tree: targets(tree, label))
-                if len(found) != 1:
-                    raise ValueError("ambiguous-control")
-                return found[0]
             if attempt == max_swipes:
                 break
-            panes = [n for n in root.iter("node") if n.get("package") == PACKAGE and
-                     n.get("scrollable") == "true" and bounds(n)]
-            if not panes:
-                raise ValueError("scroll-control")
-            pane = max(panes, key=lambda n: (bounds(n)[2] - bounds(n)[0]) * (bounds(n)[3] - bounds(n)[1]))
-            left, top, right, bottom = bounds(pane)
+            left, top, right, bottom = pane
             x = (left + right) // 2
             upper = top + (bottom - top) // 5
             lower = top + (bottom - top) * 4 // 5
@@ -233,9 +239,15 @@ class Smoke:
             self.tap("Got it")
             self.result["realConsentCompleted"] = True
         self.wait(lambda tree: bool(targets(tree, TOOLS)))
-        self.mark("enable-logcat")
+        self.mark("open-tools")
         self.tap(TOOLS)
-        self.tap("General", toward="end")
+        self.mark("confirm-tools-route")
+        self.wait(tools_open)
+        self.mark("open-general")
+        self.tap(GENERAL, toward="end")
+        self.mark("confirm-general-route")
+        self.wait(lambda tree: has_title(tree, GENERAL) and not targets(tree, GENERAL))
+        self.mark("enable-logcat")
         row = self.control("Logcat", toward="end")
         controls = [n for n in row.iter("node") if n.get("checkable") == "true"]
         if not controls:
@@ -308,9 +320,7 @@ def main():
         else:
             kind = "ui-or-identity"
         smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
-        if isinstance(failure, ValueError) and failure.args in (
-            ("ambiguous-control",), ("scroll-control",), ("missing-control",)
-        ):
+        if isinstance(failure, ValueError) and failure.args in (("ambiguous-control",), ("missing-control",)):
             smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
