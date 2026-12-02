@@ -23,12 +23,59 @@ PINS = {
     MODEL: "afe0f7c95d960337476b8f9a35e982186e453f23013d7f083bf49ab42c4da5d3",
     ACTION: "16cafd48a07ffc62ed3456e1bee17c60f74f33558235e03d9f957b69935a996e",
 }
+VPN_HOST_MARKS = (
+    "authorize-entry", "system-prepare-enter", "system-prepare-required", "system-prepare-not-required",
+    "permission-prepare-enter", "permission-prepare-ready", "permission-prepare-empty",
+    "request-launch-enter", "request-launch-return", "callback-result-ok", "callback-result-not-ok",
+    "callback-granted", "callback-not-granted",
+)
 
 
 def once(source, old, new):
     if source.count(old) != 1:
         raise ValueError("Pinned Dart selector did not match exactly once")
     return source.replace(old, new, 1)
+
+
+def trace_vpn_host(source):
+    selector = "    private val activityResult = PluginRegistry.ActivityResultListener { code, resultCode, _ ->"
+    source = once(source, selector, '''    private fun traceQaVpnHost(stage: String) {
+        runCatching { android.util.Log.i("MeowFlutter", "AEROVE-QA vpn-host $stage") }
+    }
+
+''' + selector)
+    selector = '''        if (resolved.cancelled || permission !== resolved.entry) return@ActivityResultListener true
+        val waiting = resolved.entry.value'''
+    source = once(source, selector, '''        if (resolved.cancelled || permission !== resolved.entry) return@ActivityResultListener true
+        traceQaVpnHost(if (resultCode == Activity.RESULT_OK) "callback-result-ok" else "callback-result-not-ok")
+        val waiting = resolved.entry.value''')
+    selector = '                val sent = commands.completePermissionConnect(waiting.attempt, granted) is MeowFlutterPermissionResult.Sent'
+    source = once(source, selector, '''                traceQaVpnHost(if (granted) "callback-granted" else "callback-not-granted")
+''' + selector)
+    selector = '''    private suspend fun authorizeStart(owner: MeowEngineAttachment, requested: MeowRuntimeSnapshot,
+        revision: Long, dispatched: AtomicBoolean): Boolean {'''
+    source = once(source, selector, selector + '\n        traceQaVpnHost("authorize-entry")')
+    source = once(source, '                VpnService.prepare(host)', '''                traceQaVpnHost("system-prepare-enter")
+                VpnService.prepare(host)''')
+    source = once(source, '        if (prepare == null) {', '''        traceQaVpnHost(if (prepare == null) "system-prepare-not-required" else "system-prepare-required")
+        if (prepare == null) {''')
+    selector = '''            else commands.preparePermissionConnect(binding)
+        } ?: return false'''
+    source = once(source, selector, '''            else {
+                traceQaVpnHost("permission-prepare-enter")
+                commands.preparePermissionConnect(binding)
+            }
+        }.also {
+            traceQaVpnHost(if (it == null) "permission-prepare-empty" else "permission-prepare-ready")
+        } ?: return false''')
+    selector = '''                checkNotNull(activity?.activity) { "VPN Activity detached before authorization" }
+                    .startActivityForResult(prepare, issued.requestCode)
+                launched = true'''
+    return once(source, selector, '''                checkNotNull(activity?.activity) { "VPN Activity detached before authorization" }
+                    .also { traceQaVpnHost("request-launch-enter") }
+                    .startActivityForResult(prepare, issued.requestCode)
+                launched = true
+                traceQaVpnHost("request-launch-return")''')
 
 
 def prepare(root, *, include_invalid_status_probe=True):
@@ -255,6 +302,7 @@ private fun exactQaCapabilityError(message: String, expected: String): Boolean =
     message == expected || message == "Rust error: $expected"
 
 private fun logMeowHostFailure(""")
+    h = trace_vpn_host(h)
     cap = once(inputs[CAPABILITIES],
                "    fun readCapabilities() = MeowCapabilitiesCodec.decode(capabilities())",
                """    fun readCapabilities(): MeowCapabilities {
