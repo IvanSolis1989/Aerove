@@ -453,7 +453,8 @@ class ProfileLinkDecoder(private val limits: ProfileLinkLimits = ProfileLinkLimi
         }
         if (network == "http") network = "h2"
         if (type == "trojan" && network !in setOf("tcp", "ws", "grpc")) unsupported("$.query.type", "Trojan converter implements TCP, WS and gRPC")
-        if (network !in setOf("tcp", "ws", "h2", "grpc", "xhttp", "splithttp")) unsupported("$.query.type", "Transport is not implemented by the fixed V converter")
+        if (network !in setOf("tcp", "ws", "h2", "grpc", "httpupgrade", "xhttp", "splithttp")) unsupported("$.query.type", "Transport is not implemented by the fixed V converter")
+        if (network == "httpupgrade" && type != "vless") unsupported("$.query.type", "Fixed Meow HTTP Upgrade link conversion supports VLESS")
         val host = q.take("host")
         var path = q.take("path")
         val method = q.take("method")
@@ -492,6 +493,11 @@ class ProfileLinkDecoder(private val limits: ProfileLinkLimits = ProfileLinkLimi
                 early?.let { options["max-early-data"] = integer(it, "$.query.ed", 0, 1 shl 20); options["early-data-header-name"] = "Sec-WebSocket-Protocol" }
                 earlyHeader?.let { options["early-data-header-name"] = it }
                 proxy["ws-opts"] = options
+            }
+            "httpupgrade" -> {
+                val options = linkedMapOf<String, Any?>("path" to (path?.ifEmpty { "/" } ?: "/"))
+                if (!host.isNullOrEmpty()) options["host"] = host
+                proxy["http-upgrade-opts"] = options
             }
             "h2" -> {
                 val options = linkedMapOf<String, Any?>("path" to (path?.ifEmpty { "/" } ?: "/"))

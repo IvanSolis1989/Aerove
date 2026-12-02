@@ -262,13 +262,31 @@ class ProfileLinkDecoderTest {
 
     @Test fun explicitUnsupportedCapabilitiesReturnExactFieldErrors() {
         listOf("fp=chrome" to "fp", "alpn=h2" to "alpn", "packetEncoding=xudp" to "packetEncoding",
-            "encryption=mlkem" to "encryption", "type=httpupgrade" to "type", "headerType=http" to "headerType",
+            "encryption=mlkem" to "encryption", "headerType=http" to "headerType",
             "support-x25519mlkem768=true" to "support-x25519mlkem768").forEach { (query, field) ->
             rejected("vless://$uuid@a.example:443?$query", "$.query.$field", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
         }
         rejected("hy2://p@a.example?up=30", "$.query.up", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
         rejected("anytls://p@a.example:443?hpkp=pin", "$.query.hpkp", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
         rejected("ss://${b64("aes-128-gcm:p")}@a.example:443?uot=1", "$.query.udp-over-tcp", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
+    }
+
+    @Test fun vlessHttpUpgradeLinksUseTheFixedMeowTransport() {
+        val prefix = "vless://$uuid@a.example:443?type=httpupgrade"
+        val path = "/upgrade?q=a%2Fb"
+        val batch = decode("$prefix&host=cdn.example&path=" + escaped(path))
+        val proxy = nodes(batch).single()
+        assertEquals("httpupgrade", proxy["network"])
+        assertEquals(mapOf("path" to path, "host" to "cdn.example"), proxy["http-upgrade-opts"])
+        assertFalse(proxy.containsKey("ws-opts"))
+        val validator = CompatibilityValidator(NativeConfigValidator { null })
+        runBlocking { validator.validate(inline(batch).config) }
+
+        assertEquals(mapOf("path" to "/"), nodes(decode(prefix)).single()["http-upgrade-opts"])
+        rejected("$prefix&ed=12", "$.query.ed")
+        rejected("$prefix&eh=Early", "$.query.ed")
+        rejected("vmess://$uuid@a.example:443?type=httpupgrade", "$.query.type", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
+        rejected("trojan://p@a.example:443?type=httpupgrade", "$.query.type", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
     }
 
     @Test fun unknownDuplicateAndConflictingParametersAreNeverSilentlyDropped() {

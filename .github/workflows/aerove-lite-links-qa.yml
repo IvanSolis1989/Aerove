@@ -1,0 +1,110 @@
+name: AEROVE Lite share-link JVM QA
+'on':
+  push:
+    branches:
+      - handoff/dot-aerove-r15-20261202
+    paths:
+      - '.github/workflows/aerove-lite-links-qa.yml'
+permissions:
+  contents: read
+jobs:
+  links:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/handoff/dot-aerove-r15-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact link candidate and test scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 46b79c1e17153f57745bdb385648f926262871c8
+          data=apps/aerove-lite/app/src
+          expected=$(printf '%s\n' .github/workflows/aerove-lite-links-qa.yml \
+            "$data/main/java/dev/aerove/lite/data/ProfileLinkDecoder.kt" \
+            "$data/main/java/dev/aerove/lite/data/ProfileLinkEncoder.kt" \
+            "$data/test/java/dev/aerove/lite/data/ProfileLinkDecoderTest.kt" \
+            "$data/test/java/dev/aerove/lite/data/ProfileLinkEncoderTest.kt" | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          mkdir "$RUNNER_TEMP/lite-link-evidence"
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nscope=android-jvm-unit\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > "$RUNNER_TEMP/lite-link-evidence/source.txt"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '9.6.0'
+          cache-read-only: true
+      - name: Prepare the same SDK used by Lite release tests
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+      - name: Execute the production Kotlin link tests
+        working-directory: apps/aerove-lite
+        run: |
+          set -euo pipefail
+          rc=0
+          timeout --kill-after=15s 17m gradle --no-daemon :app:testReleaseUnitTest \
+            --tests dev.aerove.lite.data.ProfileLinkDecoderTest \
+            --tests dev.aerove.lite.data.ProfileLinkEncoderTest \
+            --tests dev.aerove.lite.data.MeowProxySchemaTest \
+            > "$RUNNER_TEMP/lite-link-gradle.log" 2>&1 || rc=$?
+          python3 - "$rc" <<'PY'
+          import json
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          package = "dev.aerove.lite.data."
+          required = {
+              ("ProfileLinkDecoderTest", "vlessHttpUpgradeLinksUseTheFixedMeowTransport"),
+              ("ProfileLinkEncoderTest", "nativeVlessHttpUpgradeRoundTripsWithoutDroppingFields"),
+              ("ProfileLinkEncoderTest", "matchesStandardGoOracleIncludingAllTwelveProtocolsAndTransports"),
+          }
+          classes = ("ProfileLinkDecoderTest", "ProfileLinkEncoderTest", "MeowProxySchemaTest")
+          counters = {name: {"passed": 0, "failed": 0, "skipped": 0} for name in classes}
+          checks = {key: [] for key in required}
+          reports = Path("app/build/test-results/testReleaseUnitTest")
+          for name in classes:
+              path = reports / f"TEST-{package}{name}.xml"
+              if not path.is_file():
+                  continue
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  assert case.get("classname") == package + name
+                  status = (
+                      "failed" if case.find("failure") is not None or case.find("error") is not None
+                      else "skipped" if case.find("skipped") is not None else "passed"
+                  )
+                  counters[name][status] += 1
+                  key = name, case.get("name")
+                  if key in checks:
+                      checks[key].append(status)
+          rc = int(sys.argv[1])
+          verified = rc == 0 and all(row == ["passed"] for row in checks.values()) and all(
+              v["passed"] and not v["failed"] and not v["skipped"] for v in counters.values())
+          receipt = dict(exitCode=rc, scope="android-jvm-unit", suites=counters, verified=verified,
+                         required={f"{c}.{m}": rows for (c, m), rows in sorted(checks.items())})
+          output = Path(os.environ["RUNNER_TEMP"]) / "lite-link-evidence" / "result.json"
+          output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          print(f"Link codec tests verified={str(verified).lower()} gradleExit={rc}")
+          raise SystemExit(0 if verified else 1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: lite-link-jvm-evidence
+          path: ${{ runner.temp }}/lite-link-evidence
+          if-no-files-found: error
+          retention-days: 7
