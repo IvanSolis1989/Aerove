@@ -1,4 +1,5 @@
 """Regression tests for the diagnostic public-output boundary."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -45,6 +46,35 @@ class FailureReportTest(unittest.TestCase):
             phases.write_bytes(b"flutter_task_started\n")
             self.assertIsNone(collect(log, phases, project, 1, 28)["firstGradleFailure"])
 
+
+
+    def test_aot_evidence_matches_the_selected_elf_machine(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            log, phases = project / "log", project / "phases"
+            log.write_bytes(b"BUILD SUCCESSFUL\n")
+            phases.write_bytes(b"flutter_task_started\nflutter_task_completed\n")
+            aot = project / "build/app/intermediates/flutter/release/app.so"
+            aot.parent.mkdir(parents=True)
+            for abi, machine, field, other in (
+                ("arm64-v8a", 183, "arm64AotSha256", "x86_64"),
+                ("x86_64", 62, "x86_64AotSha256", "arm64-v8a"),
+            ):
+                with self.subTest(abi=abi):
+                    elf = b"\x7fELF\x02\x01" + bytes(12) + machine.to_bytes(2, "little")
+                    aot.write_bytes(elf)
+                    report = collect(log, phases, project, 0, 1, abi=abi)
+                    self.assertEqual(report[field], hashlib.sha256(elf).hexdigest())
+                    self.assertFalse(report["releaseAccepted"])
+                    self.assertFalse(report["pairedApkBuilt"])
+                    if abi == "arm64-v8a":
+                        self.assertEqual(collect(log, phases, project, 0, 1), report)
+                        self.assertNotIn("abi", report)
+                    else:
+                        self.assertEqual(report["abi"], abi)
+                        self.assertNotIn("arm64AotSha256", report)
+                    wrong_report = collect(log, phases, project, 0, 1, abi=other)
+                    self.assertIsNone(wrong_report["arm64AotSha256" if other == "arm64-v8a" else "x86_64AotSha256"])
 
 if __name__ == "__main__":
     unittest.main()

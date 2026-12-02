@@ -10,12 +10,16 @@ class EmulatorTargetTest(unittest.TestCase):
                  TEST: "/data/app/~~old_xyz==/dev.aerove.lite.platform.test-ABC==/base.apk"}
         digests = {paths[APP]: "a" * 64, paths[TEST]: "b" * 64}
         values = {"ro.kernel.qemu": b"1\n", "sys.boot_completed": b"1\n",
-                  "ro.build.version.sdk": b"33\n", "ro.product.cpu.abilist": b"arm64-v8a\n"}
+                  "ro.build.version.sdk": b"33\n", "ro.product.cpu.abilist": b"arm64-v8a\n",
+                  "ro.product.cpu.abi": b"x86_64\n"}
+        package_info = b"    primaryCpuAbi=x86_64\n"
         def call(*args):
             if args[1] == "getprop":
                 return values[args[2]]
             if args[1] == "pm":
                 return ("package:" + paths[args[3]] + "\n").encode()
+            if args[1:] == ("dumpsys", "package", APP):
+                return package_info
             if args[1] == "sha256sum":
                 return (digests[args[2]] + "  " + args[2] + "\n").encode()
             if args[1:3] == ("cat", "/proc/sys/kernel/random/boot_id"):
@@ -26,6 +30,16 @@ class EmulatorTargetTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "approved fingerprint"):
             verify_target(call, "a" * 64, "c" * 64)
         values["ro.product.cpu.abilist"] = b"x86_64\n"
+        self.assertEqual(verify_target(call, "a" * 64, "b" * 64, expected_abi="x86_64"),
+                         "c6881f92-b631-405c-a13a-ce5314772000")
+        values["ro.product.cpu.abi"] = b"arm64-v8a\n"
+        with self.assertRaisesRegex(RuntimeError, "native x86_64 guest"):
+            verify_target(call, "a" * 64, "b" * 64, expected_abi="x86_64")
+        values["ro.product.cpu.abi"] = b"x86_64\n"
+        for package_info in (b"    primaryCpuAbi=arm64-v8a\n", b"    secondaryCpuAbi=x86_64\n",
+                             b"    primaryCpuAbi=x86_64\n    primaryCpuAbi=x86_64\n"):
+            with self.assertRaisesRegex(RuntimeError, "Installed application"):
+                verify_target(call, "a" * 64, "b" * 64, expected_abi="x86_64")
         with self.assertRaisesRegex(RuntimeError, "supports ARM64"):
             verify_target(call, "a" * 64, "b" * 64)
         values["sys.boot_completed"] = b"0\n"

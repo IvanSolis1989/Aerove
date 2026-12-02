@@ -1,4 +1,6 @@
 """Check that the packaging probe is fail-closed and cannot echo raw logs."""
+import subprocess
+import sys
 import json
 from pathlib import Path
 import tempfile
@@ -67,6 +69,39 @@ class PackagingProbeTest(unittest.TestCase):
         self.assertFalse(result["pairVerified"])
         self.assertFalse(result["releaseAccepted"])
 
+
+
+    def test_x86_flag_keeps_graph_gate_and_requires_x86_aot(self):
+        args = [str(Path(__file__).with_name("packaging_probe.py")), "", str(self.log), "0", "1",
+                str(self.home), str(self.flutter), str(self.keep), "--abi", "x86_64"]
+
+        def invoke(phase, code):
+            args[1] = phase
+            result = subprocess.run([sys.executable, "-B", *args], check=False, capture_output=True, text=True)
+            self.assertEqual(result.returncode, code, result.stderr)
+            return json.loads(result.stdout)
+
+        self.log.write_bytes(b"".join(task + b" SKIPPED\n" for task in REQUIRED))
+        plan = invoke("plan", 0)
+        self.assertEqual(plan["abi"], "x86_64")
+        self.assertTrue(plan["requiredAbiTaskOrder"])
+        self.assertNotIn("x86_64AotSha256", plan)
+
+        self.log.write_bytes(b"BUILD SUCCESSFUL\n")
+        self.flutter.write_bytes(b"flutter_task_started\nflutter_task_completed\n")
+        self.keep.write_bytes(b"gradle_python_ok\n")
+        aot = self.home / "build/app/intermediates/flutter/release/app.so"
+        aot.parent.mkdir(parents=True)
+        prefix = b"\x7fELF\x02\x01" + bytes(12)
+        aot.write_bytes(prefix + b"\xb7\x00")
+        self.assertIsNone(invoke("assembly", 11)["x86_64AotSha256"])
+        aot.write_bytes(prefix + b"\x3e\x00")
+        report = invoke("assembly", 0)
+        self.assertEqual(report["abi"], "x86_64")
+        self.assertRegex(report["x86_64AotSha256"], r"^[0-9a-f]{64}$")
+        self.assertNotIn("arm64AotSha256", report)
+        self.assertFalse(report["deviceValidated"])
+        self.assertFalse(report["releaseAccepted"])
 
 if __name__ == "__main__":
     unittest.main()

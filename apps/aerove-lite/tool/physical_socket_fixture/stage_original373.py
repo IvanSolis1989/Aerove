@@ -22,6 +22,10 @@ PINS = {
     "migration": (14792767188, 10298, "1d01a42b454b4680739225f9364ddbee999042361e063aac02904134cef7a5bb"),
     "original": (14794000243, 59320948, "1b9e4c98cebc954821754ec1eb3b5f425404f03d9115cd8ac0e5243f2da4fd63"),
 }
+X86_PINS = {
+    "helper": (14792777575, 4383860, "42bd1428ba6dff6d39d9b8a4df3e2443271b05b1849be2773d8a6e7c93fe07b4"),
+    "migration": PINS["migration"],
+}
 APP_PATH = "apks/app-release.apk"
 MAPPING_PATH = "mapping/release/mapping.txt"
 BASELINE_FILES = {
@@ -60,14 +64,15 @@ def verify_manifest(archive, inventory, name, abi):
     return records
 
 
-def stage(source, output):
+def stage(source, output, abi="arm64-v8a"):
+    pins = {"arm64-v8a": PINS, "x86_64": X86_PINS}[abi]
     os.umask(0o077)
     check(output.is_dir() and not output.is_symlink() and output.stat().st_mode & 0o777 == 0o700
           and not any(output.iterdir()), "Output must already be empty and private")
     receipt = {"baseline": BASE, "artifacts": {}, "releaseAccepted": False}
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".original373-") as td:
         temp = Path(td)
-        for kind, (artifact, size, sha) in PINS.items():
+        for kind, (artifact, size, sha) in pins.items():
             path = source / f"{artifact}.zip"
             st = path.lstat()
             check(stat.S_ISREG(st.st_mode) and st.st_size == size and digest(path) == sha,
@@ -87,7 +92,8 @@ def stage(source, output):
                     if not item.is_dir():
                         inventory[n] = item
                 manifest = "source-manifest.json" if kind == "original" else "TRANSFER.json"
-                rows = verify_manifest(archive, inventory, manifest, "shared-fixture" if kind == "migration" else "arm64-v8a")
+                manifest_abi = "shared-fixture" if kind == "migration" else abi
+                rows = verify_manifest(archive, inventory, manifest, manifest_abi)
                 if kind == "original":
                     check({name: rows.get(name) for name in BASELINE_FILES} == BASELINE_FILES,
                           "Original app or mapping identity differs")
@@ -103,6 +109,8 @@ def stage(source, output):
                     check(target.stat().st_size == want_size and digest(target) == want_sha,
                           "Original extracted payload did not match its receipt")
                 receipt["artifacts"][kind] = {"id": artifact, "archiveSha256": sha}
+                if abi == "x86_64":
+                    receipt["artifacts"][kind].update(abi=manifest_abi, archiveBytes=size)
         (temp / "original-identity.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
         for path in temp.iterdir():
             path.rename(output / path.name)
@@ -113,9 +121,10 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("archives", type=Path)
     cli.add_argument("empty_private_out", type=Path)
+    cli.add_argument("--abi", choices=("arm64-v8a", "x86_64"), default="arm64-v8a")
     a = cli.parse_args()
     try:
-        print(json.dumps(stage(a.archives, a.empty_private_out), sort_keys=True))
+        print(json.dumps(stage(a.archives, a.empty_private_out, a.abi), sort_keys=True))
     except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile) as exc:
         cli.exit(2, f"Original inputs refused: {exc}\n")
 

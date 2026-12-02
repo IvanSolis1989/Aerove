@@ -173,15 +173,24 @@ def boot_id(call):
                    r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 
-def verify_target(call, app_sha, runner_sha):
+def verify_target(call, app_sha, runner_sha, expected_abi="arm64-v8a"):
     if call("shell", "getprop", "ro.kernel.qemu").strip() != b"1":
         raise RuntimeError("Refusing non-emulator target")
     if call("shell", "getprop", "sys.boot_completed").strip() != b"1":
         raise RuntimeError("Android has not booted")
     sdk = call("shell", "getprop", "ro.build.version.sdk").strip()
     abi = call("shell", "getprop", "ro.product.cpu.abilist").strip().split(b",")
-    if not sdk.isdigit() or int(sdk) < 33 or b"arm64-v8a" not in abi:
-        raise RuntimeError("Need an Android 13+ AVD that supports ARM64 APKs")
+    if not sdk.isdigit() or int(sdk) < 33 or expected_abi.encode() not in abi:
+        label = "ARM64" if expected_abi == "arm64-v8a" else "x86_64"
+        raise RuntimeError(f"Need an Android 13+ AVD that supports {label} APKs")
+    if expected_abi == "x86_64":
+        if call("shell", "getprop", "ro.product.cpu.abi").strip() != b"x86_64":
+            raise RuntimeError("The x86_64 control requires a native x86_64 guest")
+        package_info = call("shell", "dumpsys", "package", APP)
+        installed_abis = re.findall(rb"^[ \t]*primaryCpuAbi=([^ \t\r\n]+)[ \t]*\r?$",
+                                    package_info, re.M)
+        if installed_abis != [b"x86_64"]:
+            raise RuntimeError("Installed application is not uniquely bound to native x86_64")
     for package, expected in ((APP, app_sha), (TEST, runner_sha)):
         paths = call("shell", "pm", "path", package).decode().splitlines()
         if len(paths) != 1 or not paths[0].startswith("package:"):
@@ -242,13 +251,14 @@ def run(args):
 
 
 def _run(args, evidence):
+    expected_abi = getattr(args, "expected_abi", None) or "arm64-v8a"
     prefix = [str(Path(args.adb).resolve(strict=True)), "-s",
               pattern(args.serial, r"emulator-[0-9]{4,5}")]
 
     def call(*parts, check=True):
         return subprocess.run([*prefix, *parts], capture_output=True, check=check, timeout=12).stdout
 
-    initial_boot = verify_target(call, args.apk_sha256, args.runner_sha256)
+    initial_boot = verify_target(call, args.apk_sha256, args.runner_sha256, expected_abi)
     evidence["stage"] = "fixture-setup"
     token = "sync-" + uuid4().hex
     remote = f"/sdcard/Android/data/{APP}/files/flutter-production-qa/{token}"
@@ -336,7 +346,7 @@ def _run(args, evidence):
         if identity.get("runAttempt") != str(args.attempt):
             raise RuntimeError("Unexpected build attempt in receipt")
         evidence["stage"] = "final-target-identity"
-        if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
+        if verify_target(call, args.apk_sha256, args.runner_sha256, expected_abi) != initial_boot:
             raise RuntimeError("Emulator restarted during Sync")
         evidence["stage"] = "final-sync-proof"
         result = verify_completed(raw, marker, token, state)
@@ -376,7 +386,7 @@ def _run(args, evidence):
         if boot_id(call) != initial_boot:
             raise RuntimeError("Emulator restarted during process recovery")
         # The installed APK pair must still match the fingerprints verified before the owned stop.
-        if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
+        if verify_target(call, args.apk_sha256, args.runner_sha256, expected_abi) != initial_boot:
             raise RuntimeError("Installed identity changed during process recovery")
         evidence["stage"] = "restart-proof"
         recovered_raw = call("shell", "cat", remote + "/receipt.json")
@@ -390,6 +400,8 @@ def main():
                         help="Exercise first-run consent on the disposable clean test install")
     parser.add_argument("--verify-process-restart", action="store_true",
                         help="Force-stop the owned app after Sync and verify its persisted profile on fresh launch")
+    parser.add_argument("--expected-abi", choices=("arm64-v8a", "x86_64"),
+                        help="Require native guest and installed app ABI for the x86_64 control")
     parser.add_argument("--adb", required=True)
     parser.add_argument("--serial", required=True)
     for name in ("apk-sha256", "runner-sha256"):
