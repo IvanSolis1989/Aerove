@@ -10,6 +10,7 @@ MEOW = Path("packages/aerove_client/lib/core/meow.dart")
 BOOT = Path("packages/aerove_client/lib/bootstrap.dart")
 ACTION_LIBRARY = Path("packages/aerove_client/lib/providers/action.dart")
 CORE_ACTION = Path("packages/aerove_client/lib/providers/actions/core.dart")
+SETUP = Path("packages/aerove_client/lib/providers/actions/setup.dart")
 HOST = Path("apps/aerove-lite/app/src/main/java/dev/aerove/lite/flutter/MeowFlutterHost.kt")
 CAPABILITIES = Path("apps/aerove-lite/app/src/main/java/dev/aerove/lite/core/MeowNativeCore.kt")
 PINS = {
@@ -17,6 +18,7 @@ PINS = {
     ACTION_LIBRARY: "edb62acef9f2eed8df26f757e634a3944273ce0dc35a0629764a7305ebd714df",
     BOOT: "98db1da3e66c437865fd7f91ab9bac4d42e11793d0058c1c14b740199f7b8b43",
     CORE_ACTION: "5df330df1e7fbc57a198f7639b28afa53f6b73b53f5c0d1a83125b36fa59332c",
+    SETUP: "795a414d7058d54f886d5ba05a77d58121ddd8ae7d5b6843c8f52b019e8601a0",
     HOST: "ded9ed07505adc36cbabbff2349312a05f7e9c8c7e5d2a015203e026a4ed7c1b",
     CONTROLLER: "7c795555047eff376d7d22efc85dc6281bafa05887fd670cb099b32a15e9ac1d",
     MEOW: "cbd30fc824d088e2060044f60de7f16e668f9df7bbd4e6b21c193194695e3046",
@@ -28,6 +30,12 @@ VPN_HOST_MARKS = (
     "permission-prepare-enter", "permission-prepare-ready", "permission-prepare-empty",
     "request-launch-enter", "request-launch-return", "callback-result-ok", "callback-result-not-ok",
     "callback-granted", "callback-not-granted",
+)
+VPN_DISPATCH_MARKS = (
+    "setup-start-request", "setup-start-initializing", "setup-init-gate-ignored",
+    "setup-apply-enter", "setup-apply-return-true", "setup-apply-return-false", "setup-apply-threw",
+    "setup-preload-enter", "setup-preload-return", "meow-listener-enter", "meow-listener-superseded",
+    "service-start-invoke", "service-start-return-true", "service-start-return-false", "host-start-received",
 )
 
 
@@ -76,6 +84,73 @@ def trace_vpn_host(source):
                     .startActivityForResult(prepare, issued.requestCode)
                 launched = true
                 traceQaVpnHost("request-launch-return")''')
+
+
+def trace_vpn_dispatch(setup, meow, host):
+    selector = '''  Future<bool> setRunning(bool running, {bool initialize = false}) {
+    if (running && !initialize && !ref.read(initProvider)) {
+      return Future.value(true);'''
+    setup = once(setup, selector, '''  Future<bool> setRunning(bool running, {bool initialize = false}) {
+    if (running) {
+      startup_qa.debugPrint(initialize ? 'AEROVE-QA vpn-dispatch setup-start-initializing'
+          : 'AEROVE-QA vpn-dispatch setup-start-request');
+    }
+    if (running && !initialize && !ref.read(initProvider)) {
+      startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-init-gate-ignored');
+      return Future.value(true);''')
+    selector = '''    var applied = false;
+    try {
+      applied = await apply();
+    } catch (error, stack) {'''
+    setup = once(setup, selector, '''    var applied = false;
+    try {
+      if (!request.initialize) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-apply-enter');
+      applied = await apply();
+      if (!request.initialize) {
+        startup_qa.debugPrint(applied ? 'AEROVE-QA vpn-dispatch setup-apply-return-true'
+            : 'AEROVE-QA vpn-dispatch setup-apply-return-false');
+      }
+    } catch (error, stack) {
+      if (!request.initialize) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-apply-threw');''')
+    selector = '''    if (!await _setCoreRunning(request, adopt: adopt) && _isCurrent(request)) {
+      throw _unanswered(CoreMethod.startListener);
+    }'''
+    setup = once(setup, selector, '''    if (!request.initialize) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-preload-enter');
+''' + selector + '''
+    if (!request.initialize) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-preload-return');''')
+    selector = '''  Future<bool> startListener() async {
+    _ensureOpen();
+    final cancellations = _invalidate(detach: false);
+    final epoch = _epoch;
+    await cancellations;
+    _requireDownloadsQuiescent();
+    if (_closed || epoch != _epoch) return false;
+    final accepted = await _service.start();
+    return !_closed && epoch == _epoch && accepted;
+  }'''
+    meow = once(meow, selector, '''  Future<bool> startListener() async {
+    debugPrint('AEROVE-QA vpn-dispatch meow-listener-enter');
+    _ensureOpen();
+    final cancellations = _invalidate(detach: false);
+    final epoch = _epoch;
+    await cancellations;
+    _requireDownloadsQuiescent();
+    if (_closed || epoch != _epoch) {
+      debugPrint('AEROVE-QA vpn-dispatch meow-listener-superseded');
+      return false;
+    }
+    debugPrint('AEROVE-QA vpn-dispatch service-start-invoke');
+    final accepted = await _service.start();
+    debugPrint(accepted ? 'AEROVE-QA vpn-dispatch service-start-return-true'
+        : 'AEROVE-QA vpn-dispatch service-start-return-false');
+    return !_closed && epoch == _epoch && accepted;
+  }''')
+    selector = '    private fun serviceCall(call: MethodCall, result: MethodChannel.Result) {'
+    host = once(host, selector, selector + '''
+        if (call.method == "start") {
+            runCatching { android.util.Log.i("MeowFlutter", "AEROVE-QA vpn-dispatch host-start-received") }
+        }''')
+    return setup, meow, host
 
 
 def prepare(root, *, include_invalid_status_probe=True):
@@ -406,8 +481,9 @@ private fun logMeowHostFailure(""")
     ]:
         cap = once(cap, selector,
                    f'        android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-phase:{stage}")\n{selector}')
+    setup, m, h = trace_vpn_dispatch(inputs[SETUP], m, h)
     return {MODEL: p, ACTION: a, CONTROLLER: c, MEOW: m, BOOT: b, ACTION_LIBRARY: action_library,
-            CORE_ACTION: a_core, HOST: h, CAPABILITIES: cap}
+            CORE_ACTION: a_core, SETUP: setup, HOST: h, CAPABILITIES: cap}
 
 
 def main():

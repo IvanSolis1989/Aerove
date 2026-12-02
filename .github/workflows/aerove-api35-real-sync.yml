@@ -19,43 +19,44 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 30
+          fetch-depth: 31
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 64c325dde9cb2775a64f6d88c02cba0a58053e51
-          test "$(git rev-parse HEAD~2)" = 0d0c7c06849c77f5ff7d4acfae7a42d05ec8ba18
-          test "$(git rev-parse HEAD~3)" = eae5fd17c5ed5553c004ec34fdea74c7fa647f5a
-          test "$(git rev-parse HEAD~4)" = 7c5436b32c9ed219b511423f2be1b6631e308996
-          test "$(git rev-parse HEAD~5)" = 00bef75d0108a257d95fb1d417a7bdb9fca124f3
-          test "$(git rev-parse HEAD~6)" = 46b79c1e17153f57745bdb385648f926262871c8
-          test "$(git rev-parse HEAD~7)" = aa684137e10c499e1874acccfa1cf661dea5d38c
-          test "$(git rev-parse HEAD~8)" = ec697b9aef03a9dc6cc2a1282122cc41447afcb1
-          test "$(git rev-parse HEAD~9)" = d44c17ad2cefd445787359afdcd458e6d6c3f6b5
-          test "$(git rev-parse HEAD~10)" = 11eeb5c0326332ba6a8ea2809e9352a86391a795
-          test "$(git rev-parse HEAD~11)" = 5de000c5593f1414528775ef697204c316a0d7f4
-          test "$(git rev-parse HEAD~12)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
-          test "$(git rev-parse HEAD~13)" = f840576c9419c9a7784180e868f95f60a9b66392
-          test "$(git rev-parse HEAD~14)" = eda433ded469cf1b858b7926f0dc832b724d387d
-          test "$(git rev-parse HEAD~15)" = c76aa1814f777df2b0a550a9647d899ffec70990
-          test "$(git rev-parse HEAD~16)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
-          test "$(git rev-parse HEAD~17)" = 014399ba86e9afba35bde04c6099fdfb393604ba
-          test "$(git rev-parse HEAD~18)" = d6435cb86430cc4649648b509c652f27f8ece2cb
-          test "$(git rev-parse HEAD~19)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
-          test "$(git rev-parse HEAD~20)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
-          test "$(git rev-parse HEAD~21)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
-          test "$(git rev-parse HEAD~22)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
-          test "$(git rev-parse HEAD~23)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~24)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~25)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~26)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~27)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~28)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~29)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~29^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 8527b9eedf9f6729d2f7cc865d3c3638fc3ffd4a
+          test "$(git rev-parse HEAD~2)" = 64c325dde9cb2775a64f6d88c02cba0a58053e51
+          test "$(git rev-parse HEAD~3)" = 0d0c7c06849c77f5ff7d4acfae7a42d05ec8ba18
+          test "$(git rev-parse HEAD~4)" = eae5fd17c5ed5553c004ec34fdea74c7fa647f5a
+          test "$(git rev-parse HEAD~5)" = 7c5436b32c9ed219b511423f2be1b6631e308996
+          test "$(git rev-parse HEAD~6)" = 00bef75d0108a257d95fb1d417a7bdb9fca124f3
+          test "$(git rev-parse HEAD~7)" = 46b79c1e17153f57745bdb385648f926262871c8
+          test "$(git rev-parse HEAD~8)" = aa684137e10c499e1874acccfa1cf661dea5d38c
+          test "$(git rev-parse HEAD~9)" = ec697b9aef03a9dc6cc2a1282122cc41447afcb1
+          test "$(git rev-parse HEAD~10)" = d44c17ad2cefd445787359afdcd458e6d6c3f6b5
+          test "$(git rev-parse HEAD~11)" = 11eeb5c0326332ba6a8ea2809e9352a86391a795
+          test "$(git rev-parse HEAD~12)" = 5de000c5593f1414528775ef697204c316a0d7f4
+          test "$(git rev-parse HEAD~13)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
+          test "$(git rev-parse HEAD~14)" = f840576c9419c9a7784180e868f95f60a9b66392
+          test "$(git rev-parse HEAD~15)" = eda433ded469cf1b858b7926f0dc832b724d387d
+          test "$(git rev-parse HEAD~16)" = c76aa1814f777df2b0a550a9647d899ffec70990
+          test "$(git rev-parse HEAD~17)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
+          test "$(git rev-parse HEAD~18)" = 014399ba86e9afba35bde04c6099fdfb393604ba
+          test "$(git rev-parse HEAD~19)" = d6435cb86430cc4649648b509c652f27f8ece2cb
+          test "$(git rev-parse HEAD~20)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
+          test "$(git rev-parse HEAD~21)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
+          test "$(git rev-parse HEAD~22)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~23)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~24)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~25)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~26)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~27)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~28)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~29)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~30)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~30^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
           direct=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml "$fixture/stage_import_trace.py" | LC_ALL=C sort)
           test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$direct"
@@ -72,7 +73,7 @@ jobs:
             .github/workflows/aerove-lite-api33-preflight.yml .github/workflows/aerove-lite-links-qa.yml \
             apps/aerove-lite/app/src/main/java/dev/aerove/lite/data/ProfileLinkDecoder.kt apps/aerove-lite/app/src/main/java/dev/aerove/lite/data/ProfileLinkEncoder.kt \
             apps/aerove-lite/app/src/test/java/dev/aerove/lite/data/ProfileLinkDecoderTest.kt apps/aerove-lite/app/src/test/java/dev/aerove/lite/data/ProfileLinkEncoderTest.kt | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~29 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~30 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             'cbd30fc824d088e2060044f60de7f16e668f9df7bbd4e6b21c193194695e3046  packages/aerove_client/lib/core/meow.dart' \
             '22245cb34028e20cbefe2765ebd0969e9b58776619edb9eab20737fb072516e0  apps/aerove/test/core/meow_test.dart' \
@@ -316,12 +317,13 @@ jobs:
           mode, folder, temporary, adb, serial, emulator_pid, collector_pid, point = sys.argv[1:]
           evidence, work = Path(folder), Path(temporary)
           sys.path.insert(0, str(Path.cwd() / "apps/aerove-lite/tool/physical_socket_fixture"))
-          from stage_import_trace import VPN_HOST_MARKS
+          from stage_import_trace import VPN_DISPATCH_MARKS, VPN_HOST_MARKS
           from stage_native_capability_trace import TOKEN_REGEX
           startup = re.compile(r'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy(?:-after-decode)?:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))')
           native = re.compile(TOKEN_REGEX)
           vpn_start = re.compile(r'AEROVE-QA vpn-start (prepare|control|consent|consent-window|consent-button|consent-clicked|stop-label|owned-network|consent-granted|capture|complete)')
           vpn_host = re.compile(r"AEROVE-QA vpn-host (" + "|".join(map(re.escape, VPN_HOST_MARKS)) + ")")
+          vpn_dispatch = re.compile(r"AEROVE-QA vpn-dispatch (" + "|".join(map(re.escape, VPN_DISPATCH_MARKS)) + ")")
           counts, seen = {}, set()
           lock = threading.Lock()
 
@@ -608,6 +610,8 @@ jobs:
                               emit("vpn-start.txt", line, 11, unique=True)
                           elif vpn_host.fullmatch(line):
                               emit("vpn-host.txt", line, len(VPN_HOST_MARKS), unique=True)
+                          elif vpn_dispatch.fullmatch(line):
+                              emit("vpn-dispatch.txt", line, len(VPN_DISPATCH_MARKS), unique=True)
                           faults(raw, "logcat")
                   threads = [threading.Thread(target=drain, args=(source,), daemon=True)
                              for source in (process.stdout, process.stderr)]
@@ -884,7 +888,7 @@ jobs:
           stage=runtime-boot-identity
           [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
           stage=diagnostic-stream-start
-          for name in startup native-runtime vpn-start vpn-host runtime-state runtime-faults; do
+          for name in startup native-runtime vpn-start vpn-host vpn-dispatch runtime-state runtime-faults; do
             : >"$evidence/$name.txt"
           done
           python3 "$observer" stream "$evidence" "$work" "$adb" "$serial" "$pid" "" stream >/dev/null 2>&1 &
@@ -910,7 +914,7 @@ jobs:
           snapshot post || true
           stop_collector
           # Files were filtered and flushed during execution, before any ADB loss.
-          cat "$evidence/startup.txt" "$evidence/native-runtime.txt" "$evidence/vpn-start.txt" "$evidence/vpn-host.txt" "$evidence/runtime-state.txt" "$evidence/runtime-faults.txt"
+          cat "$evidence/startup.txt" "$evidence/native-runtime.txt" "$evidence/vpn-start.txt" "$evidence/vpn-host.txt" "$evidence/vpn-dispatch.txt" "$evidence/runtime-state.txt" "$evidence/runtime-faults.txt"
           if (( result != 0 )); then
             grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof|restart-force-stop|restart-instrumentation|restart-target-identity|restart-proof)' "$work/sync.log" | sort -u || true
             grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|restart-receipt|restart-persisted|restart-ui|restart-start|restart-native|restart-readback|restart-cleanup|restart-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
