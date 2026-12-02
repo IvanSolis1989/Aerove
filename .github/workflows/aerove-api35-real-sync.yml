@@ -19,25 +19,26 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 12
+          fetch-depth: 13
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
-          test "$(git rev-parse HEAD~2)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
-          test "$(git rev-parse HEAD~3)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
-          test "$(git rev-parse HEAD~4)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
-          test "$(git rev-parse HEAD~5)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~6)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~7)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~8)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~9)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~10)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~11)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~11^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = d6435cb86430cc4649648b509c652f27f8ece2cb
+          test "$(git rev-parse HEAD~2)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
+          test "$(git rev-parse HEAD~3)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
+          test "$(git rev-parse HEAD~4)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~5)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~6)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~7)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~8)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~9)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~10)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~11)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~12)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~12^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
@@ -48,12 +49,12 @@ jobs:
             "$fixture/test_ephemeral_triple_receipt.py" "$fixture/test_flutter_only_report.py" "$fixture/test_packaging_probe.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~11 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~12 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
           mkdir "$RUNNER_TEMP/aerove-evidence"
-          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=arm64-v8a\napi=35\n' \
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
             "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             | tee "$RUNNER_TEMP/aerove-evidence/source.txt" >>"$GITHUB_STEP_SUMMARY"
       - name: Check bounded Gradle failure disclosure
@@ -78,13 +79,13 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
           cmdline-tools-version: '16111833'
-      - name: Set up pinned ARM64 Android and Rust
+      - name: Set up pinned native x86_64 Android and Rust
         shell: bash
         run: |
           set -eu
           sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' "ndk;$NDK_VERSION"
-          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android
-          rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android
+          rustup toolchain install 1.98.1 --profile minimal --target x86_64-linux-android
+          rustup toolchain install 1.99.0 --profile minimal --target x86_64-linux-android
           (cd apps/aerove/plugins/rust_api/rust && rustup override set 1.99.0)
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
@@ -101,74 +102,44 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs"
-          for id in 14793710109 14793311404 14792767188 14794000243; do
+          for id in 14792777575 14792767188; do
             if ! gh api "repos/IvanSolis1989/Aerove/actions/artifacts/$id/zip" \
               > "$RUNNER_TEMP/373-zips/$id.zip" 2> "$RUNNER_TEMP/373-zips/$id.stderr"; then
               printf 'Historical input fetch failed: %s\n' "$id" >&2
               exit 1
             fi
           done
-          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_original373.py "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs"
+          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_original373.py \
+            "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs" --abi x86_64
+          cp "$RUNNER_TEMP/373-inputs/original-identity.json" "$RUNNER_TEMP/aerove-evidence/historical-inputs.json"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: apps/aerove-lite/meow-native -> target
-          key: lite-aarch64-linux-android-28.2.13676358-rust1.98.1-jni-return-summary
+          key: lite-x86_64-linux-android-28.2.13676358-rust1.98.1-stock-jni
           cache-workspace-crates: true
           cache-directories: |-
             apps/aerove-lite/meow-native/.upstream
             apps/aerove-lite/meow-native/build
-      - name: Rebuild the pinned Rust bridge with the JNI return summary
+      - name: Rebuild the pinned native x86_64 Rust bridge from stock source
         shell: bash
         env:
           RUSTUP_TOOLCHAIN: 1.98.1
         run: |
           set -euo pipefail
-          source=apps/aerove-lite/meow-native/src/meow_jni.rs
-          fixture=apps/aerove-lite/tool/physical_socket_fixture
-          python3 "$fixture/stage_native_capability_trace.py" --self-test .
+          rust=apps/aerove-lite/meow-native
+          source="$rust/src/meow_jni.rs"
+          git diff --quiet HEAD -- "$rust"
           stock_blob=$(git rev-parse "HEAD:$source")
           test "$(git hash-object --no-filters "$source")" = "$stock_blob"
           stock_sha=$(sha256sum "$source" | cut -d' ' -f1)
-          python3 "$fixture/stage_native_capability_trace.py" --summary-only .
-          printf 'mode=summary-only\nsource=%s\nstockBlob=%s\nstockSha256=%s\nsha256=%s\n' \
-            "$source" "$stock_blob" "$stock_sha" "$(sha256sum "$source" | cut -d' ' -f1)" \
-            | tee "$RUNNER_TEMP/aerove-evidence/native-summary-source.txt"
           python3 apps/aerove-lite/tool/ci_artifacts.py native \
-            --abi arm64-v8a --target aarch64-linux-android --ndk "$ANDROID_NDK_HOME"
-          python3 "$fixture/stage_native_capability_trace.py" --summary-only --verify .
-          current=apps/aerove-lite/app/src/main/jniLibs/arm64-v8a/libaerove_meow_core.so
-          original="$RUNNER_TEMP/373-inputs/core/jniLibs/arm64-v8a/libaerove_meow_core.so"
+            --abi x86_64 --target x86_64-linux-android --ndk "$ANDROID_NDK_HOME"
+          git diff --quiet HEAD -- "$rust"
+          test "$(git hash-object --no-filters "$source")" = "$stock_blob"
+          printf 'mode=stock\nsource=%s\nblob=%s\nsha256=%s\n' "$source" "$stock_blob" "$stock_sha" \
+            | tee "$RUNNER_TEMP/aerove-evidence/native-stock-source.txt"
+          current=apps/aerove-lite/app/src/main/jniLibs/x86_64/libaerove_meow_core.so
           sha256sum "$current" | cut -d' ' -f1 > "$RUNNER_TEMP/aerove-evidence/native-sha256.txt"
-          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          for label in original current; do
-            printf '%s\n' "$label"
-            "$readelf" --dyn-syms --wide "${!label}" | awk '
-              $4 == "FUNC" && $7 != "UND" && $8 ~ /^Java_dev_aerove_lite_core_MeowNativeCore_(capabilities|status)$/ {
-                sub(/^Java_dev_aerove_lite_core_MeowNativeCore_/, "", $8)
-                print $8, $3
-                count++
-              }
-              END { if (count != 2) exit 1 }'
-          done | tee "$RUNNER_TEMP/aerove-evidence/native-symbol-sizes.txt"
-          objdump="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
-          python3 - "$objdump" "$original" "$current" <<'PY' | tee "$RUNNER_TEMP/aerove-evidence/native-symbol-bodies.txt"
-          import re, subprocess, sys
-          for label, library in zip(("original", "current"), sys.argv[2:], strict=True):
-              for name in ("capabilities", "status"):
-                  symbol = "Java_dev_aerove_lite_core_MeowNativeCore_" + name
-                  decoded = subprocess.check_output([
-                      sys.argv[1], "--disassemble-symbols=" + symbol, "--no-show-raw-insn", library
-                  ], text=True)
-                  ops = [re.sub(r"\s+", " ", match.group(1).strip()) for match in
-                         re.finditer(r"^\s*[0-9a-f]+:\s+([^\n]+)", decoded, re.M)]
-                  if ops and ops[0] == "bti c":
-                      ops = ops[1:]
-                  returns_zero = ops in (["mov x0, xzr", "ret"], ["mov x0, #0", "ret"],
-                                          ["mov x0, #0x0", "ret"], ["mov w0, wzr", "ret"],
-                                          ["mov w0, #0", "ret"], ["mov w0, #0x0", "ret"])
-                  kind = "constant-zero-return" if returns_zero else ("other" if ops else "unobserved")
-                  print(f"{label} {name} {kind}")
-          PY
       - name: Stage overlay and locked dependencies
         shell: bash
         run: |
@@ -179,25 +150,24 @@ jobs:
           python3 "$fixture/stage_import_trace.py" --omit-invalid-status-probe .
           python3 "$fixture/keep_boundary.py" stage .
           app=apps/aerove-lite
-          mkdir -p "$app/app/src/main/jniLibs" "$app/meow-native/build"
-          cp -a "$RUNNER_TEMP/373-inputs/helper/jniLibs/." "$app/app/src/main/jniLibs/"
+          cp -a "$RUNNER_TEMP/373-inputs/helper/jniLibs/x86_64/." "$app/app/src/main/jniLibs/x86_64/"
           python3 "$fixture/kotlin_mirror_prefetch.py" "$GRADLE_USER_HOME"
           (cd "$app" && flutter pub get --enforce-lockfile)
-          python3 tooling/sqlite_hook_prefetch.py "$app" --target android-arm64
+          python3 tooling/sqlite_hook_prefetch.py "$app" --target android-x64
           resource=$("$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --print-resource-dir)
           test -f "$resource/include/stdbool.h"
           sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           target_config="$GITHUB_WORKSPACE/apps/aerove/plugins/rust_api/rust/.cargo"
           mkdir -p "$target_config"
           test ! -e "$target_config/config.toml" && test ! -e "$target_config/config"
-          printf '[env]\nBINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = { value = "--sysroot=%s -resource-dir=%s -isystem %s/include", force = true }\n' "$sysroot" "$resource" "$resource" > "$target_config/config.toml"
-      - name: Verify ARM64 app, runner and fixture without publishing
+          printf '[env]\nBINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android = { value = "--sysroot=%s -resource-dir=%s -isystem %s/include", force = true }\n' "$sysroot" "$resource" "$resource" > "$target_config/config.toml"
+      - name: Verify native x86_64 app, runner and fixture without publishing
         shell: bash
         working-directory: apps/aerove-lite
         run: |
           set -euo pipefail
           umask 077
-          temp=$(mktemp -d "$RUNNER_TEMP/arm64-pair.XXXXXX")
+          temp=$(mktemp -d "$RUNNER_TEMP/x86_64-pair.XXXXXX")
           trap 'rm -rf -- "$temp"' EXIT
           fixture="$PWD/tool/physical_socket_fixture"
           kotlin_init="$GRADLE_USER_HOME/init.d/aerove-pinned-kotlin.gradle"
@@ -247,20 +217,20 @@ jobs:
             -storetype PKCS12 -storepass:env AEROVE_LITE_KEYSTORE_PASSWORD >/dev/null 2>&1
           flags=(gradle --no-daemon --console=plain --max-workers=2 --stacktrace
             --init-script "$kotlin_init" --init-script "$fixture/flutter_only.init.gradle"
-            -p android -Ptarget-platform=android-arm64 -PliteAbi=arm64-v8a "-PsourceSha=$GITHUB_SHA"
+            -p android -Ptarget-platform=android-x64 -PliteAbi=x86_64 "-PsourceSha=$GITHUB_SHA"
             "-PnativeMigration.fixtureDir=$RUNNER_TEMP/373-inputs/migration/retained-export"
             :app:assembleRelease :platform-qa:assembleRelease)
           rc=0
           started=$SECONDS
           timeout --signal=TERM --kill-after=15s 5m "${flags[@]}" --info --dry-run > "$temp/graph.log" 2>&1 || rc=$?
           python3 "$fixture/packaging_probe.py" plan "$temp/graph.log" "$rc" "$((SECONDS-started))" "$PWD" \
-            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" | tee -a "$GITHUB_STEP_SUMMARY"
+            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" --abi x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
           if (( rc != 0 )); then exit "$rc"; fi
           grep -Fxq selector=reached "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
           started=$SECONDS
           timeout --signal=TERM --kill-after=15s 20m "${flags[@]}" > "$temp/pair.log" 2>&1 || rc=$?
           python3 "$fixture/packaging_probe.py" assembly "$temp/pair.log" "$rc" "$((SECONDS-started))" "$PWD" \
-            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" | tee -a "$GITHUB_STEP_SUMMARY"
+            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" --abi x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
           if (( rc != 0 )); then
             python3 - "$temp/pair.log" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import re
@@ -299,7 +269,7 @@ jobs:
           python3 "$fixture/ephemeral_triple_receipt.py" --app-dir "$PWD" \
             --graph "$temp/graph.log" --tools "$ANDROID_SDK_ROOT/build-tools/37.0.0" \
             --analyzer "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" \
-            --fixture-dir "$temp/separate-uid-fixture" | tee "$RUNNER_TEMP/aerove-sync-triplet.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            --fixture-dir "$temp/separate-uid-fixture" --abi x86_64 | tee "$RUNNER_TEMP/aerove-sync-triplet.json" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/aerove-sync-triplet.json" "$RUNNER_TEMP/aerove-evidence/triplet.json"
       - name: Execute live VPN profile Sync and process recovery without publishing
         shell: bash
@@ -525,13 +495,14 @@ jobs:
           "$adb" version >"$work/adb-version.log" 2>&1
           stage=official-archives
           curl -fLsS --retry 2 --max-time 180 --output "$work/emulator.zip" https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip 2>"$work/download.log"
-          curl -fLsS --retry 2 --max-time 300 --output "$work/image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip 2>>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 --output "$work/image.zip" https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip 2>>"$work/download.log"
           test "$(stat -c %s "$work/emulator.zip")" = 350068887
-          test "$(stat -c %s "$work/image.zip")" = 1738815903
-          (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c; printf '%s\n' '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum -c)
+          test "$(stat -c %s "$work/image.zip")" = 782404023
+          (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c; printf '%s\n' '2d857d170c0d1b827149565da34b3383e5306f7f  image.zip' | sha1sum -c)
+          printf 'package=system-images;android-35;default;x86_64\nrevision=2\nbytes=782404023\nsha1=2d857d170c0d1b827149565da34b3383e5306f7f\n' >"$evidence/system-image.txt"
           stage=unpack-archives
           sdk="$work/sdk"
-          img="$sdk/system-images/android-35/google_apis/x86_64"
+          img="$sdk/system-images/android-35/default/x86_64"
           mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd/probe.avd"
           unzip -q "$work/emulator.zip" -d "$sdk"
           unzip -q "$work/image.zip" -d "$work/unpacked"
@@ -568,9 +539,9 @@ jobs:
           hw.lcd.height=1920
           hw.lcd.width=1080
           hw.ramSize=4096
-          image.sysdir.1=system-images/android-35/google_apis/x86_64/
-          tag.id=google_apis
-          tag.display=Google APIs
+          image.sysdir.1=system-images/android-35/default/x86_64/
+          tag.id=default
+          tag.display=Default
           PlayStore.enabled=false
           AVD
           stage=emulator-start
@@ -598,18 +569,14 @@ jobs:
           grep -Eq '^Physical size: [0-9]+x[0-9]+$' <<<"$b"
           b=$(guest cmd package path android)
           [[ $b == package:* ]]
-          stage=arm64-advertisement
-          abis=$(guest getprop ro.product.cpu.abilist)
-          [[ ",$abis," == *,arm64-v8a,* ]]
-          bridge=$(guest getprop ro.dalvik.vm.native.bridge)
-          [[ $bridge =~ ^lib[a-zA-Z0-9_.-]+\.so$ ]]
+          stage=native-x86_64-advertisement
+          [[ $(guest getprop ro.product.cpu.abi) == x86_64 ]]
           stage=stable-framework
           for i in {1..10}; do
             sleep 3
             kill -0 "$pid"
             [[ $(guest getprop sys.boot_completed) == 1 ]]
           done
-          stage=ready-for-arm64-functional-attempt
           stage=verified-apk-identity
           receipt="$RUNNER_TEMP/aerove-sync-triplet.json"
           app=apps/aerove-lite/build/app/outputs/apk/release/app-release.apk
@@ -618,7 +585,7 @@ jobs:
           import json, re, sys
           with open(sys.argv[1], encoding='utf-8') as f:
               data = json.load(f)
-          assert data['packagesVerified'] == 3 and data['releaseAccepted'] is False
+          assert data['packagesVerified'] == 3 and data['releaseAccepted'] is False and data['abi'] == 'x86_64'
           for key in ('appSha256', 'runnerSha256'):
               value = data[key]
               assert re.fullmatch(r'[a-f0-9]{64}', value)
@@ -628,23 +595,38 @@ jobs:
           readarray -t digests <<<"$pins"
           test "${#digests[@]}" = 2
           printf '%s  %s\n' "${digests[0]}" "$app" "${digests[1]}" "$runner" | sha256sum -c --status
-          python3 - "$app" "$RUNNER_TEMP/aerove-evidence/native-sha256.txt" <<'PY'
-          import hashlib, sys
+          tree=$(git rev-parse 'HEAD^{tree}')
+          python3 - "$app" "$RUNNER_TEMP/373-inputs/helper/build-receipt.json" "$evidence/native-sha256.txt" "$tree" <<'PY'
+          import hashlib, os, sys
           from pathlib import Path
           from zipfile import ZipFile
-          expected = Path(sys.argv[2]).read_text().strip()
-          with ZipFile(sys.argv[1]) as apk, apk.open("lib/arm64-v8a/libaerove_meow_core.so") as core:
-              if hashlib.file_digest(core, "sha256").hexdigest() != expected:
-                  raise SystemExit("APK Meow bytes differ from the verified native build")
-          print("The installed APK input contains the verified native bridge bytes")
+          product = Path("apps/aerove-lite")
+          sys.path.insert(0, str(product / "tool"))
+          from verify_apk import validate_helper_provenance, verify_candidate_identity
+          app, helper_receipt, native_sha = map(Path, sys.argv[1:4])
+          abi = "x86_64"
+          verify_candidate_identity(app, abi, os.environ["GITHUB_SHA"], sys.argv[4],
+              "https://github.com/IvanSolis1989/Aerove/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+              int(os.environ["GITHUB_RUN_NUMBER"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          helpers = validate_helper_provenance(product / "regexp2", helper_receipt, abi)["outputs"]
+          with ZipFile(app) as apk:
+              with apk.open(f"lib/{abi}/libaerove_meow_core.so") as core:
+                  if hashlib.file_digest(core, "sha256").hexdigest() != native_sha.read_text().strip():
+                      raise SystemExit("APK Meow bytes differ from the verified native build")
+              for name, expected in helpers.items():
+                  entry = apk.getinfo(f"lib/{abi}/{name}")
+                  with apk.open(entry) as body:
+                      if entry.file_size != expected["bytes"] or hashlib.file_digest(body, "sha256").hexdigest() != expected["sha256"]:
+                          raise SystemExit("APK client helper bytes differ from the verified historical build")
+          print("Verified x86_64 APK build identity and native input bytes")
           PY
           stage=emulator-fresh-packages
           for package in dev.aerove.lite dev.aerove.lite.platform.test; do
             listing=$(guest pm list packages "$package")
             if grep -Fxq "package:$package" <<<"$listing"; then exit 1; fi
           done
-          stage=install-arm64-app
-          timeout 120 "$adb" -s "$serial" install --abi arm64-v8a "$app" >"$work/install-app.log" 2>&1
+          stage=install-native-x86_64-app
+          timeout 120 "$adb" -s "$serial" install --abi x86_64 "$app" >"$work/install-app.log" 2>&1
           stage=install-matching-runner
           timeout 120 "$adb" -s "$serial" install -t "$runner" >"$work/install-runner.log" 2>&1
           stage=locale-and-unlock
@@ -664,10 +646,10 @@ jobs:
           [[ -f "$work/logcat-ready" ]]
           snapshot pre
           stage=profile-sync-execution
-          tree=$(git rev-parse 'HEAD^{tree}')
           set +e
           python3 apps/aerove-lite/tool/physical_socket_fixture/run_profile_sync_emulator.py \
-            --confirm-owned-avd --fresh-fixture-consent --verify-process-restart --adb "$adb" --serial "$serial" \
+            --confirm-owned-avd --fresh-fixture-consent --verify-process-restart --expected-abi x86_64 \
+            --adb "$adb" --serial "$serial" \
             --apk-sha256 "${digests[0]}" --runner-sha256 "${digests[1]}" \
             --source "$GITHUB_SHA" --tree "$tree" --workflow "$GITHUB_RUN_ID" \
             --attempt "$GITHUB_RUN_ATTEMPT" >"$work/sync.log" 2>&1
