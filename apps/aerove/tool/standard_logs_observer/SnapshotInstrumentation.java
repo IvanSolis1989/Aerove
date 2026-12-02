@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.Context;
+import android.graphics.Insets;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
@@ -11,6 +13,9 @@ import android.os.Bundle;
 import android.util.Base64;
 import android.util.Xml;
 import android.view.Display;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import org.xmlpull.v1.XmlSerializer;
@@ -32,10 +37,12 @@ public final class SnapshotInstrumentation extends Instrumentation {
             "Logs", "Export logs", "No Logs yet", "No matching results", "Filter", "Tools",
             "General", "Logcat", "More", "Resources", "Close", "Back", "Clear search",
             "Reset", "debug", "info", "warning", "error", "silent"));
+    private boolean measureLogcatTouch;
 
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        measureLogcatTouch = arguments != null && "logcat".equals(arguments.getString("geometry"));
         start();
     }
 
@@ -43,6 +50,8 @@ public final class SnapshotInstrumentation extends Instrumentation {
     public void onStart() {
         try {
             finish(Activity.RESULT_OK, snapshot());
+        } catch (TouchGeometryUnavailable unavailable) {
+            finish(Activity.RESULT_CANCELED, receipt("touch-geometry-unavailable"));
         } catch (SnapshotLimit limit) {
             finish(Activity.RESULT_CANCELED, receipt("limit"));
         } catch (IOException | RuntimeException failure) {
@@ -50,7 +59,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
         }
     }
 
-    private Bundle snapshot() throws IOException, SnapshotLimit {
+    private Bundle snapshot() throws IOException, SnapshotLimit, TouchGeometryUnavailable {
         UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         if (automation == null) {
             throw new IllegalStateException();
@@ -95,9 +104,33 @@ public final class SnapshotInstrumentation extends Instrumentation {
             result.putInt("height", size.y);
             result.putInt("nodes", tree.written);
             result.putString("tree", Base64.encodeToString(payload, Base64.NO_WRAP));
+            if (measureLogcatTouch) {
+                result.putString("touchBounds", touchBounds(display, size).toShortString());
+            }
             return result;
         } finally {
             root.recycle();
+        }
+    }
+
+    private Rect touchBounds(Display display, Point size) throws TouchGeometryUnavailable {
+        try {
+            Context visual = getTargetContext().createWindowContext(
+                    display, WindowManager.LayoutParams.TYPE_APPLICATION, null);
+            WindowMetrics metrics = visual.getSystemService(WindowManager.class).getMaximumWindowMetrics();
+            if (!new Rect(0, 0, size.x, size.y).equals(metrics.getBounds())) {
+                throw new TouchGeometryUnavailable();
+            }
+            Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.systemGestures() | WindowInsets.Type.mandatorySystemGestures()
+                    | WindowInsets.Type.displayCutout());
+            Rect safe = new Rect(insets.left, insets.top, size.x - insets.right, size.y - insets.bottom);
+            if (safe.isEmpty()) {
+                throw new TouchGeometryUnavailable();
+            }
+            return safe;
+        } catch (RuntimeException unavailable) {
+            throw new TouchGeometryUnavailable();
         }
     }
 
@@ -122,6 +155,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
     }
 
     private static final class SnapshotLimit extends Exception {}
+    private static final class TouchGeometryUnavailable extends Exception {}
 
     private static final class Tree {
         private final XmlSerializer xml;

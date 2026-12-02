@@ -49,7 +49,7 @@ class ObserverReceiptError(ValueError):
     pass
 
 
-def observer_receipt(raw):
+def observer_receipt(raw, require_touch_bounds=False):
     if len(raw) > 4 * ((OBSERVER_XML_MAX_BYTES + 2) // 3) + 2048:
         raise ObserverReceiptError("oversized-receipt")
     fields = {}
@@ -68,12 +68,15 @@ def observer_receipt(raw):
     if fields.get(b"schema") != b"1":
         raise ObserverReceiptError("invalid-receipt")
     if fields.keys() == {b"schema", b"status"}:
-        if codes == [b"0"] and status in (b"limit", b"snapshot-error"):
+        if codes == [b"0"] and status in (b"limit", b"snapshot-error", b"touch-geometry-unavailable"):
             raise ObserverReceiptError(status.decode("ascii"))
         if codes == [b"-1"] and status in (b"empty", b"foreign-window"):
             return status.decode("ascii"), ET.Element("hierarchy")
+    expected = {b"schema", b"status", b"package", b"width", b"height", b"nodes", b"tree"}
+    if require_touch_bounds:
+        expected.add(b"touchBounds")
     if (codes != [b"-1"] or status != b"tree" or fields.get(b"package") != PACKAGE.encode() or
-            fields.keys() != {b"schema", b"status", b"package", b"width", b"height", b"nodes", b"tree"}):
+            fields.keys() != expected):
         raise ObserverReceiptError("invalid-receipt")
     measurements = [fields[key] for key in (b"width", b"height", b"nodes")]
     if not all(re.fullmatch(rb"[1-9][0-9]{0,3}", number) for number in measurements):
@@ -105,15 +108,26 @@ def observer_receipt(raw):
         rect = bounds(node)
         if attributes["bounds"] != "[0,0][0,0]" and (rect is None or rect[2] > width or rect[3] > height):
             raise ObserverReceiptError("invalid-node-bounds")
+    if require_touch_bounds:
+        text = fields[b"touchBounds"].decode("ascii", errors="replace")
+        safe = parse_bounds(text)
+        if safe is None or safe[2] > width or safe[3] > height:
+            raise ObserverReceiptError("invalid-touch-bounds")
+        root.set("touchBounds", text)
+        root.set("displayBounds", f"[0,0][{width},{height}]")
     return "tree", root
 
 
-def bounds(node):
-    value = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+def parse_bounds(text):
+    value = re.fullmatch(r"\[([0-9]{1,4}),([0-9]{1,4})\]\[([0-9]{1,4}),([0-9]{1,4})\]", text)
     if value is None:
         return None
     left, top, right, bottom = map(int, value.groups())
     return (left, top, right, bottom) if right > left and bottom > top else None
+
+
+def bounds(node):
+    return parse_bounds(node.get("bounds", ""))
 
 
 def matches(node, label):
@@ -170,6 +184,24 @@ def scroll_bounds(root):
              node.get("scrollable") == "true")
     return max((pane for pane in panes if pane), default=None,
                key=lambda pane: (pane[2] - pane[0]) * (pane[3] - pane[1]))
+
+
+def logcat_tap_area(root, pane):
+    display_area = parse_bounds(root.get("touchBounds", ""))
+    if display_area is None or pane is None:
+        return None
+    left, top, right, bottom = (max(display_area[0], pane[0]), max(display_area[1], pane[1]),
+                                min(display_area[2], pane[2]), min(display_area[3], pane[3]))
+    return (left, top, right, bottom) if right > left and bottom > top else None
+
+
+def logcat_row_safe(row_bounds, pane, area):
+    if row_bounds is None or pane is None or area is None:
+        return False
+    left, top, right, bottom = row_bounds
+    center = (left + right) // 2
+    return (pane[0] <= left < right <= pane[2] and area[0] < center < area[2] and
+            area[1] < top < bottom < area[3])
 
 
 def tree_evidence(root):
@@ -251,9 +283,11 @@ class Smoke:
 
     def tree(self):
         if self.result["uiTreeTransport"] == "observer":
-            raw = self.adb("shell", "-T", "am", "instrument", "-w", "-r", OBSERVER,
+            measure_touch = self.stage == "enable-logcat"
+            extras = ("-e", "geometry", "logcat") if measure_touch else ()
+            raw = self.adb("shell", "-T", "am", "instrument", "-w", "-r", *extras, OBSERVER,
                            timeout=UI_DUMP_TIMEOUT, operation="ui-observer-snapshot")
-            status, root = observer_receipt(raw)
+            status, root = observer_receipt(raw, require_touch_bounds=measure_touch)
             self.result["lastObserverStatus"] = status
             if status == "tree":
                 self.result["observerHierarchyCount"] += 1
@@ -352,7 +386,18 @@ class Smoke:
     def control(self, label, toward=None):
         def ready(root):
             found = targets(root, label)
-            pane = scroll_bounds(root) if toward and not found else None
+            if label == LOGCAT:
+                scroll_pane = scroll_bounds(root)
+                pane = logcat_tap_area(root, scroll_pane)
+                if len(found) == 1:
+                    rect = bounds(found[0])
+                    safe = logcat_row_safe(rect, scroll_pane, pane)
+                    self.result["logcatPlacement"] = dict(bounds=rect, safeTapArea=pane, safe=safe,
+                                                          displayBounds=parse_bounds(root.get("displayBounds", "")))
+                    if not safe:
+                        found = []
+            else:
+                pane = scroll_bounds(root) if toward and not found else None
             return (found, pane) if found or pane else None
 
         max_swipes = 6 if toward else 0
@@ -372,6 +417,8 @@ class Smoke:
             self.adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "350")
             self.result["scrolls"].append(dict(control=label, toward=toward))
             time.sleep(0.4)
+        if label == LOGCAT and "logcatPlacement" in self.result:
+            raise ValueError("unsafe-logcat-bounds")
         raise ValueError("missing-control")
 
     def tap(self, label, toward=None):
@@ -477,6 +524,7 @@ class Smoke:
         self.mark("confirm-general-route")
         self.wait(lambda tree: has_title(tree, GENERAL) and not targets(tree, GENERAL))
         self.mark("enable-logcat")
+        before_liveness = self.observe_liveness()
         row = self.control(LOGCAT, toward="end")
         controls = logcat_switches([row])
         if not controls:
@@ -485,8 +533,9 @@ class Smoke:
         if not checked:
             self.logcat_pre_tap_tree = self.last_tree
             self.result["logcatTap"] = dict(bounds=bounds(row), beforeTree=logcat_evidence(self.last_tree),
-                                            beforeLiveness=self.observe_liveness())
+                                            beforeLiveness=before_liveness)
             self.tap_node(row, LOGCAT)
+            self.mark("verify-logcat-toggle")
             checked_tree, _ = self.wait(lambda tree: any(map(selected, logcat_switches(targets(tree, LOGCAT)))))
             self.result["logcatTap"]["afterTree"] = logcat_evidence(checked_tree)
         self.result["logcatEnabledSemantic"] = True
@@ -580,14 +629,15 @@ def main():
             kind = "ui-or-identity"
         smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
         if isinstance(failure, ValueError) and failure.args in (
-                ("ambiguous-control",), ("missing-control",), ("filter-selection",), ("filter-effect-unobserved",)):
+                ("ambiguous-control",), ("missing-control",), ("unsafe-logcat-bounds",),
+                ("filter-selection",), ("filter-effect-unobserved",)):
             smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
             smoke.result["lastGoodTreeStage"] = smoke.last_tree_stage
         if smoke.stage != "identity":
             smoke.result["failureLiveness"] = smoke.observe_liveness(failure=True)
-        if smoke.stage == "enable-logcat" and smoke.last_tree is not None:
+        if smoke.stage in ("enable-logcat", "verify-logcat-toggle") and smoke.last_tree is not None:
             smoke.result["logcatFailureTree"] = logcat_evidence(smoke.last_tree)
             if smoke.logcat_pre_tap_tree is not None:
                 smoke.result["logcatFailureTree"]["readAfterTap"] = (
