@@ -46,6 +46,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private static final int MAX_NODES = 512;
     private static final int MAX_DEPTH = 64;
     private static final long WAIT_MS = 22_000;
+    private static final long POST_SWIPE_WAIT_MS = 800;
     private static final long SESSION_MS = 145_000;
 
     static {
@@ -185,7 +186,6 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private Item control(String label, int direction) throws Failure {
         final boolean toggle = LOGCAT.equals(label);
         final Rect displayTouchable = toggle ? touchBounds() : null;
-        String unavailable = "missing-control";
         int attempts = direction == 0 ? 0 : 6;
         for (int attempt = 0; attempt <= attempts; attempt++) {
             Page page = await(candidate -> !candidate.targets(label).isEmpty()
@@ -200,7 +200,6 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 if (!toggle || safeToggle(item.bounds, pane, displayTouchable)) {
                     return item;
                 }
-                unavailable = "unsafe-logcat-bounds";
             }
             if (attempt == attempts) {
                 break;
@@ -212,8 +211,21 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 throw new Failure("scroll-area-unavailable");
             }
             swipe(pane, direction);
+            Page afterSwipe = waitFor(candidate -> controlVisible(candidate, label, displayTouchable),
+                    POST_SWIPE_WAIT_MS);
+            if (afterSwipe != null) {
+                return unique(afterSwipe.targets(label));
+            }
         }
-        throw new Failure(unavailable);
+        throw new Failure(toggle && logcatBounds != null ? "unsafe-logcat-bounds" : "missing-control");
+    }
+
+    private boolean controlVisible(Page page, String label, Rect displayTouchable) {
+        List<Item> found = page.targets(label);
+        if (found.size() != 1) {
+            return found.size() > 1;
+        }
+        return displayTouchable == null || safeToggle(found.get(0).bounds, page.scrollBounds(), displayTouchable);
     }
 
     private boolean safeToggle(Rect row, Rect pane, Rect displayTouchable) {

@@ -17,42 +17,42 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 21
+          fetch-depth: 22
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = b26400d9095d71502474a5c10509310b18bde7d1
-          test "$(git rev-parse HEAD~2)" = 28d9e629988e86c13b3839831138d73131428897
-          test "$(git rev-parse HEAD~3)" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
-          test "$(git rev-parse HEAD~4)" = 55b258575b490e6c13ca9438b2853939df0e591a
-          test "$(git rev-parse HEAD~5)" = ff7e200ae2f97c81deef59c354124d266dabb88b
-          test "$(git rev-parse HEAD~6)" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse HEAD~7)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse HEAD~8)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~9)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~10)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~11)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~12)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~13)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~14)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~15)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~16)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~17)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~18)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~19)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~20)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~20^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = a196bfa95704cd32c99e4c791f2444cb3ca98b3d
+          test "$(git rev-parse HEAD~2)" = b26400d9095d71502474a5c10509310b18bde7d1
+          test "$(git rev-parse HEAD~3)" = 28d9e629988e86c13b3839831138d73131428897
+          test "$(git rev-parse HEAD~4)" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
+          test "$(git rev-parse HEAD~5)" = 55b258575b490e6c13ca9438b2853939df0e591a
+          test "$(git rev-parse HEAD~6)" = ff7e200ae2f97c81deef59c354124d266dabb88b
+          test "$(git rev-parse HEAD~7)" = c37c72141aa40e33417af60957e59cf96c73878e
+          test "$(git rev-parse HEAD~8)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~9)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~10)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~11)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~12)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~13)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~14)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~15)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~16)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~17)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~18)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~19)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~20)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~21)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~21^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
             apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           direct=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
-            apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           test "$(git diff --name-only HEAD^ HEAD)" = "$direct"
-          test "$(git diff --name-only HEAD~20 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~21 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
