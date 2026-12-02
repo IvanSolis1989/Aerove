@@ -1,0 +1,351 @@
+name: AEROVE Standard Mihomo source comparison
+'on':
+  push:
+    branches: [codex/standard-flclash095-logs-20261202]
+    paths: [.github/workflows/aerove-standard-mihomo-qa.yml]
+permissions:
+  contents: read
+jobs:
+  mihomo:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            version: v1.19.33
+            commit: 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+            upstream_tree: 9690917ec3c0c1f59a263452fa9ca91f4aa64b17
+            prepared_tree: c355670ac6f41d50012f5b0423ecf9465fe460c2
+            go_mod: 444c571a66165f4cc86143314e6791d06528513b7b0f546e656155310c172964
+            go_sum: 05418c19815978fa837f17749909a66a6834c4087ceb7d13901f29a9ee11dbce
+          - variant: candidate
+            version: v1.19.34
+            commit: 0455d0d28c4526937380505153e65a843d8612e8
+            upstream_tree: 5b00e24b977cab5024e872cc2c9fab1f89dc5851
+            prepared_tree: 5df127020ed7805a5c741fc110266968868f2a60
+            go_mod: 83ca6bf0ac01be6e27d867bce5e2cd88545e0109569f80918943a1a74ffae2cf
+            go_sum: 2261c66083889f247acddf9757411fa6980581bf43f009302223e2c94dcb7c3e
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the isolated workflow delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 1e5de1e052014950e99125192086568ecc13a488
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
+          test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+          python3 tooling/workspace.py check
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - name: Replay the pinned source and run Linux Go diagnostics
+        env:
+          VARIANT: ${{ matrix.variant }}
+          MIHOMO_VERSION: ${{ matrix.version }}
+          MIHOMO_COMMIT: ${{ matrix.commit }}
+          MIHOMO_UPSTREAM_TREE: ${{ matrix.upstream_tree }}
+          MIHOMO_PREPARED_TREE: ${{ matrix.prepared_tree }}
+          MIHOMO_GO_MOD: ${{ matrix.go_mod }}
+          MIHOMO_GO_SUM: ${{ matrix.go_sum }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/mihomo-source-qa.XXXXXX")
+          evidence="$RUNNER_TEMP/mihomo-source-qa-evidence"
+          mkdir "$work/aerove" "$work/modules" "$work/cache" "$work/home" "$evidence"
+          root="$work/aerove"
+          upstream="$root/core/Clash.Meta"
+          engine="$root/core/.mihomo"
+          phase=source
+          finish() {
+            rc=$?
+            printf 'phase=%s\nexit=%d\n' "$phase" "$rc" | tee "$evidence/stage.txt"
+          }
+          trap finish EXIT
+          printf 'source=%s\nvariant=%s\nrun=%s\nattempt=%s\nscope=linux-amd64-go\n' \
+            "$GITHUB_SHA" "$VARIANT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/source.txt"
+          git archive HEAD:apps/aerove core tool/mihomo_source.py | tar -xf - -C "$root"
+          mkdir -p "$upstream"
+          git -C "$upstream" init --quiet
+          git -C "$upstream" remote add origin https://github.com/MetaCubeX/mihomo.git
+          git -C "$upstream" -c protocol.version=2 fetch --no-tags --depth=1 origin "$MIHOMO_COMMIT"
+          git -C "$upstream" checkout --quiet --detach "$MIHOMO_COMMIT"
+          test "$(git -C "$upstream" rev-parse 'HEAD^{tree}')" = "$MIHOMO_UPSTREAM_TREE"
+          python3 - "$root/core/mihomo-upstream.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          manifest = Path(sys.argv[1])
+          data = json.loads(manifest.read_bytes())
+          assert data['upstream'] == {
+              'url': 'https://github.com/MetaCubeX/mihomo.git',
+              'version': 'v1.19.33',
+              'commit': '3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8',
+              'tree': '9690917ec3c0c1f59a263452fa9ca91f4aa64b17',
+          }
+          assert data['result_tree'] == 'c355670ac6f41d50012f5b0423ecf9465fe460c2'
+          assert [(item['path'], item['sha256']) for item in data['patches']] == [
+              ('core/patches/aerove-v1.19.33.patch', '31db33f2c26f9ede8aa275916a012508f8afa6a8fc1a447092948c1da7761ac0'),
+              ('core/patches/flclash-v0.9.2-pre.1-apis.patch', '1f6aeaa6fa77cf7930d95d92271480bc01b63c6cb3d2dc94da58773e129ff9be'),
+              ('core/patches/flclash-v0.9.2-route-api.patch', '414a1c889c20aec74582f59ea05767fd4c92f9e787d92c3ea02b290dc53a6432'),
+          ]
+          if os.environ['VARIANT'] == 'candidate':
+              data['upstream'].update(version=os.environ['MIHOMO_VERSION'], commit=os.environ['MIHOMO_COMMIT'],
+                                      tree=os.environ['MIHOMO_UPSTREAM_TREE'])
+              data['result_tree'] = os.environ['MIHOMO_PREPARED_TREE']
+              manifest.write_text(json.dumps(data, sort_keys=True) + '\n', encoding='utf-8')
+          PY
+          phase=patch-replay
+          python3 apps/aerove/tool/mihomo_source.py prepare --root "$root" > "$work/prepared.json"
+          python3 - "$work/prepared.json" "$evidence/prepared.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          prepared = json.loads(Path(sys.argv[1]).read_bytes())
+          pinned = (os.environ['MIHOMO_VERSION'], os.environ['MIHOMO_COMMIT'], os.environ['MIHOMO_UPSTREAM_TREE'])
+          assert tuple(prepared['upstream'][key] for key in ('version', 'commit', 'tree')) == pinned
+          assert prepared['result_tree'] == os.environ['MIHOMO_PREPARED_TREE']
+          summary = {key: prepared[key] for key in ('upstream', 'result_tree', 'content_sha256', 'input_fingerprint')}
+          Path(sys.argv[2]).write_text(json.dumps(summary, sort_keys=True) + '\n', encoding='utf-8')
+          PY
+          verify_locks() {
+            (cd "$engine"; printf '%s  go.mod\n%s  go.sum\n' "$MIHOMO_GO_MOD" "$MIHOMO_GO_SUM" | sha256sum -c --quiet)
+            (cd "$root/core"; printf '%s\n' \
+              'f456538e7025cc883a3afa4a0736ee4277c8a352944beccc23c78fa0d5416f62  go.mod' \
+              '9e4c65b156976f1c0004a4ad1bf4cb3a572dfc71a7647c17b71ca2a1e896de00  go.sum' | sha256sum -c --quiet)
+          }
+          verify_locks
+          export GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0
+          export GOOS=linux GOARCH=amd64 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+          export GOMODCACHE="$work/modules" GOCACHE="$work/cache"
+          go_bin=$(command -v go)
+          test "$("$go_bin" env GOVERSION)" = go1.27.1
+          phase=upstream-locked-dependencies
+          (cd "$engine"; "$go_bin" mod download && "$go_bin" mod verify) >"$work/upstream-dependencies.log" 2>&1
+          verify_locks
+          printf 'go=go1.27.1\nupstreamGoModSha256=%s\nupstreamGoSumSha256=%s\n' \
+            "$MIHOMO_GO_MOD" "$MIHOMO_GO_SUM" > "$evidence/go.txt"
+          offline() {
+            sudo -n unshare --net -- bash -c '
+              set -euo pipefail
+              user=$1
+              shift
+              ip link set dev lo up
+              [[ $(ip -o link show | wc -l) == 1 && -z $(ip -4 route show default) && -z $(ip -6 route show default) ]]
+              exec runuser -u "$user" -- "$@"
+            ' sh "$(id -un)" env \
+              "HOME=$work/home" "GOMODCACHE=$GOMODCACHE" "GOCACHE=$GOCACHE" \
+              GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+              GOPROXY=off GOSUMDB=off "$@"
+          }
+          phase=offline-namespace
+          offline /usr/bin/true
+          printf 'interfaces=loopback-only\nipv4DefaultRoute=absent\nipv6DefaultRoute=absent\n' > "$evidence/network.txt"
+          go_test() {
+            local directory=$1 name=$2 package=$3 import_path=$4
+            shift 4
+            local pattern logfile="$work/$name.jsonl" rc=0 option=()
+            if [[ $name == http-connect ]]; then
+              option=(-overlay "$work/overlay.json")
+            fi
+            pattern=$(IFS='|'; printf '^(%s)$' "$*")
+            phase="test-$name"
+            (cd "$directory"; offline "$go_bin" test -json -count=1 -timeout=60s \
+              -run "$pattern" "${option[@]}" "$package") > "$logfile" 2>&1 || rc=$?
+            python3 - "$logfile" "$evidence/tests.jsonl" "$name" "$import_path" "$rc" "$@" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          source, output, name, package, status, *tests = sys.argv[1:]
+          log = Path(source).read_text(encoding='utf-8', errors='replace')
+          passed, failed, markers = set(), set(), set()
+          suite_passed = False
+          for line in log.splitlines():
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              if event.get('Package') != package:
+                  continue
+              test = event.get('Test')
+              action = event.get('Action')
+              if action == 'pass' and test is None:
+                  suite_passed = True
+              if test in tests:
+                  if action == 'pass':
+                      passed.add(test)
+                  if action == 'fail':
+                      failed.add(test)
+                  match = re.search(r'\bconnect-payload=(retained|absent)\s*$', event.get('Output', ''))
+                  if match and name == 'http-connect':
+                      markers.add(match[1])
+          result = dict(suite=name, package=package, goExit=int(status), expected=tests, passed=sorted(passed),
+                        failed=sorted(failed))
+          if re.search(r'updates to go.mod needed|missing go.sum entry|go mod tidy', log, re.I):
+              result['classification'] = 'locked-module-graph'
+          if name == 'http-connect':
+              result['payloadObservation'] = sorted(markers)
+          with Path(output).open('a', encoding='utf-8') as stream:
+              stream.write(json.dumps(result, sort_keys=True) + '\n')
+          if int(status) or not suite_passed or passed != set(tests) or (name == 'http-connect' and len(markers) != 1):
+              raise SystemExit(1)
+          PY
+          }
+          go_test "$engine" convert ./common/convert github.com/metacubex/mihomo/common/convert \
+            TestConvertsV2RayVlessTCPHTTPHeaderType TestConvertsV2RayVlessHTTPTransportUsesH2Opts \
+            TestConvertsV2RayVmessBase64HTTPRemappedToH2Transport
+          go_test "$engine" load-balance ./adapter/outboundgroup github.com/metacubex/mihomo/adapter/outboundgroup \
+            TestLoadBalanceHashKeyInUserSurvivesADestinationChange TestLoadBalanceHashKeyInUserKeepsUsersDistinct \
+            TestLoadBalanceHashKeyInUserFallsBackWhenUnauthenticated
+          go_test "$engine" snell-v4 ./transport/snell github.com/metacubex/mihomo/transport/snell \
+            TestSnellV4RoundTrip TestSnellV4ZeroChunk TestSnellReadReplyPreservesBufferedPayload
+          if [[ $VARIANT == candidate ]]; then
+            go_test "$engine" convert-http-upgrade ./common/convert github.com/metacubex/mihomo/common/convert \
+              TestConvertsV2RayVlessHTTPUpgrade TestConvertsV2RayVlessWSNotHTTPUpgrade \
+              TestConvertsV2RayVmessBase64HTTPUpgrade TestConvertsV2RayTrojanHTTPUpgrade
+            go_test "$engine" snell-v6 ./transport/snell github.com/metacubex/mihomo/transport/snell \
+              TestV6ProfileDeterministic TestV6SaltBlockRoundTrip TestV6ConnStream TestV6ConnPacketFrames
+          fi
+          cat > "$work/connect_test.go" <<'GO'
+          package outbound
+
+          import (
+              "bufio"
+              "context"
+              "fmt"
+              "io"
+              "net"
+              "net/http"
+              "testing"
+              "time"
+
+              C "github.com/metacubex/mihomo/constant"
+          )
+
+          func TestAeroveConnectCoalescedPayload(t *testing.T) {
+              client, peer := net.Pipe()
+              defer client.Close()
+              end := time.Now().Add(5 * time.Second)
+              for _, conn := range []net.Conn{client, peer} {
+                  if err := conn.SetDeadline(end); err != nil {
+                      t.Fatal(err)
+                  }
+              }
+              const authority = "fixture.invalid:443"
+              const payload = "aerove-connect-diagnostic"
+              done := make(chan error, 1)
+              go func() {
+                  defer peer.Close()
+                  request, err := http.ReadRequest(bufio.NewReader(peer))
+                  if err != nil {
+                      done <- err
+                      return
+                  }
+                  if request.Method != http.MethodConnect || request.Host != authority {
+                      done <- fmt.Errorf("incorrect CONNECT request")
+                      return
+                  }
+                  _, err = io.WriteString(peer, "HTTP/1.1 200 Connection established\r\n\r\n"+payload)
+                  done <- err
+              }()
+              httpProxy, err := NewHttp(HttpOption{Name: "diagnostic", Server: "127.0.0.1", Port: 1})
+              if err != nil {
+                  t.Fatal(err)
+              }
+              ctx, cancel := context.WithDeadline(context.Background(), end)
+              defer cancel()
+              stream, err := httpProxy.StreamConnContext(ctx, client, &C.Metadata{Host: "fixture.invalid", DstPort: 443})
+              if err != nil {
+                  t.Fatal(err)
+              }
+              received, err := io.ReadAll(io.LimitReader(stream, int64(len(payload)+1)))
+              if err != nil {
+                  t.Fatal(err)
+              }
+              if err := <-done; err != nil {
+                  t.Fatal(err)
+              }
+              switch string(received) {
+              case payload:
+                  t.Log("connect-payload=retained")
+              case "":
+                  t.Log("connect-payload=absent")
+              default:
+                  t.Fatal("unexpected CONNECT payload")
+              }
+          }
+          GO
+          python3 - "$engine" "$work" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          engine, work = map(Path, sys.argv[1:])
+          virtual = engine / 'adapter/outbound/aerove_connect_diagnostic_test.go'
+          assert not virtual.exists()
+          (work / 'overlay.json').write_text(json.dumps({'Replace': {str(virtual): str(work / 'connect_test.go')}}))
+          PY
+          go_test "$engine" http-connect ./adapter/outbound github.com/metacubex/mihomo/adapter/outbound \
+            TestAeroveConnectCoalescedPayload
+          phase=linux-cli-build
+          (cd "$engine"; offline "$go_bin" build -trimpath -buildvcs=false \
+            -ldflags "-X github.com/metacubex/mihomo/constant.Version=$MIHOMO_VERSION" -o "$work/mihomo" .) \
+            > "$work/build.log" 2>&1
+          phase=linux-cli-version
+          offline /usr/bin/timeout 10s "$work/mihomo" -v > "$work/version.log" 2>&1
+          grep -Fq "Mihomo Meta $MIHOMO_VERSION linux amd64 with go1.27.1" "$work/version.log"
+          printf 'version=%s\nabi=linux-amd64\nsmoke=version-command\nsha256=%s\n' \
+            "$MIHOMO_VERSION" "$(sha256sum "$work/mihomo" | cut -d' ' -f1)" > "$evidence/cli.txt"
+          phase=upstream-readback
+          verify_locks
+          python3 apps/aerove/tool/mihomo_source.py verify --root "$root" > "$work/readback.json"
+          phase=http-connect-readback
+          if [[ $VARIANT == candidate ]]; then
+            python3 - "$evidence/tests.jsonl" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+          assert [row['payloadObservation'] for row in rows if row['suite'] == 'http-connect'] == [['retained']]
+          PY
+          fi
+          phase=aerove-locked-dependencies
+          if ! (cd "$root/core"; "$go_bin" mod download && "$go_bin" mod verify) > "$work/aerove-dependencies.log" 2>&1; then
+            if grep -Eiq 'updates to go.mod needed|missing go.sum entry|go mod tidy' "$work/aerove-dependencies.log"; then
+              printf 'classification=locked-module-graph\n' > "$evidence/aerove-compatibility.txt"
+            fi
+            exit 1
+          fi
+          verify_locks
+          go_test "$root/core" aerove-profile-route . core \
+            TestHandleGetProfileOutboundsListsOnlyNamesAndTypes TestHandleBuildProfileWritesTheMergedConfigWhereTheHostReadsSpills \
+            TestLoadConfigWithBasePutsTheAddedRulesFirstAndTheOverlayOverTheRest TestNestedGroupSwitchPublishesEveryPick \
+            TestRouteCheckFollowsTheRulesToTheExit TestTheOutermostLoadBalancerStandsAsTheExit
+          phase=locked-readback
+          verify_locks
+          python3 apps/aerove/tool/mihomo_source.py verify --root "$root" > "$work/readback.json"
+          phase=complete
+      - name: Save bounded Go comparison evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: standard-mihomo-${{ matrix.variant }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mihomo-source-qa-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
