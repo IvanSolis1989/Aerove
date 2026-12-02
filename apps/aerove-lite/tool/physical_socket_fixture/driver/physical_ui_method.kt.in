@@ -445,7 +445,9 @@
         var reconnected: JSONObject? = null
         try {
             checkpointStage("actual-start-vpn")
-            startRealVpn()
+            startRealVpn { boundary ->
+                android.util.Log.i("MeowFlutter", "AEROVE-QA vpn-start $boundary")
+            }
             checkpointStage("profile-sync-baseline")
             awaitCondition("old profile native application", 45_000) { profileSyncApplied(app, label, beforeSha) != null }
             val before = readProfileSyncGroup(app, label, sourceUrl.toString(), beforeSha, oldGroup, newGroup)
