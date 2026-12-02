@@ -21,11 +21,16 @@ EMPTY_LOGS = "No Logs yet"
 FILTER = "Filter"
 TOOLS = "Tools"
 GENERAL = "General"
+UI_DUMP_TIMEOUT = 15
 EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, "More", "Resources",
                    "Close", "Back", *LEVELS}
 
 
 class UiWaitTimeout(TimeoutError):
+    pass
+
+
+class UiDumpIdleTimeout(TimeoutError):
     pass
 
 
@@ -104,6 +109,7 @@ class Smoke:
         self.stage = "identity"
         self.adb_operation = None
         self.last_tree = None
+        self.last_tree_stage = None
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
                            apkModified=False, vpnRequested=False, syntheticLogsInjected=False,
                            logContentsVerified=False, stockLogsMayBeEmpty=True,
@@ -113,21 +119,29 @@ class Smoke:
         self.stage = stage
         print("STANDARD-LOGS-QA stage=" + stage, flush=True)
 
-    def adb(self, *parts, check=True, timeout=8):
+    def adb(self, *parts, check=True, timeout=8, combine_stderr=False):
         self.adb_operation = "ui-tree" if parts[0] == "exec-out" else " ".join(parts[:2])
-        if time.monotonic() >= self.deadline:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
             raise TimeoutError()
         return subprocess.run([self.args.adb, "-s", self.args.serial, *parts],
-                              check=check, capture_output=True, timeout=timeout).stdout
+                              check=check, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if combine_stderr else subprocess.PIPE,
+                              timeout=min(timeout, remaining)).stdout
 
     def tree(self):
-        raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        # The guest's waitForIdle can take ten seconds before serializing the hierarchy.
+        raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=UI_DUMP_TIMEOUT,
+                       combine_stderr=True)
         start = raw.find(b"<hierarchy")
         end = raw.find(b"</hierarchy>", start)
         if start < 0 or end < 0 or len(raw) > 1024 * 1024:
+            if b"ERROR: could not get idle state." in raw.splitlines():
+                raise UiDumpIdleTimeout()
             raise ValueError("ui-tree")
         root = ET.fromstring(raw[start:end + len(b"</hierarchy>")])
         self.last_tree = root
+        self.last_tree_stage = self.stage
         return root
 
     def wait(self, predicate, seconds=22):
@@ -308,9 +322,11 @@ def main():
         smoke.run()
     except Exception as failure:
         if isinstance(failure, subprocess.TimeoutExpired):
-            kind = "adb-timeout"
+            kind = "smoke-deadline" if time.monotonic() >= smoke.deadline else "adb-timeout"
         elif isinstance(failure, subprocess.SubprocessError):
             kind = "adb-command"
+        elif isinstance(failure, UiDumpIdleTimeout):
+            kind = "guest-ui-idle-timeout"
         elif isinstance(failure, UiWaitTimeout):
             kind = "ui-wait-timeout"
         elif isinstance(failure, TimeoutError):
@@ -324,6 +340,7 @@ def main():
             smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
+            smoke.result["lastGoodTreeStage"] = smoke.last_tree_stage
     smoke.result["stage"] = smoke.stage
     (args.out / "RESULT.json").write_text(json.dumps(smoke.result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print("STANDARD-LOGS-QA status=" + smoke.result["status"], flush=True)
