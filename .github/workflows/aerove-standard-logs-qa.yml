@@ -24,16 +24,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 30
+          fetch-depth: 31
           persist-credentials: false
       - name: Verify the exact Standard product and QA source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ec299fb0a6f5023a85937dfba6b5214e850b4823
-          test "$(git rev-parse 'HEAD^^{tree}')" = cdf5c634450b2eab3e545b9598cccd15d546df3d
+          test "$(git rev-parse HEAD^)" = 2d5b5aa6cd87c813760dcdc47489dbd7f008fb07
+          test "$(git rev-parse 'HEAD^^{tree}')" = 289ac236ede6ba8f746d22f9348d43288458264b
+          product_commit=ec299fb0a6f5023a85937dfba6b5214e850b4823
+          test "$(git rev-parse HEAD~2)" = "$product_commit"
+          test "$(git rev-parse "$product_commit^{tree}")" = cdf5c634450b2eab3e545b9598cccd15d546df3d
           baseline=e2256c474c7237b490980d926d1d9a32c8034dac
-          test "$(git rev-parse HEAD~2)" = "$baseline"
+          test "$(git rev-parse HEAD~3)" = "$baseline"
           test "$(git rev-parse "$baseline^{tree}")" = 5660eeb7fa470599c0d6cb272a218f471b13ffd6
           test "$(git rev-parse "$baseline^")" = 2a1736c8ce212fb9d915a48d1eaf2fd14dc9cafd
           test "$(git rev-parse "$baseline~2")" = c76b8843343bdef9ba2bf349dad957aff00f46a0
@@ -73,7 +76,8 @@ jobs:
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
           test "$(git diff --name-only "$baseline~6" "$baseline~3")" = .github/workflows/aerove-standard-mihomo-qa.yml
           test "$(git diff --name-only "$baseline~27" "$baseline")" = "$expected"
-          test "$(git diff --name-only "$baseline" HEAD^)" = "$product"
+          test "$(git diff --name-only "$baseline" "$product_commit")" = "$product"
+          test "$(git diff --name-only "$product_commit" HEAD^)" = .github/workflows/aerove-standard-logs-qa.yml
           test "$(git diff --name-only "$baseline~27" HEAD)" = "$(LC_ALL=C sort -u <<<"$expected"$'\n'"$product")"
           test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
@@ -310,10 +314,12 @@ jobs:
       - name: Exercise the stock Logs screen on an isolated offline Android emulator
         run: |
           set -euo pipefail
+          umask 077
           stage=emulator-setup
           work=$(mktemp -d "$RUNNER_TEMP/standard-logs-avd.XXXXXX")
           evidence="$RUNNER_TEMP/standard-logs-evidence"
           pid=
+          avd_attempt=0
           observe_avd_failure() {
             local console=unavailable reply proc host=unknown wait_rc=0
             if reply=$(timeout --kill-after=1s 3s "$adb" -s "$serial" emu avd status 2>/dev/null | tr -d '\r'); then
@@ -353,10 +359,15 @@ jobs:
               kill -KILL "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
             fi
-            printf 'stage=%s\nexit=%s\n' "$stage" "$rc" | tee "$evidence/avd-stage.txt"
+            printf 'stage=%s\nexit=%s\nattempt=%d\n' "$stage" "$rc" "$avd_attempt" | tee "$evidence/avd-stage.txt"
           }
           trap cleanup EXIT
+          stage=sealed-candidate
           apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          apk_sha=$(jq -er '.apkSha256 | select(test("^[0-9a-f]{64}$"))' "$evidence/apk.json")
+          test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$apk_sha"
+          observer_sha=$(sha256sum "$STANDARD_LOGS_OBSERVER_APK" | cut -d' ' -f1)
+          [[ "$observer_sha" =~ ^[0-9a-f]{64}$ ]]
           receipt="$evidence/api33-preflight.txt"
           printf 'referenceSource=eae5fd17c5ed5553c004ec34fdea74c7fa647f5a\nreferenceRun=46900197214\nappInstalled=false\n' > "$receipt"
           [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
@@ -388,14 +399,14 @@ jobs:
           stage=isolated-sdk
           sdk="$work/sdk"
           img="$sdk/system-images/android-33/google_apis/x86_64"
-          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/sdk-home" "$work/sdk-avd"
           unzip -q "$work/emulator.zip" -d "$sdk" >"$work/unzip.log" 2>&1
           unzip -q "$work/image.zip" -d "$work/unpacked" >>"$work/unzip.log" 2>&1
           mv "$work/unpacked/x86_64" "$img"
           rm -f "$work/emulator.zip" "$work/image.zip"
           test -f "$img/system.img" && test -f "$img/source.properties"
           grep -Eq '^Pkg\.Revision=17[[:space:]]*$' "$img/source.properties"
-          export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
+          export ANDROID_AVD_HOME="$work/sdk-avd" ANDROID_USER_HOME="$work/sdk-home"
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
           ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
           emu="$sdk/emulator/emulator"
@@ -407,12 +418,17 @@ jobs:
           stage=emulator-accel-check
           timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
 
-          stage=avd-metadata
-          mkdir "$ANDROID_AVD_HOME/probe.avd"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
-            "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
-          # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
-          cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
+          cp "$receipt" "$work/preflight-base.txt"
+          start_avd() {
+            stage=avd-metadata
+            attempt_work=$(mktemp -d "$work/attempt-$avd_attempt.XXXXXX")
+            export ANDROID_AVD_HOME="$attempt_work/avd" ANDROID_USER_HOME="$attempt_work/home"
+            mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME/probe.avd"
+            cp "$work/preflight-base.txt" "$receipt"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
+              "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
+            # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
+            cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
           AvdId=probe
           avd.ini.displayname=probe
           abi.type=x86_64
@@ -429,40 +445,71 @@ jobs:
           tag.display=Google APIs
           PlayStore.enabled=false
           AVD
-          printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
-          printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+            printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
+            printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
 
-          stage=adb-ownership
-          timeout 10 "$adb" start-server >"$work/adb.log" 2>&1
-          devices=$(timeout 10 "$adb" devices 2>>"$work/adb.log")
-          test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
-          serial=emulator-5560
-          guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
-          stage=emulator-start
-          "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
-            -no-boot-anim -feature GuestAngle,Vulkan >"$work/emu.log" 2>&1 &
-          pid=$!
-          deadline=$((SECONDS+600))
+            stage=adb-ownership
+            timeout 10 "$adb" start-server >"$attempt_work/adb.log" 2>&1
+            devices=$(timeout 10 "$adb" devices 2>>"$attempt_work/adb.log")
+            test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+            serial=emulator-5560
+            guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$attempt_work/adb.log" | tr -d '\r'; }
+            stage=emulator-start
+            "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
+              -no-boot-anim -feature GuestAngle,Vulkan >"$attempt_work/emu.log" 2>&1 &
+            pid=$!
+            deadline=$((SECONDS+600))
 
-          stage=adb-shell
-          until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
-            kill -0 "$pid" || { stage=process-exit-before-shell; exit 1; }
-            (( SECONDS < deadline )) || exit 1
-            sleep 2
-          done
-          boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
-          [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
-          stage=guest-angle-compatibility
-          [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
-          guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
-          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
-          printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
+            stage=adb-shell
+            until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                stage=process-exit-before-shell
+                return 0
+              fi
+              (( SECONDS < deadline )) || exit 1
+              sleep 2
+            done
+            boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
+            [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            stage=guest-angle-compatibility
+            [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
+            guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
+            [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+            printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
 
-          stage=android-boot
-          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
-            kill -0 "$pid" || { stage=process-exit-after-shell; exit 1; }
-            (( SECONDS < deadline )) || exit 1
-            sleep 2
+            stage=android-boot
+            until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                stage=process-exit-after-shell
+                return 0
+              fi
+              (( SECONDS < deadline )) || exit 1
+              sleep 2
+            done
+          }
+
+          # Replacement is only for an observed emulator process exit in the startup polls.
+          for avd_attempt in 1 2; do
+            start_avd
+            case "$stage" in
+              process-exit-before-shell|process-exit-after-shell)
+                host_wait_exit=0
+                wait "$pid" 2>/dev/null || host_wait_exit=$?
+                pid=
+                restart=false
+                if [[ $avd_attempt == 1 ]]; then
+                  case "$host_wait_exit" in
+                    126|127|130|143) ;;
+                    *) restart=true ;;
+                  esac
+                fi
+                printf 'attempt=%d\nstage=%s\nhostWaitExit=%d\nappInstalled=false\nretryAllowed=%s\n' \
+                  "$avd_attempt" "$stage" "$host_wait_exit" "$restart" > "$evidence/avd-attempt-$avd_attempt.txt"
+                test "$restart" = true
+                ;;
+              android-boot) break ;;
+              *) exit 1 ;;
+            esac
           done
           stage=guest-identity
           [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
@@ -484,7 +531,7 @@ jobs:
 
           stage=graphics-route
           [[ $(guest getprop ro.boot.hardwareegl) == angle && $(guest getprop ro.hardware.egl) == angle ]]
-          python3 - "$adb" "$serial" "$work/emu.log" <<'PY'
+          python3 - "$adb" "$serial" "$attempt_work/emu.log" <<'PY'
           import re
           import subprocess
           import sys
@@ -545,7 +592,7 @@ jobs:
           [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
           [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
           printf 'sameBoot=true\nshellUid=2000\npreflightReady=true\n' >> "$receipt"
-          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$attempt_work/adb.log" | tr -d '\r'; }
           stage=offline-services
           offline_receipt="$evidence/offline-transitions.txt"
           service_deadline=$((SECONDS+30))
@@ -557,7 +604,7 @@ jobs:
               (( remaining > 0 )) || break
               limit=$((remaining < 3 ? remaining : 3))
               if state=$(timeout --kill-after=1s "${limit}s" "$adb" -s "$serial" shell -T service check "$service" \
-                    2>>"$work/adb.log" | tr -d '\r') && [[ $state == "Service $service: found" ]]; then
+                    2>>"$attempt_work/adb.log" | tr -d '\r') && [[ $state == "Service $service: found" ]]; then
                 ready=true
                 break
               fi
@@ -599,11 +646,10 @@ jobs:
           installed=$(guest pm path com.follow.clash.dev)
           [[ $installed =~ ^package:/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk$ ]]
           installed_sha=$(guest sha256sum "${installed#package:}" | cut -d' ' -f1)
-          test "$installed_sha" = "$(jq -r '.apkSha256' "$evidence/apk.json")"
+          test "$installed_sha" = "$apk_sha"
           stage=install-observer
           packages=$(guest cmd package list packages dev.aerove.qa.standardlogtree)
           test -z "$packages"
-          observer_sha=$(sha256sum "$STANDARD_LOGS_OBSERVER_APK" | cut -d' ' -f1)
           timeout 30 "$adb" -s "$serial" install -t "$STANDARD_LOGS_OBSERVER_APK"
           observer_installed=$(guest pm path dev.aerove.qa.standardlogtree)
           [[ $observer_installed =~ ^package:/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk$ ]]
