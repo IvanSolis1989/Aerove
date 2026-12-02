@@ -19,16 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~2)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~2^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~2)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~3)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~3^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           fixture=apps/aerove-lite/tool/physical_socket_fixture
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
@@ -36,7 +38,7 @@ jobs:
             "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~2 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~3 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -258,13 +260,170 @@ jobs:
           stage=kvm
           work=$(mktemp -d "$RUNNER_TEMP/aerove-avd.XXXXXX")
           pid=
+          collector=
+          adb=
+          serial=
+          observer="$work/fixed_observer.py"
+          evidence="$RUNNER_TEMP/aerove-evidence"
+          cat >"$observer" <<'PY'
+          import os, re, signal, subprocess, sys, threading, time
+          from pathlib import Path
+
+          mode, folder, temporary, adb, serial, emulator_pid, collector_pid, point = sys.argv[1:]
+          evidence, work = Path(folder), Path(temporary)
+          sys.path.insert(0, str(Path.cwd() / "apps/aerove-lite/tool/physical_socket_fixture"))
+          from stage_native_capability_trace import TOKEN_REGEX
+          startup = re.compile(r'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))')
+          native = re.compile(TOKEN_REGEX)
+          counts, seen = {}, set()
+          lock = threading.Lock()
+
+          def emit(name, value, limit, unique=False):
+              with lock:
+                  key = name, value
+                  if counts.get(name, 0) >= limit or unique and key in seen:
+                      return
+                  seen.add(key)
+                  counts[name] = counts.get(name, 0) + 1
+                  with (evidence / name).open("a", encoding="ascii") as output:
+                      output.write(value + "\n")
+                      output.flush()
+
+          def faults(raw, origin):
+              text = raw.decode("utf-8", "replace")
+              patterns = {
+                  "adb-offline": r"device offline",
+                  "adb-missing": r"no devices/emulators found|device '[^'\n]*' not found",
+                  "adb-unauthorized": r"device unauthorized",
+                  "adb-closed": r"(?:error:|adb:)[^\n]*\bclosed\b",
+                  "adb-broken-pipe": r"broken pipe",
+                  "adb-protocol": r"protocol fault|protocol error",
+                  "adb-daemon": r"cannot connect to daemon|failed to start daemon",
+                  "java-app-fatal": r"Process: dev\.aerove\.lite, PID: [0-9]+",
+                  "native-app-fatal": r">>> dev\.aerove\.lite <<<",
+                  "native-segv": r"Fatal signal 11 \(SIGSEGV\)|\bSIGSEGV\b|Segmentation fault",
+                  "native-abort": r"Fatal signal 6 \(SIGABRT\)|\bSIGABRT\b",
+                  "native-trap": r"Fatal signal 5 \(SIGTRAP\)|\bSIGTRAP\b",
+                  "native-bus": r"Fatal signal 7 \(SIGBUS\)|\bSIGBUS\b",
+                  "native-ill": r"Fatal signal 4 \(SIGILL\)|\bSIGILL\b",
+                  "emulator-panic": r"\bPANIC:",
+                  "out-of-memory": r"Out of memory|Cannot allocate memory|oom-kill",
+                  "acceleration-failure": r"KVM[^\n]*(?:failed|error)|failed to initialize KVM",
+              }
+              for kind, pattern in patterns.items():
+                  if re.search(pattern, text, re.I):
+                      emit("runtime-faults.txt", f"Runtime fault: {origin}:{kind}", 64, unique=True)
+
+          def process_state(value):
+              if not value.isdigit():
+                  return "unstarted"
+              try:
+                  state = Path(f"/proc/{value}/stat").read_text().rsplit(") ", 1)[1].split()[0]
+                  return "stopped" if state == "Z" else "alive"
+              except (OSError, IndexError):
+                  return "stopped"
+
+          def query(*parts):
+              try:
+                  result = subprocess.run([adb, "-s", serial, *parts], capture_output=True, timeout=7)
+                  faults(result.stderr, "adb")
+                  value = result.stdout.strip()
+                  if parts == ("get-state",) and not value:
+                      for kind, pattern in ((b"offline", rb"device offline"), (b"unauthorized", rb"device unauthorized"),
+                                            (b"missing", rb"no devices/emulators found|device '[^'\n]*' not found")):
+                          if re.search(pattern, result.stderr, re.I):
+                              value = kind
+                              break
+                  return result.returncode, value, False
+              except subprocess.TimeoutExpired:
+                  return -1, b"", True
+
+          if mode == "snapshot":
+              if point not in {"pre", "post", "exit"}:
+                  raise SystemExit(2)
+              rc, value, expired = query("get-state")
+              state = ("timeout" if expired else value.decode("ascii") if value in
+                       {b"device", b"offline", b"unauthorized", b"missing"} else "unavailable")
+              boot, app = "unavailable", "unavailable"
+              if state == "device":
+                  code, output, timed = query("shell", "getprop", "sys.boot_completed")
+                  boot = "timeout" if timed else "complete" if code == 0 and output == b"1" else "incomplete"
+                  code, output, timed = query("shell", "pidof", "-s", "dev.aerove.lite")
+                  app = "timeout" if timed else "present" if code == 0 and re.fullmatch(rb"[0-9]+", output) else "absent" if code in (0, 1) and not output else "unavailable"
+              emit("runtime-state.txt", f"Runtime snapshot: {point} emulator={process_state(emulator_pid)} adb={state} boot={boot} app={app} logcat={process_state(collector_pid)}", 12)
+              for filename, origin in (("emu.log", "emulator"), ("adb.log", "adb")):
+                  path = work / filename
+                  if path.is_file():
+                      with path.open("rb") as source:
+                          source.seek(max(0, source.seek(0, 2) - 262144))
+                          faults(source.read(262144), origin)
+              path = work / "sync.log"
+              if path.is_file():
+                  for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                      if re.fullmatch(r"Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)", line):
+                          emit("runtime-faults.txt", line, 64, unique=True)
+          elif mode == "stream":
+              stopping = threading.Event()
+              signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+              signal.signal(signal.SIGINT, lambda *_: stopping.set())
+              command = [adb, "-s", serial, "logcat", "-v", "raw", "-s", "flutter:I", "MeowFlutter:I",
+                         "MeowNativeQA:I", "AndroidRuntime:E", "DEBUG:F", "libc:F"]
+              with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                  def drain(source):
+                      for raw in iter(source.readline, b""):
+                          line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                          if startup.fullmatch(line):
+                              emit("startup.txt", line, 100)
+                          elif native.fullmatch(line):
+                              emit("native-runtime.txt", line, 96)
+                          faults(raw, "logcat")
+                  threads = [threading.Thread(target=drain, args=(source,), daemon=True)
+                             for source in (process.stdout, process.stderr)]
+                  for thread in threads:
+                      thread.start()
+                  emit("runtime-state.txt", "Logcat observer: started", 12)
+                  (work / "logcat-ready").touch()
+                  deadline = time.monotonic() + 900
+                  while process.poll() is None and not stopping.wait(0.2) and time.monotonic() < deadline:
+                      pass
+                  requested = stopping.is_set() or time.monotonic() >= deadline
+                  if process.poll() is None:
+                      process.terminate()
+                  try:
+                      code = process.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      code = process.wait(timeout=5)
+                  for thread in threads:
+                      thread.join(timeout=2)
+                  terminal = "host-stop" if requested else "exit-zero" if code == 0 else "exit-signal" if code < 0 else "exit-nonzero"
+                  emit("runtime-state.txt", "Logcat observer: " + terminal, 12)
+          else:
+              raise SystemExit(2)
+          PY
+          stop_collector() {
+            if [[ -n "$collector" ]] && kill -0 "$collector" 2>/dev/null; then
+              kill "$collector" 2>/dev/null || true
+              wait "$collector" 2>/dev/null || true
+            fi
+          }
+          snapshot() {
+            [[ -n "$adb" && -n "$serial" ]] || return 0
+            python3 "$observer" snapshot "$evidence" "$work" "$adb" "$serial" "$pid" "$collector" "$1"
+          }
           cleanup() {
             rc=$?
+            snapshot exit || true
+            stop_collector
             if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
               kill "$pid" 2>/dev/null || true
               for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
               kill -KILL "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
+            fi
+            if [[ -n "$pid" ]]; then
+              if kill -0 "$pid" 2>/dev/null; then state=alive; else state=stopped; fi
+              printf 'Emulator cleanup: %s\n' "$state" >>"$evidence/runtime-state.txt"
             fi
             printf 'AVD stage: %s (rc=%s; not a release acceptance)\n' "$stage" "$rc" | tee -a "$GITHUB_STEP_SUMMARY"
             rm -rf -- "$work"
@@ -406,6 +565,19 @@ jobs:
           stage=locale-and-unlock
           guest cmd locale set-app-locales dev.aerove.lite --user 0 --locales en-US >"$work/locale.log"
           guest wm dismiss-keyguard >>"$work/locale.log"
+          stage=diagnostic-stream-start
+          for name in startup native-runtime runtime-state runtime-faults; do
+            : >"$evidence/$name.txt"
+          done
+          python3 "$observer" stream "$evidence" "$work" "$adb" "$serial" "$pid" "" stream >/dev/null 2>&1 &
+          collector=$!
+          for i in {1..50}; do
+            [[ -f "$work/logcat-ready" ]] && break
+            kill -0 "$collector" 2>/dev/null || { stage=diagnostic-stream-exited; exit 1; }
+            sleep 0.1
+          done
+          [[ -f "$work/logcat-ready" ]]
+          snapshot pre
           stage=profile-sync-execution
           tree=$(git rev-parse 'HEAD^{tree}')
           set +e
@@ -416,16 +588,10 @@ jobs:
             --attempt "$GITHUB_RUN_ATTEMPT" >"$work/sync.log" 2>&1
           result=$?
           set -e
-          # Export fixed stage tokens only, never raw guest logs or exception text.
-          timeout 10 "$adb" -s "$serial" logcat -d -v raw -s flutter:I MeowFlutter:I 2>>"$work/adb.log" |
-            tr -d '\r' |
-            grep -Ex 'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))' |
-            head -n 100 | tee "$RUNNER_TEMP/aerove-evidence/startup.txt" || true
-          native_filter=$(PYTHONPATH=apps/aerove-lite/tool/physical_socket_fixture \
-            python3 -c 'from stage_native_capability_trace import TOKEN_REGEX; print(TOKEN_REGEX.replace("(?:", "("))')
-          timeout 10 "$adb" -s "$serial" logcat -d -v raw -s MeowNativeQA:I 2>>"$work/adb.log" |
-            tr -d '\r' | grep -Ex "$native_filter" |
-            head -n 96 | tee "$RUNNER_TEMP/aerove-evidence/native-runtime.txt" || true
+          snapshot post || true
+          stop_collector
+          # Files were filtered and flushed during execution, before any ADB loss.
+          cat "$evidence/startup.txt" "$evidence/native-runtime.txt" "$evidence/runtime-state.txt" "$evidence/runtime-faults.txt"
           if (( result != 0 )); then
             grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof)' "$work/sync.log" | sort -u || true
             grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-mode|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
