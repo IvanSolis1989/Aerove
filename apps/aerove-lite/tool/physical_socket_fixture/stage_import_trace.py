@@ -31,11 +31,29 @@ VPN_HOST_MARKS = (
     "request-launch-enter", "request-launch-return", "callback-result-ok", "callback-result-not-ok",
     "callback-granted", "callback-not-granted",
 )
+SETUP_FAULT_STAGES = ("setup-state-threw", "get-profile-threw", "setup-digest-threw")
+SETUP_FAULT_KINDS = (
+    ("CoreMethodException(code: 'path_error')", "core-path"),
+    ("CoreMethodException(code: 'method_failed')", "core-method-failed"),
+    ("CoreMethodException(code: 'spill_error')", "core-spill"),
+    ("CoreMethodException(code: 'empty_result')", "core-empty"),
+    ("CoreMethodException(isCoreUnavailable: true)", "core-transport"),
+    ("CoreMethodException()", "core-other"),
+    ("FileSystemException()", "filesystem"),
+    ("FormatException()", "format"),
+    ("StateError()", "state"),
+    ("TypeError()", "type"),
+    ("_", "other"),
+)
 VPN_DISPATCH_MARKS = (
     "setup-start-request", "setup-start-initializing", "setup-init-gate-ignored",
     "setup-apply-enter", "setup-apply-return-true", "setup-apply-return-false", "setup-apply-threw",
     "setup-preload-enter", "setup-preload-return", "meow-listener-enter", "meow-listener-superseded",
     "service-start-invoke", "service-start-return-true", "service-start-return-false", "host-start-received",
+    "setup-state-enter", "setup-state-return", "get-profile-return", "setup-build-null",
+    "meow-source-enter", "meow-source-return", "make-real-profile-enter", "make-real-profile-return",
+    "setup-record-no-inputs", "setup-record-no-digest",
+    *(f"{stage}-{kind}" for stage in SETUP_FAULT_STAGES for _, kind in SETUP_FAULT_KINDS),
 )
 
 
@@ -105,7 +123,9 @@ def trace_vpn_dispatch(setup, meow, host):
     setup = once(setup, selector, '''    var applied = false;
     try {
       if (!request.initialize) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-apply-enter');
-      applied = await apply();
+      applied = request.initialize
+          ? await apply()
+          : await runZoned(apply, zoneValues: {#aeroveQaVpnSetup: true});
       if (!request.initialize) {
         startup_qa.debugPrint(applied ? 'AEROVE-QA vpn-dispatch setup-apply-return-true'
             : 'AEROVE-QA vpn-dispatch setup-apply-return-false');
@@ -150,7 +170,103 @@ def trace_vpn_dispatch(setup, meow, host):
         if (call.method == "start") {
             runCatching { android.util.Log.i("MeowFlutter", "AEROVE-QA vpn-dispatch host-start-received") }
         }''')
-    return setup, meow, host
+    return trace_setup_profile(setup), meow, host
+
+
+def trace_setup_profile(setup):
+    selector = "  Future<String?> _inputsDigest(_SetupInputs inputs) async {"
+    fault_cases = "\n".join(
+        f"      {pattern} => '{kind}'," for pattern, kind in SETUP_FAULT_KINDS
+    )
+    setup = once(setup, selector, '''  bool get _traceQaVpnSetup => Zone.current[#aeroveQaVpnSetup] == true;
+
+  void _traceQaSetupFault(String stage, Object error) {
+    final kind = switch (error) {
+''' + fault_cases + '''
+    };
+    startup_qa.debugPrint('AEROVE-QA vpn-dispatch $stage-$kind');
+  }
+
+''' + selector)
+    selector = '''    } catch (e, s) {
+      commonPrint.log(
+        'setup digest ===>'''
+    setup = once(setup, selector, '''    } catch (e, s) {
+      if (_traceQaVpnSetup) _traceQaSetupFault('setup-digest-threw', e);
+      commonPrint.log(
+        'setup digest ===>''')
+    selector = "    final rawConfig = isCustom"
+    setup = once(setup, selector, '''    final qaReadMeowSource =
+        _traceQaVpnSetup && materializeMeow && profileId != null && !isCustom;
+    if (qaReadMeowSource) startup_qa.debugPrint('AEROVE-QA vpn-dispatch meow-source-enter');
+''' + selector)
+    selector = '''                  : <String, dynamic>{});
+    final proxyGroups = resolvedGroups;'''
+    setup = once(setup, selector, '''                  : <String, dynamic>{});
+    if (qaReadMeowSource) startup_qa.debugPrint('AEROVE-QA vpn-dispatch meow-source-return');
+    final proxyGroups = resolvedGroups;''')
+    selector = "    final res = await makeRealProfileTask("
+    setup = once(setup, selector, '''    if (_traceQaVpnSetup) startup_qa.debugPrint('AEROVE-QA vpn-dispatch make-real-profile-enter');
+''' + selector)
+    selector = '''          : null,
+    );
+    if (profileBase == null) {'''
+    setup = once(setup, selector, '''          : null,
+    );
+    if (_traceQaVpnSetup) startup_qa.debugPrint('AEROVE-QA vpn-dispatch make-real-profile-return');
+    if (profileBase == null) {''')
+    selector = '''    Future<BuiltProfile> buildProfile() async {
+      final state = await ref.read(setupStateProvider(profile?.id).future);
+      setupState = state;
+      return getProfile(setupState: state, patchConfig: realPatchConfig);
+    }
+
+    final realProfile = rethrowFailures || setupIsCurrent != null
+        ? await buildProfile()
+        : await globalState.safeRun(buildProfile, title: 'build profile');
+    if (!setupCurrent()) return _SetupTaskResult.failed;
+    final profileFailed = realProfile == null;'''
+    setup = once(setup, selector, '''    Future<BuiltProfile> buildProfile() async {
+      if (_traceQaVpnSetup) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-state-enter');
+      final state = await ref.read(setupStateProvider(profile?.id).future);
+      setupState = state;
+      if (_traceQaVpnSetup) startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-state-return');
+      return getProfile(setupState: state, patchConfig: realPatchConfig);
+    }
+
+    Future<BuiltProfile> observeProfileBuild() async {
+      try {
+        final result = await buildProfile();
+        startup_qa.debugPrint('AEROVE-QA vpn-dispatch get-profile-return');
+        return result;
+      } catch (error) {
+        _traceQaSetupFault(setupState == null ? 'setup-state-threw' : 'get-profile-threw', error);
+        rethrow;
+      }
+    }
+
+    final realProfile = rethrowFailures || setupIsCurrent != null
+        ? await buildProfile()
+        : await globalState.safeRun(
+            _traceQaVpnSetup ? observeProfileBuild : buildProfile,
+            title: 'build profile',
+          );
+    if (!setupCurrent()) return _SetupTaskResult.failed;
+    final profileFailed = realProfile == null;
+    if (_traceQaVpnSetup && profileFailed) {
+      startup_qa.debugPrint('AEROVE-QA vpn-dispatch setup-build-null');
+    }''')
+    selector = '''        ? await _setupRecord(inputs, realProfile!)
+        : null;
+    if (!setupCurrent() || bindSharedSource && meowRecord == null)'''
+    return once(setup, selector, '''        ? await _setupRecord(inputs, realProfile!)
+        : null;
+    if (_traceQaVpnSetup && bindSharedSource && meowRecord == null) {
+      startup_qa.debugPrint(inputs == null
+          ? 'AEROVE-QA vpn-dispatch setup-record-no-inputs'
+          : 'AEROVE-QA vpn-dispatch setup-record-no-digest');
+    }
+    if (!setupCurrent() || bindSharedSource && meowRecord == null)''')
 
 
 def prepare(root, *, include_invalid_status_probe=True):
