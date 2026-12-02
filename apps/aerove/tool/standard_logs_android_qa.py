@@ -19,7 +19,9 @@ LOGS_TITLE = "Logs"
 EXPORT_LOGS = "Export logs"
 EMPTY_LOGS = "No Logs yet"
 FILTER = "Filter"
-EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, "Close", "Back", "Tools", *LEVELS}
+TOOLS = "Tools"
+EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, "General", "More", "Resources",
+                   "Close", "Back", *LEVELS}
 
 
 class UiWaitTimeout(TimeoutError):
@@ -65,6 +67,11 @@ def logs_open(root):
         matches(node, EMPTY_LOGS) and bounds(node) for node in root.iter("node"))
 
 
+def tools_open(root):
+    return any(selected(node) for node in targets(root, TOOLS)) and any(
+        matches(node, TOOLS) and node.get("clickable") == "false" and bounds(node) for node in root.iter("node"))
+
+
 def tree_evidence(root):
     observations = {}
     for label in sorted(EVIDENCE_LABELS):
@@ -88,7 +95,7 @@ class Smoke:
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
                            apkModified=False, vpnRequested=False, syntheticLogsInjected=False,
                            logContentsVerified=False, stockLogsMayBeEmpty=True,
-                           screenshotsCaptured=False, actions=[])
+                           screenshotsCaptured=False, actions=[], scrolls=[])
 
     def mark(self, stage):
         self.stage = stage
@@ -126,19 +133,22 @@ class Smoke:
         self.adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
         self.result["actions"].append(label)
 
-    def control(self, label, scroll=False):
-        for _ in range(6 if scroll else 1):
+    def control(self, label, toward=None):
+        max_swipes = 6 if toward else 0
+        for attempt in range(max_swipes + 1):
             root = self.tree()
             found = targets(root, label)
             if len(found) == 1:
                 return found[0]
             if len(found) > 1:
                 raise ValueError("ambiguous-control")
-            if not scroll:
+            if toward is None:
                 root, found = self.wait(lambda tree: targets(tree, label))
                 if len(found) != 1:
                     raise ValueError("ambiguous-control")
                 return found[0]
+            if attempt == max_swipes:
+                break
             panes = [n for n in root.iter("node") if n.get("package") == PACKAGE and
                      n.get("scrollable") == "true" and bounds(n)]
             if not panes:
@@ -146,13 +156,16 @@ class Smoke:
             pane = max(panes, key=lambda n: (bounds(n)[2] - bounds(n)[0]) * (bounds(n)[3] - bounds(n)[1]))
             left, top, right, bottom = bounds(pane)
             x = (left + right) // 2
-            self.adb("shell", "input", "swipe", str(x), str(top + (bottom - top) * 4 // 5),
-                     str(x), str(top + (bottom - top) // 5), "350")
+            upper = top + (bottom - top) // 5
+            lower = top + (bottom - top) * 4 // 5
+            start, end = (upper, lower) if toward == "start" else (lower, upper)
+            self.adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "350")
+            self.result["scrolls"].append(dict(control=label, toward=toward))
             time.sleep(0.4)
         raise ValueError("missing-control")
 
-    def tap(self, label, scroll=False):
-        self.tap_node(self.control(label, scroll), label)
+    def tap(self, label, toward=None):
+        self.tap_node(self.control(label, toward), label)
 
     def sheet(self):
         def find(root):
@@ -219,11 +232,11 @@ class Smoke:
             self.tap("Confirm")
             self.tap("Got it")
             self.result["realConsentCompleted"] = True
-        self.wait(lambda tree: bool(targets(tree, "Tools")))
+        self.wait(lambda tree: bool(targets(tree, TOOLS)))
         self.mark("enable-logcat")
-        self.tap("Tools")
-        self.tap("General", scroll=True)
-        row = self.control("Logcat", scroll=True)
+        self.tap(TOOLS)
+        self.tap("General", toward="end")
+        row = self.control("Logcat", toward="end")
         controls = [n for n in row.iter("node") if n.get("checkable") == "true"]
         if not controls:
             raise ValueError("logcat-toggle-semantics")
@@ -233,10 +246,11 @@ class Smoke:
             self.wait(lambda tree: any(n.get("checkable") == "true" and selected(n)
                                       for item in targets(tree, "Logcat") for n in item.iter("node")))
         self.result["logcatEnabledSemantic"] = True
+        self.mark("return-to-tools")
         self.adb("shell", "input", "keyevent", "4")
+        self.wait(tools_open)
         self.mark("open-logs")
-        self.tap("Tools")
-        self.tap("Logs", scroll=True)
+        self.tap(LOGS_TITLE, toward="start")
         self.mark("confirm-logs-route")
         self.wait(logs_open)
         self.result["logsRouteObserved"] = True
@@ -294,6 +308,10 @@ def main():
         else:
             kind = "ui-or-identity"
         smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
+        if isinstance(failure, ValueError) and failure.args in (
+            ("ambiguous-control",), ("scroll-control",), ("missing-control",)
+        ):
+            smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
     smoke.result["stage"] = smoke.stage
