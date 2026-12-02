@@ -92,22 +92,26 @@ class ImportFaultEvidenceTest(unittest.TestCase):
         self.assertEqual(read(importFailure="projection:type"), "projection:type")
 
     def test_overlay_only_accepts_exact_unmodified_sources(self):
-        import shutil
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from stage_import_trace import ACTION, BOOT, CONTROLLER, CORE_ACTION, HOST, MEOW, MODEL, PINS, prepare
+        from stage_import_trace import ACTION, BOOT, CAPABILITIES, CONTROLLER, CORE_ACTION, HOST, MEOW, MODEL, PINS, prepare
         repo = Path(__file__).resolve().parents[4]
         with TemporaryDirectory() as room:
             root = Path(room).resolve()
             for path in PINS:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(repo / path, root / path)
+                # Match the canonical Git bytes used by the pinned Linux fixture.
+                (root / path).write_bytes((repo / path).read_bytes().replace(b"\r\n", b"\n"))
             output = prepare(root)
             self.assertEqual(set(output), set(PINS))
             self.assertIn("AEROVE-QA startup consent-accepted", output[BOOT])
             self.assertIn("AEROVE-QA startup connection-ready", output[MEOW])
             self.assertIn("AEROVE-QA startup action-error:", output[CORE_ACTION])
             self.assertIn("AEROVE-QA startup native-capabilities-error:", output[HOST])
+            self.assertIn('external fun capabilities(): String\n', output[CAPABILITIES])
+            self.assertIn('getDeclaredMethod("capabilities").invoke(null) as String?', output[CAPABILITIES])
+            self.assertIn("capability-jni-payload:", output[CAPABILITIES])
+            self.assertIn("MeowCapabilitiesCodec.decode(encoded", output[CAPABILITIES])
             self.assertIn("traceImport?.call('candidate-write');", output[CONTROLLER])
             self.assertIn("traceImport?.call('validator-dispatch');", output[MEOW])
             self.assertIn("traceImport?.call('core-validation');", output[MODEL])

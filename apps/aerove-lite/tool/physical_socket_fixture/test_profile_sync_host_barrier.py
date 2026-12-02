@@ -39,19 +39,51 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 advance_from_baseline(raw, "fixture", state)
             receipt = dict(qaToken="fixture", scenarioPassed=True, profileSyncControllerAndUiPassed=True,
-                           profileSyncBaseline=a, profileSyncUpdated=b, vpnSessionPreserved=True)
+                           profileSyncBaseline=a, profileSyncUpdated=b, vpnSessionPreserved=True,
+                           profileSyncReconnectPassed=True,
+                           profileSyncStopped=dict(previousNetworkHandle="1", ownedVpnCount=0,
+                                                   uiStartVisible=True, elapsedRealtimeMs=100),
+                           profileSyncReconnected=dict(b, networkHandle="2", sessionGeneration=2,
+                                                       elapsedRealtimeMs=200),
+                           profileSyncFinalStopped=dict(previousNetworkHandle="2", ownedVpnCount=0,
+                                                        uiStartVisible=True, elapsedRealtimeMs=300))
             with self.assertRaises(ValueError):
                 verify_completed(wire(receipt), raw, "fixture", state)
             with urlopen(host, timeout=2) as response:
                 self.assertIn(NEW.encode(), response.read())
             self.assertTrue(state.wait_sent(1))
-            self.assertTrue(verify_completed(wire(receipt), raw, "fixture", state)["profileSyncVerified"])
+            result = verify_completed(wire(receipt), raw, "fixture", state)
+            self.assertTrue(result["profileSyncVerified"])
+            self.assertTrue(result["stopReconnectVerified"])
+            self.assertTrue(result["finalVpnStopped"])
             for bad in (dict(receipt, qaToken="other"), dict(receipt, scenarioPassed=False),
                         dict(receipt, profileSyncUpdated=dict(b, sourceId="8")),
                         dict(receipt, profileSyncUpdated=dict(b, visibleGroup=OLD)),
                         dict(receipt, vpnSessionPreserved=False)):
                 with self.assertRaises(ValueError):
                     verify_completed(wire(bad), raw, "fixture", state)
+            resumed, stopped, final = (receipt[key] for key in
+                                       ("profileSyncReconnected", "profileSyncStopped", "profileSyncFinalStopped"))
+            for field, evidence in (
+                ("profileSyncReconnected", None),
+                ("profileSyncReconnectPassed", False),
+                ("profileSyncReconnected", dict(resumed, sourceId="8")),
+                ("profileSyncReconnected", dict(resumed, sourceSha256=before["profileSourceSha256"])),
+                ("profileSyncReconnected", dict(resumed, visibleGroup=OLD)),
+                ("profileSyncReconnected", dict(resumed, compiledSha256="c" * 64)),
+                ("profileSyncReconnected", dict(resumed, networkHandle="1")),
+                ("profileSyncStopped", None),
+                ("profileSyncStopped", dict(stopped, ownedVpnCount=1)),
+                ("profileSyncStopped", dict(stopped, uiStartVisible=False)),
+                ("profileSyncStopped", dict(stopped, previousNetworkHandle="2")),
+                ("profileSyncFinalStopped", None),
+                ("profileSyncFinalStopped", dict(final, ownedVpnCount=1)),
+                ("profileSyncFinalStopped", dict(final, previousNetworkHandle="1")),
+                ("profileSyncFinalStopped", dict(final, elapsedRealtimeMs=199)),
+                ("profileSyncReconnected", dict(resumed, elapsedRealtimeMs=100)),
+            ):
+                with self.subTest(field=field, evidence=evidence), self.assertRaises(ValueError):
+                    verify_completed(wire(dict(receipt, **{field: evidence})), raw, "fixture", state)
 
 
 if __name__ == "__main__":

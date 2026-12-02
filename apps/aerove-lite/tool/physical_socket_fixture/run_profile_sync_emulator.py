@@ -61,6 +61,10 @@ FAILURE_STAGES = {
     "profile-sync-submit": "sync-submit",
     "profile-sync-wait-native": "sync-wait-native",
     "profile-sync-readback": "sync-readback",
+    "profile-sync-stop-before-reconnect": "stop-before-reconnect",
+    "profile-sync-reconnect-start": "reconnect-start",
+    "profile-sync-reconnect-native": "reconnect-native",
+    "profile-sync-reconnect-readback": "reconnect-readback",
     "profile-sync-import-select": "import-select",
     "actual-start-vpn": "start-vpn",
     "profile-sync-baseline": "baseline-group",
@@ -280,7 +284,7 @@ def _run(args, evidence):
                     call("shell", "mv", remote + "/profile-sync-advanced.partial",
                          remote + "/profile-sync-advanced.json")
                     evidence["stage"] = "instrumentation-wait"
-                    exit_code = process.wait(timeout=105)
+                    exit_code = process.wait(timeout=300)
                     if exit_code != 0:
                         raise RuntimeError("Android instrumentation process failed")
                 finally:

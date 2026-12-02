@@ -63,7 +63,8 @@ class MeowCoreHandler extends CoreHandlerInterface
       );
   }
 
-  Completer<void> _connection = Completer<void>();
+  // False is a settled attachment failure, not an unhandled future error.
+  Completer<bool> _connection = Completer<bool>();
   Future<void> _lifecycleTail = Future.value();
   Future<CoreLifecycleResult>? _closeOperation;
   int _epoch = 0;
@@ -99,32 +100,44 @@ class MeowCoreHandler extends CoreHandlerInterface
     _ensureOpen();
     final revision = ++_revision;
     final epoch = _attachmentEpoch;
+    if (!_attached && _connection.isCompleted) {
+      _connection = Completer<bool>();
+    }
     return _queue(() async {
       if (_closed || epoch != _attachmentEpoch) {
         return _result(revision, CoreLifecycleOutcome.superseded);
       }
       if (_attached) return _result(revision, CoreLifecycleOutcome.coalesced);
-      final error = await _service.init();
-      if (_closed || epoch != _attachmentEpoch) {
-        return _result(revision, CoreLifecycleOutcome.superseded);
-      }
-      if (error.isNotEmpty) throw StateError(error);
+      if (_connection.isCompleted) _connection = Completer<bool>();
+      final connection = _connection;
       try {
-        final state = await _readSharedState();
+        final error = await _service.init();
         if (_closed || epoch != _attachmentEpoch) {
           return _result(revision, CoreLifecycleOutcome.superseded);
         }
-        final syncError = await _service.syncState(state);
-        if (_closed || epoch != _attachmentEpoch) {
-          return _result(revision, CoreLifecycleOutcome.superseded);
+        if (error.isNotEmpty) throw StateError(error);
+        try {
+          final state = await _readSharedState();
+          if (_closed || epoch != _attachmentEpoch) {
+            return _result(revision, CoreLifecycleOutcome.superseded);
+          }
+          final syncError = await _service.syncState(state);
+          if (_closed || epoch != _attachmentEpoch) {
+            return _result(revision, CoreLifecycleOutcome.superseded);
+          }
+          if (syncError.isNotEmpty) throw StateError(syncError);
+          _attached = true;
+          connection.complete(true);
+          return _result(revision, CoreLifecycleOutcome.applied);
+        } catch (_) {
+          if (!await _service.shutdown()) {
+            throw StateError('Meow attachment cleanup failed');
+          }
+          rethrow;
         }
-        if (syncError.isNotEmpty) throw StateError(syncError);
-        _attached = true;
-        _connection.complete();
-        return _result(revision, CoreLifecycleOutcome.applied);
       } catch (_) {
-        if (!await _service.shutdown()) {
-          throw StateError('Meow attachment cleanup failed');
+        if (!_closed && epoch == _attachmentEpoch) {
+          connection.complete(false);
         }
         rethrow;
       }
@@ -136,7 +149,7 @@ class MeowCoreHandler extends CoreHandlerInterface
     if (detach) {
       _attachmentEpoch++;
       _attached = false;
-      _connection = Completer<void>();
+      _connection = Completer<bool>();
     }
     clearConnectionCache();
     return Future.wait(
@@ -379,14 +392,22 @@ class MeowCoreHandler extends CoreHandlerInterface
   Future<void> _dispatch(
     _MeowCall call,
     Object? arguments,
-    Future<void> connection,
+    Future<bool> connection,
   ) async {
     try {
-      await Future.any([connection, call.response.future.then<void>((_) {})])
-          .timeout(connectionTimeout);
+      final ready = await Future.any([
+        connection,
+        call.response.future.then((_) => false),
+      ]).timeout(connectionTimeout);
       if (!_current(call)) {
         _settleCall(call);
         return;
+      }
+      if (!ready) {
+        throw const CoreMethodException(
+          code: 'transport_disconnected',
+          message: 'Meow core attachment did not initialize',
+        );
       }
       if (call.method == CoreMethod.compileRuleSet) {
         final row = Map<String, dynamic>.from(arguments as Map);

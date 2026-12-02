@@ -31,6 +31,14 @@ def _group(row, expected, absent, source):
                      for key in ("serviceOwner", "sessionGeneration")), "Invalid runtime identity")
 
 
+def _stopped(row, previous):
+    _require(isinstance(row, dict) and row.get("previousNetworkHandle") == previous["networkHandle"]
+             and type(row.get("ownedVpnCount")) is int and row["ownedVpnCount"] == 0
+             and row.get("uiStartVisible") is True
+             and type(row.get("elapsedRealtimeMs")) is int and row["elapsedRealtimeMs"] > 0,
+             "Missing released VPN and stopped UI evidence")
+
+
 def advance_from_baseline(raw, token, state):
     row = _read(raw)
     _require(re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", token) and token == row.get("qaToken"),
@@ -66,5 +74,18 @@ def verify_completed(raw, marker, token, state):
     session_preserved = all(before[key] == after[key] for key in
                             ("networkHandle", "serviceOwner", "sessionGeneration"))
     _require(row.get("vpnSessionPreserved") is session_preserved, "Incorrect VPN continuity report")
+    reconnected = row.get("profileSyncReconnected")
+    _group(reconnected, NEW, OLD, new["profileSourceSha256"])
+    _require(row.get("profileSyncReconnectPassed") is True
+             and all(reconnected[key] == after[key] for key in ("sourceId", "compiledSha256"))
+             and reconnected["networkHandle"] != after["networkHandle"],
+             "Reconnect did not retain the updated profile on a fresh VPN")
+    stopped, final = row.get("profileSyncStopped"), row.get("profileSyncFinalStopped")
+    _stopped(stopped, after)
+    _stopped(final, reconnected)
+    _require(type(reconnected.get("elapsedRealtimeMs")) is int
+             and stopped["elapsedRealtimeMs"] < reconnected["elapsedRealtimeMs"] < final["elapsedRealtimeMs"],
+             "VPN stop and reconnect evidence is out of order")
     return {"profileSyncVerified": True, "vpnSessionPreserved": session_preserved,
+            "stopReconnectVerified": True, "finalVpnStopped": True,
             "releaseAccepted": False}

@@ -19,7 +19,7 @@ PINS = {
     CORE_ACTION: "5df330df1e7fbc57a198f7639b28afa53f6b73b53f5c0d1a83125b36fa59332c",
     HOST: "ded9ed07505adc36cbabbff2349312a05f7e9c8c7e5d2a015203e026a4ed7c1b",
     CONTROLLER: "7c795555047eff376d7d22efc85dc6281bafa05887fd670cb099b32a15e9ac1d",
-    MEOW: "b9821f72747b926ed78604bc17ec7d377d9115b594e4de1058d69852d05858e4",
+    MEOW: "35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1",
     MODEL: "afe0f7c95d960337476b8f9a35e982186e453f23013d7f083bf49ab42c4da5d3",
     ACTION: "16cafd48a07ffc62ed3456e1bee17c60f74f33558235e03d9f957b69935a996e",
 }
@@ -155,13 +155,11 @@ def prepare(root):
     method = once(method, "      final proxies = await _interface.convertProxies(path);",
                   "      traceImport?.call('share-link-conversion');\n      final proxies = await _interface.convertProxies(path);")
     c = c[:start] + method + c[stop:]
-    m = once(inputs[MEOW], """      await Future.any([connection, call.response.future.then<void>((_) {})])
-          .timeout(connectionTimeout);""", """      final traceImport = call.method == CoreMethod.validateConfig
+    m = once(inputs[MEOW], """      final ready = await Future.any([""", """      final traceImport = call.method == CoreMethod.validateConfig
           ? Zone.current[#aeroveQaImportTrace] as void Function(String)?
           : null;
       traceImport?.call('validator-connection');
-      await Future.any([connection, call.response.future.then<void>((_) {})])
-          .timeout(connectionTimeout);""")
+      final ready = await Future.any([""")
     m = once(m, """      var response = await _service.invokeMethod(""", """      traceImport?.call('validator-dispatch');
       var response = await _service.invokeMethod(""")
     m = once(m, """      response = await resolveSpilledResponse(response, method: call.method);""", """      traceImport?.call('validator-reply');
@@ -173,11 +171,11 @@ def prepare(root):
     for anchor, before, after in [
         ("    _ensureOpen();", "queued", None),
         ("    return _queue(() async {", None, "entered"),
-        ("      final error = await _service.init();", "init-enter", "init-return"),
-        ("        final state = await _readSharedState();", "state-read-enter", "state-read-return"),
-        ("        final syncError = await _service.syncState(state);", "sync-enter", "sync-return"),
-        ("        _connection.complete();", "connection-ready", None),
-        ("      } catch (_) {", None, "cleanup-enter"),
+        ("        final error = await _service.init();", "init-enter", "init-return"),
+        ("          final state = await _readSharedState();", "state-read-enter", "state-read-return"),
+        ("          final syncError = await _service.syncState(state);", "sync-enter", "sync-return"),
+        ("          connection.complete(true);", None, "connection-ready"),
+        ("        } catch (_) {", None, "cleanup-enter"),
     ]:
         indent = anchor[:len(anchor) - len(anchor.lstrip())]
         lines = []
@@ -262,7 +260,12 @@ private fun logMeowHostFailure(""")
                """    fun readCapabilities(): MeowCapabilities {
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-enter")
         val encoded = try {
-            capabilities()
+            // Observe JNI's raw return without changing the Kotlin declaration or its other callers.
+            MeowNativeCore::class.java.getDeclaredMethod("capabilities").invoke(null) as String?
+        } catch (failure: java.lang.reflect.InvocationTargetException) {
+            val cause = failure.targetException
+            reportQaCapabilityException("jni", cause)
+            throw cause
         } catch (failure: Throwable) {
             reportQaCapabilityException("jni", failure)
             throw failure
@@ -274,6 +277,22 @@ private fun logMeowHostFailure(""")
             else -> "nonempty"
         }
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-jni-payload:$payloadShape")
+        if (encoded == null) {
+            // Negative handles cannot be allocated; status cannot reach a live session or network.
+            val errorPolicy = try {
+                val result = MeowNativeCore::class.java.getDeclaredMethod("status", java.lang.Long.TYPE)
+                    .invoke(null, -1L)
+                if (result == null) "null" else "unexpected-return"
+            } catch (failure: java.lang.reflect.InvocationTargetException) {
+                val cause = failure.targetException
+                if (cause.javaClass == RuntimeException::class.java &&
+                    (cause.message == "invalid core handle" || cause.message == "Rust error: invalid core handle"))
+                    "expected-exception" else "other-exception"
+            } catch (_: Throwable) {
+                "bridge-error"
+            }
+            android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-error-policy:$errorPolicy")
+        }
         return try {
             MeowCapabilitiesCodec.decode(encoded ?: throw NullPointerException("No native capability result")).also {
                 android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-decode-return")
@@ -313,8 +332,6 @@ private fun logMeowHostFailure(""")
         }
         android.util.Log.i("MeowFlutter", "AEROVE-QA startup capability-exception:$phase:${kind(failure)}:${kind(failure.cause)}:$site:$shape")
     }""")
-    cap = once(cap, "external fun capabilities(): String",
-               "external fun capabilities(): String?")
     for selector, stage in [
         ("        val row = JSONObject(json)\n        val baseFields=setOf(", "json-object"),
         ("        val baseFields=setOf(", "top-level"),

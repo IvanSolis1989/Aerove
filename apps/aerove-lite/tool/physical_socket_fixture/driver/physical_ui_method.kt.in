@@ -338,7 +338,15 @@
         navigate("Dashboard")
         if (!selected(reveal("Rule"))) choose("Rule")
         awaitCondition("Rule mode selected before VPN start") { findLabel("Rule")?.let(::selected) == true }
+        fun stoppedNetwork(previous: JSONObject): JSONObject {
+            checkNoVpn()
+            requireLabel("Start")
+            return JSONObject().put("previousNetworkHandle", previous.getString("networkHandle"))
+                .put("ownedVpnCount", ownedVpn().size).put("uiStartVisible", true)
+                .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+        }
         var failure: Throwable? = null
+        var reconnected: JSONObject? = null
         try {
             checkpointStage("actual-start-vpn")
             startRealVpn()
@@ -393,6 +401,26 @@
                 .put("vpnSessionPreserved", listOf("networkHandle", "serviceOwner", "sessionGeneration").all {
                     before.getString(it) == after.getString(it)
                 })
+
+            checkpointStage("profile-sync-stop-before-reconnect")
+            navigate("Dashboard")
+            stopRealVpn()
+            receipt.put("profileSyncStopped", stoppedNetwork(after))
+            checkpointStage("profile-sync-reconnect-start")
+            startRealVpn()
+            checkpointStage("profile-sync-reconnect-native")
+            awaitCondition("updated profile reapplied after real stop and restart", 45_000) { applied(afterSha) != null }
+            checkpointStage("profile-sync-reconnect-readback")
+            val resumed = readGroup(afterSha, newGroup, oldGroup)
+                .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+            check(listOf("sourceId", "sourceSha256", "compiledSha256").all {
+                resumed.getString(it) == after.getString(it)
+            }) { "Reconnect did not retain the updated selected profile" }
+            check(resumed.getString("networkHandle") != after.getString("networkHandle")) {
+                "Reconnect did not establish a fresh app-owned VPN network"
+            }
+            reconnected = resumed
+            receipt.put("profileSyncReconnected", resumed).put("profileSyncReconnectPassed", true)
         } catch (error: Throwable) {
             failure = error
             throw error
@@ -402,7 +430,9 @@
                 if (failure == null) checkpointStage("profile-sync-cleanup")
                 else stage = "profile-sync-cleanup"
                 navigate("Dashboard")
-                if (ownedVpn().isNotEmpty()) stopRealVpn()
+                if (failure == null || ownedVpn().isNotEmpty()) stopRealVpn()
+                checkNoVpn()
+                if (failure == null) receipt.put("profileSyncFinalStopped", stoppedNetwork(checkNotNull(reconnected)))
             } catch (cleanup: Throwable) {
                 if (failure == null) throw cleanup
                 failure.addSuppressed(cleanup)
