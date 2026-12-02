@@ -19,36 +19,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 20
+          fetch-depth: 21
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 5de000c5593f1414528775ef697204c316a0d7f4
-          test "$(git rev-parse HEAD~2)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
-          test "$(git rev-parse HEAD~3)" = f840576c9419c9a7784180e868f95f60a9b66392
-          test "$(git rev-parse HEAD~4)" = eda433ded469cf1b858b7926f0dc832b724d387d
-          test "$(git rev-parse HEAD~5)" = c76aa1814f777df2b0a550a9647d899ffec70990
-          test "$(git rev-parse HEAD~6)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
-          test "$(git rev-parse HEAD~7)" = 014399ba86e9afba35bde04c6099fdfb393604ba
-          test "$(git rev-parse HEAD~8)" = d6435cb86430cc4649648b509c652f27f8ece2cb
-          test "$(git rev-parse HEAD~9)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
-          test "$(git rev-parse HEAD~10)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
-          test "$(git rev-parse HEAD~11)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
-          test "$(git rev-parse HEAD~12)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
-          test "$(git rev-parse HEAD~13)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~14)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~15)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~16)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~17)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~18)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~19)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~19^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 11eeb5c0326332ba6a8ea2809e9352a86391a795
+          test "$(git rev-parse HEAD~2)" = 5de000c5593f1414528775ef697204c316a0d7f4
+          test "$(git rev-parse HEAD~3)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
+          test "$(git rev-parse HEAD~4)" = f840576c9419c9a7784180e868f95f60a9b66392
+          test "$(git rev-parse HEAD~5)" = eda433ded469cf1b858b7926f0dc832b724d387d
+          test "$(git rev-parse HEAD~6)" = c76aa1814f777df2b0a550a9647d899ffec70990
+          test "$(git rev-parse HEAD~7)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
+          test "$(git rev-parse HEAD~8)" = 014399ba86e9afba35bde04c6099fdfb393604ba
+          test "$(git rev-parse HEAD~9)" = d6435cb86430cc4649648b509c652f27f8ece2cb
+          test "$(git rev-parse HEAD~10)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
+          test "$(git rev-parse HEAD~11)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
+          test "$(git rev-parse HEAD~12)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~13)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~14)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~15)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~16)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~17)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~18)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~19)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~20)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~20^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
-          direct=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml "$fixture/prepare_physical_overlay.py" | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$direct"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/ephemeral_triple_receipt.py" "$fixture/flutter_only_report.py" "$fixture/packaging_probe.py" \
@@ -58,7 +58,7 @@ jobs:
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_profile_sync_loopback.py" \
             "$fixture/test_run_profile_sync_emulator.py" apps/aerove-lite/meow-native/src/meow_jni.rs \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~19 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~20 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -404,6 +404,100 @@ jobs:
               except (OSError, IndexError):
                   return "stopped"
 
+          def task_identity(path):
+              try:
+                  before, stat = path.read_text().rsplit(") ", 1)
+                  name = before.split(" (", 1)[1]
+                  start = int(stat.split()[19])
+                  if re.fullmatch(r"[ -~]{1,15}", name) and start > 0:
+                      return name, start
+              except (OSError, ValueError, IndexError):
+                  pass
+              return None
+
+          def snapshot_owned_tasks(pid):
+              proc = Path("/proc") / pid
+              leader = task_identity(proc / "stat")
+              try:
+                  executable = (proc / "exe").resolve(strict=True)
+                  if not leader or not executable.is_relative_to((work / "sdk/emulator").resolve(strict=True)):
+                      return
+                  observed = time.monotonic()
+                  tasks = {pid: leader}
+                  with os.scandir(proc / "task") as entries:
+                      for index, entry in enumerate(entries):
+                          if index >= 256:
+                              break
+                          identity = task_identity(Path(entry.path) / "stat")
+                          if entry.name.isdigit() and identity:
+                              tasks[entry.name] = identity
+                  if task_identity(proc / "stat") == leader:
+                      (work / "owned-tasks.json").write_text(json.dumps({
+                          "pid": pid, "tasks": tasks, "observed": observed, "hz": os.sysconf("SC_CLK_TCK"),
+                      }), encoding="ascii")
+              except (OSError, ValueError):
+                  pass
+
+          def classify_kernel_fault(raw, sample, end):
+              # The kernel record identifies a thread by comm and numeric TID.
+              fault = re.compile(
+                  rb"\[\s*(\d+(?:\.\d+)?)\]\s+([ -~]{1,15})\[([1-9]\d{0,9})\]: segfault at [0-9a-f]{1,16} "
+                  rb"ip [0-9a-f]{1,16} sp [0-9a-f]{1,16} error [0-9a-f]{1,8}"
+                  rb"(?: in ([A-Za-z0-9_.+-]{1,128})\[[0-9a-f]+\+[0-9a-f]+\])?"
+                  rb"(?: likely on CPU \d+ \(core \d+, socket \d+\))?"
+              )
+              modules = {
+                  b"qemu-system-x86_64": "qemu", b"emulator": "qemu",
+                  b"libgfxstream_backend.so": "gfxstream", b"libOpenglRender.so": "gfxstream",
+                  b"libGLESv2_angle.so": "angle", b"libEGL_angle.so": "angle",
+                  b"libGLESv2.so": "gles", b"libEGL.so": "egl", b"libvulkan.so.1": "vulkan-loader",
+                  b"libvk_swiftshader.so": "swiftshader", b"libvulkan_lvp.so": "lavapipe",
+                  b"libc.so.6": "libc",
+              }
+              matches = []
+              for line in raw.splitlines():
+                  event = fault.fullmatch(line)
+                  if not event:
+                      continue
+                  stamp, comm, tid, module = event.groups()
+                  key = tid.decode("ascii")
+                  identity = sample["tasks"].get(key)
+                  if not identity or identity[0].encode("ascii") != comm:
+                      continue
+                  if not max(sample["observed"], identity[1] / sample["hz"]) <= float(stamp) <= end:
+                      continue
+                  current = task_identity(Path("/proc") / key / "stat")
+                  if current is not None and current != tuple(identity):
+                      continue
+                  matches.append(modules.get(module, "other"))
+              return f"signal=SIGSEGV module={matches[0]}" if len(matches) == 1 else "absent"
+
+          def host_kernel_fault(pid):
+              try:
+                  sample = json.loads((work / "owned-tasks.json").read_text(encoding="ascii"))
+                  if sample["pid"] != pid:
+                      return "unavailable"
+                  cutoff = work / "owned-tasks-end.txt"
+                  end = float(cutoff.read_text(encoding="ascii")) if cutoff.is_file() else time.monotonic()
+                  # A denied read may use the runner's existing noninteractive sudo. Nothing from dmesg is saved.
+                  command = ["/usr/bin/dmesg", "--syslog", "--buffer-size", "65536",
+                             "--time-format", "raw", "--color=never"]
+                  options = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"LC_ALL": "C"})
+                  deadline = time.monotonic() + 2
+                  result = subprocess.run(command, timeout=2, **options)
+                  if result.returncode and result.stderr.strip().rsplit(b": ", 1)[-1] in {
+                      b"Operation not permitted", b"Permission denied",
+                  }:
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          return "unavailable"
+                      result = subprocess.run(["/usr/bin/sudo", "-n", "--", *command], timeout=remaining, **options)
+                  if result.returncode != 0 or len(result.stdout) > 131072:
+                      return "unavailable"
+                  return classify_kernel_fault(result.stdout, sample, end)
+              except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
+                  return "unavailable"
+
           def query(*parts):
               try:
                   result = subprocess.run([adb, "-s", serial, *parts], capture_output=True, timeout=7)
@@ -421,9 +515,19 @@ jobs:
 
           if mode == "memory-baseline":
               (work / "memory-baseline.json").write_text(json.dumps(memory_events()), encoding="ascii")
+          elif mode == "host-kernel-fault":
+              summary = "Host kernel fault: " + host_kernel_fault(emulator_pid)
+              emit("host-kernel-fault.txt", summary, 1)
+              print(summary)
           elif mode == "snapshot":
               if point not in {"pre", "post", "exit"}:
                   raise SystemExit(2)
+              if point == "pre":
+                  snapshot_owned_tasks(emulator_pid)
+              elif process_state(emulator_pid) == "stopped":
+                  cutoff = work / "owned-tasks-end.txt"
+                  if not cutoff.exists():
+                      cutoff.write_text(str(time.monotonic()), encoding="ascii")
               baseline_path = work / "memory-baseline.json"
               if baseline_path.is_file():
                   baseline = json.loads(baseline_path.read_text(encoding="ascii"))
@@ -517,6 +621,9 @@ jobs:
               fi
               wait "$pid" 2>/dev/null || exit_status=$?
               printf 'Emulator exit: %s status=%s\n' "$exit_origin" "$exit_status" | tee -a "$evidence/runtime-state.txt"
+              if [[ "$exit_origin" == before-cleanup && "$exit_status" == 139 ]]; then
+                python3 "$observer" host-kernel-fault "$evidence" "$work" "$adb" "$serial" "$pid" "$collector" exit || true
+              fi
               if kill -0 "$pid" 2>/dev/null; then state=alive; else state=stopped; fi
               printf 'Emulator cleanup: %s\n' "$state" >>"$evidence/runtime-state.txt"
             fi
