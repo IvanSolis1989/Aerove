@@ -1,0 +1,227 @@
+name: AEROVE Lite API 33 emulator preflight
+'on':
+  push:
+    branches:
+      - handoff/dot-aerove-r15-20261202
+    paths:
+      - '.github/workflows/aerove-lite-api33-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  avd:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/handoff/dot-aerove-r15-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Verify the native x86_64 API 33 test environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          evidence="$RUNNER_TEMP/aerove-api33-preflight"
+          mkdir "$evidence"
+          receipt="$evidence/preflight.txt"
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          printf 'source=%s\nrun=%s\nattempt=%s\nappInstalled=false\nvpnFlowVerified=false\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$receipt"
+          work=$(mktemp -d "$RUNNER_TEMP/aerove-api33.XXXXXX")
+          stage=kvm
+          pid=
+          cleanup() {
+            local rc=$? avd_exit=0 exit_origin=not-started
+            if [[ -n "$pid" ]]; then
+              exit_origin=before-cleanup
+              if kill "$pid" 2>/dev/null; then
+                exit_origin=cleanup-requested
+                for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+                if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
+              fi
+              wait "$pid" 2>/dev/null || avd_exit=$?
+            fi
+            printf 'stage=%s\nexit=%s\nemulatorExitOrigin=%s\nemulatorExitStatus=%s\n' \
+              "$stage" "$rc" "$exit_origin" "$avd_exit" >> "$receipt"
+            rm -rf -- "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          exec 2>"$work/preflight.stderr"
+
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm >"$work/kvm.log" 2>&1
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          stage=host-sdk-tools
+          host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          adb="$host_sdk/platform-tools/adb"
+          avdmanager="$host_sdk/cmdline-tools/latest/bin/avdmanager"
+          [[ -x "$adb" && -x "$avdmanager" ]]
+
+          stage=official-archives
+          curl -fLsS --retry 2 --max-time 180 -o "$work/emulator.zip" \
+            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 -o "$work/image.zip" \
+            https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip 2>>"$work/download.log"
+          test "$(stat -c %s "$work/emulator.zip")" = 349658551
+          test "$(stat -c %s "$work/image.zip")" = 1707857511
+          (
+            cd "$work"
+            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' | sha256sum -c --status
+            printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum -c --status
+          )
+          printf '%s\n' 'image=system-images;android-33;google_apis;x86_64' 'imageRevision=17' \
+            'imageSha1=2b96f5bd5c79bfe1cc645e70b3e630b5755d9711' \
+            'emulatorArchiveSha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd' >> "$receipt"
+
+          stage=isolated-sdk
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-33/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd"
+          unzip -q "$work/emulator.zip" -d "$sdk" >"$work/unzip.log" 2>&1
+          unzip -q "$work/image.zip" -d "$work/unpacked" >>"$work/unzip.log" 2>&1
+          mv "$work/unpacked/x86_64" "$img"
+          rm -f "$work/emulator.zip" "$work/image.zip"
+          test -f "$img/system.img" && test -f "$img/source.properties"
+          grep -Eq '^Pkg\.Revision=17[[:space:]]*$' "$img/source.properties"
+          export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
+          ln -s "$host_sdk/cmdline-tools" "$sdk/cmdline-tools"
+          emu="$sdk/emulator/emulator"
+
+          stage=emulator-identity
+          timeout 10 "$emu" -no-window -version >"$work/emulator-version.log" 2>&1
+          grep -Eq '37\.2\.13\.0.*16740729' "$work/emulator-version.log"
+          printf 'emulator=37.2.13.0\nemulatorBuild=16740729\n' >> "$receipt"
+          stage=emulator-accel-check
+          timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
+
+          stage=avd-metadata
+          printf 'no\n' | timeout 30 "$avdmanager" create avd --name probe \
+            --package 'system-images;android-33;google_apis;x86_64' --device pixel_6 \
+            --path "$ANDROID_AVD_HOME/probe.avd" >"$work/avdmanager.log" 2>&1
+          config="$ANDROID_AVD_HOME/probe.avd/config.ini"
+          test -f "$config"
+          grep -Eq '^image\.sysdir\.1=system-images/android-33/google_apis/x86_64/?[[:space:]]*$' "$config"
+          sed -i '/^[[:space:]]*hw\.cpu\.ncore[[:space:]]*=/d; /^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$config"
+          printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$config"
+          printf 'avdDevice=pixel_6\ngraphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+
+          stage=adb-ownership
+          timeout 10 "$adb" start-server >"$work/adb.log" 2>&1
+          devices=$(timeout 10 "$adb" devices 2>>"$work/adb.log")
+          test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+          serial=emulator-5560
+          guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          stage=emulator-start
+          "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
+            -no-boot-anim -feature GuestAngle,Vulkan >"$work/emu.log" 2>&1 &
+          pid=$!
+          deadline=$((SECONDS+600))
+
+          stage=adb-shell
+          until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-before-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
+            sleep 2
+          done
+          boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
+          [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+          stage=guest-angle-compatibility
+          [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
+          guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
+
+          stage=android-boot
+          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-after-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
+            sleep 2
+          done
+          stage=guest-identity
+          [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          fingerprint=$(guest getprop ro.build.fingerprint)
+          [[ "$fingerprint" == google/sdk_gphone64_x86_64/emu64x:13/* ]]
+          printf 'guestApi=33\nguestPrimaryAbi=x86_64\n' >> "$receipt"
+          stage=stable-shell
+          for i in {1..10}; do
+            sleep 3
+            kill -0 "$pid"
+            [[ $(guest getprop sys.boot_completed) == 1 && $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+          done
+          printf 'stableBootSeconds=30\n' >> "$receipt"
+
+          stage=graphics-route
+          [[ $(guest getprop ro.boot.hardwareegl) == angle && $(guest getprop ro.hardware.egl) == angle ]]
+          python3 - "$adb" "$serial" "$work/emu.log" <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          adb, serial, log = sys.argv[1:]
+          device = b"SwiftShader Device (Subzero)"
+          try:
+              with Path(log).open("rb") as stream:
+                  startup = stream.read(262144)
+              result = subprocess.run(
+                  [adb, "-s", serial, "shell", "dumpsys", "-t", "30", "SurfaceFlinger"],
+                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=35,
+              )
+          except (OSError, subprocess.TimeoutExpired):
+              raise SystemExit(1)
+          if result.returncode or not 0 < len(result.stdout) <= 1048576 or b"DUMP TIMEOUT" in result.stdout:
+              raise SystemExit(1)
+          host = {line.split(b"Selecting Vulkan device:", 1)[1].split(b", Version:", 1)[0].strip()
+                  for line in startup.splitlines()
+                  if re.match(rb"^(?:INFO\s*\|\s*)?Selecting Vulkan device:", line)}
+          gles = [line.strip() for line in result.stdout.splitlines() if line.lstrip().startswith(b"GLES:")]
+          if host != {device} or not gles or any(
+              device not in line or not re.search(rb"\bANGLE\b.*\bVulkan\b", line, re.I)
+              or (version := re.search(rb"\bOpenGL ES ([0-9]{1,2})\.([0-9]{1,2})\b", line)) is None
+              or tuple(map(int, version.groups())) < (3, 1) for line in gles
+          ):
+              raise SystemExit(1)
+          PY
+          printf 'graphicsRoute=guest-angle-vulkan-swiftshader\n' >> "$receipt"
+
+          stage=system-launcher
+          guest wm dismiss-keyguard >/dev/null
+          launcher=$(guest cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1)
+          [[ "$launcher" =~ ^(com\.google\.android\.apps\.nexuslauncher|com\.android\.launcher3)/[A-Za-z0-9_.$]+$ ]]
+          launcher_pkg="${launcher%/*}"
+          launcher_activity="${launcher#*/}"
+          if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+          launcher_full="$launcher_pkg/$launcher_activity"
+          launcher_short="$launcher_pkg/${launcher_activity#"$launcher_pkg"}"
+          launcher_focused() { [[ "$1" == *" $launcher_full}"* || "$1" == *" $launcher_short}"* ]]; }
+          for i in {1..10}; do
+            focus=$(guest dumpsys window | sed -n '/mCurrentFocus=/p')
+            if launcher_focused "$focus"; then break; fi
+            sleep 1
+          done
+          launcher_focused "$focus"
+          printf 'launcherFocused=true\n' >> "$receipt"
+
+          stage=vpn-component
+          component=$(guest cmd package resolve-activity --brief -n com.android.vpndialogs/.ConfirmDialog | tail -n 1)
+          [[ "$component" == com.android.vpndialogs/.ConfirmDialog ||
+             "$component" == com.android.vpndialogs/com.android.vpndialogs.ConfirmDialog ]]
+          printf 'vpnConfirmComponent=true\n' >> "$receipt"
+
+          stage=final-guest-identity
+          kill -0 "$pid"
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'sameBoot=true\nshellUid=2000\npreflightReady=true\n' >> "$receipt"
+          stage=ready
+
+      - name: Save bounded AVD evidence only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lite-api33-preflight-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aerove-api33-preflight/preflight.txt
+          retention-days: 7
+          if-no-files-found: error
