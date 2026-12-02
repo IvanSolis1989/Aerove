@@ -1,4 +1,4 @@
-name: AEROVE Standard Logs Android candidate QA
+name: AEROVE Standard Logs Android API 33 compatibility QA
 'on':
   push:
     branches: [codex/standard-flclash095-logs-20261202]
@@ -17,45 +17,52 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 22
+          fetch-depth: 26
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = a196bfa95704cd32c99e4c791f2444cb3ca98b3d
-          test "$(git rev-parse HEAD~2)" = b26400d9095d71502474a5c10509310b18bde7d1
-          test "$(git rev-parse HEAD~3)" = 28d9e629988e86c13b3839831138d73131428897
-          test "$(git rev-parse HEAD~4)" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
-          test "$(git rev-parse HEAD~5)" = 55b258575b490e6c13ca9438b2853939df0e591a
-          test "$(git rev-parse HEAD~6)" = ff7e200ae2f97c81deef59c354124d266dabb88b
-          test "$(git rev-parse HEAD~7)" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse HEAD~8)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse HEAD~9)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~10)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~11)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~12)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~13)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~14)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~15)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~16)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~17)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~18)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~19)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~20)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~21)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~21^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = f85091e4d8ee8ed533dad99f5dfa76dd43f688fa
+          test "$(git rev-parse HEAD~2)" = 0b3a1a8e8567fc0dd3e20f66e09c478c216c69a8
+          test "$(git rev-parse HEAD~3)" = 74ad403829d3968d71ae5adaa77903d7fd44eb75
+          test "$(git rev-parse HEAD~4)" = 1e5de1e052014950e99125192086568ecc13a488
+          test "$(git rev-parse HEAD~5)" = a196bfa95704cd32c99e4c791f2444cb3ca98b3d
+          test "$(git rev-parse HEAD~6)" = b26400d9095d71502474a5c10509310b18bde7d1
+          test "$(git rev-parse HEAD~7)" = 28d9e629988e86c13b3839831138d73131428897
+          test "$(git rev-parse HEAD~8)" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
+          test "$(git rev-parse HEAD~9)" = 55b258575b490e6c13ca9438b2853939df0e591a
+          test "$(git rev-parse HEAD~10)" = ff7e200ae2f97c81deef59c354124d266dabb88b
+          test "$(git rev-parse HEAD~11)" = c37c72141aa40e33417af60957e59cf96c73878e
+          test "$(git rev-parse HEAD~12)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~13)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~14)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~15)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~16)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~17)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~18)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~19)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~20)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~21)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~22)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~23)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~24)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~25)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~25^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
+            .github/workflows/aerove-standard-mihomo-qa.yml \
             apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           direct=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
-            apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
+            apps/aerove/tool/standard_logs_android_qa.py \
+            apps/aerove/tool/standard_logs_observer/AndroidManifest.xml)
           test "$(git diff --name-only HEAD^ HEAD)" = "$direct"
-          test "$(git diff --name-only HEAD~21 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~4 HEAD^)" = .github/workflows/aerove-standard-mihomo-qa.yml
+          test "$(git diff --name-only HEAD~25 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
-          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=33\n' \
             "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             | tee "$RUNNER_TEMP/standard-logs-evidence/source.txt" >> "$GITHUB_STEP_SUMMARY"
           python3 tooling/workspace.py check
@@ -85,7 +92,7 @@ jobs:
       - name: Prepare the pinned Android build and ephemeral signer
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          sdkmanager 'platforms;android-37.1' 'platforms;android-33' 'build-tools;37.0.0' 'ndk;28.2.13676358'
           ndk="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
           grep -Eq '^Pkg.Revision\s*=\s*28\.2\.13676358\s*$' "$ndk/source.properties"
           printf 'ANDROID_NDK_HOME=%s\n' "$ndk" >> "$GITHUB_ENV"
@@ -107,7 +114,7 @@ jobs:
           fixture=apps/aerove/tool/standard_logs_observer
           work=$(mktemp -d "$RUNNER_TEMP/standard-logs-observer.XXXXXX")
           tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
-          android="$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
+          android="$ANDROID_SDK_ROOT/platforms/android-33/android.jar"
           mkdir "$work/classes" "$work/dex"
           stage=compile-java
           javac --release 8 -cp "$android" -d "$work/classes" "$fixture/SnapshotInstrumentation.java"
@@ -115,7 +122,7 @@ jobs:
           mapfile -d '' bytecode < <(find "$work/classes" -type f -name '*.class' -print0 | sort -z)
           (( ${#bytecode[@]} > 0 ))
           stage=compile-dex
-          "$tools/d8" --min-api 35 --lib "$android" --output "$work/dex" "${bytecode[@]}"
+          "$tools/d8" --min-api 33 --lib "$android" --output "$work/dex" "${bytecode[@]}"
           test -s "$work/dex/classes.dex"
           test ! -e "$work/dex/classes2.dex"
           stage=link-manifest
@@ -141,7 +148,7 @@ jobs:
           rm -- "$work/observer.p12"
           unset AEROVE_OBSERVER_PASSWORD
           stage=verify-observer-apk-signature
-          "$tools/apksigner" verify --min-sdk-version 35 --max-sdk-version 35 \
+          "$tools/apksigner" verify --min-sdk-version 33 --max-sdk-version 33 \
             --print-certs-pem "$observer" > "$work/signature.txt"
           stage=verify-observer-signer
           python3 - "$work/signature.txt" "$work/observer.cer" <<'PY'
@@ -169,6 +176,10 @@ jobs:
           grep -Eq 'A: package="dev\.aerove\.qa\.standardlogtree"' <<< "$manifest"
           stage=verify-test-only
           grep -Eq 'android:testOnly[^=]*=(true|\(type 0x12\)0xffffffff)([[:space:]]|$)' <<< "$manifest"
+          stage=verify-observer-sdk33
+          observer_badging=$("$tools/aapt" dump badging "$observer")
+          grep -Fxq "sdkVersion:'33'" <<< "$observer_badging"
+          printf 'androidJarApi=33\nobserverMinSdk=33\n' > "$RUNNER_TEMP/standard-logs-evidence/observer-sdk.txt"
           stage=verify-instrumentation-count
           test "$(grep -Ec '^[[:space:]]*E: instrumentation([[:space:]]|$)' <<< "$manifest")" = 1
           stage=verify-instrumentation-name
@@ -251,12 +262,15 @@ jobs:
                               Path("apps/aerove/pubspec.yaml").read_text(), re.M)
           if not package or not version or (package[2], package[1]) != version.groups():
               raise SystemExit("The isolated Standard package or version differs from the source")
+          sdk = re.findall(r"^sdkVersion:'([0-9]+)'$", badging, re.M)
+          if len(sdk) != 1 or not 1 <= int(sdk[0]) <= 33:
+              raise SystemExit("The isolated Standard APK does not declare API 33 compatibility")
           libraries = native_libraries(apk, "x86_64", badging)
           with apk.open("rb") as stream:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
           row = dict(package="com.follow.clash.dev", versionCode=int(package[1]), version=package[2],
                      apkSha256=digest, apkBytes=apk.stat().st_size, signerSha256=signer, abi="x86_64",
-                     nativeLibraries=libraries, releaseAccepted=False)
+                     nativeLibraries=libraries, minSdk=int(sdk[0]), releaseAccepted=False)
           (temp/"standard-logs-evidence"/"apk.json").write_text(json.dumps(row, sort_keys=True)+"\n")
           PY
       - name: Exercise the stock Logs screen on an isolated offline Android emulator
@@ -308,71 +322,196 @@ jobs:
             printf 'stage=%s\nexit=%s\n' "$stage" "$rc" | tee "$evidence/avd-stage.txt"
           }
           trap cleanup EXIT
+          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          receipt="$evidence/api33-preflight.txt"
+          printf 'referenceSource=eae5fd17c5ed5553c004ec34fdea74c7fa647f5a\nreferenceRun=46900197214\nappInstalled=false\n' > "$receipt"
           [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm >"$work/kvm.log" 2>&1
           fi
           [[ -r /dev/kvm && -w /dev/kvm ]]
-          adb="$ANDROID_SDK_ROOT/platform-tools/adb"
-          serial=emulator-5560
-          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
-          emulator_archive_bytes=349658551
-          emulator_archive_sha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd
-          curl -fsSL --retry 2 --max-time 180 -o "$work/emulator.zip" \
-            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip
-          curl -fsSL --retry 2 --max-time 300 -o "$work/image.zip" \
-            https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip
-          stage=emulator-identity
-          test "$(stat -c '%s' "$work/emulator.zip")" = "$emulator_archive_bytes"
-          (cd "$work"; printf '%s  emulator.zip\n' "$emulator_archive_sha256" | sha256sum -c)
-          (cd "$work"; printf '%s\n' '2d857d170c0d1b827149565da34b3383e5306f7f  image.zip' | sha1sum -c)
+          stage=host-sdk-tools
+          host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          adb="$host_sdk/platform-tools/adb"
+          [[ -x "$adb" ]]
+
+          stage=official-archives
+          curl -fLsS --retry 2 --max-time 180 -o "$work/emulator.zip" \
+            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 -o "$work/image.zip" \
+            https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip 2>>"$work/download.log"
+          test "$(stat -c %s "$work/emulator.zip")" = 349658551
+          test "$(stat -c %s "$work/image.zip")" = 1707857511
+          (
+            cd "$work"
+            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' | sha256sum -c --status
+            printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum -c --status
+          )
+          printf '%s\n' 'image=system-images;android-33;google_apis;x86_64' 'imageRevision=17' \
+            'imageSha1=2b96f5bd5c79bfe1cc645e70b3e630b5755d9711' \
+            'emulatorArchiveSha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd' >> "$receipt"
+
+          stage=isolated-sdk
           sdk="$work/sdk"
-          img="$sdk/system-images/android-35/default/x86_64"
-          mkdir -p "$(dirname "$img")" "$work/image" "$work/home" "$work/avd/probe.avd"
-          unzip -q "$work/emulator.zip" -d "$sdk"
-          unzip -q "$work/image.zip" -d "$work/image"
-          mv "$work/image/x86_64" "$img"
-          test -f "$img/system.img"
-          ln -s "$(dirname "$adb")" "$sdk/platform-tools"
+          img="$sdk/system-images/android-33/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd"
+          unzip -q "$work/emulator.zip" -d "$sdk" >"$work/unzip.log" 2>&1
+          unzip -q "$work/image.zip" -d "$work/unpacked" >>"$work/unzip.log" 2>&1
+          mv "$work/unpacked/x86_64" "$img"
+          rm -f "$work/emulator.zip" "$work/image.zip"
+          test -f "$img/system.img" && test -f "$img/source.properties"
+          grep -Eq '^Pkg\.Revision=17[[:space:]]*$' "$img/source.properties"
           export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
-          timeout --kill-after=5s 20s "$sdk/emulator/emulator" -no-window -version > "$work/emulator-version.txt" 2>&1
-          grep -Eq 'Android emulator version 37\.2\.13\.0 \(build_id 16740729\)' "$work/emulator-version.txt"
-          printf 'version=37.2.13.0\nbuildId=16740729\narchiveBytes=%s\narchiveSha256=%s\n' \
-            "$emulator_archive_bytes" "$emulator_archive_sha256" > "$evidence/emulator.txt"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$work/avd/probe.avd" > "$work/avd/probe.ini"
-          cat > "$work/avd/probe.avd/config.ini" <<'AVD'
+          ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
+          emu="$sdk/emulator/emulator"
+
+          stage=emulator-identity
+          timeout 10 "$emu" -no-window -version >"$work/emulator-version.log" 2>&1
+          grep -Eq '37\.2\.13\.0.*16740729' "$work/emulator-version.log"
+          printf 'emulator=37.2.13.0\nemulatorBuild=16740729\n' >> "$receipt"
+          stage=emulator-accel-check
+          timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
+
+          stage=avd-metadata
+          mkdir "$ANDROID_AVD_HOME/probe.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
+            "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
+          # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
+          cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
           AvdId=probe
+          avd.ini.displayname=probe
           abi.type=x86_64
-          disk.dataPartition.size=2048M
+          disk.dataPartition.size=4G
           hw.cpu.arch=x86_64
           hw.cpu.ncore=2
           hw.gpu.enabled=yes
           hw.lcd.density=420
-          hw.lcd.height=1920
+          hw.lcd.height=2400
           hw.lcd.width=1080
           hw.ramSize=4096
-          image.sysdir.1=system-images/android-35/default/x86_64/
-          tag.id=default
-          tag.display=Default
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
           PlayStore.enabled=false
           AVD
-          "$adb" start-server >"$work/adb.log" 2>&1
-          devices=$("$adb" devices)
+          printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
+          printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+
+          stage=adb-ownership
+          timeout 10 "$adb" start-server >"$work/adb.log" 2>&1
+          devices=$(timeout 10 "$adb" devices 2>>"$work/adb.log")
           test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
-          stage=emulator-boot
-          "$sdk/emulator/emulator" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio \
-            -no-boot-anim -gpu swiftshader >"$work/emu.log" 2>&1 &
+          serial=emulator-5560
+          guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          stage=emulator-start
+          "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
+            -no-boot-anim -feature GuestAngle,Vulkan >"$work/emu.log" 2>&1 &
           pid=$!
-          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
-          end=$((SECONDS+300))
-          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
-            kill -0 "$pid"
-            (( SECONDS < end ))
+          deadline=$((SECONDS+600))
+
+          stage=adb-shell
+          until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-before-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
             sleep 2
           done
-          [[ $(guest getprop ro.kernel.qemu) == 1 && $(guest getprop ro.build.version.sdk) == 35 ]]
-          [[ $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
+          [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+          stage=guest-angle-compatibility
+          [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
+          guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
+
+          stage=android-boot
+          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-after-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
+            sleep 2
+          done
+          stage=guest-identity
+          [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          fingerprint=$(guest getprop ro.build.fingerprint)
+          [[ "$fingerprint" == google/sdk_gphone64_x86_64/emu64x:13/* ]]
+          size=$(guest wm size)
+          density=$(guest wm density)
+          grep -Fxq 'Physical size: 1080x2400' <<< "$size"
+          grep -Fxq 'Physical density: 420' <<< "$density"
+          printf 'guestApi=33\nguestPrimaryAbi=x86_64\n' >> "$receipt"
+          printf 'guestDisplayVerified=true\n' >> "$receipt"
+          stage=stable-shell
+          for i in {1..10}; do
+            sleep 3
+            kill -0 "$pid"
+            [[ $(guest getprop sys.boot_completed) == 1 && $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+          done
+          printf 'stableBootSeconds=30\n' >> "$receipt"
+
+          stage=graphics-route
+          [[ $(guest getprop ro.boot.hardwareegl) == angle && $(guest getprop ro.hardware.egl) == angle ]]
+          python3 - "$adb" "$serial" "$work/emu.log" <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          adb, serial, log = sys.argv[1:]
+          device = b"SwiftShader Device (Subzero)"
+          try:
+              with Path(log).open("rb") as stream:
+                  startup = stream.read(262144)
+              result = subprocess.run(
+                  [adb, "-s", serial, "shell", "dumpsys", "-t", "30", "SurfaceFlinger"],
+                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=35,
+              )
+          except (OSError, subprocess.TimeoutExpired):
+              raise SystemExit(1)
+          if result.returncode or not 0 < len(result.stdout) <= 1048576 or b"DUMP TIMEOUT" in result.stdout:
+              raise SystemExit(1)
+          host = {line.split(b"Selecting Vulkan device:", 1)[1].split(b", Version:", 1)[0].strip()
+                  for line in startup.splitlines()
+                  if re.match(rb"^(?:INFO\s*\|\s*)?Selecting Vulkan device:", line)}
+          gles = [line.strip() for line in result.stdout.splitlines() if line.lstrip().startswith(b"GLES:")]
+          if host != {device} or not gles or any(
+              device not in line or not re.search(rb"\bANGLE\b.*\bVulkan\b", line, re.I)
+              or (version := re.search(rb"\bOpenGL ES ([0-9]{1,2})\.([0-9]{1,2})\b", line)) is None
+              or tuple(map(int, version.groups())) < (3, 1) for line in gles
+          ):
+              raise SystemExit(1)
+          PY
+          printf 'graphicsRoute=guest-angle-vulkan-swiftshader\n' >> "$receipt"
+
+          stage=system-launcher
+          guest wm dismiss-keyguard >/dev/null
+          launcher=$(guest cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1)
+          [[ "$launcher" =~ ^(com\.google\.android\.apps\.nexuslauncher|com\.android\.launcher3)/[A-Za-z0-9_.$]+$ ]]
+          launcher_pkg="${launcher%/*}"
+          launcher_activity="${launcher#*/}"
+          if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+          launcher_full="$launcher_pkg/$launcher_activity"
+          launcher_short="$launcher_pkg/${launcher_activity#"$launcher_pkg"}"
+          launcher_focused() { [[ "$1" == *" $launcher_full}"* || "$1" == *" $launcher_short}"* ]]; }
+          for i in {1..10}; do
+            focus=$(guest dumpsys window | sed -n '/mCurrentFocus=/p')
+            if launcher_focused "$focus"; then break; fi
+            sleep 1
+          done
+          launcher_focused "$focus"
+          printf 'launcherFocused=true\n' >> "$receipt"
+
+          stage=vpn-component
+          component=$(guest cmd package resolve-activity --brief -n com.android.vpndialogs/.ConfirmDialog | tail -n 1)
+          [[ "$component" == com.android.vpndialogs/.ConfirmDialog ||
+             "$component" == com.android.vpndialogs/com.android.vpndialogs.ConfirmDialog ]]
+          printf 'vpnConfirmComponent=true\n' >> "$receipt"
+
+          stage=final-guest-identity
+          kill -0 "$pid"
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'sameBoot=true\nshellUid=2000\npreflightReady=true\n' >> "$receipt"
+          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
           stage=offline-services
           offline_receipt="$evidence/offline-transitions.txt"
           service_deadline=$((SECONDS+30))
@@ -417,7 +556,8 @@ jobs:
           test "$disconnected" = true
           airplane=$(guest settings get global airplane_mode_on)
           [[ $airplane == 1 ]]
-          printf 'network=offline\napi=35\nabi=x86_64\n' > "$evidence/guest.txt"
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          printf 'network=offline\napi=33\nabi=x86_64\n' > "$evidence/guest.txt"
           stage=install-candidate
           packages=$(guest cmd package list packages com.follow.clash.dev)
           test -z "$packages"
@@ -438,9 +578,9 @@ jobs:
           guest wm dismiss-keyguard >/dev/null
           stage=logs-ui
           python3 apps/aerove/tool/standard_logs_android_qa.py \
-            --adb "$adb" --serial "$serial" --out "$evidence/logs-ui" --observer-sha256 "$observer_sha"
+            --adb "$adb" --serial "$serial" --out "$evidence/logs-ui" --observer-sha256 "$observer_sha" --expected-api 33
           jq -e --arg sha "$installed_sha" --arg observer "$observer_sha" \
-            '.apkSha256 == $sha and .status == "passed" and .logsRouteObserved == true
+            '.apkSha256 == $sha and .apiLevel == 33 and .status == "passed" and .logsRouteObserved == true
              and .observerApkSha256 == $observer and .uiTreeTransport == "observer-session"
              and .observerSessionCount == 1 and .observerHierarchyCount > 0 and .logcatEnabledSemantic == true
              and .stockFilterInteractionPassed == true and .filterEffectVerified == true' \
@@ -450,7 +590,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: standard-logs-qa-${{ github.sha }}-${{ github.run_attempt }}
+          name: standard-logs-api33-qa-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/standard-logs-evidence/
           retention-days: 7
           if-no-files-found: ignore

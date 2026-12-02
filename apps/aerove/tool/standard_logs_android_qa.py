@@ -357,8 +357,10 @@ class Smoke:
     def run(self):
         if self.adb("shell", "getprop", "ro.kernel.qemu").strip() != b"1":
             raise ValueError("emulator-required")
-        if self.adb("shell", "getprop", "ro.build.version.sdk").strip() != b"35":
+        api = self.adb("shell", "getprop", "ro.build.version.sdk").strip()
+        if api != str(self.args.expected_api).encode("ascii"):
             raise ValueError("api-required")
+        self.result["apiLevel"] = int(api)
         if b"x86_64" not in self.adb("shell", "getprop", "ro.product.cpu.abilist").strip().split(b","):
             raise ValueError("abi-required")
         if self.adb("shell", "getprop", "sys.boot_completed").strip() != b"1":
@@ -408,6 +410,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--observer-sha256", required=True)
+    parser.add_argument("--expected-api", type=int, choices=(33, 35), default=35)
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-[0-9]{4,5}", args.serial):
         parser.error("An owned emulator serial is required")
