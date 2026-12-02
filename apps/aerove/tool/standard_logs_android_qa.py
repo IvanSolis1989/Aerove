@@ -220,8 +220,11 @@ class Smoke:
         if failure:
             state = read("get-state") or b""
             state = state.strip()
+            tools_probe = self.result.get("toolsPreDumpShell") if self.stage == "probe-tools-shell" else None
+            shell_responded = (tools_probe == "responded" if tools_probe is not None else
+                               read("shell", "-T", "true") is not None)
             row.update(adbState=state.decode() if state in (b"device", b"offline", b"unauthorized") else "unknown",
-                       shellResponded=read("shell", "-T", "true") is not None)
+                       shellResponded=shell_responded)
             if not row["shellResponded"]:
                 return row
         pids = read("shell", "-T", "pidof", PACKAGE, check=False)
@@ -291,6 +294,19 @@ class Smoke:
 
     def tap(self, label, toward=None):
         self.tap_node(self.control(label, toward), label)
+
+    def probe_tools_shell(self):
+        self.mark("probe-tools-shell")
+        try:
+            self.adb("shell", "-T", "true", timeout=3, operation="tools-pre-dump-shell")
+        except subprocess.TimeoutExpired:
+            self.result["toolsPreDumpShell"] = "timeout"
+            raise
+        except subprocess.CalledProcessError as failure:
+            self.result["toolsPreDumpShell"] = "nonzero-exit"
+            self.result["toolsPreDumpShellExit"] = failure.returncode
+            raise
+        self.result["toolsPreDumpShell"] = "responded"
 
     def sheet(self):
         def find(root):
@@ -369,6 +385,7 @@ class Smoke:
         self.wait(lambda tree: bool(targets(tree, TOOLS)))
         self.mark("open-tools")
         self.tap(TOOLS)
+        self.probe_tools_shell()
         self.mark("confirm-tools-route")
         self.wait(tools_open)
         self.mark("open-general")

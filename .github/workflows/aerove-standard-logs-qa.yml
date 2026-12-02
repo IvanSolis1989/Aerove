@@ -17,29 +17,30 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 14
+          fetch-depth: 15
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~2)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~3)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~4)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~5)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~6)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~7)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~8)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~9)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~10)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~11)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~12)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~13)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~13^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~2)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~3)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~4)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~5)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~6)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~7)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~8)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~9)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~10)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~11)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~12)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~13)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~14)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~14^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
-          test "$(git diff --name-only HEAD~13 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~14 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -170,8 +171,39 @@ jobs:
           work=$(mktemp -d "$RUNNER_TEMP/standard-logs-avd.XXXXXX")
           evidence="$RUNNER_TEMP/standard-logs-evidence"
           pid=
+          observe_avd_failure() {
+            local console=unavailable reply proc host=unknown wait_rc=0
+            if reply=$(timeout --kill-after=1s 3s "$adb" -s "$serial" emu avd status 2>/dev/null | tr -d '\r'); then
+              case "$reply" in
+                'virtual device is running'|$'virtual device is running\nOK') console=running ;;
+                'virtual device is stopped'|$'virtual device is stopped\nOK') console=stopped ;;
+                *) console=unrecognized ;;
+              esac
+            elif [[ $? == 124 ]]; then
+              console=timeout
+            fi
+            if proc=$(ps -o state= -p "$pid" 2>/dev/null); then
+              read -r proc <<< "$proc"
+              case "$proc" in
+                R|S|D|I) host=alive ;;
+                T|t) host=stopped ;;
+                Z|X) host=exited ;;
+              esac
+            elif ! kill -0 "$pid" 2>/dev/null; then
+              host=exited
+            fi
+            printf 'hostProcess=%s\nconsoleAvdStatus=%s\n' "$host" "$console" > "$evidence/avd-liveness.txt"
+            if [[ $host == exited ]]; then
+              wait "$pid" 2>/dev/null || wait_rc=$?
+              printf 'hostWaitExit=%d\n' "$wait_rc" >> "$evidence/avd-liveness.txt"
+              pid=
+            fi
+          }
           cleanup() {
             rc=$?
+            if [[ $stage == logs-ui && $rc != 0 && -n "$pid" ]]; then
+              observe_avd_failure
+            fi
             if [[ -n "$pid" ]]; then
               kill "$pid" 2>/dev/null || true
               for i in {1..8}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
