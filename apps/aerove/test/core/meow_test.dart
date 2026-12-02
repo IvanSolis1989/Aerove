@@ -638,6 +638,62 @@ void main() {
     },
   );
 
+  test(
+    'real Service stop distinguishes a detached reply from a rejection',
+    () async {
+      const channel = MethodChannel('$packageName/service');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final revisions = <int>[];
+      PlatformException? stopError = PlatformException(
+        code: 'detached',
+        message: 'platform details',
+      );
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'stop');
+        revisions.add(call.arguments as int);
+        final failure = stopError;
+        if (failure != null) throw failure;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controller = CoreController.scoped(
+        MeowCoreHandler.scoped(Service(), readSharedState: () async => _state),
+      );
+
+      await expectLater(
+        controller.stopListener(),
+        throwsA(
+          isA<CoreMethodException>()
+              .having((error) => error.code, 'code', 'transport_disconnected')
+              .having(
+                (error) => error.isCoreUnavailable,
+                'unavailable',
+                isTrue,
+              ),
+        ),
+      );
+
+      stopError = PlatformException(code: 'core_error', message: 'rejected');
+      await expectLater(
+        controller.stopListener(),
+        throwsA(
+          isA<PlatformException>()
+              .having((error) => error.code, 'code', 'core_error')
+              .having((error) => error.message, 'message', 'rejected'),
+        ),
+      );
+
+      stopError = null;
+      expect(await controller.stopListener(), isTrue);
+      expect(revisions, [
+        revisions.first,
+        revisions.first + 1,
+        revisions.first + 2,
+      ]);
+    },
+  );
+
   test('real stop wire retains only bounded native code locations', () async {
     const channel = MethodChannel('$packageName/service');
     final messenger =

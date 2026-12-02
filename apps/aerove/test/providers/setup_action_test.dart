@@ -5,6 +5,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/database.dart' as sql;
 import 'package:fl_clash/core/controller.dart';
+import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/core/spill.dart';
@@ -33,6 +34,11 @@ import '../helpers/preferences.dart';
 import '../helpers/test_profiles.dart';
 
 class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
+
+class _RecoveryCoreAction extends CoreAction {
+  @override
+  Future<void> initCore() async {}
+}
 
 // checkAndUpdateAndCopy checks the file system before it refreshes, so its
 // failure tests need appPath to resolve to a real, writable directory.
@@ -222,15 +228,16 @@ void main() {
 
   late TestSetupAction action;
   late ProviderContainer container;
+  late _MockCoreHandlerInterface core;
 
   setUp(() {
     action = TestSetupAction();
+    core = _MockCoreHandlerInterface();
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        coreHandlerProvider.overrideWithValue(
-          CoreController.scoped(_MockCoreHandlerInterface()),
-        ),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreActionProvider.overrideWith(_RecoveryCoreAction.new),
         setupActionProvider.overrideWith(() => action),
         commonActionProvider.overrideWith(TestCommonAction.new),
       ],
@@ -372,7 +379,8 @@ void main() {
           markInitialized();
           final setup = container.read(setupActionProvider.notifier);
           await setup.setRunning(true);
-          expect(container.read(runningVpnOptionsProvider), isNotNull);
+          final runningOptions = container.read(runningVpnOptionsProvider);
+          expect(runningOptions, isNotNull);
           action.coreRunningError = CoreStopException(
             code: code,
             message: 'fixed stop failure',
@@ -390,10 +398,13 @@ void main() {
           expect(container.read(isStartProvider), isFalse);
           expect(container.read(runTimeProvider), isNull);
           expect(action.trafficResets, 1);
-          if (code == 'stop_graph_restore_failed' ||
-              code == 'stop_graph_restore_cancelled') {
-            expect(container.read(runningVpnOptionsProvider), isNull);
-          }
+          final stopped =
+              code == 'stop_graph_restore_failed' ||
+              code == 'stop_graph_restore_cancelled';
+          expect(
+            container.read(runningVpnOptionsProvider),
+            stopped ? isNull : same(runningOptions),
+          );
         },
       );
     }
@@ -425,6 +436,72 @@ void main() {
       expect(container.read(runningVpnOptionsProvider), isNull);
       expect(action.trafficResets, 1);
     });
+
+    for (final code in [
+      'transport_disconnected',
+      'transport_error',
+      'no_response',
+    ]) {
+      test('a stop with $code stays stopped on Core restart', () async {
+        markInitialized();
+        when(() => core.restart()).thenAnswer(
+          (_) async => const CoreLifecycleResult(
+            revision: 1,
+            outcome: CoreLifecycleOutcome.applied,
+          ),
+        );
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        const traffic = Traffic(up: 10, down: 20);
+        container.read(trafficsProvider.notifier).addTraffic(traffic);
+        container.read(totalTrafficProvider.notifier).value = traffic;
+
+        final failure = CoreMethodException(code: code, message: 'link lost');
+        action.stopOnlyError = failure;
+        await expectLater(setup.setRunning(false), throwsA(same(failure)));
+
+        expect(container.read(isStartProvider), isFalse);
+        expect(container.read(runTimeProvider), isNull);
+        expect(container.read(runningVpnOptionsProvider), isNull);
+        expect(container.read(trafficsProvider).list, isEmpty);
+        expect(container.read(totalTrafficProvider), const Traffic());
+        expect(action.trafficResets, 1);
+
+        final applies = action.applyProfileCalls;
+        expect(
+          await container.read(coreActionProvider.notifier).restartCore(),
+          isTrue,
+        );
+        expect(action.applyProfileCalls, applies + 1);
+        expect(action.coreRunningCalls, [true, false]);
+        expect(container.read(isStartProvider), isFalse);
+      });
+    }
+
+    test(
+      'a replied Core rejection restores running without clearing it',
+      () async {
+        markInitialized();
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        final options = container.read(runningVpnOptionsProvider);
+        const traffic = Traffic(up: 10, down: 20);
+        container.read(totalTrafficProvider.notifier).value = traffic;
+        const failure = CoreMethodException(
+          code: 'core_error',
+          message: 'rejected',
+        );
+        action.stopOnlyError = failure;
+
+        await expectLater(setup.setRunning(false), throwsA(same(failure)));
+
+        expect(container.read(isStartProvider), isTrue);
+        expect(container.read(runTimeProvider), isNotNull);
+        expect(container.read(runningVpnOptionsProvider), options);
+        expect(container.read(totalTrafficProvider), traffic);
+        expect(action.trafficResets, 0);
+      },
+    );
 
     test(
       'an initial start the core leaves unanswered is stopped again',
@@ -798,7 +875,8 @@ void main() {
         expect(
           await stopping.timeout(
             const Duration(seconds: 2),
-            onTimeout: () => throw StateError('stop remained behind stale start'),
+            onTimeout: () =>
+                throw StateError('stop remained behind stale start'),
           ),
           isTrue,
         );
@@ -891,6 +969,40 @@ void main() {
         expect(container.read(isStartProvider), isFalse);
       },
     );
+
+    test('a superseded transport stop does not clear the newer run', () async {
+      markInitialized();
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      const traffic = Traffic(up: 10, down: 20);
+      container.read(totalTrafficProvider.notifier).value = traffic;
+      final previousOptions = container.read(runningVpnOptionsProvider);
+      expect(previousOptions, isNotNull);
+
+      const failure = CoreMethodException(
+        code: 'transport_disconnected',
+        message: 'link lost',
+      );
+      action.stopOnlyError = failure;
+      action.blockCoreCalls = true;
+      final stopping = expectLater(
+        setup.setRunning(false),
+        throwsA(same(failure)),
+      );
+      await pumpEventQueue();
+      final starting = setup.setRunning(true);
+      action.blockCoreCalls = false;
+      action.pendingCoreCalls.single.complete();
+      await stopping;
+      expect(await starting, isTrue);
+
+      expect(action.coreRunningCalls, [true, false, true]);
+      expect(container.read(isStartProvider), isTrue);
+      expect(container.read(runTimeProvider), isNotNull);
+      expect(container.read(runningVpnOptionsProvider), previousOptions);
+      expect(container.read(totalTrafficProvider), traffic);
+      expect(action.trafficResets, 0);
+    });
 
     test('a superseded stop does not run the post-stop cleanup', () async {
       markInitialized();

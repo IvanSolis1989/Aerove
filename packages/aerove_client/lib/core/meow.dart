@@ -275,6 +275,15 @@ class MeowCoreHandler extends CoreHandlerInterface
           message: location == null ? message : '$message [$location]',
         );
       }
+      if (stopError is PlatformException && stopError.code == 'detached') {
+        Error.throwWithStackTrace(
+          const CoreMethodException(
+            code: 'transport_disconnected',
+            message: 'Meow service detached before stop acknowledgement',
+          ),
+          stopStack!,
+        );
+      }
       Error.throwWithStackTrace(stopError, stopStack!);
     }
     if (_closed || epoch != _epoch) {

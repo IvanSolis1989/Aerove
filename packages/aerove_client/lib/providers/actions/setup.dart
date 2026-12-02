@@ -580,7 +580,8 @@ class SetupAction extends _$SetupAction {
     _latestRunRequest = request;
     _pendingListenerOptions?.complete(null);
     _pendingListenerOptions = null;
-    final pending = running &&
+    final pending =
+        running &&
         (_startTime == null || ref.read(listenerStartPendingProvider));
     ref.read(listenerStartPendingProvider.notifier)._publish(pending);
     _setLocalRunning(running);
@@ -685,28 +686,41 @@ class SetupAction extends _$SetupAction {
     } on CoreStopException catch (failure) {
       answered = false;
       stopFailure = failure;
-    } catch (_) {
-      _rollbackRunning(request);
+    } catch (error) {
+      if (error is CoreMethodException &&
+          (error.isCoreUnavailable || error.code == 'no_response')) {
+        if (_isCurrent(request)) _clearStoppedRun();
+      } else {
+        _rollbackRunning(request);
+      }
       rethrow;
     }
     if (!_isCurrent(request)) {
       return true;
     }
-    resetCoreTraffic();
-    ref.read(trafficsProvider.notifier).clear();
-    ref.read(totalTrafficProvider.notifier).value = const Traffic();
+    _clearStoppedRun(
+      clearVpnOptions:
+          stopFailure == null ||
+          stopFailure.code == 'stop_graph_restore_failed' ||
+          stopFailure.code == 'stop_graph_restore_cancelled',
+    );
     // An unconfirmed stop must not restore an optimistic running indicator.
     if (stopFailure != null) {
-      if (stopFailure.code == 'stop_graph_restore_failed' ||
-          stopFailure.code == 'stop_graph_restore_cancelled') {
-        ref.read(runningVpnOptionsProvider.notifier).value = null;
-      }
       throw stopFailure;
     }
     if (!answered) {
       throw _unanswered(CoreMethod.stopListener);
     }
     return true;
+  }
+
+  void _clearStoppedRun({bool clearVpnOptions = true}) {
+    if (clearVpnOptions) {
+      ref.read(runningVpnOptionsProvider.notifier).value = null;
+    }
+    resetCoreTraffic();
+    ref.read(trafficsProvider.notifier).clear();
+    ref.read(totalTrafficProvider.notifier).value = const Traffic();
   }
 
   Future<bool> _setCoreRunning(_RunRequest request, {ServiceRunTime? adopt}) {
@@ -772,9 +786,11 @@ class SetupAction extends _$SetupAction {
       return true;
     }
     final answered = await setCoreRunning(running);
-    ref.read(runningVpnOptionsProvider.notifier).value = answered
-        ? vpnOptions
-        : null;
+    if (running) {
+      ref.read(runningVpnOptionsProvider.notifier).value = answered
+          ? vpnOptions
+          : null;
+    }
     return answered;
   }
 
