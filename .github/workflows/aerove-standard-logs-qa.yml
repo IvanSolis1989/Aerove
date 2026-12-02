@@ -17,19 +17,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~2)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~3)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~3^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git rev-parse HEAD^)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~2)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~3)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~4)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~4^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
-          test "$(git diff --name-only HEAD~3 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~4 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -228,7 +229,7 @@ jobs:
           python3 apps/aerove/tool/standard_logs_android_qa.py \
             --adb "$adb" --serial "$serial" --out "$evidence/logs-ui"
           jq -e --arg sha "$installed_sha" \
-            '.apkSha256 == $sha and .status == "passed" and .stockFilterInteractionPassed == true' \
+            '.apkSha256 == $sha and .status == "passed" and .logsRouteObserved == true and .stockFilterInteractionPassed == true' \
             "$evidence/logs-ui/RESULT.json" >/dev/null
           stage=logs-ui-verified
       - name: Save bounded APK and emulator evidence

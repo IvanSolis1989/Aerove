@@ -15,6 +15,15 @@ ACTIVITY = PACKAGE + "/com.follow.clash.MainActivity"
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network access service, "
              "and has no partnership, agency, or guarantee relationship with any provider of such services.")
 LEVELS = {"Reset", "debug", "info", "warning", "error", "silent"}
+LOGS_TITLE = "Logs"
+EXPORT_LOGS = "Export logs"
+EMPTY_LOGS = "No Logs yet"
+FILTER = "Filter"
+EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, "Close", "Back", "Tools", *LEVELS}
+
+
+class UiWaitTimeout(TimeoutError):
+    pass
 
 
 def bounds(node):
@@ -49,11 +58,33 @@ def targets(root, label):
     return result
 
 
+def logs_open(root):
+    if not any(matches(node, LOGS_TITLE) and bounds(node) for node in root.iter("node")):
+        return False
+    return bool(targets(root, EXPORT_LOGS)) or any(
+        matches(node, EMPTY_LOGS) and bounds(node) for node in root.iter("node"))
+
+
+def tree_evidence(root):
+    observations = {}
+    for label in sorted(EVIDENCE_LABELS):
+        nodes = [node for node in root.iter("node") if matches(node, label)]
+        tap_targets = targets(root, label)
+        if nodes:
+            observations[label] = dict(matches=len(nodes), tapTargets=len(tap_targets), nodes=[
+                dict(enabled=node.get("enabled") == "true", clickable=node.get("clickable") == "true",
+                     selected=selected(node), bounds=bounds(node)) for node in nodes[:3]
+            ])
+    return observations
+
+
 class Smoke:
     def __init__(self, args):
         self.args = args
         self.deadline = time.monotonic() + 240
         self.stage = "identity"
+        self.adb_operation = None
+        self.last_tree = None
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
                            apkModified=False, vpnRequested=False, syntheticLogsInjected=False,
                            logContentsVerified=False, stockLogsMayBeEmpty=True,
@@ -64,6 +95,7 @@ class Smoke:
         print("STANDARD-LOGS-QA stage=" + stage, flush=True)
 
     def adb(self, *parts, check=True, timeout=8):
+        self.adb_operation = "ui-tree" if parts[0] == "exec-out" else " ".join(parts[:2])
         if time.monotonic() >= self.deadline:
             raise TimeoutError()
         return subprocess.run([self.args.adb, "-s", self.args.serial, *parts],
@@ -75,7 +107,9 @@ class Smoke:
         end = raw.find(b"</hierarchy>", start)
         if start < 0 or end < 0 or len(raw) > 1024 * 1024:
             raise ValueError("ui-tree")
-        return ET.fromstring(raw[start:end + len(b"</hierarchy>")])
+        root = ET.fromstring(raw[start:end + len(b"</hierarchy>")])
+        self.last_tree = root
+        return root
 
     def wait(self, predicate, seconds=22):
         deadline = min(self.deadline, time.monotonic() + seconds)
@@ -85,7 +119,7 @@ class Smoke:
             if found:
                 return root, found
             time.sleep(0.3)
-        raise TimeoutError()
+        raise UiWaitTimeout()
 
     def tap_node(self, node, label):
         left, top, right, bottom = bounds(node)
@@ -135,6 +169,14 @@ class Smoke:
         if known and not selected(rows[label][0]):
             raise ValueError("filter-selection")
         return known, rows[label][0]
+
+    def open_filter(self, phase):
+        self.mark(f"find-filter-{phase}")
+        node = self.control(FILTER)
+        self.mark(f"tap-filter-{phase}")
+        self.tap_node(node, FILTER)
+        self.mark(f"wait-filter-sheet-{phase}")
+        return self.sheet()
 
     def run(self):
         if self.adb("shell", "getprop", "ro.kernel.qemu").strip() != b"1":
@@ -192,27 +234,32 @@ class Smoke:
                                       for item in targets(tree, "Logcat") for n in item.iter("node")))
         self.result["logcatEnabledSemantic"] = True
         self.adb("shell", "input", "keyevent", "4")
+        self.mark("open-logs")
         self.tap("Tools")
         self.tap("Logs", scroll=True)
-        self.mark("filter-warning")
-        self.tap("Filter")
-        sheet = self.sheet()
+        self.mark("confirm-logs-route")
+        self.wait(logs_open)
+        self.result["logsRouteObserved"] = True
+        sheet = self.open_filter("initial")
+        self.mark("verify-initial-filter")
         self.sheet_selection(sheet, "Reset")
         warning = targets(sheet, "warning")
         if len(warning) != 1:
             raise ValueError("warning-control")
+        self.mark("select-warning")
         self.tap_node(warning[0], "warning")
-        self.tap("Filter")
-        sheet = self.sheet()
+        sheet = self.open_filter("warning")
+        self.mark("verify-warning")
         supported, _ = self.sheet_selection(sheet, "warning")
         self.result["warningSelectionSemanticsObserved"] = supported
-        self.mark("filter-reset")
         reset = targets(sheet, "Reset")
         if len(reset) != 1:
             raise ValueError("reset-control")
+        self.mark("select-reset")
         self.tap_node(reset[0], "Reset")
-        self.tap("Filter")
-        supported, _ = self.sheet_selection(self.sheet(), "Reset")
+        sheet = self.open_filter("reset")
+        self.mark("verify-reset")
+        supported, _ = self.sheet_selection(sheet, "Reset")
         self.result["resetSelectionSemanticsObserved"] = supported
         self.adb("shell", "input", "keyevent", "4")
         self.result.update(status="passed", stockFilterInteractionPassed=True,
@@ -234,9 +281,21 @@ def main():
     try:
         smoke.run()
     except Exception as failure:
-        smoke.result.update(status="failed", stage=smoke.stage,
-                            failureKind="timeout" if isinstance(failure, (TimeoutError, subprocess.TimeoutExpired)) else
-                            "adb-command" if isinstance(failure, subprocess.SubprocessError) else "ui-or-identity")
+        if isinstance(failure, subprocess.TimeoutExpired):
+            kind = "adb-timeout"
+        elif isinstance(failure, subprocess.SubprocessError):
+            kind = "adb-command"
+        elif isinstance(failure, UiWaitTimeout):
+            kind = "ui-wait-timeout"
+        elif isinstance(failure, TimeoutError):
+            kind = "smoke-deadline"
+        elif isinstance(failure, ET.ParseError) or (isinstance(failure, ValueError) and failure.args == ("ui-tree",)):
+            kind = "ui-tree-unreadable"
+        else:
+            kind = "ui-or-identity"
+        smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
+        if smoke.last_tree is not None:
+            smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
     smoke.result["stage"] = smoke.stage
     (args.out / "RESULT.json").write_text(json.dumps(smoke.result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print("STANDARD-LOGS-QA status=" + smoke.result["status"], flush=True)
