@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 import time
+import uuid
 import xml.etree.ElementTree as ET
 
 
@@ -22,6 +23,7 @@ FILTER = "Filter"
 TOOLS = "Tools"
 GENERAL = "General"
 UI_DUMP_TIMEOUT = 15
+UI_DUMP_MAX_BYTES = 1024 * 1024
 EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, "More", "Resources",
                    "Close", "Back", *LEVELS}
 
@@ -102,6 +104,15 @@ def tree_evidence(root):
     return observations
 
 
+def owns_window(data, label, component):
+    if data is None:
+        return None
+    row = re.search(rb"(?m)^\s*(?:" + label + rb")\s*[=:]\s*([^\r\n]+)", data)
+    if not row or row[1].strip() == b"null":
+        return None
+    return re.search(rb"(?<!\S)" + re.escape(component) + rb"(?=[\s}/]|$)", row[1]) is not None
+
+
 class Smoke:
     def __init__(self, args):
         self.args = args
@@ -110,18 +121,20 @@ class Smoke:
         self.adb_operation = None
         self.last_tree = None
         self.last_tree_stage = None
+        self.dump_directory = None
+        self.dump_index = 0
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
                            apkModified=False, vpnRequested=False, syntheticLogsInjected=False,
                            logContentsVerified=False, stockLogsMayBeEmpty=True,
-                           screenshotsCaptured=False, actions=[], scrolls=[])
+                           screenshotsCaptured=False, uiTreeTransport="guest-file", actions=[], scrolls=[])
 
     def mark(self, stage):
         self.stage = stage
         print("STANDARD-LOGS-QA stage=" + stage, flush=True)
 
-    def adb(self, *parts, check=True, timeout=8, combine_stderr=False):
-        self.adb_operation = "ui-tree" if parts[0] == "exec-out" else " ".join(parts[:2])
-        remaining = self.deadline - time.monotonic()
+    def adb(self, *parts, check=True, timeout=8, combine_stderr=False, operation=None, deadline=None):
+        self.adb_operation = operation or " ".join(parts[:2])
+        remaining = (self.deadline if deadline is None else deadline) - time.monotonic()
         if remaining <= 0:
             raise TimeoutError()
         return subprocess.run([self.args.adb, "-s", self.args.serial, *parts],
@@ -130,19 +143,68 @@ class Smoke:
                               timeout=min(timeout, remaining)).stdout
 
     def tree(self):
+        if self.dump_directory is None:
+            directory = f"/data/local/tmp/aerove-standard-logs-{uuid.uuid4().hex}"
+            self.adb("shell", "-T", "mkdir", "-m", "700", directory, operation="ui-tree-directory")
+            self.dump_directory = directory
+        self.dump_index += 1
+        path = f"{self.dump_directory}/{self.dump_index}.xml"
         # The guest's waitForIdle can take ten seconds before serializing the hierarchy.
-        raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=UI_DUMP_TIMEOUT,
-                       combine_stderr=True)
-        start = raw.find(b"<hierarchy")
-        end = raw.find(b"</hierarchy>", start)
-        if start < 0 or end < 0 or len(raw) > 1024 * 1024:
-            if b"ERROR: could not get idle state." in raw.splitlines():
-                raise UiDumpIdleTimeout()
+        output = self.adb("shell", "-T", "uiautomator", "dump", path, timeout=UI_DUMP_TIMEOUT,
+                          combine_stderr=True, operation="ui-tree-dump")
+        if b"ERROR: could not get idle state." in output.splitlines():
+            raise UiDumpIdleTimeout()
+        size = self.adb("shell", "-T", "stat", "-c", "%s", path, check=False, timeout=3,
+                        operation="ui-tree-size").strip()
+        if not re.fullmatch(rb"[1-9][0-9]{0,6}", size) or int(size) > UI_DUMP_MAX_BYTES:
             raise ValueError("ui-tree")
-        root = ET.fromstring(raw[start:end + len(b"</hierarchy>")])
+        raw = self.adb("exec-out", "cat", path, timeout=3, operation="ui-tree-read")
+        if len(raw) != int(size):
+            raise ValueError("ui-tree")
+        root = ET.fromstring(raw)
+        if root.tag != "hierarchy":
+            raise ValueError("ui-tree")
         self.last_tree = root
         self.last_tree_stage = self.stage
         return root
+
+    def failure_liveness(self):
+        deadline = time.monotonic() + 18
+
+        def read(*parts, check=True):
+            try:
+                return self.adb(*parts, check=check, timeout=3, deadline=deadline)
+            except (OSError, subprocess.SubprocessError):
+                return None
+
+        state = read("get-state")
+        state = state.strip() if state is not None else b""
+        row = dict(adbState=state.decode() if state in (b"device", b"offline", b"unauthorized") else "unknown",
+                   shellResponded=read("shell", "-T", "true") is not None)
+        if not row["shellResponded"]:
+            return row
+        pids = read("shell", "-T", "pidof", PACKAGE, check=False)
+        pids = pids.strip() if pids is not None else None
+        row["packagePids"] = ([int(pid) for pid in pids.split()] if pids is not None and
+                              (pids == b"" or re.fullmatch(rb"[0-9]{1,10}(?: [0-9]{1,10}){0,7}", pids)) else None)
+        activity = read("shell", "-T", "dumpsys", "-t", "2", "activity", "activities")
+        window = read("shell", "-T", "dumpsys", "-t", "2", "window", "windows")
+        row["mainActivityResumed"] = owns_window(activity, rb"topResumedActivity|mResumedActivity", ACTIVITY.encode())
+        row["packageWindowFocused"] = owns_window(window, rb"mCurrentFocus", PACKAGE.encode())
+        events = read("shell", "-T", "logcat", "-b", "events", "-d", "-t", "128", "-v", "brief", "-s", "am_anr:I")
+        if events is not None:
+            anr = (rb"(?m)^I/am_anr\s*\(\s*\d+\):\s*\[\s*\d+,\s*\d+,\s*" +
+                   re.escape(PACKAGE.encode()) + rb"\s*,")
+            row["packageAnrInRecentEvents"] = re.search(anr, events) is not None
+        return row
+
+    def cleanup_dump_directory(self):
+        if self.dump_directory is not None:
+            try:
+                self.adb("shell", "-T", "rm", "-rf", "--", self.dump_directory, timeout=3,
+                         deadline=time.monotonic() + 3)
+            except (OSError, subprocess.SubprocessError):
+                self.result["uiTreeCleanupFailed"] = True
 
     def wait(self, predicate, seconds=22):
         deadline = min(self.deadline, time.monotonic() + seconds)
@@ -341,6 +403,10 @@ def main():
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
             smoke.result["lastGoodTreeStage"] = smoke.last_tree_stage
+        if smoke.stage != "identity":
+            smoke.result["failureLiveness"] = smoke.failure_liveness()
+    finally:
+        smoke.cleanup_dump_directory()
     smoke.result["stage"] = smoke.stage
     (args.out / "RESULT.json").write_text(json.dumps(smoke.result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print("STANDARD-LOGS-QA status=" + smoke.result["status"], flush=True)
