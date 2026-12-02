@@ -17,28 +17,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 13
+          fetch-depth: 14
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~2)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~3)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~4)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~5)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~6)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~7)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~8)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~9)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~10)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~11)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~12)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~12^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~2)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~3)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~4)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~5)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~6)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~7)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~8)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~9)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~10)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~11)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~12)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~13)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~13^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
-          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
-          test "$(git diff --name-only HEAD~12 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git diff --name-only HEAD~13 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -245,21 +246,50 @@ jobs:
           done
           [[ $(guest getprop ro.kernel.qemu) == 1 && $(guest getprop ro.build.version.sdk) == 35 ]]
           [[ $(guest getprop ro.product.cpu.abi) == x86_64 ]]
-          stage=offline-guest
-          guest cmd connectivity airplane-mode enable >/dev/null
-          guest svc wifi disable >/dev/null
-          guest svc data disable >/dev/null
+          stage=offline-services
+          offline_receipt="$evidence/offline-transitions.txt"
+          service_deadline=$((SECONDS+30))
+          for service in connectivity wifi phone; do
+            ready=false
+            while (( SECONDS < service_deadline )); do
+              kill -0 "$pid"
+              remaining=$((service_deadline-SECONDS))
+              (( remaining > 0 )) || break
+              limit=$((remaining < 3 ? remaining : 3))
+              if state=$(timeout --kill-after=1s "${limit}s" "$adb" -s "$serial" shell -T service check "$service" \
+                    2>>"$work/adb.log" | tr -d '\r') && [[ $state == "Service $service: found" ]]; then
+                ready=true
+                break
+              fi
+              sleep 1
+            done
+            printf 'service.%s.ready=%s\n' "$service" "$ready" >> "$offline_receipt"
+            test "$ready" = true
+          done
+          offline_transition() {
+            stage=$1
+            shift
+            local rc=0
+            guest "$@" >/dev/null || rc=$?
+            printf '%s.exit=%d\n' "$stage" "$rc" >> "$offline_receipt"
+            return "$rc"
+          }
+          offline_transition offline-airplane-enable cmd connectivity airplane-mode enable
+          offline_transition offline-wifi-disable svc wifi disable
+          offline_transition offline-data-disable svc data disable
+          stage=offline-readback
           disconnected=false
           for i in {1..12}; do
-            routes=$(guest dumpsys connectivity || true)
-            if grep -Eqi '^[[:space:]]*Active default network:[[:space:]]*(none|null)[[:space:]]*$' <<<"$routes"; then
+            if routes=$(guest dumpsys connectivity) &&
+                grep -Eqi '^[[:space:]]*Active default network:[[:space:]]*(none|null)[[:space:]]*$' <<<"$routes"; then
               disconnected=true
               break
             fi
             sleep 1
           done
           test "$disconnected" = true
-          [[ $(guest settings get global airplane_mode_on) == 1 ]]
+          airplane=$(guest settings get global airplane_mode_on)
+          [[ $airplane == 1 ]]
           printf 'network=offline\napi=35\nabi=x86_64\n' > "$evidence/guest.txt"
           stage=install-candidate
           test -z "$(guest pm path com.follow.clash.dev || true)"
