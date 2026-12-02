@@ -1,0 +1,229 @@
+name: AEROVE Standard Logs Android candidate QA
+'on':
+  push:
+    branches: [codex/standard-flclash095-logs-20261202]
+    paths: [.github/workflows/aerove-standard-logs-qa.yml]
+permissions:
+  contents: read
+jobs:
+  logs-qa:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the Standard source and diagnostic-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD^1^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
+          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
+          test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+          mkdir "$RUNNER_TEMP/standard-logs-evidence"
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/standard-logs-evidence/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          python3 tooling/workspace.py check
+      - uses: ./.github/actions/flutter
+        with:
+          channel: stable
+          flutter-version: '3.47.6'
+          cache: true
+          cache-read-only: true
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.99.0'
+          targets: x86_64-linux-android
+      - name: Prepare the pinned Android build and ephemeral signer
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          ndk="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+          grep -Eq '^Pkg.Revision\s*=\s*28\.2\.13676358\s*$' "$ndk/source.properties"
+          printf 'ANDROID_NDK_HOME=%s\n' "$ndk" >> "$GITHUB_ENV"
+          test ! -e apps/aerove/android/app/keystore.jks
+          install -d -m 700 "$HOME/.android"
+          key="$HOME/.android/debug.keystore"
+          test ! -e "$key"
+          keytool -genkeypair -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Ephemeral AEROVE Standard QA' -keystore "$key" \
+            -storepass android -keypass android >/dev/null 2>&1
+          keytool -exportcert -alias androiddebugkey -keystore "$key" -storepass android \
+            | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/standard-logs-signer.txt"
+      - name: Build the stock Standard x86_64 APK once
+        working-directory: apps/aerove
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          python3 tool/mihomo_source.py prepare
+          git diff --exit-code HEAD --ignore-submodules=dirty
+          flutter build apk --no-pub --release --target-platform android-x64
+          git diff --exit-code HEAD --ignore-submodules=dirty
+      - name: Verify the APK and the packaged Go, Rust and Flutter libraries
+        run: |
+          set -euo pipefail
+          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/standard-logs-signature.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/standard-logs-badging.txt"
+          python3 - "$apk" "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, re, sys
+          from pathlib import Path
+          from tooling.standard_x86_qa import native_libraries
+          apk, temp = map(Path, sys.argv[1:])
+          badging = (temp / "standard-logs-badging.txt").read_text()
+          signature = (temp / "standard-logs-signature.txt").read_text()
+          signer = (temp / "standard-logs-signer.txt").read_text().strip()
+          signers = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$", signature, re.M)
+          if signers != [signer] or not re.search(r"^(?:Verified using v[23] scheme.*): true$", signature, re.M):
+              raise SystemExit("Ephemeral signer or APK signature differs")
+          package = re.search(r"^package: name='com\.follow\.clash\.dev' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
+          version = re.search(r"^version: ([^+\s]+)\+([0-9]+)$",
+                              Path("apps/aerove/pubspec.yaml").read_text(), re.M)
+          if not package or not version or (package[2], package[1]) != version.groups():
+              raise SystemExit("The isolated Standard package or version differs from the source")
+          libraries = native_libraries(apk, "x86_64", badging)
+          with apk.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          row = dict(package="com.follow.clash.dev", versionCode=int(package[1]), version=package[2],
+                     apkSha256=digest, apkBytes=apk.stat().st_size, signerSha256=signer, abi="x86_64",
+                     nativeLibraries=libraries, releaseAccepted=False)
+          (temp/"standard-logs-evidence"/"apk.json").write_text(json.dumps(row, sort_keys=True)+"\n")
+          PY
+      - name: Exercise the stock Logs screen on an isolated offline Android emulator
+        run: |
+          set -euo pipefail
+          stage=emulator-setup
+          work=$(mktemp -d "$RUNNER_TEMP/standard-logs-avd.XXXXXX")
+          evidence="$RUNNER_TEMP/standard-logs-evidence"
+          pid=
+          cleanup() {
+            rc=$?
+            if [[ -n "$pid" ]]; then
+              kill "$pid" 2>/dev/null || true
+              for i in {1..8}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+              kill -KILL "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            printf 'stage=%s\nexit=%s\n' "$stage" "$rc" | tee "$evidence/avd-stage.txt"
+          }
+          trap cleanup EXIT
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          adb="$ANDROID_SDK_ROOT/platform-tools/adb"
+          serial=emulator-5560
+          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          curl -fsSL --retry 2 --max-time 180 -o "$work/emulator.zip" \
+            https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip
+          curl -fsSL --retry 2 --max-time 300 -o "$work/image.zip" \
+            https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip
+          (cd "$work"; printf '%s\n' 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum -c)
+          (cd "$work"; printf '%s\n' '2d857d170c0d1b827149565da34b3383e5306f7f  image.zip' | sha1sum -c)
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-35/default/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/image" "$work/home" "$work/avd/probe.avd"
+          unzip -q "$work/emulator.zip" -d "$sdk"
+          unzip -q "$work/image.zip" -d "$work/image"
+          mv "$work/image/x86_64" "$img"
+          test -f "$img/system.img"
+          ln -s "$(dirname "$adb")" "$sdk/platform-tools"
+          export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$work/avd/probe.avd" > "$work/avd/probe.ini"
+          cat > "$work/avd/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          abi.type=x86_64
+          disk.dataPartition.size=2048M
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.height=1920
+          hw.lcd.width=1080
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-35/default/x86_64/
+          tag.id=default
+          tag.display=Default
+          PlayStore.enabled=false
+          AVD
+          "$adb" start-server >"$work/adb.log" 2>&1
+          devices=$("$adb" devices)
+          test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+          stage=emulator-boot
+          "$sdk/emulator/emulator" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader >"$work/emu.log" 2>&1 &
+          pid=$!
+          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          end=$((SECONDS+300))
+          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+            kill -0 "$pid"
+            (( SECONDS < end ))
+            sleep 2
+          done
+          [[ $(guest getprop ro.kernel.qemu) == 1 && $(guest getprop ro.build.version.sdk) == 35 ]]
+          [[ $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          stage=offline-guest
+          guest cmd connectivity airplane-mode enable >/dev/null
+          guest svc wifi disable >/dev/null
+          guest svc data disable >/dev/null
+          disconnected=false
+          for i in {1..12}; do
+            routes=$(guest dumpsys connectivity || true)
+            if grep -Eqi '^[[:space:]]*Active default network:[[:space:]]*(none|null)[[:space:]]*$' <<<"$routes"; then
+              disconnected=true
+              break
+            fi
+            sleep 1
+          done
+          test "$disconnected" = true
+          [[ $(guest settings get global airplane_mode_on) == 1 ]]
+          printf 'network=offline\napi=35\nabi=x86_64\n' > "$evidence/guest.txt"
+          stage=install-candidate
+          test -z "$(guest pm path com.follow.clash.dev || true)"
+          timeout 120 "$adb" -s "$serial" install --abi x86_64 "$apk"
+          installed=$(guest pm path com.follow.clash.dev)
+          [[ $installed =~ ^package:/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk$ ]]
+          installed_sha=$(guest sha256sum "${installed#package:}" | cut -d' ' -f1)
+          test "$installed_sha" = "$(jq -r '.apkSha256' "$evidence/apk.json")"
+          guest cmd locale set-app-locales com.follow.clash.dev --user 0 --locales en-US >/dev/null
+          guest wm dismiss-keyguard >/dev/null
+          stage=logs-ui
+          python3 apps/aerove/tool/standard_logs_android_qa.py \
+            --adb "$adb" --serial "$serial" --out "$evidence/logs-ui"
+          jq -e --arg sha "$installed_sha" \
+            '.apkSha256 == $sha and .status == "passed" and .stockFilterInteractionPassed == true' \
+            "$evidence/logs-ui/RESULT.json" >/dev/null
+          stage=logs-ui-verified
+      - name: Save bounded APK and emulator evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: standard-logs-qa-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/standard-logs-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
