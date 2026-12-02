@@ -29,6 +29,14 @@ import java.util.function.Predicate;
 
 public final class SnapshotInstrumentation extends Instrumentation {
     private static final String APP = "com.follow.clash.dev";
+    private static final String AGREE = "Agree";
+    private static final String RESTATE = "Restate the statement";
+    private static final String CONFIRM = "Confirm";
+    private static final String GOT_IT = "Got it";
+    private static final String DASHBOARD = "Dashboard";
+    private static final String STATEMENT = "The Software itself does not provide any proxy server, node, "
+            + "subscription, or network access service, and has no partnership, agency, or guarantee "
+            + "relationship with any provider of such services.";
     private static final String TOOLS = "Tools";
     private static final String GENERAL = "General";
     private static final String LOGCAT = "Logcat";
@@ -42,7 +50,8 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private static final String CLEAR_SEARCH = "Clear search";
     private static final List<String> LEVELS = Arrays.asList(RESET, "debug", "info", WARNING, "error", "silent");
     private static final Set<String> LABELS = new HashSet<>(Arrays.asList(
-            TOOLS, GENERAL, LOGCAT, LOGS, EXPORT, FILTER, EMPTY, NO_MATCHES, CLEAR_SEARCH));
+            AGREE, RESTATE, CONFIRM, GOT_IT, DASHBOARD, TOOLS, GENERAL, LOGCAT, LOGS, EXPORT, FILTER,
+            EMPTY, NO_MATCHES, CLEAR_SEARCH));
     private static final int MAX_NODES = 512;
     private static final int MAX_DEPTH = 64;
     private static final long WAIT_MS = 22_000;
@@ -61,6 +70,10 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private String phase = "observer-connect";
     private int hierarchyCount;
     private int swipes;
+    private AccessibilityNodeInfo consentField;
+    private boolean consentPrompted;
+    private boolean restatementVerified;
+    private boolean consentCompleted;
     private boolean logcatChecked;
     private boolean logsOpened;
     private boolean warningSelected;
@@ -93,6 +106,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
             if (displaySize.x <= 0 || displaySize.y <= 0 || displaySize.x > 8192 || displaySize.y > 8192) {
                 throw new Failure("display-geometry-unavailable");
             }
+            exerciseConsent();
             exerciseLogs();
             finish(Activity.RESULT_OK, receipt("passed"));
         } catch (Failure failure) {
@@ -100,6 +114,70 @@ public final class SnapshotInstrumentation extends Instrumentation {
         } catch (RuntimeException failure) {
             finish(Activity.RESULT_CANCELED, receipt("observer-error"));
         }
+    }
+
+    private void exerciseConsent() throws Failure {
+        mark("open-consent");
+        Item agree = control(AGREE, 0);
+        consentPrompted = true;
+        tap(agree, AGREE);
+
+        mark("open-restatement");
+        await(Page::restatementVisible);
+        Page initial = snapshot(true);
+        try {
+            if (!initial.restatementVisible() || initial.retainedEditor == null) {
+                throw new Failure("restatement-field-unavailable");
+            }
+            consentField = initial.retainedEditor;
+            mark("focus-restatement");
+            tap(initial.editor, "restatement-field");
+            await(Page::restatementActionReady);
+
+            mark("set-restatement");
+            Page focused = snapshot(true);
+            try {
+                if (!focused.restatementActionReady() || focused.retainedEditor == null) {
+                    throw new Failure("restatement-field-unavailable");
+                }
+                Bundle text = new Bundle();
+                text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, STATEMENT);
+                if (!focused.retainedEditor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) {
+                    throw new Failure("restatement-action-rejected");
+                }
+            } finally {
+                focused.releaseNodes();
+            }
+
+            mark("verify-restatement");
+            if (waitFor(Page::restatementReadback, WAIT_MS) == null) {
+                throw new Failure("restatement-readback-unverified");
+            }
+            restatementVerified = true;
+            mark("confirm-consent");
+            await(Page::confirmationReady);
+            Page confirmation = snapshot(true);
+            try {
+                if (!confirmation.confirmationReady() || confirmation.retainedConfirm == null) {
+                    throw new Failure("confirmation-control-unavailable");
+                }
+                if (!confirmation.retainedConfirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    throw new Failure("confirmation-action-rejected");
+                }
+                actions.add(CONFIRM);
+            } finally {
+                confirmation.releaseNodes();
+            }
+        } finally {
+            consentField = null;
+            initial.releaseNodes();
+        }
+        mark("dismiss-consent");
+        tap(control(GOT_IT, 0), GOT_IT);
+        mark("verify-consent-complete");
+        await(page -> page.hasTitle(DASHBOARD) && page.targets(TOOLS).size() == 1
+                && !page.hasTitle(RESTATE) && !page.hasTitle(GOT_IT) && page.targets(AGREE).isEmpty());
+        consentCompleted = true;
     }
 
     private void exerciseLogs() throws Failure {
@@ -265,7 +343,11 @@ public final class SnapshotInstrumentation extends Instrumentation {
     }
 
     private Page snapshot() throws Failure {
-        Page page = new Page();
+        return snapshot(false);
+    }
+
+    private Page snapshot(boolean retainNodes) throws Failure {
+        Page page = new Page(retainNodes);
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) {
             return page;
@@ -276,6 +358,9 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 hierarchyCount++;
             }
             return page;
+        } catch (Failure | RuntimeException failure) {
+            page.releaseNodes();
+            throw failure;
         } finally {
             root.recycle();
         }
@@ -359,12 +444,15 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
     private Bundle receipt(String status) {
         Bundle result = new Bundle();
-        result.putInt("schema", 2);
+        result.putInt("schema", 3);
         result.putString("status", status);
         result.putString("phase", phase);
         result.putString("actions", actions.isEmpty() ? "none" : String.join(",", actions));
         result.putInt("hierarchies", hierarchyCount);
         result.putInt("swipes", swipes);
+        result.putBoolean("consentPrompted", consentPrompted);
+        result.putBoolean("restatementVerified", restatementVerified);
+        result.putBoolean("realConsentCompleted", consentCompleted);
         result.putBoolean("logcatChecked", logcatChecked);
         result.putBoolean("logsOpened", logsOpened);
         result.putBoolean("warningSelected", warningSelected);
@@ -397,7 +485,48 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
     private final class Page {
         final List<Item> nodes = new ArrayList<>();
+        private final boolean retainNodes;
         private int visited;
+        private int editorCount;
+        private Item editor;
+        private AccessibilityNodeInfo retainedEditor;
+        private AccessibilityNodeInfo retainedConfirm;
+        private int confirmCount;
+        private boolean sameEditor;
+        private boolean editorFocused;
+        private boolean editorSetText;
+        private boolean editorTextMatches;
+
+        Page(boolean retainNodes) {
+            this.retainNodes = retainNodes;
+        }
+
+        void releaseNodes() {
+            if (retainedEditor != null) {
+                retainedEditor.recycle();
+                retainedEditor = null;
+            }
+            if (retainedConfirm != null) {
+                retainedConfirm.recycle();
+                retainedConfirm = null;
+            }
+        }
+
+        boolean restatementVisible() {
+            return editorCount == 1 && hasTitle(RESTATE);
+        }
+
+        boolean restatementActionReady() {
+            return restatementVisible() && sameEditor && editorFocused && editorSetText;
+        }
+
+        boolean restatementReadback() {
+            return restatementVisible() && sameEditor && editorTextMatches;
+        }
+
+        boolean confirmationReady() {
+            return restatementReadback() && confirmCount == 1 && targets(CONFIRM).size() == 1;
+        }
 
         void add(AccessibilityNodeInfo node, Item parent, int depth) throws Failure {
             if (++visited > MAX_NODES || depth >= MAX_DEPTH) {
@@ -409,6 +538,30 @@ public final class SnapshotInstrumentation extends Instrumentation {
             }
             Item item = new Item(this, parent, node);
             nodes.add(item);
+            CharSequence role = node.getClassName();
+            if ((retainNodes || consentField != null || "open-restatement".equals(phase))
+                    && node.isEditable() && item.enabled && !item.bounds.isEmpty() && role != null
+                    && "android.widget.EditText".contentEquals(role)) {
+                editorCount++;
+                if (editorCount == 1) {
+                    editor = item;
+                    sameEditor = consentField != null && consentField.equals(node);
+                    editorFocused = node.isFocused();
+                    editorSetText = node.getActionList().stream()
+                            .anyMatch(action -> action.getId() == AccessibilityNodeInfo.ACTION_SET_TEXT);
+                    CharSequence text = node.getText();
+                    editorTextMatches = text != null && STATEMENT.contentEquals(text);
+                    if (retainNodes) {
+                        retainedEditor = AccessibilityNodeInfo.obtain(node);
+                    }
+                }
+            }
+            if (item.clickAction) {
+                confirmCount++;
+                if (retainNodes && confirmCount == 1) {
+                    retainedConfirm = AccessibilityNodeInfo.obtain(node);
+                }
+            }
             for (int i = 0; i < node.getChildCount(); i++) {
                 if (visited >= MAX_NODES) {
                     throw new Failure("hierarchy-limit");
@@ -505,6 +658,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
         final Set<String> labels = new HashSet<>();
         final boolean enabled;
         final boolean clickable;
+        final boolean clickAction;
         final boolean checkable;
         final boolean selected;
         final boolean scrollable;
@@ -522,6 +676,9 @@ public final class SnapshotInstrumentation extends Instrumentation {
             approve(labels, node.getContentDescription());
             enabled = node.isEnabled();
             clickable = node.isClickable();
+            clickAction = "confirm-consent".equals(phase) && labels.contains(CONFIRM) && enabled && clickable
+                    && !bounds.isEmpty() && node.getActionList().stream()
+                    .anyMatch(action -> action.getId() == AccessibilityNodeInfo.ACTION_CLICK);
             checkable = node.isCheckable();
             selected = node.isSelected() || node.isChecked();
             scrollable = node.isScrollable();
