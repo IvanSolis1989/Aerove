@@ -1,7 +1,5 @@
 """Exercise stock Standard log-filter controls on one pre-provisioned owned AVD."""
 import argparse
-import base64
-import binascii
 import hashlib
 import json
 from pathlib import Path
@@ -18,23 +16,25 @@ ACTIVITY = PACKAGE + "/com.follow.clash.MainActivity"
 OBSERVER = "dev.aerove.qa.standardlogtree/dev.aerove.qa.standardlogtree.SnapshotInstrumentation"
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network access service, "
              "and has no partnership, agency, or guarantee relationship with any provider of such services.")
-LEVELS = {"Reset", "debug", "info", "warning", "error", "silent"}
-LOGS_TITLE = "Logs"
-EXPORT_LOGS = "Export logs"
-EMPTY_LOGS = "No Logs yet"
-NO_MATCHING_LOGS = "No matching results"
-FILTER = "Filter"
 TOOLS = "Tools"
-GENERAL = "General"
-LOGCAT = "Logcat"
 UI_DUMP_TIMEOUT = 15
 UI_DUMP_MAX_BYTES = 1024 * 1024
-OBSERVER_XML_MAX_BYTES = 256 * 1024
-OBSERVER_MAX_NODES = 512
-EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, NO_MATCHING_LOGS, FILTER, TOOLS, GENERAL, LOGCAT, "More", "Resources",
-                   "Close", "Back", *LEVELS}
-OBSERVER_LABELS = EVIDENCE_LABELS | {"Clear search"}
-OBSERVER_FLAGS = {"enabled", "clickable", "checkable", "checked", "selected", "scrollable"}
+SESSION_TIMEOUT = 155
+SESSION_RECEIPT_MAX_BYTES = 16 * 1024
+SESSION_PHASES = (
+    "observer-connect", "open-tools", "confirm-tools-route", "open-general", "confirm-general-route",
+    "enable-logcat", "verify-logcat-toggle", "return-to-tools", "open-logs", "confirm-logs-route",
+    "observe-empty-logs", "initial-filter-sheet", "select-warning", "warning-filter-sheet",
+    "select-reset", "reset-filter-sheet", "verify-filter-effect", "complete",
+)
+SESSION_ACTIONS = ("Tools", "General", "Logcat", "Logs", "Filter", "warning", "Filter", "Reset", "Filter")
+SESSION_FAILURES = {
+    "observer-unavailable", "observer-error", "display-geometry-unavailable", "touch-geometry-unavailable",
+    "logcat-toggle-semantics", "filter-effect-unobserved", "filter-selection", "ui-wait-timeout",
+    "missing-control", "ambiguous-control", "unsafe-logcat-bounds", "scroll-area-unavailable",
+    "session-deadline", "input-rejected", "hierarchy-limit",
+}
+EVIDENCE_LABELS = {"Agree", "Restate the statement", "Confirm", "Got it", "Dashboard", TOOLS}
 
 
 class UiWaitTimeout(TimeoutError):
@@ -49,73 +49,98 @@ class ObserverReceiptError(ValueError):
     pass
 
 
-def observer_receipt(raw, require_touch_bounds=False):
-    if len(raw) > 4 * ((OBSERVER_XML_MAX_BYTES + 2) // 3) + 2048:
+def observer_phase_prefix(raw):
+    if raw is None or len(raw) > SESSION_RECEIPT_MAX_BYTES:
+        return []
+    phases = []
+    pending = None
+    sequence_without_toggle_wait = tuple(p for p in SESSION_PHASES if p != "verify-logcat-toggle")
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        if line.startswith(b"INSTRUMENTATION_STATUS: phase="):
+            if pending is not None:
+                break
+            phase = line.removeprefix(b"INSTRUMENTATION_STATUS: phase=").decode("ascii", errors="replace")
+            candidate = tuple(phases + [phase])
+            if not (SESSION_PHASES[:len(candidate)] == candidate or sequence_without_toggle_wait[:len(candidate)] == candidate):
+                break
+            pending = phase
+        elif line == b"INSTRUMENTATION_STATUS_CODE: 0" and pending is not None:
+            phases.append(pending)
+            pending = None
+        else:
+            break
+    return phases
+
+
+def observer_receipt(raw):
+    if len(raw) > SESSION_RECEIPT_MAX_BYTES:
         raise ObserverReceiptError("oversized-receipt")
+    phases = observer_phase_prefix(raw)
     fields = {}
     codes = []
-    for line in raw.splitlines():
+    lines = [line for line in raw.splitlines() if line.strip()]
+    if not phases or len(lines) < len(phases) * 2 + 2:
+        raise ObserverReceiptError("invalid-receipt")
+    for line in lines[len(phases) * 2:]:
         if line.startswith(b"INSTRUMENTATION_CODE: "):
             codes.append(line.removeprefix(b"INSTRUMENTATION_CODE: "))
-        elif line.startswith(b"INSTRUMENTATION_RESULT: "):
+        elif line.startswith(b"INSTRUMENTATION_RESULT: ") and not codes:
             key, separator, value = line.removeprefix(b"INSTRUMENTATION_RESULT: ").partition(b"=")
             if not separator or key in fields:
                 raise ObserverReceiptError("invalid-receipt")
             fields[key] = value
-        elif line.strip():
+        else:
             raise ObserverReceiptError("invalid-receipt")
-    status = fields.get(b"status")
-    if fields.get(b"schema") != b"1":
+    required = {b"schema", b"status", b"phase", b"actions", b"hierarchies", b"swipes", b"logcatChecked",
+                b"logsOpened", b"warningSelected", b"resetSelected", b"emptyTransition"}
+    geometry_fields = {b"logcatBounds", b"logcatTapArea"}
+    if (fields.keys() != required and fields.keys() != required | geometry_fields) or fields[b"schema"] != b"2":
         raise ObserverReceiptError("invalid-receipt")
-    if fields.keys() == {b"schema", b"status"}:
-        if codes == [b"0"] and status in (b"limit", b"snapshot-error", b"touch-geometry-unavailable"):
-            raise ObserverReceiptError(status.decode("ascii"))
-        if codes == [b"-1"] and status in (b"empty", b"foreign-window"):
-            return status.decode("ascii"), ET.Element("hierarchy")
-    expected = {b"schema", b"status", b"package", b"width", b"height", b"nodes", b"tree"}
-    if require_touch_bounds:
-        expected.add(b"touchBounds")
-    if (codes != [b"-1"] or status != b"tree" or fields.get(b"package") != PACKAGE.encode() or
-            fields.keys() != expected):
+    status = fields[b"status"].decode("ascii", errors="replace")
+    if fields[b"phase"] != phases[-1].encode() or (
+            (status == "passed" and codes != [b"-1"]) or
+            (status != "passed" and (status not in SESSION_FAILURES or codes != [b"0"]))):
         raise ObserverReceiptError("invalid-receipt")
-    measurements = [fields[key] for key in (b"width", b"height", b"nodes")]
-    if not all(re.fullmatch(rb"[1-9][0-9]{0,3}", number) for number in measurements):
-        raise ObserverReceiptError("invalid-measurements")
-    width, height, count = map(int, measurements)
-    if width > 8192 or height > 8192 or count > OBSERVER_MAX_NODES:
-        raise ObserverReceiptError("invalid-measurements")
-    try:
-        payload = base64.b64decode(fields[b"tree"], validate=True)
-        if len(payload) > OBSERVER_XML_MAX_BYTES:
-            raise ObserverReceiptError("oversized-tree")
-        if not payload.startswith(b"<hierarchy>"):
-            raise ObserverReceiptError("invalid-tree")
-        root = ET.fromstring(payload)
-    except (binascii.Error, ET.ParseError) as error:
-        raise ObserverReceiptError("invalid-tree") from error
-    nodes = list(root.iter("node"))
-    if (root.tag != "hierarchy" or root.attrib or root.text or len(root) != 1 or
-            len(nodes) != count or len(list(root.iter())) != count + 1):
-        raise ObserverReceiptError("invalid-tree")
-    for node in nodes:
-        attributes = node.attrib
-        if (attributes.keys() != OBSERVER_FLAGS | {"package", "bounds", "text", "content-desc"} or
-                attributes["package"] != PACKAGE or node.text or node.tail or
-                any(attributes[flag] not in ("true", "false") for flag in OBSERVER_FLAGS) or
-                any(line not in OBSERVER_LABELS for key in ("text", "content-desc")
-                    for line in attributes[key].splitlines())):
-            raise ObserverReceiptError("invalid-node")
-        rect = bounds(node)
-        if attributes["bounds"] != "[0,0][0,0]" and (rect is None or rect[2] > width or rect[3] > height):
-            raise ObserverReceiptError("invalid-node-bounds")
-    if require_touch_bounds:
-        text = fields[b"touchBounds"].decode("ascii", errors="replace")
-        safe = parse_bounds(text)
-        if safe is None or safe[2] > width or safe[3] > height:
-            raise ObserverReceiptError("invalid-touch-bounds")
-        root.set("touchBounds", text)
-        root.set("displayBounds", f"[0,0][{width},{height}]")
-    return "tree", root
+    numeric = [fields[key] for key in (b"hierarchies", b"swipes")]
+    if not all(re.fullmatch(rb"(0|[1-9][0-9]{0,3})", item) for item in numeric):
+        raise ObserverReceiptError("invalid-counts")
+    hierarchies, swipes = map(int, numeric)
+    if swipes > 18:
+        raise ObserverReceiptError("invalid-counts")
+    bool_keys = (b"logcatChecked", b"logsOpened", b"warningSelected", b"resetSelected", b"emptyTransition")
+    if any(fields[key] not in (b"true", b"false") for key in bool_keys):
+        raise ObserverReceiptError("invalid-proof")
+    logcat, logs, warning, reset, empty = (fields[key] == b"true" for key in bool_keys)
+    names = fields[b"actions"].decode("ascii", errors="replace")
+    actions = () if names == "none" else tuple(names.split(","))
+    no_logcat_tap = tuple(action for action in SESSION_ACTIONS if action != "Logcat")
+    if not (actions == SESSION_ACTIONS[:len(actions)] or actions == no_logcat_tap[:len(actions)]):
+        raise ObserverReceiptError("invalid-actions")
+    result = dict(observerStatus=status, observerPhases=phases, observerHierarchyCount=hierarchies, observerSwipes=swipes,
+                  logcatEnabledSemantic=logcat, logsRouteObserved=logs, warningSelectionSemanticsObserved=warning,
+                  resetSelectionSemanticsObserved=reset, selectedLevelVerified=warning and reset,
+                  emptyStateTransitionVerified=empty, filterEffectVerified=(warning and reset) or empty)
+    if geometry_fields <= fields.keys():
+        row = parse_bounds(fields[b"logcatBounds"].decode("ascii", errors="replace"))
+        area_text = fields[b"logcatTapArea"].decode("ascii", errors="replace")
+        area = parse_bounds(area_text)
+        if row is None or (area is None and area_text != "[0,0][0,0]") or any(
+                value > 8192 for rect in (row, area) if rect is not None for value in rect):
+            raise ObserverReceiptError("invalid-geometry")
+        result["logcatPlacement"] = dict(bounds=row, safeTapArea=area)
+    if status == "passed":
+        expected_phases = tuple(p for p in SESSION_PHASES if p != "verify-logcat-toggle" or "Logcat" in actions)
+        placement = result.get("logcatPlacement", {})
+        row = placement.get("bounds")
+        area = placement.get("safeTapArea")
+        if (tuple(phases) != expected_phases or actions not in (SESSION_ACTIONS, no_logcat_tap) or
+                hierarchies == 0 or not logcat or not logs or not result["filterEffectVerified"] or
+                row is None or area is None or not (
+                    area[0] < (row[0] + row[2]) // 2 < area[2] and area[1] < row[1] < row[3] < area[3])):
+            raise ObserverReceiptError("invalid-proof")
+    return result, actions
 
 
 def parse_bounds(text):
@@ -154,56 +179,6 @@ def targets(root, label):
     return result
 
 
-def logs_open(root):
-    if not any(matches(node, LOGS_TITLE) and bounds(node) for node in root.iter("node")):
-        return False
-    return bool(targets(root, EXPORT_LOGS)) or any(
-        matches(node, EMPTY_LOGS) and bounds(node) for node in root.iter("node"))
-
-
-def has_title(root, label):
-    return any(matches(node, label) and node.get("clickable") == "false" and bounds(node)
-               for node in root.iter("node"))
-
-
-def logs_empty_state(root):
-    if (not has_title(root, LOGS_TITLE) or len(targets(root, FILTER)) != 1 or targets(root, "Reset") or
-            targets(root, "Clear search")):
-        return None
-    labels = {label for label in (EMPTY_LOGS, NO_MATCHING_LOGS) if any(
-        matches(node, label) and bounds(node) for node in root.iter("node"))}
-    return labels.pop() if len(labels) == 1 else None
-
-
-def tools_open(root):
-    return has_title(root, TOOLS) and any(selected(node) for node in targets(root, TOOLS))
-
-
-def scroll_bounds(root):
-    panes = (bounds(node) for node in root.iter("node") if node.get("package") == PACKAGE and
-             node.get("scrollable") == "true")
-    return max((pane for pane in panes if pane), default=None,
-               key=lambda pane: (pane[2] - pane[0]) * (pane[3] - pane[1]))
-
-
-def logcat_tap_area(root, pane):
-    display_area = parse_bounds(root.get("touchBounds", ""))
-    if display_area is None or pane is None:
-        return None
-    left, top, right, bottom = (max(display_area[0], pane[0]), max(display_area[1], pane[1]),
-                                min(display_area[2], pane[2]), min(display_area[3], pane[3]))
-    return (left, top, right, bottom) if right > left and bottom > top else None
-
-
-def logcat_row_safe(row_bounds, pane, area):
-    if row_bounds is None or pane is None or area is None:
-        return False
-    left, top, right, bottom = row_bounds
-    center = (left + right) // 2
-    return (pane[0] <= left < right <= pane[2] and area[0] < center < area[2] and
-            area[1] < top < bottom < area[3])
-
-
 def tree_evidence(root):
     observations = {}
     for label in sorted(EVIDENCE_LABELS):
@@ -215,19 +190,6 @@ def tree_evidence(root):
                      selected=selected(node), bounds=bounds(node)) for node in nodes[:3]
             ])
     return observations
-
-
-def logcat_switches(rows):
-    return {node for row in rows for node in row.iter("node")
-            if node.get("package") == PACKAGE and node.get("checkable") == "true"}
-
-
-def logcat_evidence(root):
-    nodes = [node for node in root.iter("node") if node.get("package") == PACKAGE]
-    rows = targets(root, LOGCAT)
-    controls = logcat_switches(rows)
-    return dict(packageNodes=len(nodes), labelMatches=sum(matches(node, LOGCAT) for node in nodes),
-                tapTargets=len(rows), checkableControls=len(controls), checkedControls=sum(map(selected, controls)))
 
 
 def owns_window(data, label, component):
@@ -259,13 +221,12 @@ class Smoke:
         self.adb_operation = None
         self.last_tree = None
         self.last_tree_stage = None
-        self.logcat_pre_tap_tree = None
         self.dump_directory = None
         self.dump_index = 0
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
                            apkModified=False, vpnRequested=False, syntheticLogsInjected=False,
                            logContentsVerified=False, stockLogsMayBeEmpty=True,
-                           screenshotsCaptured=False, uiTreeTransport="guest-file", actions=[], scrolls=[])
+                           screenshotsCaptured=False, uiTreeTransport="guest-file", actions=[])
 
     def mark(self, stage):
         self.stage = stage
@@ -282,17 +243,7 @@ class Smoke:
                               timeout=min(timeout, remaining)).stdout
 
     def tree(self):
-        if self.result["uiTreeTransport"] == "observer":
-            measure_touch = self.stage == "enable-logcat"
-            extras = ("-e", "geometry", "logcat") if measure_touch else ()
-            raw = self.adb("shell", "-T", "am", "instrument", "-w", "-r", *extras, OBSERVER,
-                           timeout=UI_DUMP_TIMEOUT, operation="ui-observer-snapshot")
-            status, root = observer_receipt(raw, require_touch_bounds=measure_touch)
-            self.result["lastObserverStatus"] = status
-            if status == "tree":
-                self.result["observerHierarchyCount"] += 1
-        else:
-            root = self.guest_file_tree()
+        root = self.guest_file_tree()
         self.last_tree = root
         self.last_tree_stage = self.stage
         return root
@@ -336,11 +287,8 @@ class Smoke:
         if failure:
             state = read("get-state") or b""
             state = state.strip()
-            tools_probe = self.result.get("toolsPreDumpShell") if self.stage == "probe-tools-shell" else None
-            shell_responded = (tools_probe == "responded" if tools_probe is not None else
-                               read("shell", "-T", "true") is not None)
             row.update(adbState=state.decode() if state in (b"device", b"offline", b"unauthorized") else "unknown",
-                       shellResponded=shell_responded)
+                       shellResponded=read("shell", "-T", "true") is not None)
             if not row["shellResponded"]:
                 return row
         pids = read("shell", "-T", "pidof", PACKAGE, check=False)
@@ -383,92 +331,28 @@ class Smoke:
         self.adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
         self.result["actions"].append(label)
 
-    def control(self, label, toward=None):
-        def ready(root):
-            found = targets(root, label)
-            if label == LOGCAT:
-                scroll_pane = scroll_bounds(root)
-                pane = logcat_tap_area(root, scroll_pane)
-                if len(found) == 1:
-                    rect = bounds(found[0])
-                    safe = logcat_row_safe(rect, scroll_pane, pane)
-                    self.result["logcatPlacement"] = dict(bounds=rect, safeTapArea=pane, safe=safe,
-                                                          displayBounds=parse_bounds(root.get("displayBounds", "")))
-                    if not safe:
-                        found = []
-            else:
-                pane = scroll_bounds(root) if toward and not found else None
-            return (found, pane) if found or pane else None
+    def tap(self, label):
+        _, matches_found = self.wait(lambda tree: targets(tree, label))
+        if len(matches_found) != 1:
+            raise ValueError("ambiguous-control")
+        self.tap_node(matches_found[0], label)
 
-        max_swipes = 6 if toward else 0
-        for attempt in range(max_swipes + 1):
-            _, (found, pane) = self.wait(ready)
-            if len(found) == 1:
-                return found[0]
-            if len(found) > 1:
-                raise ValueError("ambiguous-control")
-            if attempt == max_swipes:
-                break
-            left, top, right, bottom = pane
-            x = (left + right) // 2
-            upper = top + (bottom - top) // 5
-            lower = top + (bottom - top) * 4 // 5
-            start, end = (upper, lower) if toward == "start" else (lower, upper)
-            self.adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "350")
-            self.result["scrolls"].append(dict(control=label, toward=toward))
-            time.sleep(0.4)
-        if label == LOGCAT and "logcatPlacement" in self.result:
-            raise ValueError("unsafe-logcat-bounds")
-        raise ValueError("missing-control")
-
-    def tap(self, label, toward=None):
-        self.tap_node(self.control(label, toward), label)
-
-    def probe_tools_shell(self):
-        self.mark("probe-tools-shell")
+    def run_observer_session(self):
+        self.mark("observer-session")
+        self.result.update(uiTreeTransport="observer-session", observerApkSha256=self.args.observer_sha256,
+                           observerSessionCount=1)
         try:
-            self.adb("shell", "-T", "true", timeout=3, operation="tools-pre-dump-shell")
-        except subprocess.TimeoutExpired:
-            self.result["toolsPreDumpShell"] = "timeout"
+            output = self.adb("shell", "-T", "am", "instrument", "-w", "-r", OBSERVER,
+                              timeout=SESSION_TIMEOUT, operation="ui-observer-session")
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as failure:
+            self.result["observerPhases"] = observer_phase_prefix(failure.stdout)
             raise
-        except subprocess.CalledProcessError as failure:
-            self.result["toolsPreDumpShell"] = "nonzero-exit"
-            self.result["toolsPreDumpShellExit"] = failure.returncode
-            raise
-        self.result["toolsPreDumpShell"] = "responded"
-
-    def sheet(self):
-        def find(root):
-            candidates = [node for node in root.iter("node") if
-                          all(any(matches(child, label) for child in node.iter("node")) for label in LEVELS)]
-            return min(candidates, key=lambda node: len(list(node.iter()))) if candidates else None
-        return self.wait(find)[1]
-
-    def sheet_selection(self, sheet, label):
-        rows = {level: targets(sheet, level) for level in LEVELS}
-        if any(len(value) != 1 for value in rows.values()):
-            raise ValueError("ambiguous-filter-sheet")
-        selections = [level for level, value in rows.items() if selected(value[0])]
-        if selections and selections != [label]:
-            raise ValueError("filter-selection")
-        return bool(selections), rows[label][0]
-
-    def observe_empty_state(self, label, initial_tree=None):
-        if initial_tree is not None and logs_empty_state(initial_tree) == label:
-            return True
-        try:
-            self.wait(lambda tree: logs_empty_state(tree) == label, seconds=6)
-        except UiWaitTimeout:
-            return False
-        return True
-
-    def open_filter(self, phase):
-        self.mark(f"find-filter-{phase}")
-        node = self.control(FILTER)
-        self.mark(f"tap-filter-{phase}")
-        self.tap_node(node, FILTER)
-        self.mark(f"wait-filter-sheet-{phase}")
-        return self.sheet()
+        self.result["observerPhases"] = observer_phase_prefix(output)
+        receipt, actions = observer_receipt(output)
+        self.result.update(receipt)
+        self.result["actions"].extend(actions)
+        if receipt["observerStatus"] != "passed":
+            raise ObserverReceiptError(receipt["observerStatus"])
 
     def run(self):
         if self.adb("shell", "getprop", "ro.kernel.qemu").strip() != b"1":
@@ -512,83 +396,7 @@ class Smoke:
             self.tap("Got it")
             self.result["realConsentCompleted"] = True
         self.wait(lambda tree: bool(targets(tree, TOOLS)))
-        self.mark("open-tools")
-        self.tap(TOOLS)
-        self.probe_tools_shell()
-        self.result.update(uiTreeTransport="observer", observerApkSha256=self.args.observer_sha256,
-                           observerHierarchyCount=0)
-        self.mark("confirm-tools-route")
-        self.wait(tools_open)
-        self.mark("open-general")
-        self.tap(GENERAL, toward="end")
-        self.mark("confirm-general-route")
-        self.wait(lambda tree: has_title(tree, GENERAL) and not targets(tree, GENERAL))
-        self.mark("enable-logcat")
-        before_liveness = self.observe_liveness()
-        row = self.control(LOGCAT, toward="end")
-        controls = logcat_switches([row])
-        if not controls:
-            raise ValueError("logcat-toggle-semantics")
-        checked = any(selected(n) for n in controls)
-        if not checked:
-            self.logcat_pre_tap_tree = self.last_tree
-            self.result["logcatTap"] = dict(bounds=bounds(row), beforeTree=logcat_evidence(self.last_tree),
-                                            beforeLiveness=before_liveness)
-            self.tap_node(row, LOGCAT)
-            self.mark("verify-logcat-toggle")
-            checked_tree, _ = self.wait(lambda tree: any(map(selected, logcat_switches(targets(tree, LOGCAT)))))
-            self.result["logcatTap"]["afterTree"] = logcat_evidence(checked_tree)
-        self.result["logcatEnabledSemantic"] = True
-        self.mark("return-to-tools")
-        self.adb("shell", "input", "keyevent", "4")
-        self.wait(tools_open)
-        self.mark("open-logs")
-        self.tap(LOGS_TITLE, toward="start")
-        self.mark("confirm-logs-route")
-        initial_tree, _ = self.wait(logs_open)
-        self.result["logsRouteObserved"] = True
-        self.mark("observe-empty-logs")
-        empty_at_baseline = self.observe_empty_state(EMPTY_LOGS, initial_tree)
-        self.result["emptyLogsAtBaseline"] = empty_at_baseline
-        sheet = self.open_filter("initial")
-        self.mark("verify-initial-filter")
-        self.sheet_selection(sheet, "Reset")
-        warning = targets(sheet, "warning")
-        if len(warning) != 1:
-            raise ValueError("warning-control")
-        self.mark("select-warning")
-        self.tap_node(warning[0], "warning")
-        warning_empty_effect = False
-        if empty_at_baseline:
-            self.mark("observe-warning-effect")
-            warning_empty_effect = self.observe_empty_state(NO_MATCHING_LOGS)
-        self.result["warningEmptyEffectObserved"] = warning_empty_effect
-        sheet = self.open_filter("warning")
-        self.mark("verify-warning")
-        supported, _ = self.sheet_selection(sheet, "warning")
-        self.result["warningSelectionSemanticsObserved"] = supported
-        reset = targets(sheet, "Reset")
-        if len(reset) != 1:
-            raise ValueError("reset-control")
-        self.mark("select-reset")
-        self.tap_node(reset[0], "Reset")
-        reset_empty_effect = False
-        if warning_empty_effect:
-            self.mark("observe-reset-effect")
-            reset_empty_effect = self.observe_empty_state(EMPTY_LOGS)
-        self.result["resetEmptyEffectObserved"] = reset_empty_effect
-        sheet = self.open_filter("reset")
-        self.mark("verify-reset")
-        supported, _ = self.sheet_selection(sheet, "Reset")
-        self.result["resetSelectionSemanticsObserved"] = supported
-        self.result["selectedLevelVerified"] = bool(self.result["warningSelectionSemanticsObserved"] and supported)
-        self.result["emptyStateTransitionVerified"] = warning_empty_effect and reset_empty_effect
-        self.mark("verify-filter-effect")
-        self.result["filterEffectVerified"] = (self.result["selectedLevelVerified"] or
-                                               self.result["emptyStateTransitionVerified"])
-        if not self.result["filterEffectVerified"]:
-            raise ValueError("filter-effect-unobserved")
-        self.adb("shell", "input", "keyevent", "4")
+        self.run_observer_session()
         self.result.update(status="passed", stockFilterInteractionPassed=True,
                            sourceScriptSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
         self.mark("complete")
@@ -628,20 +436,11 @@ def main():
         else:
             kind = "ui-or-identity"
         smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
-        if isinstance(failure, ValueError) and failure.args in (
-                ("ambiguous-control",), ("missing-control",), ("unsafe-logcat-bounds",),
-                ("filter-selection",), ("filter-effect-unobserved",)):
-            smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
             smoke.result["lastGoodTreeStage"] = smoke.last_tree_stage
         if smoke.stage != "identity":
             smoke.result["failureLiveness"] = smoke.observe_liveness(failure=True)
-        if smoke.stage in ("enable-logcat", "verify-logcat-toggle") and smoke.last_tree is not None:
-            smoke.result["logcatFailureTree"] = logcat_evidence(smoke.last_tree)
-            if smoke.logcat_pre_tap_tree is not None:
-                smoke.result["logcatFailureTree"]["readAfterTap"] = (
-                    LOGCAT in smoke.result["actions"] and smoke.last_tree is not smoke.logcat_pre_tap_tree)
     finally:
         smoke.cleanup_dump_directory()
     smoke.result["stage"] = smoke.stage

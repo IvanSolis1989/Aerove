@@ -10,197 +10,396 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
-import android.util.Base64;
-import android.util.Xml;
+import android.os.SystemClock;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-import org.xmlpull.v1.XmlSerializer;
-
-import java.io.IOException;
-import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class SnapshotInstrumentation extends Instrumentation {
     private static final String APP = "com.follow.clash.dev";
+    private static final String TOOLS = "Tools";
+    private static final String GENERAL = "General";
+    private static final String LOGCAT = "Logcat";
+    private static final String LOGS = "Logs";
+    private static final String EXPORT = "Export logs";
+    private static final String FILTER = "Filter";
+    private static final String RESET = "Reset";
+    private static final String WARNING = "warning";
+    private static final String EMPTY = "No Logs yet";
+    private static final String NO_MATCHES = "No matching results";
+    private static final String CLEAR_SEARCH = "Clear search";
+    private static final List<String> LEVELS = Arrays.asList(RESET, "debug", "info", WARNING, "error", "silent");
+    private static final Set<String> LABELS = new HashSet<>(Arrays.asList(
+            TOOLS, GENERAL, LOGCAT, LOGS, EXPORT, FILTER, EMPTY, NO_MATCHES, CLEAR_SEARCH));
     private static final int MAX_NODES = 512;
     private static final int MAX_DEPTH = 64;
-    private static final int MAX_XML_BYTES = 256 * 1024;
-    private static final Set<String> LABELS = new HashSet<>(Arrays.asList(
-            "Logs", "Export logs", "No Logs yet", "No matching results", "Filter", "Tools",
-            "General", "Logcat", "More", "Resources", "Close", "Back", "Clear search",
-            "Reset", "debug", "info", "warning", "error", "silent"));
-    private boolean measureLogcatTouch;
+    private static final long WAIT_MS = 22_000;
+    private static final long SESSION_MS = 145_000;
+
+    static {
+        LABELS.addAll(LEVELS);
+    }
+
+    private final List<String> actions = new ArrayList<>();
+    private final Point displaySize = new Point();
+    private Display display;
+    private UiAutomation automation;
+    private long deadline;
+    private String phase = "observer-connect";
+    private int hierarchyCount;
+    private int swipes;
+    private boolean logcatChecked;
+    private boolean logsOpened;
+    private boolean warningSelected;
+    private boolean resetSelected;
+    private boolean emptyTransition;
+    private Rect logcatBounds;
+    private Rect logcatTapArea;
 
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
-        measureLogcatTouch = arguments != null && "logcat".equals(arguments.getString("geometry"));
         start();
     }
 
     @Override
     public void onStart() {
+        deadline = SystemClock.elapsedRealtime() + SESSION_MS;
         try {
-            finish(Activity.RESULT_OK, snapshot());
-        } catch (TouchGeometryUnavailable unavailable) {
-            finish(Activity.RESULT_CANCELED, receipt("touch-geometry-unavailable"));
-        } catch (SnapshotLimit limit) {
-            finish(Activity.RESULT_CANCELED, receipt("limit"));
-        } catch (IOException | RuntimeException failure) {
-            finish(Activity.RESULT_CANCELED, receipt("snapshot-error"));
+            mark("observer-connect");
+            automation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            if (automation == null) {
+                throw new Failure("observer-unavailable");
+            }
+            AccessibilityServiceInfo info = automation.getServiceInfo();
+            info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            automation.setServiceInfo(info);
+            DisplayManager displays = getTargetContext().getSystemService(DisplayManager.class);
+            display = displays.getDisplay(Display.DEFAULT_DISPLAY);
+            display.getRealSize(displaySize);
+            if (displaySize.x <= 0 || displaySize.y <= 0 || displaySize.x > 8192 || displaySize.y > 8192) {
+                throw new Failure("display-geometry-unavailable");
+            }
+            exerciseLogs();
+            finish(Activity.RESULT_OK, receipt("passed"));
+        } catch (Failure failure) {
+            finish(Activity.RESULT_CANCELED, receipt(failure.kind));
+        } catch (RuntimeException failure) {
+            finish(Activity.RESULT_CANCELED, receipt("observer-error"));
         }
     }
 
-    private Bundle snapshot() throws IOException, SnapshotLimit, TouchGeometryUnavailable {
-        UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
-        if (automation == null) {
-            throw new IllegalStateException();
+    private void exerciseLogs() throws Failure {
+        mark("open-tools");
+        tap(control(TOOLS, 0), TOOLS);
+        mark("confirm-tools-route");
+        await(Page::toolsOpen);
+
+        mark("open-general");
+        tap(control(GENERAL, 1), GENERAL);
+        mark("confirm-general-route");
+        await(page -> page.hasTitle(GENERAL) && page.targets(GENERAL).isEmpty());
+
+        mark("enable-logcat");
+        Item logcat = control(LOGCAT, 1);
+        List<Item> controls = logcat.checkableDescendants();
+        if (controls.isEmpty()) {
+            throw new Failure("logcat-toggle-semantics");
         }
-        AccessibilityServiceInfo info = automation.getServiceInfo();
-        info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
-        automation.setServiceInfo(info);
+        if (controls.stream().noneMatch(Item::isSelected)) {
+            tap(logcat, LOGCAT);
+            mark("verify-logcat-toggle");
+            await(page -> page.targets(LOGCAT).stream()
+                    .anyMatch(row -> row.checkableDescendants().stream().anyMatch(Item::isSelected)));
+        }
+        logcatChecked = true;
+
+        mark("return-to-tools");
+        back();
+        await(Page::toolsOpen);
+        mark("open-logs");
+        tap(control(LOGS, -1), LOGS);
+        mark("confirm-logs-route");
+        Page initial = await(Page::logsOpen);
+        logsOpened = true;
+
+        mark("observe-empty-logs");
+        boolean emptyBefore = EMPTY.equals(initial.emptyState()) || observeEmpty(EMPTY);
+        Item initialSheet = openFilter("initial-filter-sheet");
+        selection(initialSheet, RESET);
+        mark("select-warning");
+        tap(unique(initialSheet.targets(WARNING)), WARNING);
+        boolean warningEffect = emptyBefore && observeEmpty(NO_MATCHES);
+        Item warningSheet = openFilter("warning-filter-sheet");
+        warningSelected = selection(warningSheet, WARNING);
+        mark("select-reset");
+        tap(unique(warningSheet.targets(RESET)), RESET);
+        emptyTransition = warningEffect && observeEmpty(EMPTY);
+        Item resetSheet = openFilter("reset-filter-sheet");
+        resetSelected = selection(resetSheet, RESET);
+        mark("verify-filter-effect");
+        if (!(warningSelected && resetSelected) && !emptyTransition) {
+            throw new Failure("filter-effect-unobserved");
+        }
+        back();
+        await(page -> page.logsOpen() && page.targets(RESET).isEmpty());
+        mark("complete");
+    }
+
+    private Item openFilter(String stage) throws Failure {
+        mark(stage);
+        tap(control(FILTER, 0), FILTER);
+        return await(page -> page.sheet() != null).sheet();
+    }
+
+    private boolean selection(Item sheet, String expected) throws Failure {
+        boolean known = false;
+        for (String level : LEVELS) {
+            Item choice = unique(sheet.targets(level));
+            if (choice.isSelected()) {
+                if (known || !level.equals(expected)) {
+                    throw new Failure("filter-selection");
+                }
+                known = true;
+            }
+        }
+        return known;
+    }
+
+    private boolean observeEmpty(String expected) throws Failure {
+        return waitFor(page -> expected.equals(page.emptyState()), 6000) != null;
+    }
+
+    private Item control(String label, int direction) throws Failure {
+        final boolean toggle = LOGCAT.equals(label);
+        final Rect displayTouchable = toggle ? touchBounds() : null;
+        String unavailable = "missing-control";
+        int attempts = direction == 0 ? 0 : 6;
+        for (int attempt = 0; attempt <= attempts; attempt++) {
+            Page page = await(candidate -> !candidate.targets(label).isEmpty()
+                    || (direction != 0 && !candidate.scrollBounds().isEmpty()));
+            List<Item> found = page.targets(label);
+            Rect pane = page.scrollBounds();
+            if (found.size() > 1) {
+                throw new Failure("ambiguous-control");
+            }
+            if (found.size() == 1) {
+                Item item = found.get(0);
+                if (!toggle || safeToggle(item.bounds, pane, displayTouchable)) {
+                    return item;
+                }
+                unavailable = "unsafe-logcat-bounds";
+            }
+            if (attempt == attempts) {
+                break;
+            }
+            if (toggle && !pane.intersect(displayTouchable)) {
+                break;
+            }
+            if (pane.isEmpty()) {
+                throw new Failure("scroll-area-unavailable");
+            }
+            swipe(pane, direction);
+        }
+        throw new Failure(unavailable);
+    }
+
+    private boolean safeToggle(Rect row, Rect pane, Rect displayTouchable) {
+        Rect safe = new Rect(pane);
+        if (!safe.intersect(displayTouchable)) {
+            safe.setEmpty();
+        }
+        logcatBounds = new Rect(row);
+        logcatTapArea = safe;
+        return !safe.isEmpty()
+                && pane.left <= row.left && row.right <= pane.right
+                && safe.left < row.centerX() && row.centerX() < safe.right
+                && safe.top < row.top && row.bottom < safe.bottom;
+    }
+
+    private Page await(Predicate<Page> ready) throws Failure {
+        Page page = waitFor(ready, WAIT_MS);
+        if (page == null) {
+            throw new Failure("ui-wait-timeout");
+        }
+        return page;
+    }
+
+    private Page waitFor(Predicate<Page> ready, long duration) throws Failure {
+        long until = Math.min(deadline, SystemClock.elapsedRealtime() + duration);
+        while (SystemClock.elapsedRealtime() < until) {
+            Page page = snapshot();
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw new Failure("session-deadline");
+            }
+            if (ready.test(page)) {
+                return page;
+            }
+            SystemClock.sleep(200);
+        }
+        return null;
+    }
+
+    private Page snapshot() throws Failure {
+        Page page = new Page();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) {
-            return receipt("empty");
+            return page;
         }
         try {
-            CharSequence owner = root.getPackageName();
-            if (owner == null || !APP.contentEquals(owner)) {
-                return receipt("foreign-window");
+            page.add(root, null, 0);
+            if (!page.nodes.isEmpty()) {
+                hierarchyCount++;
             }
-            DisplayManager displays = getTargetContext().getSystemService(DisplayManager.class);
-            Display display = displays.getDisplay(Display.DEFAULT_DISPLAY);
-            Point size = new Point();
-            display.getRealSize(size);
-            if (size.x <= 0 || size.y <= 0 || size.x > 8192 || size.y > 8192) {
-                throw new IllegalStateException();
-            }
-            StringWriter output = new StringWriter();
-            XmlSerializer xml = Xml.newSerializer();
-            xml.setOutput(output);
-            xml.startTag(null, "hierarchy");
-            Tree tree = new Tree(xml, size);
-            tree.write(root, 0);
-            xml.endTag(null, "hierarchy");
-            xml.flush();
-            if (tree.written == 0) {
-                return receipt("empty");
-            }
-            byte[] payload = output.toString().getBytes(StandardCharsets.UTF_8);
-            if (payload.length > MAX_XML_BYTES) {
-                throw new SnapshotLimit();
-            }
-            Bundle result = receipt("tree");
-            result.putString("package", APP);
-            result.putInt("width", size.x);
-            result.putInt("height", size.y);
-            result.putInt("nodes", tree.written);
-            result.putString("tree", Base64.encodeToString(payload, Base64.NO_WRAP));
-            if (measureLogcatTouch) {
-                result.putString("touchBounds", touchBounds(display, size).toShortString());
-            }
-            return result;
+            return page;
         } finally {
             root.recycle();
         }
     }
 
-    private Rect touchBounds(Display display, Point size) throws TouchGeometryUnavailable {
+    private Rect touchBounds() throws Failure {
         try {
             Context visual = getTargetContext().createWindowContext(
                     display, WindowManager.LayoutParams.TYPE_APPLICATION, null);
             WindowMetrics metrics = visual.getSystemService(WindowManager.class).getMaximumWindowMetrics();
-            if (!new Rect(0, 0, size.x, size.y).equals(metrics.getBounds())) {
-                throw new TouchGeometryUnavailable();
+            if (!new Rect(0, 0, displaySize.x, displaySize.y).equals(metrics.getBounds())) {
+                throw new Failure("touch-geometry-unavailable");
             }
             Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.systemGestures() | WindowInsets.Type.mandatorySystemGestures()
                     | WindowInsets.Type.displayCutout());
-            Rect safe = new Rect(insets.left, insets.top, size.x - insets.right, size.y - insets.bottom);
+            Rect safe = new Rect(insets.left, insets.top, displaySize.x - insets.right, displaySize.y - insets.bottom);
             if (safe.isEmpty()) {
-                throw new TouchGeometryUnavailable();
+                throw new Failure("touch-geometry-unavailable");
             }
             return safe;
         } catch (RuntimeException unavailable) {
-            throw new TouchGeometryUnavailable();
+            throw new Failure("touch-geometry-unavailable");
         }
     }
 
-    private static Bundle receipt(String status) {
+    private void tap(Item item, String label) throws Failure {
+        long down = SystemClock.uptimeMillis();
+        touch(down, MotionEvent.ACTION_DOWN, item.bounds.centerX(), item.bounds.centerY(), false);
+        touch(down, MotionEvent.ACTION_UP, item.bounds.centerX(), item.bounds.centerY(), true);
+        actions.add(label);
+    }
+
+    private void swipe(Rect pane, int direction) throws Failure {
+        int top = pane.top + pane.height() / 5;
+        int bottom = pane.bottom - pane.height() / 5;
+        int from = direction > 0 ? bottom : top;
+        int to = direction > 0 ? top : bottom;
+        long down = SystemClock.uptimeMillis();
+        touch(down, MotionEvent.ACTION_DOWN, pane.centerX(), from, false);
+        for (int i = 1; i <= 10; i++) {
+            SystemClock.sleep(Math.max(0, down + i * 35 - SystemClock.uptimeMillis()));
+            touch(down, MotionEvent.ACTION_MOVE, pane.centerX(), from + (to - from) * i / 10, false);
+        }
+        touch(down, MotionEvent.ACTION_UP, pane.centerX(), to, true);
+        swipes++;
+    }
+
+    private void touch(long down, int action, int x, int y, boolean sync) throws Failure {
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            throw new Failure("session-deadline");
+        }
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            if (!automation.injectInputEvent(event, sync)) {
+                throw new Failure("input-rejected");
+            }
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private void back() throws Failure {
+        long time = SystemClock.uptimeMillis();
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            throw new Failure("session-deadline");
+        }
+        if (!automation.injectInputEvent(new KeyEvent(time, time, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0), false)
+                || !automation.injectInputEvent(new KeyEvent(time, time, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0), true)) {
+            throw new Failure("input-rejected");
+        }
+    }
+
+    private void mark(String stage) {
+        phase = stage;
+        Bundle progress = new Bundle();
+        progress.putString("phase", phase);
+        sendStatus(0, progress);
+    }
+
+    private Bundle receipt(String status) {
         Bundle result = new Bundle();
-        result.putInt("schema", 1);
+        result.putInt("schema", 2);
         result.putString("status", status);
+        result.putString("phase", phase);
+        result.putString("actions", actions.isEmpty() ? "none" : String.join(",", actions));
+        result.putInt("hierarchies", hierarchyCount);
+        result.putInt("swipes", swipes);
+        result.putBoolean("logcatChecked", logcatChecked);
+        result.putBoolean("logsOpened", logsOpened);
+        result.putBoolean("warningSelected", warningSelected);
+        result.putBoolean("resetSelected", resetSelected);
+        result.putBoolean("emptyTransition", emptyTransition);
+        if (logcatBounds != null) {
+            result.putString("logcatBounds", logcatBounds.toShortString());
+            result.putString("logcatTapArea", logcatTapArea.toShortString());
+        }
         return result;
     }
 
-    private static String approvedLabel(CharSequence original) {
-        if (original == null || original.length() > 4096) {
-            return "";
+    private static Item unique(List<Item> nodes) throws Failure {
+        if (nodes.size() != 1) {
+            throw new Failure(nodes.isEmpty() ? "missing-control" : "ambiguous-control");
         }
-        Set<String> labels = new LinkedHashSet<>();
+        return nodes.get(0);
+    }
+
+    private static void approve(Set<String> labels, CharSequence original) {
+        if (original == null || original.length() > 4096) {
+            return;
+        }
         for (String line : original.toString().split("\\r\\n|\\r|\\n")) {
             if (LABELS.contains(line)) {
                 labels.add(line);
             }
         }
-        return String.join("\n", labels);
     }
 
-    private static final class SnapshotLimit extends Exception {}
-    private static final class TouchGeometryUnavailable extends Exception {}
-
-    private static final class Tree {
-        private final XmlSerializer xml;
-        private final Point size;
+    private final class Page {
+        final List<Item> nodes = new ArrayList<>();
         private int visited;
-        private int written;
 
-        Tree(XmlSerializer xml, Point size) {
-            this.xml = xml;
-            this.size = size;
-        }
-
-        void write(AccessibilityNodeInfo node, int depth) throws IOException, SnapshotLimit {
+        void add(AccessibilityNodeInfo node, Item parent, int depth) throws Failure {
             if (++visited > MAX_NODES || depth >= MAX_DEPTH) {
-                throw new SnapshotLimit();
+                throw new Failure("hierarchy-limit");
             }
             CharSequence owner = node.getPackageName();
             if (!node.isVisibleToUser() || owner == null || !APP.contentEquals(owner)) {
                 return;
             }
-            written++;
-            Rect bounds = new Rect();
-            node.getBoundsInScreen(bounds);
-            if (bounds.isEmpty() || !bounds.intersect(0, 0, size.x, size.y)) {
-                bounds.setEmpty();
-            }
-            xml.startTag(null, "node");
-            xml.attribute(null, "package", APP);
-            xml.attribute(null, "bounds", bounds.toShortString());
-            xml.attribute(null, "text", approvedLabel(node.getText()));
-            xml.attribute(null, "content-desc", approvedLabel(node.getContentDescription()));
-            xml.attribute(null, "enabled", Boolean.toString(node.isEnabled()));
-            xml.attribute(null, "clickable", Boolean.toString(node.isClickable()));
-            xml.attribute(null, "checkable", Boolean.toString(node.isCheckable()));
-            xml.attribute(null, "checked", Boolean.toString(node.isChecked()));
-            xml.attribute(null, "selected", Boolean.toString(node.isSelected()));
-            xml.attribute(null, "scrollable", Boolean.toString(node.isScrollable()));
-
-            int count = node.getChildCount();
-            if (count > MAX_NODES - visited) {
-                throw new SnapshotLimit();
-            }
-            for (int i = 0; i < count; i++) {
+            Item item = new Item(this, parent, node);
+            nodes.add(item);
+            for (int i = 0; i < node.getChildCount(); i++) {
                 if (visited >= MAX_NODES) {
-                    throw new SnapshotLimit();
+                    throw new Failure("hierarchy-limit");
                 }
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child == null) {
@@ -208,12 +407,142 @@ public final class SnapshotInstrumentation extends Instrumentation {
                     continue;
                 }
                 try {
-                    write(child, depth + 1);
+                    add(child, item, depth + 1);
                 } finally {
                     child.recycle();
                 }
             }
-            xml.endTag(null, "node");
+            item.end = nodes.size();
+        }
+
+        List<Item> targets(String label) {
+            return targets(label, 0, nodes.size());
+        }
+
+        List<Item> targets(String label, int from, int until) {
+            List<Item> result = new ArrayList<>();
+            for (int i = from; i < until; i++) {
+                Item node = nodes.get(i);
+                if (!node.labels.contains(label)) {
+                    continue;
+                }
+                for (Item item = node; item != null && item.start >= from; item = item.parent) {
+                    if (item.enabled && item.clickable && !item.bounds.isEmpty()) {
+                        if (!result.contains(item)) {
+                            result.add(item);
+                        }
+                        break;
+                    }
+                }
+            }
+            return result;
+        }
+
+        boolean hasTitle(String label) {
+            return nodes.stream().anyMatch(node -> node.labels.contains(label) && !node.clickable && !node.bounds.isEmpty());
+        }
+
+        boolean toolsOpen() {
+            return hasTitle(TOOLS) && targets(TOOLS).stream().anyMatch(Item::isSelected);
+        }
+
+        boolean logsOpen() {
+            return hasTitle(LOGS) && (!targets(EXPORT).isEmpty() || hasTitle(EMPTY));
+        }
+
+        String emptyState() {
+            if (!hasTitle(LOGS) || targets(FILTER).size() != 1 || !targets(RESET).isEmpty()
+                    || !targets(CLEAR_SEARCH).isEmpty()) {
+                return "";
+            }
+            boolean empty = hasTitle(EMPTY);
+            boolean noMatches = hasTitle(NO_MATCHES);
+            return empty == noMatches ? "" : empty ? EMPTY : NO_MATCHES;
+        }
+
+        Item sheet() {
+            Item best = null;
+            for (Item item : nodes) {
+                int size = item.end - item.start;
+                if ((best == null || size < best.end - best.start)
+                        && LEVELS.stream().allMatch(level -> item.nodes().stream()
+                                .anyMatch(node -> node.labels.contains(level)))) {
+                    best = item;
+                }
+            }
+            return best;
+        }
+
+        Rect scrollBounds() {
+            Rect best = new Rect();
+            for (Item item : nodes) {
+                Rect bounds = item.bounds;
+                if (item.scrollable && bounds.width() * bounds.height() > best.width() * best.height()) {
+                    best.set(bounds);
+                }
+            }
+            return best;
+        }
+    }
+
+    private final class Item {
+        final Page page;
+        final Item parent;
+        final int start;
+        final Rect bounds = new Rect();
+        final Set<String> labels = new HashSet<>();
+        final boolean enabled;
+        final boolean clickable;
+        final boolean checkable;
+        final boolean selected;
+        final boolean scrollable;
+        int end;
+
+        Item(Page page, Item parent, AccessibilityNodeInfo node) {
+            this.page = page;
+            this.parent = parent;
+            start = page.nodes.size();
+            node.getBoundsInScreen(bounds);
+            if (bounds.isEmpty() || !bounds.intersect(0, 0, displaySize.x, displaySize.y)) {
+                bounds.setEmpty();
+            }
+            approve(labels, node.getText());
+            approve(labels, node.getContentDescription());
+            enabled = node.isEnabled();
+            clickable = node.isClickable();
+            checkable = node.isCheckable();
+            selected = node.isSelected() || node.isChecked();
+            scrollable = node.isScrollable();
+        }
+
+        List<Item> nodes() {
+            return page.nodes.subList(start, end);
+        }
+
+        List<Item> targets(String label) {
+            return page.targets(label, start, end);
+        }
+
+        List<Item> checkableDescendants() {
+            List<Item> controls = new ArrayList<>();
+            for (Item item : nodes()) {
+                if (item.checkable) {
+                    controls.add(item);
+                }
+            }
+            return controls;
+        }
+
+        boolean isSelected() {
+            return selected;
+        }
+    }
+
+    private static final class Failure extends Exception {
+        final String kind;
+
+        Failure(String kind) {
+            this.kind = kind;
         }
     }
 }
