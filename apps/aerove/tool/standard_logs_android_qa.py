@@ -391,9 +391,10 @@ class Smoke:
             if len(fields) != 1:
                 raise ValueError("consent-field")
             self.tap_node(fields[0], "restatement-field")
-            self.adb("shell", "input", "text", shlex.quote(STATEMENT.replace(" ", "%s")))
+            self.adb("shell", "input", "text", shlex.quote(STATEMENT.replace(" ", "%s")),
+                     timeout=30, operation="consent-restatement-input")
             self.wait(lambda tree: any(n.get("text") == STATEMENT for n in tree.iter("node")))
-            self.adb("shell", "input", "keyevent", "4")
+            self.adb("shell", "input", "keyevent", "4", operation="consent-keyboard-dismiss")
             self.tap("Confirm")
             self.tap("Got it")
             self.result["realConsentCompleted"] = True
