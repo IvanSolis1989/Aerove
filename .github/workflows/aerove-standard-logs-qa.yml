@@ -17,22 +17,23 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 7
+          fetch-depth: 8
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~2)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~3)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~4)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~5)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~6)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~6^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~2)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~3)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~4)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~5)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~6)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~7)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~7^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
-          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
-          test "$(git diff --name-only HEAD~6 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git diff --name-only HEAD~7 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -80,8 +81,36 @@ jobs:
             | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/standard-logs-signer.txt"
       - name: Build the stock Standard x86_64 APK once
         working-directory: apps/aerove
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/standard-logs-gradle
         run: |
           set -euo pipefail
+          : "${FLUTTER_ROOT:?missing pinned Flutter SDK path}"
+          export AEROVE_FLUTTER_GRADLE_DIR
+          AEROVE_FLUTTER_GRADLE_DIR=$(realpath "$FLUTTER_ROOT/packages/flutter_tools/gradle")
+          test -f "$AEROVE_FLUTTER_GRADLE_DIR/settings.gradle.kts"
+          export AEROVE_GRADLE_SELECTOR_EVIDENCE="$RUNNER_TEMP/standard-logs-evidence/gradle-selector.txt"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/aerove-logs-kotlin.gradle" <<'GRADLE'
+          def flutterBuild = new File(System.getenv('AEROVE_FLUTTER_GRADLE_DIR')).canonicalFile
+          gradle.beforeSettings { settings ->
+              if (settings.settingsDir.canonicalFile != flutterBuild) return
+              def repos = settings.pluginManagement.repositories
+              def direct = repos.maven {
+                  name = 'AeroveFlutterKotlinCentral'
+                  url = URI.create('https://repo1.maven.org/maven2')
+                  content {
+                      includeVersionByRegex('org[.]jetbrains[.]kotlin', '.+', '2[.]2[.]20|2[.]4[.]10')
+                  }
+              }
+              def portal = repos.gradlePluginPortal()
+              new File(System.getenv('AEROVE_GRADLE_SELECTOR_EVIDENCE')).setText(
+                  "selector=reached\nscope=flutter_tools/gradle\nrepository=${direct.url.host}\n" +
+                  "versions=2.2.20,2.4.10\nplugin_portal=${portal.url.host}\n", 'UTF-8')
+          }
+          GRADLE
+          printf '%s\n' selector=configured scope=flutter_tools/gradle repository=repo1.maven.org \
+            versions=2.2.20,2.4.10 plugin_portal=plugins.gradle.org > "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
           flutter pub get --enforce-lockfile
           python3 tool/mihomo_source.py prepare
           setup=../../.github/actions/flutter/setup.sh
@@ -90,6 +119,7 @@ jobs:
           chmod a-x "$setup"
           git diff --exit-code HEAD --ignore-submodules=dirty
           flutter build apk --no-pub --release --target-platform android-x64
+          grep -Fxq selector=reached "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
           git diff --exit-code HEAD --ignore-submodules=dirty
       - name: Verify the APK and the packaged Go, Rust and Flutter libraries
         run: |
