@@ -19,13 +19,14 @@ LEVELS = {"Reset", "debug", "info", "warning", "error", "silent"}
 LOGS_TITLE = "Logs"
 EXPORT_LOGS = "Export logs"
 EMPTY_LOGS = "No Logs yet"
+NO_MATCHING_LOGS = "No matching results"
 FILTER = "Filter"
 TOOLS = "Tools"
 GENERAL = "General"
 LOGCAT = "Logcat"
 UI_DUMP_TIMEOUT = 15
 UI_DUMP_MAX_BYTES = 1024 * 1024
-EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, LOGCAT, "More", "Resources",
+EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, NO_MATCHING_LOGS, FILTER, TOOLS, GENERAL, LOGCAT, "More", "Resources",
                    "Close", "Back", *LEVELS}
 
 
@@ -79,6 +80,15 @@ def logs_open(root):
 def has_title(root, label):
     return any(matches(node, label) and node.get("clickable") == "false" and bounds(node)
                for node in root.iter("node"))
+
+
+def logs_empty_state(root):
+    if (not has_title(root, LOGS_TITLE) or len(targets(root, FILTER)) != 1 or targets(root, "Reset") or
+            targets(root, "Clear search")):
+        return None
+    labels = {label for label in (EMPTY_LOGS, NO_MATCHING_LOGS) if any(
+        matches(node, label) and bounds(node) for node in root.iter("node"))}
+    return labels.pop() if len(labels) == 1 else None
 
 
 def tools_open(root):
@@ -293,10 +303,19 @@ class Smoke:
         rows = {level: targets(sheet, level) for level in LEVELS}
         if any(len(value) != 1 for value in rows.values()):
             raise ValueError("ambiguous-filter-sheet")
-        known = any(selected(value[0]) for value in rows.values())
-        if known and not selected(rows[label][0]):
+        selections = [level for level, value in rows.items() if selected(value[0])]
+        if selections and selections != [label]:
             raise ValueError("filter-selection")
-        return known, rows[label][0]
+        return bool(selections), rows[label][0]
+
+    def observe_empty_state(self, label, initial_tree=None):
+        if initial_tree is not None and logs_empty_state(initial_tree) == label:
+            return True
+        try:
+            self.wait(lambda tree: logs_empty_state(tree) == label, seconds=6)
+        except UiWaitTimeout:
+            return False
+        return True
 
     def open_filter(self, phase):
         self.mark(f"find-filter-{phase}")
@@ -376,8 +395,11 @@ class Smoke:
         self.mark("open-logs")
         self.tap(LOGS_TITLE, toward="start")
         self.mark("confirm-logs-route")
-        self.wait(logs_open)
+        initial_tree, _ = self.wait(logs_open)
         self.result["logsRouteObserved"] = True
+        self.mark("observe-empty-logs")
+        empty_at_baseline = self.observe_empty_state(EMPTY_LOGS, initial_tree)
+        self.result["emptyLogsAtBaseline"] = empty_at_baseline
         sheet = self.open_filter("initial")
         self.mark("verify-initial-filter")
         self.sheet_selection(sheet, "Reset")
@@ -386,6 +408,11 @@ class Smoke:
             raise ValueError("warning-control")
         self.mark("select-warning")
         self.tap_node(warning[0], "warning")
+        warning_empty_effect = False
+        if empty_at_baseline:
+            self.mark("observe-warning-effect")
+            warning_empty_effect = self.observe_empty_state(NO_MATCHING_LOGS)
+        self.result["warningEmptyEffectObserved"] = warning_empty_effect
         sheet = self.open_filter("warning")
         self.mark("verify-warning")
         supported, _ = self.sheet_selection(sheet, "warning")
@@ -395,13 +422,24 @@ class Smoke:
             raise ValueError("reset-control")
         self.mark("select-reset")
         self.tap_node(reset[0], "Reset")
+        reset_empty_effect = False
+        if warning_empty_effect:
+            self.mark("observe-reset-effect")
+            reset_empty_effect = self.observe_empty_state(EMPTY_LOGS)
+        self.result["resetEmptyEffectObserved"] = reset_empty_effect
         sheet = self.open_filter("reset")
         self.mark("verify-reset")
         supported, _ = self.sheet_selection(sheet, "Reset")
         self.result["resetSelectionSemanticsObserved"] = supported
+        self.result["selectedLevelVerified"] = bool(self.result["warningSelectionSemanticsObserved"] and supported)
+        self.result["emptyStateTransitionVerified"] = warning_empty_effect and reset_empty_effect
+        self.mark("verify-filter-effect")
+        self.result["filterEffectVerified"] = (self.result["selectedLevelVerified"] or
+                                               self.result["emptyStateTransitionVerified"])
+        if not self.result["filterEffectVerified"]:
+            raise ValueError("filter-effect-unobserved")
         self.adb("shell", "input", "keyevent", "4")
         self.result.update(status="passed", stockFilterInteractionPassed=True,
-                           selectedLevelVerified=bool(self.result["warningSelectionSemanticsObserved"] and supported),
                            sourceScriptSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
         self.mark("complete")
 
@@ -434,7 +472,8 @@ def main():
         else:
             kind = "ui-or-identity"
         smoke.result.update(status="failed", failureKind=kind, lastAdbOperation=smoke.adb_operation)
-        if isinstance(failure, ValueError) and failure.args in (("ambiguous-control",), ("missing-control",)):
+        if isinstance(failure, ValueError) and failure.args in (
+                ("ambiguous-control",), ("missing-control",), ("filter-selection",), ("filter-effect-unobserved",)):
             smoke.result["controlFailure"] = failure.args[0]
         if smoke.last_tree is not None:
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
