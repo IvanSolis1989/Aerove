@@ -77,27 +77,175 @@
         stage = "physical-diagnostic-collected"
     }
 
+    private fun requireIsolatedProfileSync() {
+        require(requiredArg("profileSyncIsolatedEmulator") == "true")
+        val emulator = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("getprop ro.kernel.qemu"))
+            .bufferedReader().use { it.readLine()?.trim() }
+        check(emulator == "1") { "This scenario must not run on a physical device" }
+    }
+
+    private fun profileSyncCheckpoint(value: String) {
+        stage = value
+        runCatching {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendStatus(0, Bundle().apply { putString("aeroveSyncProgress", "$token:$value") })
+        }
+    }
+
+    private fun profileSyncSourceUrl(): android.net.Uri = controlledUrl("profileUrl").also { url ->
+        require(url.path?.matches(Regex("/profile/[a-f0-9]{32}\\.yaml")) == true &&
+            url.query == null) { "Expected a one-run synthetic profile URL" }
+    }
+
+    private fun profileSyncApplied(app: LiteApplication, label: String, expectedSha: String): dev.aerove.lite.flutter.MeowRuntimeSnapshot? {
+        val state = app.vpn.value
+        if (state.phase != VpnPhase.Running || state.endpoint == null || !state.listening || state.suspended) return null
+        val identity = app.flutterRuntimeIdentity.value ?: return null
+        if (!app.flutterRuntimeIdentityIsCurrent(identity) ||
+            identity.proof.serviceOwner != state.serviceOwner ||
+            identity.proof.sessionGeneration != state.sessionGeneration) return null
+        // The instrumentation scenario polls synchronously off the app's main thread.
+        val active = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(5_000) {
+                if (app.runtimeHandoffs.readAppliedIdentity() != identity) return@withTimeout null
+                app.runtimeHandoffs.readLastApplied()
+            }
+        } ?: return null
+        return active.takeIf {
+            it.revision == identity.revision && it.intentEpoch == identity.intentEpoch &&
+                it.handoff.compiledSha256 == identity.compiledSha256 && it.handoff.sourceSha256 == expectedSha &&
+                JSONObject(it.handoff.notificationJson).getString("currentProfileName") == label &&
+                app.vpn.value === state && app.flutterRuntimeIdentityIsCurrent(identity)
+        }
+    }
+
+    private fun readProfileSyncGroup(
+        app: LiteApplication, label: String, sourceUrl: String, sha: String,
+        present: String, absent: String, readProcessInstance: Boolean = false,
+    ): JSONObject {
+        navigate("Proxies")
+        val snapshot = profileSyncApplied(app, label, sha) ?: error("Expected source is not the active native revision")
+        val native = app.vpn.value
+        val identity = checkNotNull(app.flutterRuntimeIdentity.value)
+        val endpoint = checkNotNull(native.endpoint)
+        val (groups, routedTraffic, processInstance) = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(10_000) {
+                dev.aerove.lite.data.CoreApiClient(dev.aerove.lite.data.ControlEndpoint(endpoint.port, endpoint.secret))
+                    .use { client ->
+                        val groups = client.groups()
+                        val route = client.routeSnapshot()
+                        check(route.coreEpoch.toString() == identity.proof.coreEpoch)
+                        val probe = JSONObject(client.protocolProbe(sourceUrl, "", emptyMap(),
+                            timeoutMillis = 5_000, maxBody = 4_096, coreEpoch = route.coreEpoch))
+                        val processInstance = if (readProcessInstance) {
+                            JSONObject(client.protocolUsageSnapshot()).getString("processInstance").also {
+                                check(it.matches(Regex("[a-f0-9]{32}"))) { "Invalid native process identity" }
+                            }
+                        } else null
+                        val current = client.routeSnapshot()
+                        check(current.coreEpoch == route.coreEpoch && current.routeVersion == route.routeVersion &&
+                            probe.getString("core-epoch") == route.coreEpoch.toString() &&
+                            probe.getString("route-version") == route.routeVersion.toString()) {
+                            "Native route changed during the controlled HTTP request"
+                        }
+                        check(!probe.has("error") && probe.getInt("status-code") == 200 &&
+                            probe.getString("url") == sourceUrl) { "Controlled native HTTP request failed" }
+                        val bodySha = digest(probe.getString("body").toByteArray(Charsets.UTF_8))
+                        check(bodySha == sha) { "Native HTTP response differs from the active synthetic revision" }
+                        check(probe.getString("rule") == "IP-CIDR" &&
+                            probe.getString("rule-payload") == "10.0.2.2/32") {
+                            "Native HTTP request did not use the declared Rule resolver"
+                        }
+                        val chains = probe.getJSONArray("chains")
+                        check(chains.length() == 0 || chains.length() == 1 && chains.getString(0) == "DIRECT") {
+                            "Native HTTP request returned an unexpected outbound chain"
+                        }
+                        val traffic = JSONObject().put("httpStatus", 200).put("bodySha256", bodySha)
+                            .put("rule", "IP-CIDR").put("rulePayload", "10.0.2.2/32").put("chains", chains)
+                            .put("coreEpoch", route.coreEpoch.toString()).put("routeVersion", route.routeVersion.toString())
+                        Triple(groups, traffic, processInstance)
+                    }
+            }
+        }
+        val group = groups.singleOrNull { it.name == present }
+        check(group != null && group.nodes.map { it.name }.sorted() == listOf("DIRECT", "REJECT"))
+        check(groups.none { it.name == absent }) { "Obsolete group remained in the active controller" }
+        val visible = awaitNode("visible active proxy group $present") {
+            it.packageName?.toString() == PACKAGE && matches(it, present)
+        }
+        check(findLabel(absent) == null) { "Obsolete group remained visible in Proxies" }
+        action("sync-controller-and-ui-group", visible, present)
+        check(app.vpn.value.endpoint === endpoint && app.flutterRuntimeIdentity.value == identity &&
+            profileSyncApplied(app, label, sha)?.revision == snapshot.revision) { "Runtime changed during readback" }
+        val network = ownedVpn().single()
+        return JSONObject().put("sourceId", snapshot.handoff.sourceId)
+            .put("sourceSha256", sha).put("compiledSha256", snapshot.handoff.compiledSha256)
+            .put("runtimeRevision", snapshot.revision).put("visibleGroup", present)
+            .put("absentGroup", absent).put("networkHandle", network.networkHandle.toString())
+            .put("serviceOwner", native.serviceOwner).put("sessionGeneration", native.sessionGeneration)
+            .put("coreEpoch", identity.proof.coreEpoch).put("routedTraffic", routedTraffic).apply {
+                processInstance?.let { put("processInstance", it) }
+            }
+    }
+
+    private fun readProfileSyncRow(
+        database: File, sourceUrl: String, label: String,
+        onStage: (String) -> Unit,
+    ): Long? {
+        onStage("profile-sync-import-db-open")
+        return android.database.sqlite.SQLiteDatabase.openDatabase(database.path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+            onStage("profile-sync-import-db-schema")
+            check(db.version == 23) { "Unexpected Flutter profile storage schema" }
+            onStage("profile-sync-import-db-query")
+            db.rawQuery("SELECT id, type, label, url FROM profiles WHERE url = ? OR label = ? LIMIT 2",
+                arrayOf(sourceUrl, label)).use cursor@{ rows ->
+                if (!rows.moveToFirst()) return@cursor null
+                val id = rows.getLong(0)
+                val sameLabel = rows.getString(2) == label
+                val sameUrl = rows.getString(3) == sourceUrl
+                check(id > 0 && rows.getString(1) == "url" && !rows.moveToNext()) {
+                    "Invalid or ambiguous committed lab profile"
+                }
+                if (!sameLabel) {
+                    onStage("profile-sync-import-label")
+                    error("Matching URL persisted without the requested label")
+                }
+                if (!sameUrl) {
+                    onStage("profile-sync-import-url")
+                    error("Matching label persisted without the requested URL")
+                }
+                id
+            }
+        }
+    }
+
+    private fun isProfileSyncCard(node: AccessibilityNodeInfo, label: String): Boolean =
+        node.isVisibleToUser && node.packageName?.toString() == PACKAGE && !node.isEditable &&
+            listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                .any { value -> value == label || value.lines().firstOrNull() == label }
+
+    private fun profileSyncStoppedNetwork(previous: JSONObject): JSONObject {
+        checkNoVpn()
+        requireLabel("Start")
+        return JSONObject().put("previousNetworkHandle", previous.getString("networkHandle"))
+            .put("ownedVpnCount", ownedVpn().size).put("uiStartVisible", true)
+            .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+    }
+
     @Test
     fun profileSyncReplacesRunningProxyGroup() = scenario {
-        require(requiredArg("profileSyncIsolatedEmulator") == "true")
-        val status = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         var lastCheckpoint: String? = null
         fun checkpointStage(value: String) {
             stage = value
             if (lastCheckpoint == value) return
             lastCheckpoint = value
-            runCatching {
-                status.sendStatus(0, Bundle().apply { putString("aeroveSyncProgress", "$token:$value") })
-            }
+            profileSyncCheckpoint(value)
         }
         checkpointStage("initialization")
-        val emulator = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("getprop ro.kernel.qemu"))
-            .bufferedReader().use { it.readLine()?.trim() }
-        check(emulator == "1") { "This scenario must not run on a physical device" }
+        requireIsolatedProfileSync()
         functionalReceipt("isolated-emulator-profile-sync")
-        val sourceUrl = controlledUrl("profileUrl")
-        require(sourceUrl.path?.matches(Regex("/profile/[a-f0-9]{32}\\.yaml")) == true &&
-            sourceUrl.query == null) { "Expected a one-run synthetic profile URL" }
+        val sourceUrl = profileSyncSourceUrl()
         val oldGroup = "AEROVE-LAB-READBACK"
         val newGroup = "AEROVE-LAB-READBACK-UPDATED"
         val beforeSha = requiredArg("profileSyncBeforeSha256")
@@ -105,86 +253,6 @@
         require(listOf(beforeSha, afterSha).all { it.matches(Regex("[a-f0-9]{64}")) } && beforeSha != afterSha)
         val app = context.applicationContext as LiteApplication
         val label = profileLabel()
-
-        fun applied(expectedSha: String): dev.aerove.lite.flutter.MeowRuntimeSnapshot? {
-            val state = app.vpn.value
-            if (state.phase != VpnPhase.Running || state.endpoint == null || !state.listening || state.suspended) return null
-            val identity = app.flutterRuntimeIdentity.value ?: return null
-            if (!app.flutterRuntimeIdentityIsCurrent(identity) ||
-                identity.proof.serviceOwner != state.serviceOwner ||
-                identity.proof.sessionGeneration != state.sessionGeneration) return null
-            // The instrumentation scenario polls synchronously off the app's main thread.
-            val active = kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeout(5_000) {
-                    if (app.runtimeHandoffs.readAppliedIdentity() != identity) return@withTimeout null
-                    app.runtimeHandoffs.readLastApplied()
-                }
-            } ?: return null
-            return active.takeIf {
-                it.revision == identity.revision && it.intentEpoch == identity.intentEpoch &&
-                    it.handoff.compiledSha256 == identity.compiledSha256 && it.handoff.sourceSha256 == expectedSha &&
-                    JSONObject(it.handoff.notificationJson).getString("currentProfileName") == label &&
-                    app.vpn.value === state && app.flutterRuntimeIdentityIsCurrent(identity)
-            }
-        }
-        fun readGroup(sha: String, present: String, absent: String): JSONObject {
-            navigate("Proxies")
-            val snapshot = applied(sha) ?: error("Expected source is not the active native revision")
-            val native = app.vpn.value
-            val identity = checkNotNull(app.flutterRuntimeIdentity.value)
-            val endpoint = checkNotNull(native.endpoint)
-            val (groups, routedTraffic) = kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeout(10_000) {
-                    dev.aerove.lite.data.CoreApiClient(dev.aerove.lite.data.ControlEndpoint(endpoint.port, endpoint.secret))
-                        .use { client ->
-                            val groups = client.groups()
-                            val route = client.routeSnapshot()
-                            check(route.coreEpoch.toString() == identity.proof.coreEpoch)
-                            val probe = JSONObject(client.protocolProbe(sourceUrl.toString(), "", emptyMap(),
-                                timeoutMillis = 5_000, maxBody = 4_096, coreEpoch = route.coreEpoch))
-                            val current = client.routeSnapshot()
-                            check(current.coreEpoch == route.coreEpoch && current.routeVersion == route.routeVersion &&
-                                probe.getString("core-epoch") == route.coreEpoch.toString() &&
-                                probe.getString("route-version") == route.routeVersion.toString()) {
-                                "Native route changed during the controlled HTTP request"
-                            }
-                            check(!probe.has("error") && probe.getInt("status-code") == 200 &&
-                                probe.getString("url") == sourceUrl.toString()) { "Controlled native HTTP request failed" }
-                            val bodySha = digest(probe.getString("body").toByteArray(Charsets.UTF_8))
-                            check(bodySha == sha) { "Native HTTP response differs from the active synthetic revision" }
-                            check(probe.getString("rule") == "IP-CIDR" &&
-                                probe.getString("rule-payload") == "10.0.2.2/32") {
-                                "Native HTTP request did not use the declared Rule resolver"
-                            }
-                            val chains = probe.getJSONArray("chains")
-                            check(chains.length() == 0 || chains.length() == 1 && chains.getString(0) == "DIRECT") {
-                                "Native HTTP request returned an unexpected outbound chain"
-                            }
-                            val traffic = JSONObject().put("httpStatus", 200).put("bodySha256", bodySha)
-                                .put("rule", "IP-CIDR").put("rulePayload", "10.0.2.2/32").put("chains", chains)
-                                .put("coreEpoch", route.coreEpoch.toString()).put("routeVersion", route.routeVersion.toString())
-                            groups to traffic
-                        }
-                }
-            }
-            val group = groups.singleOrNull { it.name == present }
-            check(group != null && group.nodes.map { it.name }.sorted() == listOf("DIRECT", "REJECT"))
-            check(groups.none { it.name == absent }) { "Obsolete group remained in the active controller" }
-            val visible = awaitNode("visible active proxy group $present") {
-                it.packageName?.toString() == PACKAGE && matches(it, present)
-            }
-            check(findLabel(absent) == null) { "Obsolete group remained visible in Proxies" }
-            action("sync-controller-and-ui-group", visible, present)
-            check(app.vpn.value.endpoint === endpoint && app.flutterRuntimeIdentity.value == identity &&
-                applied(sha)?.revision == snapshot.revision) { "Runtime changed during readback" }
-            val network = ownedVpn().single()
-            return JSONObject().put("sourceId", snapshot.handoff.sourceId)
-                .put("sourceSha256", sha).put("compiledSha256", snapshot.handoff.compiledSha256)
-                .put("runtimeRevision", snapshot.revision).put("visibleGroup", present)
-                .put("absentGroup", absent).put("networkHandle", network.networkHandle.toString())
-                .put("serviceOwner", native.serviceOwner).put("sessionGeneration", native.sessionGeneration)
-                .put("coreEpoch", identity.proof.coreEpoch).put("routedTraffic", routedTraffic)
-        }
 
         if (arguments.getString("profileSyncFreshConsent") == "true") {
             checkpointStage("first-launch")
@@ -251,34 +319,6 @@
         val storage = app.filesDir.canonicalFile
         check(storage.isDirectory) { "Canonical Flutter storage directory missing" }
         val database = File(storage, "database.sqlite")
-        fun firstCommittedProfileId(): Long? {
-            stage = "profile-sync-import-db-open"
-            return android.database.sqlite.SQLiteDatabase.openDatabase(database.path, null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
-                stage = "profile-sync-import-db-schema"
-                check(db.version == 23) { "Unexpected Flutter profile storage schema" }
-                stage = "profile-sync-import-db-query"
-                db.rawQuery("SELECT id, type, label, url FROM profiles WHERE url = ? OR label = ? LIMIT 2",
-                    arrayOf(sourceUrl.toString(), label)).use cursor@{ rows ->
-                    if (!rows.moveToFirst()) return@cursor null
-                    val id = rows.getLong(0)
-                    val sameLabel = rows.getString(2) == label
-                    val sameUrl = rows.getString(3) == sourceUrl.toString()
-                    check(id > 0 && rows.getString(1) == "url" && !rows.moveToNext()) {
-                        "Invalid or ambiguous committed lab profile"
-                    }
-                    if (!sameLabel) {
-                        checkpointStage("profile-sync-import-label")
-                        error("Matching URL persisted without the requested label")
-                    }
-                    if (!sameUrl) {
-                        checkpointStage("profile-sync-import-url")
-                        error("Matching label persisted without the requested URL")
-                    }
-                    id
-                }
-            }
-        }
         fun importErrorDialog(): String? {
             val visible = nodes().filter(::visibleAppNode)
             if (!listOf("Add profile", "Confirm", "Cancel").all { expected ->
@@ -329,7 +369,10 @@
                 if (!database.isFile) return@awaitCondition false
                 check(database.canonicalFile == database.absoluteFile) { "Non-canonical Flutter database child" }
                 committed = try {
-                    firstCommittedProfileId()
+                    readProfileSyncRow(database, sourceUrl.toString(), label) { step ->
+                        if (step in setOf("profile-sync-import-label", "profile-sync-import-url")) checkpointStage(step)
+                        else stage = step
+                    }
                 } catch (_: android.database.sqlite.SQLiteException) {
                     return@awaitCondition false
                 }
@@ -356,13 +399,11 @@
             "Committed lab source differs from the pinned baseline"
         }
 
-        fun isVisibleProfileCard(node: AccessibilityNodeInfo) = visibleAppNode(node) && !node.isEditable &&
-            captions(node).any { value -> value == label || value.lines().firstOrNull() == label }
         checkpointStage("profile-sync-import-card")
-        awaitNode("visible real lab profile card", ::isVisibleProfileCard)
+        awaitNode("visible real lab profile card") { isProfileSyncCard(it, label) }
         checkpointStage("profile-sync-import-select")
         // Do not make the selection on the test's behalf; first import must select it.
-        awaitNode("automatically selected lab profile card") { isVisibleProfileCard(it) && selected(it) }
+        awaitNode("automatically selected lab profile card") { isProfileSyncCard(it, label) && selected(it) }
         checkpointStage("profile-sync-outbound-dashboard")
         navigate("Dashboard")
         checkpointStage("profile-sync-outbound-mode")
@@ -400,21 +441,14 @@
         receipt.put("outboundModeUi", JSONObject().put("initial", modeNames[initialMode].lowercase())
             .put("current", "rule").put("tapCount", modeTaps))
         action("verified-rule-mode", checkNotNull(currentMode).second, "rule")
-        fun stoppedNetwork(previous: JSONObject): JSONObject {
-            checkNoVpn()
-            requireLabel("Start")
-            return JSONObject().put("previousNetworkHandle", previous.getString("networkHandle"))
-                .put("ownedVpnCount", ownedVpn().size).put("uiStartVisible", true)
-                .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
-        }
         var failure: Throwable? = null
         var reconnected: JSONObject? = null
         try {
             checkpointStage("actual-start-vpn")
             startRealVpn()
             checkpointStage("profile-sync-baseline")
-            awaitCondition("old profile native application", 45_000) { applied(beforeSha) != null }
-            val before = readGroup(beforeSha, oldGroup, newGroup)
+            awaitCondition("old profile native application", 45_000) { profileSyncApplied(app, label, beforeSha) != null }
+            val before = readProfileSyncGroup(app, label, sourceUrl.toString(), beforeSha, oldGroup, newGroup)
             receipt.put("profileSyncBaseline", before)
             val nonce = java.util.UUID.randomUUID().toString()
             val permit = JSONObject().put("qaToken", token).put("nonce", nonce)
@@ -433,7 +467,7 @@
             checkpointStage("profile-sync-ui")
             navigate("Profiles")
             val card = awaitNode("same selected visible lab profile before Sync") {
-                isVisibleProfileCard(it) && selected(it)
+                isProfileSyncCard(it, label) && selected(it)
             }
             checkpointStage("profile-sync-menu")
             var opened = false
@@ -453,9 +487,9 @@
             checkpointStage("profile-sync-submit")
             click("Sync")
             checkpointStage("profile-sync-wait-native")
-            awaitCondition("production Sync applied new native source", 60_000) { applied(afterSha) != null }
+            awaitCondition("production Sync applied new native source", 60_000) { profileSyncApplied(app, label, afterSha) != null }
             checkpointStage("profile-sync-readback")
-            val after = readGroup(afterSha, newGroup, oldGroup)
+            val after = readProfileSyncGroup(app, label, sourceUrl.toString(), afterSha, newGroup, oldGroup)
             check(after.getString("sourceId") == before.getString("sourceId")) { "Sync replaced the selected profile ID" }
             check(after.getString("runtimeRevision") != before.getString("runtimeRevision") &&
                 after.getString("compiledSha256") != before.getString("compiledSha256")) { "New group did not produce a new applied projection" }
@@ -467,13 +501,14 @@
             checkpointStage("profile-sync-stop-before-reconnect")
             navigate("Dashboard")
             stopRealVpn()
-            receipt.put("profileSyncStopped", stoppedNetwork(after))
+            receipt.put("profileSyncStopped", profileSyncStoppedNetwork(after))
             checkpointStage("profile-sync-reconnect-start")
             startRealVpn()
             checkpointStage("profile-sync-reconnect-native")
-            awaitCondition("updated profile reapplied after real stop and restart", 45_000) { applied(afterSha) != null }
+            awaitCondition("updated profile reapplied after real stop and restart", 45_000) { profileSyncApplied(app, label, afterSha) != null }
             checkpointStage("profile-sync-reconnect-readback")
-            val resumed = readGroup(afterSha, newGroup, oldGroup)
+            val resumed = readProfileSyncGroup(app, label, sourceUrl.toString(), afterSha, newGroup, oldGroup,
+                readProcessInstance = arguments.getString("profileSyncVerifyProcessRestart") == "true")
                 .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
             check(listOf("sourceId", "sourceSha256", "compiledSha256").all {
                 resumed.getString(it) == after.getString(it)
@@ -494,7 +529,7 @@
                 navigate("Dashboard")
                 if (failure == null || ownedVpn().isNotEmpty()) stopRealVpn()
                 checkNoVpn()
-                if (failure == null) receipt.put("profileSyncFinalStopped", stoppedNetwork(checkNotNull(reconnected)))
+                if (failure == null) receipt.put("profileSyncFinalStopped", profileSyncStoppedNetwork(checkNotNull(reconnected)))
             } catch (cleanup: Throwable) {
                 if (failure == null) throw cleanup
                 failure.addSuppressed(cleanup)
@@ -503,4 +538,111 @@
             }
         }
         checkpointStage("profile-sync-candidate-stopped")
+    }
+
+    @Test
+    fun profileSyncPersistsAfterProcessRestart() = scenario {
+        profileSyncCheckpoint("profile-sync-process-restart-receipt")
+        requireIsolatedProfileSync()
+        functionalReceipt("isolated-emulator-profile-sync-process-restart")
+        val sourceUrl = profileSyncSourceUrl().toString()
+        val label = profileLabel()
+        val afterSha = requiredArg("profileSyncAfterSha256")
+        val previousToken = requiredArg("previousQaToken")
+        val previousSha = requiredArg("previousReceiptSha256")
+        require(previousToken.matches(Regex("[a-zA-Z0-9_-]{1,80}")) && previousToken != token)
+        require(listOf(afterSha, previousSha).all { it.matches(Regex("[a-f0-9]{64}")) })
+        val previousRoot = checkNotNull(root.parentFile).canonicalFile
+        val previousFile = File(previousRoot, "$previousToken/receipt.json")
+        check(previousFile.isFile && previousFile.canonicalFile == previousFile.absoluteFile)
+        val previousBytes = previousFile.inputStream().use { it.readNBytes(256 * 1024 + 1) }
+        check(previousBytes.size in 1..(256 * 1024) && digest(previousBytes) == previousSha) {
+            "Previous Sync receipt does not match the host's completed receipt"
+        }
+        val previous = JSONObject(previousBytes.toString(Charsets.UTF_8))
+        check(previous.getString("qaToken") == previousToken && previous.getBoolean("scenarioPassed") &&
+            previous.getString("status") == "captured" && previous.getString("stage") == "profile-sync-candidate-stopped")
+        for (field in listOf("source", "tree", "apkSha256", "workflow", "runAttempt")) {
+            check(previous.getString(field) == requiredArg(field)) { "Restart receipt identity mismatch: $field" }
+        }
+        check(previous.getInt("pid") > 0 && previous.getInt("pid") != android.os.Process.myPid()) {
+            "Original Sync process is not distinct from restart"
+        }
+        val reconnected = previous.getJSONObject("profileSyncReconnected")
+        val sourceId = reconnected.getString("sourceId")
+        val oldInstance = reconnected.getString("processInstance")
+        check(oldInstance.matches(Regex("[a-f0-9]{32}")) && reconnected.getString("sourceSha256") == afterSha)
+        receipt.put("profileSyncPreviousReceiptSha256", previousSha)
+
+        profileSyncCheckpoint("profile-sync-process-restart-persisted")
+        val preferences = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val config = JSONObject(checkNotNull(preferences.getString("flutter.config", null)))
+        val selectedId = checkNotNull(dev.aerove.lite.flutter.nativeLiteCurrentProfileId(config))
+        val app = context.applicationContext as LiteApplication
+        val storage = app.filesDir.canonicalFile
+        val database = File(storage, "database.sqlite")
+        check(storage.isDirectory && database.isFile && database.canonicalFile == database.absoluteFile)
+        check(readProfileSyncRow(database, sourceUrl, label) {} == selectedId) {
+            "Persisted selection differs from the original synthetic profile row"
+        }
+        val profileFile = File(storage, "profiles/$selectedId.yaml")
+        check(profileFile.isFile && profileFile.canonicalFile == profileFile.absoluteFile &&
+            File(sourceId).canonicalFile == profileFile) { "Persisted source differs from the previously applied file" }
+        val source = profileFile.inputStream().use { it.readNBytes(4 * 1024 * 1024 + 1) }
+        check(source.size in 1..(4 * 1024 * 1024) && digest(source) == afterSha) {
+            "Persisted synthetic profile is missing the updated source bytes"
+        }
+
+        profileSyncCheckpoint("profile-sync-process-restart-ui")
+        launch(); requireLabel("Dashboard")
+        check(findLabel("Agree") == null && findLabel("Restate the statement") == null)
+        checkNoVpn()
+        requireLabel("Start")
+        navigate("Profiles")
+        awaitNode("persisted selected lab profile card") { isProfileSyncCard(it, label) && selected(it) }
+        navigate("Dashboard")
+        requireLabel("Outbound mode: Rule")
+        requireLabel("Start")
+        receipt.put("profileSyncRestartPersisted", JSONObject().put("sourceId", sourceId)
+            .put("sourceSha256", afterSha).put("ruleModeUi", true).put("selectedProfileUi", true))
+
+        var failure: Throwable? = null
+        try {
+            profileSyncCheckpoint("profile-sync-process-restart-start")
+            startRealVpn()
+            profileSyncCheckpoint("profile-sync-process-restart-native")
+            awaitCondition("updated profile applied in the recreated process", 45_000) {
+                profileSyncApplied(app, label, afterSha) != null
+            }
+            profileSyncCheckpoint("profile-sync-process-restart-readback")
+            val restarted = readProfileSyncGroup(app, label, sourceUrl, afterSha,
+                "AEROVE-LAB-READBACK-UPDATED", "AEROVE-LAB-READBACK", readProcessInstance = true)
+                .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+            check(listOf("sourceId", "compiledSha256").all { restarted.getString(it) == reconnected.getString(it) } &&
+                restarted.getString("networkHandle") != reconnected.getString("networkHandle") &&
+                restarted.getString("processInstance") != oldInstance) {
+                "Recreated process did not apply the same profile with a fresh Meow runtime and VPN"
+            }
+            receipt.put("profileSyncRestarted", restarted)
+        } catch (error: Throwable) {
+            failure = error
+            throw error
+        } finally {
+            val failureStage = stage
+            try {
+                if (failure == null) profileSyncCheckpoint("profile-sync-process-restart-cleanup")
+                navigate("Dashboard")
+                if (failure == null || ownedVpn().isNotEmpty()) stopRealVpn()
+                checkNoVpn()
+                if (failure == null) receipt.put("profileSyncRestartStopped",
+                    profileSyncStoppedNetwork(receipt.getJSONObject("profileSyncRestarted")))
+            } catch (cleanup: Throwable) {
+                if (failure == null) throw cleanup
+                failure.addSuppressed(cleanup)
+            } finally {
+                if (failure != null) stage = failureStage
+            }
+        }
+        receipt.put("profileSyncProcessRestartPassed", true)
+        profileSyncCheckpoint("profile-sync-process-restart-stopped")
     }

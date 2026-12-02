@@ -1,10 +1,11 @@
+import hashlib
 import json
 import unittest
 from urllib.request import urlopen
 from uuid import uuid4
 
 from profile_sync_loopback import serve_emulator
-from profile_sync_host_barrier import OLD, NEW, advance_from_baseline, verify_completed
+from profile_sync_host_barrier import OLD, NEW, advance_from_baseline, verify_completed, verify_process_restart
 
 
 def wire(value):
@@ -107,6 +108,48 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                     with self.subTest(field=field, traffic=bad), self.assertRaises(ValueError):
                         verify_completed(wire(dict(receipt, **{field: dict(applied, routedTraffic=bad)})),
                                          raw, "fixture", state)
+
+    def test_restart_binds_new_process_and_persisted_routed_profile(self):
+        source = "a" * 64
+        token = "sync-" + "b" * 32
+        build = dict(source="c" * 40, tree="d" * 40, apkSha256="e" * 64, workflow="123",
+                     runAttempt="1", sdk=35)
+        previous = wire(dict(
+            build, qaToken="sync-" + "f" * 32, pid=321, stage="profile-sync-candidate-stopped",
+            scenarioPassed=True, profileSyncFinalStopped=dict(elapsedRealtimeMs=300),
+            profileSyncReconnected=dict(sourceId="7", sourceSha256=source, compiledSha256="b" * 64,
+                                        networkHandle="2", processInstance="a" * 32),
+        ))
+        persisted = dict(sourceId="7", sourceSha256=source, ruleModeUi=True, selectedProfileUi=True)
+        native = dict(
+            sourceId="7", sourceSha256=source, compiledSha256="b" * 64, runtimeRevision="new",
+            networkHandle="3", serviceOwner=1, sessionGeneration=1, visibleGroup=NEW, absentGroup=OLD,
+            coreEpoch="1", processInstance="c" * 32,
+            routedTraffic=dict(httpStatus=200, bodySha256=source, rule="IP-CIDR",
+                               rulePayload="10.0.2.2/32", chains=[], coreEpoch="1", routeVersion="0"),
+        )
+        stopped = dict(previousNetworkHandle="3", ownedVpnCount=0, uiStartVisible=True, elapsedRealtimeMs=400)
+        restarted = dict(
+            build, qaToken=token, pid=432, stage="profile-sync-process-restart-stopped",
+            scenarioPassed=True, profileSyncProcessRestartPassed=True,
+            profileSyncPreviousReceiptSha256=hashlib.sha256(previous).hexdigest(),
+            profileSyncRestartPersisted=persisted, profileSyncRestarted=native, profileSyncRestartStopped=stopped,
+        )
+        self.assertEqual(verify_process_restart(previous, wire(restarted), token), {"processRestartVerified": True})
+        for field, value in (
+            ("pid", 321), ("runAttempt", "2"), ("profileSyncPreviousReceiptSha256", "0" * 64),
+            ("profileSyncRestartPersisted", dict(persisted, selectedProfileUi=False)),
+            ("profileSyncRestartPersisted", dict(persisted, ruleModeUi=False)),
+            ("profileSyncRestartPersisted", dict(persisted, sourceSha256="0" * 64)),
+            ("profileSyncRestarted", dict(native, processInstance="a" * 32)),
+            ("profileSyncRestarted", dict(native, networkHandle="2")),
+            ("profileSyncRestarted", dict(native, visibleGroup=OLD)),
+            ("profileSyncRestarted", dict(native, routedTraffic=None)),
+            ("profileSyncRestartStopped", dict(stopped, ownedVpnCount=1)),
+            ("profileSyncRestartStopped", dict(stopped, elapsedRealtimeMs=299)),
+        ):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                verify_process_restart(previous, wire(dict(restarted, **{field: value})), token)
 
 
 if __name__ == "__main__":

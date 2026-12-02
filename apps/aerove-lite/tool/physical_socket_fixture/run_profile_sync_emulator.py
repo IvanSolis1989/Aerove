@@ -5,6 +5,7 @@ English selected. A clean fixture may exercise the real consent UI with an
 explicit flag; this command does not install or change locale.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,13 +14,14 @@ import tempfile
 import time
 from uuid import uuid4
 
-from profile_sync_host_barrier import advance_from_baseline, verify_completed
+from profile_sync_host_barrier import advance_from_baseline, verify_completed, verify_process_restart
 from profile_sync_loopback import serve_emulator
 
 APP = "dev.aerove.lite"
 TEST = APP + ".platform.test"
 RUNNER = TEST + "/dev.aerove.lite.platformqa.AcceptanceCheckpointRunner"
 SELECTOR = APP + ".FlutterProductionUiTest#profileSyncReplacesRunningProxyGroup"
+RESTART_SELECTOR = APP + ".FlutterProductionUiTest#profileSyncPersistsAfterProcessRestart"
 RECEIPT_KEYS = ("qaToken", "source", "tree", "apkSha256", "workflow", "runAttempt")
 FAILURE_STAGES = {
     "initialization": "initialization-or-consent",
@@ -76,6 +78,14 @@ FAILURE_STAGES = {
     "profile-sync-cleanup": "stop-vpn",
     "actual-stop-vpn": "stop-vpn",
     "profile-sync-candidate-stopped": "candidate-stopped",
+    "profile-sync-process-restart-receipt": "restart-receipt",
+    "profile-sync-process-restart-persisted": "restart-persisted",
+    "profile-sync-process-restart-ui": "restart-ui",
+    "profile-sync-process-restart-start": "restart-start",
+    "profile-sync-process-restart-native": "restart-native",
+    "profile-sync-process-restart-readback": "restart-readback",
+    "profile-sync-process-restart-cleanup": "restart-cleanup",
+    "profile-sync-process-restart-stopped": "restart-stopped",
 }
 
 
@@ -143,6 +153,13 @@ def instrumentation_evidence(raw, token):
     outcome = next((x for x in ("process-crashed", "instrumentation-rejected",
                               "test-failed", "framework-exited") if x in outcomes), None)
     return checkpoint, outcome
+
+
+def instrumentation_command(prefix, selector, values):
+    command = [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", selector]
+    for key, value in values.items():
+        command.extend(("-e", key, value))
+    return [*command, RUNNER]
 
 
 def pattern(value, regex):
@@ -247,6 +264,10 @@ def _run(args, evidence):
             profileSyncBeforeSha256=before["profileSourceSha256"],
             profileSyncAfterSha256=after["profileSourceSha256"],
         )
+        verify_restart = getattr(args, "verify_process_restart", False)
+        if verify_restart:
+            values["profileSyncVerifyProcessRestart"] = "true"
+
         def read_failed_android_phase():
             if boot_id(call) != initial_boot:
                 return None, None
@@ -255,11 +276,9 @@ def _run(args, evidence):
 
         evidence["read_failed_android_phase"] = read_failed_android_phase
         evidence["stage"] = "instrumentation-launch"
-        command = [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", SELECTOR]
-        for key, value in values.items():
-            command.extend(("-e", key, value))
+        command = instrumentation_command(prefix, SELECTOR, values)
         with (work / "instrument.log").open("w+b") as log:
-            with subprocess.Popen([*command, RUNNER], stdout=log, stderr=subprocess.STDOUT) as process:
+            with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
                 try:
                     evidence["stage"] = "baseline-marker"
                     deadline = time.monotonic() + (250 if args.fresh_fixture_consent else 175)
@@ -320,7 +339,48 @@ def _run(args, evidence):
         if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
             raise RuntimeError("Emulator restarted during Sync")
         evidence["stage"] = "final-sync-proof"
-        return verify_completed(raw, marker, token, state)
+        result = verify_completed(raw, marker, token, state)
+        if not verify_restart:
+            return result
+
+        evidence["stage"] = "restart-force-stop"
+        previous_pid = identity.get("pid")
+        if type(previous_pid) is not int or previous_pid <= 0:
+            raise RuntimeError("Sync receipt did not identify its original process")
+        observed = call("shell", "pidof", APP, check=False).split()
+        if observed and observed != [str(previous_pid).encode("ascii")]:
+            raise RuntimeError("Device app process differs from the completed Sync receipt")
+        call("shell", "am", "force-stop", APP)
+        if call("shell", "pidof", APP, check=False).strip() or boot_id(call) != initial_boot:
+            raise RuntimeError("Could not prove process exit on the still-owned emulator")
+
+        evidence["stage"] = "restart-instrumentation"
+        restart_token = "sync-" + uuid4().hex
+        values = dict(values, qaToken=restart_token, previousQaToken=token,
+                      previousReceiptSha256=hashlib.sha256(raw).hexdigest(), profileSyncFreshConsent="false")
+        remote = f"/sdcard/Android/data/{APP}/files/flutter-production-qa/{restart_token}"
+        evidence["instrumentation"] = None, None
+        with (work / "instrument-restart.log").open("w+b") as log:
+            try:
+                restarted = subprocess.run(instrumentation_command(prefix, RESTART_SELECTOR, values),
+                                           stdout=log, stderr=subprocess.STDOUT, timeout=215)
+            finally:
+                log.seek(max(0, log.seek(0, 2) - 256 * 1024))
+                restart_log = log.read(256 * 1024)
+                evidence["instrumentation"] = instrumentation_evidence(restart_log, restart_token)
+        output = restart_log.decode("utf-8", "replace")
+        if restarted.returncode != 0 or not re.search(r"\bOK \(1 test(?:s)?\)", output) or "FAILURES!!!" in output:
+            raise RuntimeError("Android did not report one successful process recovery test")
+
+        evidence["stage"] = "restart-target-identity"
+        if boot_id(call) != initial_boot:
+            raise RuntimeError("Emulator restarted during process recovery")
+        # The installed APK pair must still match the fingerprints verified before the owned stop.
+        if verify_target(call, args.apk_sha256, args.runner_sha256) != initial_boot:
+            raise RuntimeError("Installed identity changed during process recovery")
+        evidence["stage"] = "restart-proof"
+        recovered_raw = call("shell", "cat", remote + "/receipt.json")
+        return result | verify_process_restart(raw, recovered_raw, restart_token)
 
 
 def main():
@@ -328,6 +388,8 @@ def main():
     parser.add_argument("--confirm-owned-avd", action="store_true", required=True)
     parser.add_argument("--fresh-fixture-consent", action="store_true",
                         help="Exercise first-run consent on the disposable clean test install")
+    parser.add_argument("--verify-process-restart", action="store_true",
+                        help="Force-stop the owned app after Sync and verify its persisted profile on fresh launch")
     parser.add_argument("--adb", required=True)
     parser.add_argument("--serial", required=True)
     for name in ("apk-sha256", "runner-sha256"):

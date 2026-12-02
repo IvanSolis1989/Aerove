@@ -109,3 +109,46 @@ def verify_completed(raw, marker, token, state):
             "vpnSessionPreserved": session_preserved,
             "stopReconnectVerified": True, "finalVpnStopped": True,
             "releaseAccepted": False}
+
+
+def verify_process_restart(previous_raw, restarted_raw, token):
+    previous, restarted = _read(previous_raw), _read(restarted_raw)
+    _require(isinstance(token, str) and re.fullmatch(r"sync-[a-f0-9]{32}", token)
+             and restarted.get("qaToken") == token and previous.get("qaToken") != token
+             and previous.get("stage") == "profile-sync-candidate-stopped"
+             and previous.get("scenarioPassed") is True
+             and restarted.get("stage") == "profile-sync-process-restart-stopped"
+             and restarted.get("scenarioPassed") is True
+             and restarted.get("profileSyncProcessRestartPassed") is True,
+             "Missing completed Sync and fresh-process scenarios")
+    _require(restarted.get("profileSyncPreviousReceiptSha256") == hashlib.sha256(previous_raw).hexdigest()
+             and all(key in previous and restarted.get(key) == previous[key]
+                     for key in ("source", "tree", "apkSha256", "workflow", "runAttempt", "sdk"))
+             and all(type(row.get("pid")) is int and row["pid"] > 0 for row in (previous, restarted))
+             and previous["pid"] != restarted["pid"],
+             "Fresh process receipt does not match the completed Sync build")
+
+    resumed = previous.get("profileSyncReconnected")
+    _require(isinstance(resumed, dict) and isinstance(resumed.get("sourceSha256"), str),
+             "Missing verified previous Meow revision")
+    active = restarted.get("profileSyncRestarted")
+    _group(active, NEW, OLD, resumed["sourceSha256"])
+    _require(all(active[key] == resumed.get(key) for key in ("sourceId", "compiledSha256"))
+             and active["networkHandle"] != resumed.get("networkHandle"),
+             "Fresh VPN did not apply the persisted projection")
+    _require(all(isinstance(row.get("processInstance"), str)
+                 and re.fullmatch(r"[a-f0-9]{32}", row["processInstance"]) for row in (resumed, active))
+             and resumed["processInstance"] != active["processInstance"], "Meow process identity was reused")
+    persisted = restarted.get("profileSyncRestartPersisted")
+    _require(isinstance(persisted, dict)
+             and all(persisted.get(key) == resumed[key] for key in ("sourceId", "sourceSha256"))
+             and persisted.get("ruleModeUi") is True and persisted.get("selectedProfileUi") is True,
+             "Selected imported profile or Rule mode did not survive process restart")
+
+    final = restarted.get("profileSyncRestartStopped")
+    _stopped(final, active)
+    prior_stop = previous.get("profileSyncFinalStopped")
+    _require(isinstance(prior_stop, dict) and type(prior_stop.get("elapsedRealtimeMs")) is int
+             and final["elapsedRealtimeMs"] > prior_stop["elapsedRealtimeMs"],
+             "Fresh-process Stop did not occur after the completed Sync")
+    return {"processRestartVerified": True}

@@ -19,23 +19,25 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 7
+          fetch-depth: 8
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~2)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~3)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~4)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~5)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~6)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~6^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~2)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~3)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~4)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~5)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~6)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~7)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~7^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
           expected_delta=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
-            "$fixture/stage_import_trace.py" | LC_ALL=C sort)
+            "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
+            "$fixture/run_profile_sync_emulator.py" "$fixture/test_profile_sync_host_barrier.py" | LC_ALL=C sort)
           test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected_delta"
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
@@ -43,7 +45,7 @@ jobs:
             "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~6 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~7 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -261,7 +263,7 @@ jobs:
             --analyzer "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" \
             --fixture-dir "$temp/separate-uid-fixture" | tee "$RUNNER_TEMP/aerove-sync-triplet.json" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/aerove-sync-triplet.json" "$RUNNER_TEMP/aerove-evidence/triplet.json"
-      - name: Execute live VPN profile Sync without publishing
+      - name: Execute live VPN profile Sync and process recovery without publishing
         shell: bash
         run: |
           set -euo pipefail
@@ -626,7 +628,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           set +e
           python3 apps/aerove-lite/tool/physical_socket_fixture/run_profile_sync_emulator.py \
-            --confirm-owned-avd --fresh-fixture-consent --adb "$adb" --serial "$serial" \
+            --confirm-owned-avd --fresh-fixture-consent --verify-process-restart --adb "$adb" --serial "$serial" \
             --apk-sha256 "${digests[0]}" --runner-sha256 "${digests[1]}" \
             --source "$GITHUB_SHA" --tree "$tree" --workflow "$GITHUB_RUN_ID" \
             --attempt "$GITHUB_RUN_ATTEMPT" >"$work/sync.log" 2>&1
@@ -637,9 +639,9 @@ jobs:
           # Files were filtered and flushed during execution, before any ADB loss.
           cat "$evidence/startup.txt" "$evidence/native-runtime.txt" "$evidence/runtime-state.txt" "$evidence/runtime-faults.txt"
           if (( result != 0 )); then
-            grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof)' "$work/sync.log" | sort -u || true
-            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
-            grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof|restart-force-stop|restart-instrumentation|restart-target-identity|restart-proof)' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|restart-receipt|restart-persisted|restart-ui|restart-start|restart-native|restart-readback|restart-cleanup|restart-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|restart-receipt|restart-persisted|restart-ui|restart-start|restart-native|restart-readback|restart-cleanup|restart-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
             grep -Ex 'Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)' "$work/sync.log" | sort -u || true
             grep -Ex 'App import fault: (prepare|fetch|decode|temp-write|core-validation|file-staging|database-commit|age-check|projection|candidate-path|candidate-encode|candidate-write|validator-call|validator-connection|validator-dispatch|validator-reply|validator-result|candidate-cleanup|share-link-conversion):(core-bad-argument|core-method-failed|core-other|validation-message|filesystem|format|sqlite-physical-owner|sqlite-physical-path|sqlite-restart-required|state|other|core-path|core-encoding|core-size|timeout|platform|plugin-missing|type|unsupported|unimplemented|argument|dart-error)' "$work/sync.log" | sort -u || true
             grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
@@ -653,9 +655,10 @@ jobs:
           assert type(result['vpnSessionPreserved']) is bool
           assert result['routingTrafficVerified'] is True and result['ruleModeUiVerified'] is True
           assert result['stopReconnectVerified'] is True and result['finalVpnStopped'] is True
-          print(json.dumps({k: result[k] for k in ('profileSyncVerified','routingTrafficVerified','ruleModeUiVerified','vpnSessionPreserved','stopReconnectVerified','finalVpnStopped','releaseAccepted')}, sort_keys=True))
+          assert result['processRestartVerified'] is True
+          print(json.dumps({k: result[k] for k in ('profileSyncVerified','routingTrafficVerified','ruleModeUiVerified','vpnSessionPreserved','stopReconnectVerified','finalVpnStopped','processRestartVerified','releaseAccepted')}, sort_keys=True))
           PY
-          stage=profile-sync-controller-and-ui-verified
+          stage=profile-sync-and-process-recovery-verified
       - name: Save bounded diagnostic evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
