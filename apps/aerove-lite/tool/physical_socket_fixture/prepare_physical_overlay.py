@@ -20,23 +20,70 @@ START_VPN = '''    private fun startRealVpn() {
         capture("actual-vpn-started-${frames.length()}")
     }
 '''
-START_VPN_WITH_TRACE = '''    private fun startRealVpn(trace: (String) -> Unit = {}) {
+START_VPN_WITH_TRACE = '''    private fun startRealVpn(trace: ((String) -> Unit)? = null) {
         stage = "actual-start-vpn"
-        trace("prepare")
+        trace?.invoke("prepare")
         val permission = android.net.VpnService.prepare(context) != null
-        trace("control")
+        trace?.invoke("control")
         click("Start")
         if (permission) {
-            trace("consent")
-            permissionButton("OK")
+            trace?.invoke("consent")
+            permissionButton("OK", trace)
         }
-        trace("stop-label")
+        trace?.invoke("stop-label")
         requireLabel("Stop")
-        trace("owned-network")
+        trace?.invoke("owned-network")
         awaitCondition("real app-owned Android VPN", 60_000) { ownedVpn().size == 1 }
-        trace("capture")
+        if (permission && trace != null &&
+            runCatching { android.net.VpnService.prepare(context) == null }.getOrDefault(false)) {
+            trace("consent-granted")
+        }
+        trace?.invoke("capture")
         capture("actual-vpn-started-${frames.length()}")
-        trace("complete")
+        trace?.invoke("complete")
+    }
+'''
+PERMISSION_BUTTON = '''    private fun permissionButton(label: String) {
+        val button = awaitNode("real Android VPN permission $label") {
+            it.packageName?.toString() == "com.android.vpndialogs" && matches(it, label)
+        }
+        performClick(button); action("vpn-permission", button, label)
+    }
+'''
+PERMISSION_BUTTON_WITH_TRACE = '''    private fun permissionButton(label: String, trace: ((String) -> Unit)? = null) {
+        var rootObserved = false
+        val observeRoot: ((AccessibilityNodeInfo?) -> Unit)? = if (trace == null) null else { root ->
+            if (!rootObserved && root?.isVisibleToUser == true && root.packageName?.toString() == "com.android.vpndialogs") {
+                rootObserved = true
+                trace("consent-window")
+            }
+        }
+        val button = awaitNode("real Android VPN permission $label", observeRoot) {
+            it.packageName?.toString() == "com.android.vpndialogs" && matches(it, label)
+        }
+        trace?.invoke("consent-button")
+        performClick(button)
+        trace?.invoke("consent-clicked")
+        action("vpn-permission", button, label)
+    }
+'''
+AWAIT_NODE = '''    private fun awaitNode(reason: String, condition: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        var result: AccessibilityNodeInfo? = null
+        awaitCondition(reason) { result = nodes().firstOrNull { it.isVisibleToUser && condition(it) }; result != null }
+        return requireNotNull(result)
+    }
+'''
+AWAIT_NODE_WITH_ROOT_OBSERVER = '''    private fun awaitNode(
+        reason: String,
+        observeRoot: ((AccessibilityNodeInfo?) -> Unit)? = null,
+        condition: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        var result: AccessibilityNodeInfo? = null
+        awaitCondition(reason) {
+            result = nodes(observeRoot).firstOrNull { it.isVisibleToUser && condition(it) }
+            result != null
+        }
+        return requireNotNull(result)
     }
 '''
 DRIVER = Path(__file__).parent / "driver"
@@ -52,9 +99,18 @@ def stage(source, out):
     body = base.decode("utf-8")
     if body.count(ANCHOR) != 1:
         raise ValueError("Physical UI anchor differs")
-    if body.count(START_VPN) != 1:
-        raise ValueError("Exact Start VPN helper differs")
-    body = body.replace(START_VPN, START_VPN_WITH_TRACE, 1)
+    for original, replacement in (
+        (START_VPN, START_VPN_WITH_TRACE),
+        (PERMISSION_BUTTON, PERMISSION_BUTTON_WITH_TRACE),
+        (AWAIT_NODE, AWAIT_NODE_WITH_ROOT_OBSERVER),
+        ("    private fun nodes(): List<AccessibilityNodeInfo> {",
+         "    private fun nodes(observeRoot: ((AccessibilityNodeInfo?) -> Unit)? = null): List<AccessibilityNodeInfo> {"),
+        ("        visit(ui.rootInActiveWindow, 0)",
+         "        val root = ui.rootInActiveWindow\n        observeRoot?.invoke(root)\n        visit(root, 0)"),
+    ):
+        if body.count(original) != 1:
+            raise ValueError("Exact VPN tracing helper anchors differ")
+        body = body.replace(original, replacement, 1)
     method = (DRIVER / "physical_ui_method.kt.in").read_text()
     if method.count("fun physicalOnlyOrdinaryAppTcp()") != 1:
         raise ValueError("Physical selector missing or repeated")
