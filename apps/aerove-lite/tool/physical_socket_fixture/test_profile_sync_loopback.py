@@ -1,5 +1,6 @@
 from hashlib import sha256
 from http.client import HTTPConnection
+import json
 from urllib.parse import urlsplit
 import unittest
 
@@ -58,17 +59,28 @@ class ProfileSyncLoopbackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build("10.0.2.2")
         fixture = build_emulator()
+        self.assertEqual(build_emulator(), fixture)
+        revisions = json.loads(fixture["profile-update.json"])["revisions"]
         with serve_emulator() as (host_url, emu_url, state):
             host, emu = urlsplit(host_url), urlsplit(emu_url)
             self.assertEqual((host.hostname, emu.hostname), ("127.0.0.1", "10.0.2.2"))
             self.assertEqual((host.port, host.path), (emu.port, emu.path))
-            for index, file in enumerate(("before.yaml", "after.yaml")):
+            for index, (file, group) in enumerate((
+                ("before.yaml", "AEROVE-LAB-READBACK"),
+                ("after.yaml", "AEROVE-LAB-READBACK-UPDATED"),
+            )):
                 status, body, _ = self.request(host_url)
                 self.assertEqual((status, body), (200, fixture[file]))
-                self.assertEqual(yaml.safe_load(body)["rules"], [
-                    "IP-CIDR,10.0.2.2/32,DIRECT,no-resolve", "MATCH,REJECT"
-                ])
+                self.assertEqual(yaml.safe_load(body), {
+                    "mode": "rule",
+                    "proxy-groups": [{"name": group, "type": "select", "proxies": ["DIRECT", "REJECT"]}],
+                    "rules": [f"IP-CIDR,10.0.2.2/32,{group},no-resolve", "MATCH,REJECT"],
+                })
                 self.assertTrue(state.wait_sent(index))
+                self.assertEqual(revisions[index], dict(file=file, expectedProxyGroup=group,
+                                                        profileSourceSha256=sha256(body).hexdigest()))
+                self.assertEqual(state.receipt()["revisions"][index]["profileSourceSha256"],
+                                 revisions[index]["profileSourceSha256"])
                 if index == 0:
                     state.advance()
 

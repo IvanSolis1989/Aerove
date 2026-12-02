@@ -21,7 +21,7 @@ def build_emulator():
     placeholder = "192.168.254.5"
     before = render(placeholder, group_readback=True)
     old_rule = f"IP-CIDR,{placeholder}/32,DIRECT,no-resolve".encode("ascii")
-    new_rule = f"IP-CIDR,{EMULATOR_HOST_ALIAS}/32,DIRECT,no-resolve".encode("ascii")
+    new_rule = f"IP-CIDR,{EMULATOR_HOST_ALIAS}/32,{GROUP_NAME},no-resolve".encode("ascii")
     if before.count(old_rule) != 1:
         raise ValueError("Expected one exact emulator route substitution")
     return _from_baseline(before.replace(old_rule, new_rule, 1), "emulator-loopback")
@@ -32,6 +32,12 @@ def _from_baseline(before, lane):
     if before.count(anchor) != 1:
         raise ValueError("Expected exactly one original group definition")
     after = before.replace(anchor, f"  - name: {UPDATED_GROUP}\n".encode("ascii"), 1)
+    if lane == "emulator-loopback":
+        rule = f"IP-CIDR,{EMULATOR_HOST_ALIAS}/32,{GROUP_NAME},no-resolve".encode("ascii")
+        if after.count(rule) != 1:
+            raise ValueError("Expected exactly one original emulator group route")
+        updated_rule = f"IP-CIDR,{EMULATOR_HOST_ALIAS}/32,{UPDATED_GROUP},no-resolve".encode("ascii")
+        after = after.replace(rule, updated_rule, 1)
     profiles = {"before.yaml": (before, GROUP_NAME), "after.yaml": (after, UPDATED_GROUP)}
     receipt = dict(
         kind="isolated-profile-sync-input-v1", lane=lane, deviceValidated=False, releaseAccepted=False,

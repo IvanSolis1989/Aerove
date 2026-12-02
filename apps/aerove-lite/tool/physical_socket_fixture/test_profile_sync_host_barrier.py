@@ -22,7 +22,7 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                             visibleGroup=visible, absentGroup=absent,
                             networkHandle="1", serviceOwner=1, sessionGeneration=1, coreEpoch="7",
                             routedTraffic=dict(httpStatus=200, bodySha256=which["profileSourceSha256"],
-                                               rule="IP-CIDR", rulePayload="10.0.2.2/32", chains=["DIRECT"],
+                                               rule="IP-CIDR", rulePayload="10.0.2.2/32", chains=["DIRECT", visible],
                                                coreEpoch="7", routeVersion="3"))
             a = group(before, OLD, NEW, "a")
             b = group(after, NEW, OLD, "b")
@@ -37,7 +37,9 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             for bad in (dict(marker, qaToken="other"), dict(marker, nonce="bad"),
                         dict(marker, nextSourceSha256="0" * 64),
                         dict(marker, baseline=dict(a, routedTraffic=None)),
-                        dict(marker, baseline=dict(a, routedTraffic=dict(a["routedTraffic"], rule="")))):
+                        dict(marker, baseline=dict(a, routedTraffic=dict(a["routedTraffic"], rule=""))),
+                        dict(marker, baseline=dict(a, routedTraffic=dict(a["routedTraffic"], chains=["DIRECT"]))),
+                        dict(marker, baseline=dict(a, routedTraffic=dict(a["routedTraffic"], chains=["DIRECT", NEW])))):
                 with self.assertRaises(ValueError):
                     advance_from_baseline(wire(bad), "fixture", state)
             ack = json.loads(advance_from_baseline(raw, "fixture", state))
@@ -102,7 +104,9 @@ class ProfileSyncBarrierTest(unittest.TestCase):
                 for bad in (None, dict(traffic, httpStatus=404), dict(traffic, httpStatus=True),
                             dict(traffic, bodySha256=before["profileSourceSha256"]),
                             dict(traffic, rule=""), dict(traffic, rule="MATCH"),
-                            dict(traffic, rulePayload="10.0.2.3/32"), dict(traffic, chains=["REJECT"]),
+                            dict(traffic, rulePayload="10.0.2.3/32"), dict(traffic, chains=["REJECT", NEW]),
+                            dict(traffic, chains=[]), dict(traffic, chains=["DIRECT"]),
+                            dict(traffic, chains=["DIRECT", OLD]), dict(traffic, chains=[NEW, "DIRECT"]),
                             dict(traffic, coreEpoch="8"), dict(traffic, routeVersion="00"),
                             dict(traffic, routeVersion=str(2**64)), dict(traffic, rawBody="private")):
                     with self.subTest(field=field, traffic=bad), self.assertRaises(ValueError):
@@ -126,7 +130,7 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             networkHandle="3", serviceOwner=1, sessionGeneration=1, visibleGroup=NEW, absentGroup=OLD,
             coreEpoch="1", processInstance="c" * 32,
             routedTraffic=dict(httpStatus=200, bodySha256=source, rule="IP-CIDR",
-                               rulePayload="10.0.2.2/32", chains=[], coreEpoch="1", routeVersion="0"),
+                               rulePayload="10.0.2.2/32", chains=["DIRECT", NEW], coreEpoch="1", routeVersion="0"),
         )
         stopped = dict(previousNetworkHandle="3", ownedVpnCount=0, uiStartVisible=True, elapsedRealtimeMs=400)
         restarted = dict(
@@ -145,6 +149,8 @@ class ProfileSyncBarrierTest(unittest.TestCase):
             ("profileSyncRestarted", dict(native, networkHandle="2")),
             ("profileSyncRestarted", dict(native, visibleGroup=OLD)),
             ("profileSyncRestarted", dict(native, routedTraffic=None)),
+            ("profileSyncRestarted", dict(native, routedTraffic=dict(native["routedTraffic"], chains=["DIRECT"]))),
+            ("profileSyncRestarted", dict(native, routedTraffic=dict(native["routedTraffic"], chains=["DIRECT", OLD]))),
             ("profileSyncRestartStopped", dict(stopped, ownedVpnCount=1)),
             ("profileSyncRestartStopped", dict(stopped, elapsedRealtimeMs=299)),
         ):

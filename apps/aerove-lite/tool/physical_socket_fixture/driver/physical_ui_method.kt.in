@@ -157,8 +157,8 @@
                             "Native HTTP request did not use the declared Rule resolver"
                         }
                         val chains = probe.getJSONArray("chains")
-                        check(chains.length() == 0 || chains.length() == 1 && chains.getString(0) == "DIRECT") {
-                            "Native HTTP request returned an unexpected outbound chain"
+                        check(chains.length() == 2 && chains.getString(0) == "DIRECT" && chains.getString(1) == present) {
+                            "Native HTTP request did not traverse the expected select group to DIRECT"
                         }
                         val traffic = JSONObject().put("httpStatus", 200).put("bodySha256", bodySha)
                             .put("rule", "IP-CIDR").put("rulePayload", "10.0.2.2/32").put("chains", chains)

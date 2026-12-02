@@ -34,14 +34,14 @@ def _group(row, expected, absent, source):
                  "httpStatus", "bodySha256", "rule", "rulePayload", "chains", "coreEpoch", "routeVersion"}
              and type(traffic["httpStatus"]) is int and traffic["httpStatus"] == 200
              and traffic["bodySha256"] == source and traffic["rule"] == "IP-CIDR"
-             and traffic["rulePayload"] == "10.0.2.2/32" and traffic["chains"] in ([], ["DIRECT"])
+             and traffic["rulePayload"] == "10.0.2.2/32" and traffic["chains"] == ["DIRECT", expected]
              and isinstance(traffic["coreEpoch"], str) and traffic["coreEpoch"] == row.get("coreEpoch")
              and re.fullmatch(r"[1-9][0-9]{0,19}", traffic["coreEpoch"])
              and int(traffic["coreEpoch"]) <= 2**64 - 1
              and isinstance(traffic["routeVersion"], str)
              and re.fullmatch(r"0|[1-9][0-9]{0,19}", traffic["routeVersion"])
              and int(traffic["routeVersion"]) <= 2**64 - 1,
-             "Missing successful native Rule-routed HTTP evidence")
+             "Missing successful Rule-routed HTTP evidence through the expected select group")
 
 
 def _stopped(row, previous):
