@@ -17,36 +17,37 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 18
+          fetch-depth: 19
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 55b258575b490e6c13ca9438b2853939df0e591a
-          test "$(git rev-parse HEAD~2)" = ff7e200ae2f97c81deef59c354124d266dabb88b
-          test "$(git rev-parse HEAD~3)" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse HEAD~4)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse HEAD~5)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~6)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~7)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~8)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~9)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~10)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~11)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~12)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~13)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~14)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~15)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~16)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~17)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~17^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
+          test "$(git rev-parse HEAD~2)" = 55b258575b490e6c13ca9438b2853939df0e591a
+          test "$(git rev-parse HEAD~3)" = ff7e200ae2f97c81deef59c354124d266dabb88b
+          test "$(git rev-parse HEAD~4)" = c37c72141aa40e33417af60957e59cf96c73878e
+          test "$(git rev-parse HEAD~5)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~6)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~7)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~8)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~9)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~10)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~11)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~12)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~13)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~14)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~15)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~16)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~17)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~18)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~18^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
             apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
-          test "$(git diff --name-only HEAD~17 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~18 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -129,25 +130,31 @@ jobs:
           "$tools/apksigner" sign --ks "$work/observer.p12" --ks-key-alias observer \
             --ks-pass env:AEROVE_OBSERVER_PASSWORD --out "$observer" "$work/aligned.apk"
           stage=read-observer-certificate
-          observer_signer=$(keytool -exportcert -alias observer -keystore "$work/observer.p12" \
-            -storepass:env AEROVE_OBSERVER_PASSWORD | sha256sum | cut -d' ' -f1)
+          keytool -exportcert -alias observer -keystore "$work/observer.p12" \
+            -storepass:env AEROVE_OBSERVER_PASSWORD -file "$work/observer.cer" >/dev/null 2>&1
+          observer_signer=$(sha256sum "$work/observer.cer" | cut -d' ' -f1)
           rm -- "$work/observer.p12"
           unset AEROVE_OBSERVER_PASSWORD
           stage=verify-observer-apk-signature
-          "$tools/apksigner" verify --print-certs "$observer" > "$work/signature.txt"
+          "$tools/apksigner" verify --min-sdk-version 35 --max-sdk-version 35 \
+            --print-certs-pem "$observer" > "$work/signature.txt"
           stage=verify-observer-signer
-          python3 - "$work/signature.txt" "$observer_signer" <<'PY'
-          import re, sys
+          python3 - "$work/signature.txt" "$work/observer.cer" <<'PY'
+          import base64, binascii, re, sys
           from pathlib import Path
-          sys.path.insert(0, str(Path("apps/aerove/tool").resolve()))
-          from aerove_artifact import ArtifactError, _verify_original_signer
-          output, signer = sys.argv[1:]
-          if not re.fullmatch(r"[0-9a-f]{64}", signer):
-              raise SystemExit("Invalid observer certificate digest")
+          signature, expected = map(Path, sys.argv[1:])
+          blocks = re.findall(
+              rb"(?m)^-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)^-----END CERTIFICATE-----\r?$",
+              signature.read_bytes(),
+          )
+          if len(blocks) != 1:
+              raise SystemExit("Observer APK has an unexpected certificate count")
           try:
-              _verify_original_signer(Path(output).read_text(), signer)
-          except ArtifactError:
-              raise SystemExit("Observer certificate verification failed") from None
+              signer = base64.b64decode(b"".join(blocks[0].splitlines()), validate=True)
+          except binascii.Error:
+              raise SystemExit("Invalid observer certificate encoding") from None
+          if not signer or signer != expected.read_bytes():
+              raise SystemExit("Observer certificate bytes differ from the fixture keystore")
           PY
           stage=verify-signer-separation
           test "$observer_signer" != "$(cat "$RUNNER_TEMP/standard-logs-signer.txt")"
