@@ -17,34 +17,35 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 16
+          fetch-depth: 17
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse HEAD~2)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse HEAD~3)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~4)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~5)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~6)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~7)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~8)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~9)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~10)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~11)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~12)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~13)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~14)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~15)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~15^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = ff7e200ae2f97c81deef59c354124d266dabb88b
+          test "$(git rev-parse HEAD~2)" = c37c72141aa40e33417af60957e59cf96c73878e
+          test "$(git rev-parse HEAD~3)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~4)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~5)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~6)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~7)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~8)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~9)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~10)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~11)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~12)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~13)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~14)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~15)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~16)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~16^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
             apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
-          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
-          test "$(git diff --name-only HEAD~15 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
+          test "$(git diff --name-only HEAD~16 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -94,44 +95,66 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          stage=prepare
+          trap 'rc=$?; printf "stage=%s\nexit=%s\n" "$stage" "$rc" | tee "$RUNNER_TEMP/standard-logs-evidence/observer-build.txt"' EXIT
           fixture=apps/aerove/tool/standard_logs_observer
           work=$(mktemp -d "$RUNNER_TEMP/standard-logs-observer.XXXXXX")
           tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
           android="$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
           mkdir "$work/classes" "$work/dex"
+          stage=compile-java
           javac --release 8 -cp "$android" -d "$work/classes" "$fixture/SnapshotInstrumentation.java"
+          stage=class-files
           mapfile -d '' bytecode < <(find "$work/classes" -type f -name '*.class' -print0 | sort -z)
           (( ${#bytecode[@]} > 0 ))
+          stage=compile-dex
           "$tools/d8" --min-api 35 --lib "$android" --output "$work/dex" "${bytecode[@]}"
           test -s "$work/dex/classes.dex"
           test ! -e "$work/dex/classes2.dex"
+          stage=link-manifest
           "$tools/aapt2" link -I "$android" --manifest "$fixture/AndroidManifest.xml" \
             --version-code 1 --version-name qa-1 -o "$work/unsigned.apk"
+          stage=archive-dex
           zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
+          stage=align-apk
           "$tools/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+          stage=create-observer-signer
           export AEROVE_OBSERVER_PASSWORD=$(openssl rand -hex 24)
           keytool -genkeypair -alias observer -keyalg RSA -keysize 2048 -validity 1 \
             -dname 'CN=AEROVE Standard isolated accessibility observer' -keystore "$work/observer.p12" \
             -storetype PKCS12 -storepass:env AEROVE_OBSERVER_PASSWORD >/dev/null 2>&1
           observer="$work/observer.apk"
+          stage=sign-observer-apk
           "$tools/apksigner" sign --ks "$work/observer.p12" --ks-key-alias observer \
             --ks-pass env:AEROVE_OBSERVER_PASSWORD --out "$observer" "$work/aligned.apk"
+          stage=read-observer-certificate
           observer_signer=$(keytool -exportcert -alias observer -keystore "$work/observer.p12" \
             -storepass:env AEROVE_OBSERVER_PASSWORD | sha256sum | cut -d' ' -f1)
           rm -- "$work/observer.p12"
           unset AEROVE_OBSERVER_PASSWORD
+          stage=verify-observer-apk-signature
           "$tools/apksigner" verify --print-certs "$observer" > "$work/signature.txt"
+          stage=verify-observer-signer
           grep -Fxq "Signer #1 certificate SHA-256 digest: $observer_signer" "$work/signature.txt"
+          stage=verify-signer-separation
           test "$observer_signer" != "$(cat "$RUNNER_TEMP/standard-logs-signer.txt")"
+          stage=read-observer-manifest
           manifest=$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$observer")
+          stage=verify-observer-package
           grep -Eq 'A: package="dev\.aerove\.qa\.standardlogtree"' <<< "$manifest"
+          stage=verify-test-only
           grep -Eq 'android:testOnly[^=]*=(true|\(type 0x12\)0xffffffff)([[:space:]]|$)' <<< "$manifest"
+          stage=verify-instrumentation-count
           test "$(grep -Ec '^[[:space:]]*E: instrumentation([[:space:]]|$)' <<< "$manifest")" = 1
+          stage=verify-instrumentation-name
           grep -Eq 'android:name[^=]*="dev\.aerove\.qa\.standardlogtree\.SnapshotInstrumentation"' <<< "$manifest"
+          stage=verify-self-target
           grep -Eq 'android:targetPackage[^=]*="dev\.aerove\.qa\.standardlogtree"' <<< "$manifest"
+          stage=verify-observer-permissions
           if grep -Eq 'android:sharedUserId|^[[:space:]]*E: (uses-permission[^[:space:]]*|activity(-alias)?|service|receiver|provider)([[:space:]]|$)' <<< "$manifest"; then
             exit 1
           fi
+          stage=ready
           printf 'STANDARD_LOGS_OBSERVER_APK=%s\n' "$observer" >> "$GITHUB_ENV"
       - name: Build the stock Standard x86_64 APK once
         working-directory: apps/aerove
