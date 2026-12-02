@@ -22,9 +22,10 @@ EMPTY_LOGS = "No Logs yet"
 FILTER = "Filter"
 TOOLS = "Tools"
 GENERAL = "General"
+LOGCAT = "Logcat"
 UI_DUMP_TIMEOUT = 15
 UI_DUMP_MAX_BYTES = 1024 * 1024
-EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, "More", "Resources",
+EVIDENCE_LABELS = {LOGS_TITLE, EXPORT_LOGS, EMPTY_LOGS, FILTER, TOOLS, GENERAL, LOGCAT, "More", "Resources",
                    "Close", "Back", *LEVELS}
 
 
@@ -104,6 +105,19 @@ def tree_evidence(root):
     return observations
 
 
+def logcat_switches(rows):
+    return {node for row in rows for node in row.iter("node")
+            if node.get("package") == PACKAGE and node.get("checkable") == "true"}
+
+
+def logcat_evidence(root):
+    nodes = [node for node in root.iter("node") if node.get("package") == PACKAGE]
+    rows = targets(root, LOGCAT)
+    controls = logcat_switches(rows)
+    return dict(packageNodes=len(nodes), labelMatches=sum(matches(node, LOGCAT) for node in nodes),
+                tapTargets=len(rows), checkableControls=len(controls), checkedControls=sum(map(selected, controls)))
+
+
 def owns_window(data, label, component):
     if data is None:
         return None
@@ -111,6 +125,18 @@ def owns_window(data, label, component):
     if not row or row[1].strip() == b"null":
         return None
     return re.search(rb"(?<!\S)" + re.escape(component) + rb"(?=[\s}/]|$)", row[1]) is not None
+
+
+def focus_evidence(data):
+    displays = list(re.finditer(rb"(?m)^[ \t]*Display: mDisplayId=([0-9]{1,6})(?: \(organized\))?[ \t]*\r?$", data or b""))
+    # The stock phone AVD has a single display. The displays dump has no global focus display ID.
+    if len(displays) != 1:
+        return dict(focusDisplayId=None, packageWindowFocused=None, packageAppFocused=None)
+    display = displays[0]
+    body = data[display.end():]
+    return dict(focusDisplayId=int(display[1]),
+                packageWindowFocused=owns_window(body, rb"mCurrentFocus", PACKAGE.encode()),
+                packageAppFocused=owns_window(body, rb"mFocusedApp", PACKAGE.encode()))
 
 
 class Smoke:
@@ -121,6 +147,7 @@ class Smoke:
         self.adb_operation = None
         self.last_tree = None
         self.last_tree_stage = None
+        self.logcat_pre_tap_tree = None
         self.dump_directory = None
         self.dump_index = 0
         self.result = dict(schema=1, diagnosticOnly=True, accepted=False, status="started",
@@ -168,8 +195,10 @@ class Smoke:
         self.last_tree_stage = self.stage
         return root
 
-    def failure_liveness(self):
-        deadline = time.monotonic() + 18
+    def observe_liveness(self, failure=False):
+        deadline = time.monotonic() + (18 if failure else 9)
+        if not failure:
+            deadline = min(deadline, self.deadline)
 
         def read(*parts, check=True):
             try:
@@ -177,20 +206,24 @@ class Smoke:
             except (OSError, subprocess.SubprocessError):
                 return None
 
-        state = read("get-state")
-        state = state.strip() if state is not None else b""
-        row = dict(adbState=state.decode() if state in (b"device", b"offline", b"unauthorized") else "unknown",
-                   shellResponded=read("shell", "-T", "true") is not None)
-        if not row["shellResponded"]:
-            return row
+        row = {}
+        if failure:
+            state = read("get-state") or b""
+            state = state.strip()
+            row.update(adbState=state.decode() if state in (b"device", b"offline", b"unauthorized") else "unknown",
+                       shellResponded=read("shell", "-T", "true") is not None)
+            if not row["shellResponded"]:
+                return row
         pids = read("shell", "-T", "pidof", PACKAGE, check=False)
         pids = pids.strip() if pids is not None else None
         row["packagePids"] = ([int(pid) for pid in pids.split()] if pids is not None and
                               (pids == b"" or re.fullmatch(rb"[0-9]{1,10}(?: [0-9]{1,10}){0,7}", pids)) else None)
         activity = read("shell", "-T", "dumpsys", "-t", "2", "activity", "activities")
-        window = read("shell", "-T", "dumpsys", "-t", "2", "window", "windows")
-        row["mainActivityResumed"] = owns_window(activity, rb"topResumedActivity|mResumedActivity", ACTIVITY.encode())
-        row["packageWindowFocused"] = owns_window(window, rb"mCurrentFocus", PACKAGE.encode())
+        window = read("shell", "-T", "dumpsys", "-t", "2", "window", "displays")
+        row["mainActivityResumed"] = owns_window(activity, rb"ResumedActivity", ACTIVITY.encode())
+        row.update(focus_evidence(window))
+        if not failure:
+            return row
         events = read("shell", "-T", "logcat", "-b", "events", "-d", "-t", "128", "-v", "brief", "-s", "am_anr:I")
         if events is not None:
             anr = (rb"(?m)^I/am_anr\s*\(\s*\d+\):\s*\[\s*\d+,\s*\d+,\s*" +
@@ -324,15 +357,18 @@ class Smoke:
         self.mark("confirm-general-route")
         self.wait(lambda tree: has_title(tree, GENERAL) and not targets(tree, GENERAL))
         self.mark("enable-logcat")
-        row = self.control("Logcat", toward="end")
-        controls = [n for n in row.iter("node") if n.get("checkable") == "true"]
+        row = self.control(LOGCAT, toward="end")
+        controls = logcat_switches([row])
         if not controls:
             raise ValueError("logcat-toggle-semantics")
         checked = any(selected(n) for n in controls)
         if not checked:
-            self.tap_node(row, "Logcat")
-            self.wait(lambda tree: any(n.get("checkable") == "true" and selected(n)
-                                      for item in targets(tree, "Logcat") for n in item.iter("node")))
+            self.logcat_pre_tap_tree = self.last_tree
+            self.result["logcatTap"] = dict(bounds=bounds(row), beforeTree=logcat_evidence(self.last_tree),
+                                            beforeLiveness=self.observe_liveness())
+            self.tap_node(row, LOGCAT)
+            checked_tree, _ = self.wait(lambda tree: any(map(selected, logcat_switches(targets(tree, LOGCAT)))))
+            self.result["logcatTap"]["afterTree"] = logcat_evidence(checked_tree)
         self.result["logcatEnabledSemantic"] = True
         self.mark("return-to-tools")
         self.adb("shell", "input", "keyevent", "4")
@@ -404,7 +440,12 @@ def main():
             smoke.result["lastGoodTree"] = tree_evidence(smoke.last_tree)
             smoke.result["lastGoodTreeStage"] = smoke.last_tree_stage
         if smoke.stage != "identity":
-            smoke.result["failureLiveness"] = smoke.failure_liveness()
+            smoke.result["failureLiveness"] = smoke.observe_liveness(failure=True)
+        if smoke.stage == "enable-logcat" and smoke.last_tree is not None:
+            smoke.result["logcatFailureTree"] = logcat_evidence(smoke.last_tree)
+            if smoke.logcat_pre_tap_tree is not None:
+                smoke.result["logcatFailureTree"]["readAfterTap"] = (
+                    LOGCAT in smoke.result["actions"] and smoke.last_tree is not smoke.logcat_pre_tap_tree)
     finally:
         smoke.cleanup_dump_directory()
     smoke.result["stage"] = smoke.stage
