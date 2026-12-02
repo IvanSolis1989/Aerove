@@ -19,33 +19,31 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 8
+          fetch-depth: 9
           persist-credentials: false
       - name: Verify the R15 parent and the exact diagnostic branch inputs
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
-          test "$(git rev-parse HEAD~2)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
-          test "$(git rev-parse HEAD~3)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
-          test "$(git rev-parse HEAD~4)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
-          test "$(git rev-parse HEAD~5)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
-          test "$(git rev-parse HEAD~6)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
-          test "$(git rev-parse HEAD~7)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
-          test "$(git rev-parse 'HEAD~7^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          test "$(git rev-parse HEAD^)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~2)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~3)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~4)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~5)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~6)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~7)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~8)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~8^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
           fixture=apps/aerove-lite/tool/physical_socket_fixture
-          expected_delta=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
-            "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
-            "$fixture/run_profile_sync_emulator.py" "$fixture/test_profile_sync_host_barrier.py" | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected_delta"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-api35-real-sync.yml
           expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
             "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
             "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
             "$fixture/stage_native_capability_trace.py" \
             "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_run_profile_sync_emulator.py" \
             apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart | LC_ALL=C sort)
-          test "$(git diff --name-only HEAD~7 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --name-only HEAD~8 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s\n' \
             '35de5eb687e0ec8f19895d864787be0aa73b1c355cb09d9fca901d2d5ec949a1  packages/aerove_client/lib/core/meow.dart' \
             '2ec0983ef2087dcd15ca5f93ab4593874335743114f3c3f611f89077d576b1d6  apps/aerove/test/core/meow_test.dart' | sha256sum -c
@@ -537,7 +535,8 @@ jobs:
           AVD
           stage=emulator-start
           python3 "$observer" memory-baseline "$evidence" "$work" "$adb" "$serial" "" "" launch
-          "$emu" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader -show-kernel >"$work/emu.log" 2>&1 &
+          printf 'graphicsMode=swiftshader-vulkan-off\nvisualAcceptance=false\n' >"$evidence/graphics.txt"
+          "$emu" -avd probe -port 5560 -accel on -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader -feature -Vulkan -show-kernel >"$work/emu.log" 2>&1 &
           pid=$!
           guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
           end=$((SECONDS+300))
