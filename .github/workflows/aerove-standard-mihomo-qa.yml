@@ -34,16 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify the isolated workflow delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 74ad403829d3968d71ae5adaa77903d7fd44eb75
-          test "$(git rev-parse HEAD~2)" = 1e5de1e052014950e99125192086568ecc13a488
+          test "$(git rev-parse HEAD^)" = 0b3a1a8e8567fc0dd3e20f66e09c478c216c69a8
+          test "$(git rev-parse HEAD~2)" = 74ad403829d3968d71ae5adaa77903d7fd44eb75
+          test "$(git rev-parse HEAD~3)" = 1e5de1e052014950e99125192086568ecc13a488
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
-          test "$(git diff --name-only HEAD~2 HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
+          test "$(git diff --name-only HEAD~3 HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
           test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           python3 tooling/workspace.py check
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
@@ -342,7 +343,7 @@ jobs:
           fi
           phase=aerove-lock-audit
           verify_upstream_locks
-          python3 - "$work" "$root/core" "$engine" "$evidence" "$go_bin" "$VARIANT" "$download_exit" "$verify_exit" <<'PY'
+          cat > "$work/audit-wrapper.py" <<'PY'
           import hashlib
           import json
           import re
@@ -351,7 +352,7 @@ jobs:
           from pathlib import Path
 
           work, wrapper, engine, evidence = map(Path, sys.argv[1:5])
-          go, variant, download_rc, verify_rc = sys.argv[5:]
+          go, variant, download_rc, verify_rc, mode = sys.argv[5:]
           names = ('go.mod', 'go.sum')
           before = {name: (work / ('original.' + name)).read_bytes() for name in names}
           after = {name: (wrapper / name).read_bytes() for name in names}
@@ -369,7 +370,8 @@ jobs:
 
           def classify(result):
               receipt['classification'] = result
-              (evidence / 'aerove-lock-audit.json').write_text(json.dumps(receipt, sort_keys=True) + '\n', encoding='utf-8')
+              filename = 'aerove-lock-metadata.json' if mode == 'metadata' else 'aerove-lock-audit.json'
+              (evidence / filename).write_text(json.dumps(receipt, sort_keys=True) + '\n', encoding='utf-8')
 
           def reject(reason):
               classify(reason)
@@ -447,13 +449,131 @@ jobs:
                   reject('unexpected-requirement-delta')
               expected_new = {(name, new + suffix) for name, (_, new) in approved.items() for suffix in ('', '/go.mod')}
               allowed_old = {(name, old + suffix) for name, (old, _) in approved.items() for suffix in ('', '/go.mod')}
+              if mode == 'metadata':
+                  metadata = {key for key in expected_new if key[1].endswith('/go.mod')}
+                  if (added != metadata or removed or updated or any(
+                          key not in official_sums or new_sums[key] != official_sums[key] for key in metadata)):
+                      reject('unproven-metadata-delta')
+                  archives = {(name, new) for name, (_, new) in approved.items()}
+                  if not archives <= official_sums.keys():
+                      reject('authoritative-archive-checksum-missing')
+                  (work / 'wrapper-metadata.go.sum').write_bytes(after['go.sum'])
+                  plan = {
+                      'metadataHashes': receipt['observed'],
+                      'archives': {f'{name}@{new}': dict(moduleHash=official_sums[(name, new)],
+                                                        metadataHash=official_sums[(name, new + '/go.mod')])
+                                   for name, new in sorted(archives)},
+                  }
+                  (work / 'wrapper-archive-plan.json').write_text(json.dumps(plan, sort_keys=True), encoding='ascii')
+                  (work / 'wrapper-download-modules.txt').write_text(''.join(f'{key}\n' for key in plan['archives']),
+                                                                    encoding='ascii')
+                  classify('verified-upstream-metadata')
+                  raise SystemExit(0)
               if (updated or removed - allowed_old or added - expected_new or
                       any(key not in official_sums or new_sums.get(key) != official_sums[key] for key in expected_new)):
                   reject('unproven-checksum-delta')
+              if receipt['observed'] != json.loads((work / 'archive-sealed-hashes.json').read_bytes()):
+                  reject('archive-lock-drift')
               classify('verified-upstream-requirement-upgrades')
           (work / 'wrapper-locked.sha256').write_text(
               ''.join(f'{receipt["observed"][name]}  {name}\n' for name in names), encoding='ascii')
           PY
+          audit_wrapper() {
+            python3 "$work/audit-wrapper.py" "$work" "$root/core" "$engine" "$evidence" \
+              "$go_bin" "$VARIANT" "$download_exit" "$verify_exit" "$1"
+          }
+          if [[ $VARIANT == candidate ]]; then
+            audit_wrapper metadata
+            phase=aerove-archive-download
+            mapfile -t modules < "$work/wrapper-download-modules.txt"
+            [[ ${#modules[@]} == 6 && -n ${modules[0]:-} ]]
+            archive_exit=0
+            (cd "$root/core"; offline "$go_bin" mod download -json "${modules[@]}") \
+              > "$work/wrapper-archives.json" 2> "$work/wrapper-archives.log" || archive_exit=$?
+            phase=aerove-archive-checksums
+            verify_upstream_locks
+            python3 - "$work" "$root/core" "$evidence" "$archive_exit" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          work, wrapper, evidence = map(Path, sys.argv[1:4])
+          receipt = dict(downloadExit=int(sys.argv[4]))
+
+          def report(status):
+              receipt['classification'] = status
+              (evidence / 'aerove-archives.json').write_text(json.dumps(receipt, sort_keys=True) + '\n', encoding='utf-8')
+
+          def reject(status):
+              report(status)
+              raise SystemExit(1)
+
+          if receipt['downloadExit'] != 0:
+              reject('offline-archive-download-failed')
+          plan = json.loads((work / 'wrapper-archive-plan.json').read_bytes())
+          expected = plan['archives']
+          response = (work / 'wrapper-archives.json').read_bytes()
+          if len(response) > 64 * 1024:
+              reject('oversized-archive-receipt')
+          payload = response.decode('utf-8', errors='replace').strip()
+          seen = set()
+          decoder = json.JSONDecoder()
+          while payload:
+              try:
+                  result, end = decoder.raw_decode(payload)
+              except ValueError:
+                  reject('invalid-archive-receipt')
+              payload = payload[end:].lstrip()
+              if not isinstance(result, dict) or result.get('Error'):
+                  reject('invalid-archive-receipt')
+              key = f'{result.get("Path")}@{result.get("Version")}'
+              if key not in expected or key in seen:
+                  reject('unexpected-archive-module')
+              if (result.get('Sum') != expected[key]['moduleHash'] or
+                      result.get('GoModSum') != expected[key]['metadataHash']):
+                  reject('archive-checksum-mismatch')
+              seen.add(key)
+          if len(seen) != 6 or seen != expected.keys():
+              reject('incomplete-archive-receipt')
+          receipt['verifiedArchives'] = len(seen)
+          digest = lambda blob: hashlib.sha256(blob).hexdigest()
+          mod = (wrapper / 'go.mod').read_bytes()
+          metadata = (work / 'wrapper-metadata.go.sum').read_bytes()
+          if {'go.mod': digest(mod), 'go.sum': digest(metadata)} != plan['metadataHashes']:
+              reject('metadata-lock-drift')
+          current = (wrapper / 'go.sum').read_bytes()
+          additions = {}
+          for key, item in expected.items():
+              module, version = key.rsplit('@', 1)
+              anchor = f'{module} {version}/go.mod {item["metadataHash"]}\n'.encode('ascii')
+              archive = f'{module} {version} {item["moduleHash"]}\n'.encode('ascii')
+              additions[anchor] = archive
+          if not additions.keys() <= set(metadata.splitlines(keepends=True)):
+              reject('metadata-lock-drift')
+          current_rows = set(current.splitlines(keepends=True))
+          recorded = {anchor: archive for anchor, archive in additions.items() if archive in current_rows}
+
+          def supplement(selected):
+              return b''.join(selected.get(line, b'') + line for line in metadata.splitlines(keepends=True))
+
+          if current != supplement(recorded):
+              reject('unexpected-archive-lock-delta')
+          sealed = supplement(additions)
+          if current != sealed:
+              (wrapper / 'go.sum').write_bytes(sealed)
+          (work / 'archive-sealed-hashes.json').write_text(json.dumps({'go.mod': digest(mod), 'go.sum': digest(sealed)}))
+          receipt['alreadyRecorded'] = len(recorded)
+          receipt['addedFromVerifiedArchives'] = len(additions) - len(recorded)
+          report('verified-upstream-archive-checksums')
+          PY
+            phase=aerove-final-dependency-verify
+            verify_exit=0
+            (cd "$root/core"; offline "$go_bin" mod verify) > "$work/aerove-final-verify.log" 2>&1 || verify_exit=$?
+          fi
+          phase=aerove-lock-audit
+          verify_upstream_locks
+          audit_wrapper final
           chmod a-w -- "$root/core/go.mod" "$root/core/go.sum"
           (cd "$root/core"; sha256sum -c --quiet "$work/wrapper-locked.sha256")
           wrapper_tests=0
