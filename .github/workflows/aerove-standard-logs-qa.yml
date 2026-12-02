@@ -17,18 +17,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~2)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~2^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~2)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~3)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~3^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml apps/aerove/tool/standard_logs_android_qa.py)
-          test "$(git diff --name-only HEAD~2 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~3 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -92,19 +93,24 @@ jobs:
           set -euo pipefail
           apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
           tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/standard-logs-signature.txt"
+          "$tools/apksigner" verify --verbose "$apk" > "$RUNNER_TEMP/standard-logs-signature.txt"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/standard-logs-cert.txt"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/standard-logs-badging.txt"
           python3 - "$apk" "$RUNNER_TEMP" <<'PY'
           import hashlib, json, re, sys
           from pathlib import Path
           from tooling.standard_x86_qa import native_libraries
+          sys.path.insert(0, str(Path("apps/aerove/tool").resolve()))
+          from aerove_artifact import _verify_original_signer
           apk, temp = map(Path, sys.argv[1:])
           badging = (temp / "standard-logs-badging.txt").read_text()
           signature = (temp / "standard-logs-signature.txt").read_text()
           signer = (temp / "standard-logs-signer.txt").read_text().strip()
-          signers = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$", signature, re.M)
-          if signers != [signer] or not re.search(r"^(?:Verified using v[23] scheme.*): true$", signature, re.M):
-              raise SystemExit("Ephemeral signer or APK signature differs")
+          if not re.fullmatch(r"[0-9a-f]{64}", signer):
+              raise SystemExit("Invalid ephemeral certificate digest")
+          if not re.search(r"^Verified using v(?:2|3(?:\.1)?) scheme[^:\n]*: true\s*$", signature, re.M):
+              raise SystemExit("APK lacks a verified v2 or v3 signature")
+          _verify_original_signer((temp / "standard-logs-cert.txt").read_text(), signer)
           package = re.search(r"^package: name='com\.follow\.clash\.dev' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
           version = re.search(r"^version: ([^+\s]+)\+([0-9]+)$",
                               Path("apps/aerove/pubspec.yaml").read_text(), re.M)
