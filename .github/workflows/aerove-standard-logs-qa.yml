@@ -17,35 +17,36 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           submodules: recursive
-          fetch-depth: 17
+          fetch-depth: 18
           persist-credentials: false
       - name: Verify the Standard source and diagnostic-only delta
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ff7e200ae2f97c81deef59c354124d266dabb88b
-          test "$(git rev-parse HEAD~2)" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse HEAD~3)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse HEAD~4)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse HEAD~5)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse HEAD~6)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse HEAD~7)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse HEAD~8)" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse HEAD~9)" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse HEAD~10)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse HEAD~11)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse HEAD~12)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse HEAD~13)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse HEAD~14)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse HEAD~15)" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse HEAD~16)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse 'HEAD~16^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
+          test "$(git rev-parse HEAD^)" = 55b258575b490e6c13ca9438b2853939df0e591a
+          test "$(git rev-parse HEAD~2)" = ff7e200ae2f97c81deef59c354124d266dabb88b
+          test "$(git rev-parse HEAD~3)" = c37c72141aa40e33417af60957e59cf96c73878e
+          test "$(git rev-parse HEAD~4)" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
+          test "$(git rev-parse HEAD~5)" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
+          test "$(git rev-parse HEAD~6)" = 6877c4563b554d8b8f3298bd3bc51e4789013061
+          test "$(git rev-parse HEAD~7)" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
+          test "$(git rev-parse HEAD~8)" = 855a88e8f6a8e2654ff227885e373fadb62896a7
+          test "$(git rev-parse HEAD~9)" = ab161a1d62ab77b7f20540c495130a211868ae22
+          test "$(git rev-parse HEAD~10)" = bb680f3f2537e8a77e97932ad0854646e277580f
+          test "$(git rev-parse HEAD~11)" = 5a3c51bfa40c45d3eb6831ade77411470239df02
+          test "$(git rev-parse HEAD~12)" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
+          test "$(git rev-parse HEAD~13)" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
+          test "$(git rev-parse HEAD~14)" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
+          test "$(git rev-parse HEAD~15)" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
+          test "$(git rev-parse HEAD~16)" = e7112817958b2e4348cb8115c26b3356fdb4657f
+          test "$(git rev-parse HEAD~17)" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
+          test "$(git rev-parse 'HEAD~17^{tree}')" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
           expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
             apps/aerove/tool/standard_logs_android_qa.py \
             apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
             apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-logs-qa.yml
-          test "$(git diff --name-only HEAD~16 HEAD)" = "$expected"
+          test "$(git diff --name-only HEAD~17 HEAD)" = "$expected"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
           mkdir "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=35\n' \
@@ -135,7 +136,19 @@ jobs:
           stage=verify-observer-apk-signature
           "$tools/apksigner" verify --print-certs "$observer" > "$work/signature.txt"
           stage=verify-observer-signer
-          grep -Fxq "Signer #1 certificate SHA-256 digest: $observer_signer" "$work/signature.txt"
+          python3 - "$work/signature.txt" "$observer_signer" <<'PY'
+          import re, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("apps/aerove/tool").resolve()))
+          from aerove_artifact import ArtifactError, _verify_original_signer
+          output, signer = sys.argv[1:]
+          if not re.fullmatch(r"[0-9a-f]{64}", signer):
+              raise SystemExit("Invalid observer certificate digest")
+          try:
+              _verify_original_signer(Path(output).read_text(), signer)
+          except ArtifactError:
+              raise SystemExit("Observer certificate verification failed") from None
+          PY
           stage=verify-signer-separation
           test "$observer_signer" != "$(cat "$RUNNER_TEMP/standard-logs-signer.txt")"
           stage=read-observer-manifest
