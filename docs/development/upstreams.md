@@ -66,6 +66,8 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 
 代理组读取失败与导航修复检索 `updateGroups`，只读核对 FlClash `be84736605527034689c95bf27828ff27d912c5e` 的 [`providers/actions/proxies.dart`](https://github.com/chen08209/FlClash/blob/be84736605527034689c95bf27828ff27d912c5e/lib/providers/actions/proxies.dart)。该实现同样将读取错误转为空列表，没有可直接复用的修复；本项目在已有共享状态与重试入口区分失败、成功空结果和过期请求，未复制新上游代码或引入依赖。
 
+2026-12-15 核对官方最新稳定版 `v0.9.5` / `deba70d80d2af509171f9c6465de9d14719f0399` 与预览版 `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486`（官方仓库现为 [concord-net/FlClash](https://github.com/concord-net/FlClash)），并按单个提交适配预览客户端改动：[`3aa9739e`](https://github.com/concord-net/FlClash/commit/3aa9739efeba8777dcfc268547909ff9abd125f7) 的订阅文件名 `filename*` 非法转义回退与 URL 凭据原样发送、[`2753b313`](https://github.com/concord-net/FlClash/commit/2753b313c3af24626d8a6cfd5d77ff6d8661ceb3) 的设置/密钥/链接字段键盘不纠错不学习、[`c7b27778`](https://github.com/concord-net/FlClash/commit/c7b27778) 的内存历史采样与图表、[`7e648b0c`](https://github.com/concord-net/FlClash/commit/7e648b0c) 的未保存配置退出确认，以及正式版 `v0.9.5` 的 [`0db670d4`](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330) 日志等级筛选。以上仅适配共享 Flutter 客户端对应模块，未合并 Concord 核心、MITM、Tailscale、用量页或其他预览 UI；检索、采用与阻断见[双版本上游采纳表](UPSTREAM_ADOPTION.md)。保留 GPL-3.0 许可证与历史版权。
+
 #### [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 
 **固定版本 / revision：** `v1.19.33` / `3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8`
@@ -75,6 +77,8 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 累计快照另在同一固定源码的 `tunnel/statistic/manager.go` 上追加可重放适配：只在真实 ResetStatistic 与新累计快照间互斥，保留 Push atomic 热路径；原生进程身份与 reset 周期独立于 Flutter/监听器重绑。来源为上述官方版本与本项目既有分类计数补丁，不宣称四个方向/范围是同一原子时刻。
 
 **许可证、署名与证据：** GPL-3.0；`apps/aerove/core/mihomo-upstream.json`、`apps/aerove/core/Clash.Meta/LICENSE`、该目录源码及其原始版权头
+
+2026-12-15 另核对最新官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`，当前工作树尚未升级；独立 Standard 候选分支的 `v1.19.34` 升级仍待合入审查与设备回归。
 
 #### [go4org/netipx](https://github.com/go4org/netipx)
 
@@ -613,6 +617,8 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 **许可证、署名与证据：** MIT；[固定 LICENSE](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/LICENSE) 原始 SHA256 `b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5`；[固定 Cargo.toml](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/Cargo.toml)。
 
 固定核心订阅处理另核对 `crates/meow-config/src/subscription.rs` 的贡献追踪与移除语义。其同名远端覆盖及远端规则前插不适合保留合集主配置；本项目复用既有客户端命名与引用处理，不接入核心另一套定时刷新，也不使用 `strict=false` 跳过一般解析错误。
+
+2026-12-15 核对最新稳定版 `v0.31.2` / `8563fc98ca955051ac690f85bf7922bc256e7444` 与滚动预览 `Prerelease-Alpha` / `e82adf4b195a90fce43a7742de7eb059953a9744`（含 v0.27.0–v0.31.2 的 WireGuard、Gecko、流量账本、DNS/TUN/嗅探与性能修复）。本工作树仍固定 `v0.26.1`；`meow-native` 适配覆盖层与上游 v0.31.2 三方试算存在 63 个文件、267 个冲突块，且需同步更新来源清单、锁与证明模式哈希，未在本轮升级。核对范围与升级门禁见[双版本上游采纳表](UPSTREAM_ADOPTION.md)，不宣称已采用新核心特性。
 
 #### [mihomo-party-org/clash-party](https://github.com/mihomo-party-org/clash-party)
 

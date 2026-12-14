@@ -17,6 +17,7 @@ Standard commands run from `apps/aerove/`; Lite commands run from `apps/aerove-l
 - [Independent maintenance architecture](INDEPENDENCE.md)
 - [Independent version policy](VERSIONING.md): installation identity and promotion of the original accepted artifact.
 - [Upstream sources and acknowledgements](upstreams.md): fixed sources, use and the authoritative attribution inventory.
+- [Dual-edition upstream adoption table](UPSTREAM_ADOPTION.md): checked versions, decisions and remaining blockers.
 
 ## Collaboration and automation
 
@@ -50,6 +51,7 @@ Engineering rules remain in `.agents/`. [Standard build root](../../apps/aerove/
 - [独立维护架构](INDEPENDENCE.md)：产品所有权、双产品边界与迁移顺序。
 - [标准版与 Lite 独立版本规范](VERSIONING.md)：版本选择、安装身份和原产物推广。
 - [上游来源与更新策略](upstreams.md)：固定源码、采用方式与唯一鸣谢清单。
+- [双版本上游采纳表](UPSTREAM_ADOPTION.md)：核对基线、采纳决定与未完成阻断。
 
 ## 协作与自动化
 
