@@ -278,6 +278,7 @@ class _NamedUrlFormState extends State<NamedUrlForm> {
             controller: _labelController,
             hintText: appLocalizations.optional,
             textInputAction: TextInputAction.next,
+            enableIMEPersonalizedLearning: false,
             inputFormatters: TextInputLimits.limit(TextInputLimits.name),
             onChanged: _handleChanged,
             onFieldSubmitted: (_) => _urlFocusNode.requestFocus(),
@@ -296,6 +297,7 @@ class _NamedUrlFormState extends State<NamedUrlForm> {
                 ? TextInputAction.next
                 : TextInputAction.done,
             autocorrect: false,
+            enableIMEPersonalizedLearning: false,
             inputFormatters: TextInputLimits.limit(TextInputLimits.url),
             onChanged: _handleChanged,
             onFieldSubmitted: (_) {

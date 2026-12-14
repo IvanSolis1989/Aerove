@@ -48,6 +48,8 @@ extension _EditorStateKeyboard on _CodeForgeState {
         inputType: TextInputType.multiline,
         inputAction: TextInputAction.newline,
         autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
         viewId: View.of(context).viewId,
       ),
     );

@@ -111,9 +111,8 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   }
 
   void _handleChanged(String _) {
-    if (_attempted) {
-      setState(() {});
-    }
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _handleConfirm() async {
@@ -275,18 +274,34 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     );
   }
 
+  bool get _hasUnsavedChanges {
+    final profile = widget.profile;
+    return _fileData != null ||
+        _labelController.text != profile.label ||
+        _urlController.text != profile.url ||
+        _ageSecretKeyController.text.trim() != profile.ageSecretKey.trim() ||
+        _autoUpdate != profile.autoUpdate ||
+        (_autoUpdate &&
+            _autoUpdateDurationController.text !=
+                profile.autoUpdateDuration.inMinutes.toString());
+  }
+
   Future<void> _handleBack() async {
+    if (_saving) return;
     final appLocalizations = context.appLocalizations;
     final res = await dialogs.showMessage(
       title: appLocalizations.tip,
-      message: TextSpan(text: appLocalizations.fileIsUpdate),
+      message: TextSpan(
+        text: _fileData != null
+            ? appLocalizations.fileIsUpdate
+            : appLocalizations.saveChanges,
+      ),
     );
+    if (!mounted) return;
     if (res == true) {
       unawaited(_handleConfirm());
-    } else {
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
+    } else if (res == false) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -320,7 +335,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
               invalid: issue?.field == _ProfileField.url,
               onChanged: _handleChanged,
             ),
-          _AgeSecretKeyField(controller: _ageSecretKeyController),
+          _AgeSecretKeyField(
+            controller: _ageSecretKeyController,
+            onChanged: _handleChanged,
+          ),
         ],
       ),
       if (isUrl)
@@ -356,10 +374,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       policy: PageTraversalPolicy(),
       child: PageFocusScope(
         child: CommonPopScope(
-          onPop: _fileData == null
+          onPop: !_hasUnsavedChanges
               ? null
               : (_) {
-                  _handleBack();
+                  unawaited(_handleBack());
                   return false;
                 },
           child: CommonScaffold(
@@ -478,9 +496,10 @@ class _ProfileUrlField extends StatelessWidget {
 }
 
 class _AgeSecretKeyField extends StatelessWidget {
-  const _AgeSecretKeyField({required this.controller});
+  const _AgeSecretKeyField({required this.controller, required this.onChanged});
 
   final TextEditingController controller;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -491,6 +510,7 @@ class _AgeSecretKeyField extends StatelessWidget {
         controller: controller,
         hintText: appLocalizations.optional,
         textInputAction: TextInputAction.next,
+        onChanged: onChanged,
       ),
     );
   }

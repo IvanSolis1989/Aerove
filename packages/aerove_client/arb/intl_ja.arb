@@ -386,6 +386,7 @@
   "interfaceNameDesc": "インターフェース名は、アウトバウンド接続に使用するネットワークインターフェースです。",
   "copyEnvVar": "環境変数をコピー",
   "memoryInfo": "メモリ情報",
+  "memoryHistory": "メモリ履歴",
   "total": "合計",
   "releaseMemory": "メモリを解放",
   "memoryCoreHeapInuse": "使用中のヒープ",

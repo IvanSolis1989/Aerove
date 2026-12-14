@@ -345,6 +345,8 @@ class CandidateIdentityPanelState extends State<CandidateIdentityPanel> {
             SelectableText(
               '${context.appLocalizations.preview} · '
               '${identity?.label ?? context.appLocalizations.unknown}',
+              contextMenuBuilder: glassEditableTextContextMenu,
+              magnifierConfiguration: glassTextMagnifierConfiguration,
               textAlign: TextAlign.center,
               style: AppTextStyle.caption1.of(context),
             ),

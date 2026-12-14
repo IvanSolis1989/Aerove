@@ -386,6 +386,7 @@
   "interfaceNameDesc": "인터페이스 이름은 아웃바운드 연결이 사용하는 네트워크 인터페이스입니다.",
   "copyEnvVar": "환경 변수 복사",
   "memoryInfo": "메모리 정보",
+  "memoryHistory": "메모리 기록",
   "total": "합계",
   "releaseMemory": "메모리 해제",
   "memoryCoreHeapInuse": "사용 중인 힙",

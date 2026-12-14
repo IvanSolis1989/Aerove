@@ -766,6 +766,8 @@ class _HexColorFieldState extends State<HexColorField> {
         contextMenuBuilder: glassEditableTextContextMenu,
         magnifierConfiguration: glassTextMagnifierConfiguration,
         autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
         textCapitalization: TextCapitalization.characters,
         style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
         decoration: InputDecoration(

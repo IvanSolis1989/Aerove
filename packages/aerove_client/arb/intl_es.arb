@@ -386,6 +386,7 @@
   "interfaceNameDesc": "El nombre de interfaz es la interfaz de red que usan las conexiones salientes.",
   "copyEnvVar": "Copiar variables de entorno",
   "memoryInfo": "Información de memoria",
+  "memoryHistory": "Historial de memoria",
   "total": "Total",
   "releaseMemory": "Liberar memoria",
   "memoryCoreHeapInuse": "Heap en uso",

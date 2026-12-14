@@ -1252,6 +1252,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "memoryEstimateSharedDesc": MessageLookupByLibrary.simpleMessage(
       "The Core runs inside the app process. Its share is estimated from runtime stats, and the rest counts as app and shared memory.",
     ),
+    "memoryHistory": MessageLookupByLibrary.simpleMessage("Memory history"),
     "memoryInfo": MessageLookupByLibrary.simpleMessage("Memory info"),
     "memoryInfoDesc": MessageLookupByLibrary.simpleMessage(
       "Memory the app and the core use",

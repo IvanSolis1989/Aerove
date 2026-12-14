@@ -70,6 +70,61 @@ class MemorySnapshot {
   }
 }
 
+@immutable
+class MemorySample {
+  const MemorySample({
+    required this.time,
+    required this.app,
+    required this.coreTotal,
+    required this.total,
+    required this.sharedProcessOnly,
+  });
+
+  final DateTime time;
+  final int app;
+  final int coreTotal;
+  final int total;
+  final bool sharedProcessOnly;
+}
+
+const memoryHistoryCapacity = 60;
+
+@immutable
+class MemoryHistoryState {
+  const MemoryHistoryState({this.samples = const [], this.revision = 0});
+
+  final List<MemorySample> samples;
+  final int revision;
+}
+
+class MemoryHistory extends Notifier<MemoryHistoryState> {
+  @override
+  MemoryHistoryState build() => const MemoryHistoryState();
+
+  void record(MemorySnapshot memory, {DateTime? time}) {
+    final next = <MemorySample>[
+      ...state.samples,
+      MemorySample(
+        time: time ?? DateTime.now(),
+        app: memory.app,
+        coreTotal: memory.coreTotal,
+        total: memory.total,
+        sharedProcessOnly: memory.sharedProcessOnly,
+      ),
+    ];
+    if (next.length > memoryHistoryCapacity) {
+      next.removeRange(0, next.length - memoryHistoryCapacity);
+    }
+    state = MemoryHistoryState(
+      samples: List.unmodifiable(next),
+      revision: state.revision + 1,
+    );
+  }
+}
+
+final memoryHistoryProvider =
+    NotifierProvider<MemoryHistory, MemoryHistoryState>(MemoryHistory.new);
+
 typedef MemoryReader = Future<MemorySnapshot> Function();
 
 Future<MemorySnapshot?> _readMemory(WidgetRef ref, MemoryReader? reader) async {
@@ -157,6 +212,7 @@ class _MemoryInfoState extends ConsumerState<MemoryInfo>
       return;
     }
     _memoryStateNotifier.value = memory;
+    ref.read(memoryHistoryProvider.notifier).record(memory);
   }
 
   // The sheet outlives the card when a resize swaps the dashboard layout, so it
@@ -397,6 +453,7 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
       return;
     }
     setState(() => _snapshot = memory);
+    ref.read(memoryHistoryProvider.notifier).record(memory);
   }
 
   /// Resolves to the bytes freed.
@@ -415,6 +472,7 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
       throw StateError('Memory snapshot is unavailable after reclamation');
     }
     setState(() => _snapshot = memory);
+    ref.read(memoryHistoryProvider.notifier).record(memory);
     return max(0, before - memory.total);
   }
 
@@ -508,6 +566,7 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
+    final history = ref.watch(memoryHistoryProvider);
     return CommonScaffold(
       title: appLocalizations.memoryInfo,
       actions: [
@@ -527,6 +586,8 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
         ),
         children: [
           _MemoryOverview(snapshot: _snapshot),
+          if (history.samples.length > 1)
+            _MemoryHistorySection(history: history),
           _MemorySection(
             title: _snapshot.sharedProcessOnly
                 ? appLocalizations.memorySharedProcess
@@ -545,6 +606,49 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
             ),
         ],
       ),
+    );
+  }
+}
+
+class _MemoryHistorySection extends StatelessWidget {
+  const _MemoryHistorySection({required this.history});
+
+  final MemoryHistoryState history;
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final samples = history.samples;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListHeader(
+          title: appLocalizations.memoryHistory,
+          trailing: GlassText(
+            samples.last.time.showTime.trim(),
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: context.colorScheme.onSurfaceVariant),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 120,
+          child: RepaintBoundary(
+            child: LineChart(
+              key: const ValueKey('memory-history-chart'),
+              values: [for (final sample in samples) sample.total.toDouble()],
+              revision: history.revision,
+              capacity: memoryHistoryCapacity,
+              minScale: 1,
+              baselineRatio: 0.94,
+              color: context.colorScheme.primary,
+              fillToBaseline: true,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

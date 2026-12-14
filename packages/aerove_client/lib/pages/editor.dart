@@ -595,6 +595,9 @@ class _EditorTitleField extends StatelessWidget {
       maxLength: TextInputLimits.name,
       enabled: enabled,
       controller: controller,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
       contextMenuBuilder: glassEditableTextContextMenu,
       magnifierConfiguration: glassTextMagnifierConfiguration,
       decoration: InputDecoration(

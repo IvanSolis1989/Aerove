@@ -156,6 +156,7 @@ class FormRowTextField extends StatelessWidget {
   final bool autofocus;
   final bool autocorrect;
   final bool enableSuggestions;
+  final bool enableIMEPersonalizedLearning;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
 
@@ -170,8 +171,9 @@ class FormRowTextField extends StatelessWidget {
     this.inputFormatters,
     this.obscureText = false,
     this.autofocus = false,
-    this.autocorrect = true,
-    this.enableSuggestions = true,
+    this.autocorrect = false,
+    this.enableSuggestions = false,
+    this.enableIMEPersonalizedLearning = false,
     this.onChanged,
     this.onFieldSubmitted,
   });
@@ -208,6 +210,7 @@ class FormRowTextField extends StatelessWidget {
       autofocus: autofocus,
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
+      enableIMEPersonalizedLearning: enableIMEPersonalizedLearning,
       onChanged: onChanged,
       onFieldSubmitted: onFieldSubmitted,
       textAlign: TextAlign.end,
@@ -277,6 +280,7 @@ class _FormRowSecretTextFieldState extends State<FormRowSecretTextField> {
             textInputAction: widget.textInputAction,
             autocorrect: false,
             enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
             inputFormatters: widget.inputFormatters,
             onChanged: widget.onChanged,
             onFieldSubmitted: widget.onFieldSubmitted,

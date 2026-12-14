@@ -386,6 +386,7 @@
   "interfaceNameDesc": "网卡名称为出站连接使用的网卡。",
   "copyEnvVar": "复制环境变量",
   "memoryInfo": "内存信息",
+  "memoryHistory": "内存历史",
   "total": "总计",
   "releaseMemory": "释放内存",
   "memoryCoreHeapInuse": "堆内存使用中",

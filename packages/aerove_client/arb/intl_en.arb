@@ -386,6 +386,7 @@
   "interfaceNameDesc": "Interface name is the network interface outbound connections use.",
   "copyEnvVar": "Copy environment variables",
   "memoryInfo": "Memory info",
+  "memoryHistory": "Memory history",
   "total": "Total",
   "releaseMemory": "Release memory",
   "memoryCoreHeapInuse": "Heap in use",

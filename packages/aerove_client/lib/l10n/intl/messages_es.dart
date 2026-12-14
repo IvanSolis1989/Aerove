@@ -1342,6 +1342,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "memoryEstimateSharedDesc": MessageLookupByLibrary.simpleMessage(
       "El núcleo se ejecuta dentro del proceso de la app. Su parte se estima a partir de las estadísticas del runtime, y el resto cuenta como memoria de la app y compartida.",
     ),
+    "memoryHistory": MessageLookupByLibrary.simpleMessage(
+      "Historial de memoria",
+    ),
     "memoryInfo": MessageLookupByLibrary.simpleMessage(
       "Información de memoria",
     ),

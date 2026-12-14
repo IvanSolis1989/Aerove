@@ -3135,6 +3135,16 @@ class AppLocalizations {
     return Intl.message('Memory info', name: 'memoryInfo', desc: '', args: []);
   }
 
+  /// `Memory history`
+  String get memoryHistory {
+    return Intl.message(
+      'Memory history',
+      name: 'memoryHistory',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Total`
   String get total {
     return Intl.message('Total', name: 'total', desc: '', args: []);

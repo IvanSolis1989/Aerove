@@ -702,6 +702,33 @@ void main() {
       matching: find.text(text),
     );
 
+    testWidgets('the detail sheet shows a chart after repeated reads', (
+      tester,
+    ) async {
+      var reads = 0;
+      await openSheet(
+        tester,
+        reader: () async {
+          reads++;
+          return MemorySnapshot(
+            app: (100 + reads) * 1024 * 1024,
+            coreTotal: 32 * 1024 * 1024,
+          );
+        },
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+
+      expect(find.text(currentAppLocalizations.memoryHistory), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('memory-history-chart')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('tapping the card lists the Core breakdown', (tester) async {
       await openSheet(
         tester,
