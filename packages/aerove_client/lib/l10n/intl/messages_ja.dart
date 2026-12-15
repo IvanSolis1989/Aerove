@@ -752,6 +752,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "ファイルが変更されています。変更を保存しますか？",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("塗りつぶしアイコン"),
     "filter": MessageLookupByLibrary.simpleMessage("フィルター"),
     "filters": MessageLookupByLibrary.simpleMessage("フィルター"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("プロセス検出"),
@@ -1010,6 +1011,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "「澄んだきらめき」では、メインコンテンツのガラス屈折と豊かな光学的な奥行きを維持するため、描画の負荷が高くなります。",
     ),
     "list": MessageLookupByLibrary.simpleMessage("リスト"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("リストのアイコン"),
     "listen": MessageLookupByLibrary.simpleMessage("リッスン"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage("リッスンのルーティングマーク"),
     "listenRoutingMarkDesc": MessageLookupByLibrary.simpleMessage(

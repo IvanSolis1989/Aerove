@@ -8233,6 +8233,21 @@ class AppLocalizations {
     );
   }
 
+  /// `List icons`
+  String get listIcons {
+    return Intl.message('List icons', name: 'listIcons', desc: '', args: []);
+  }
+
+  /// `Filled icons`
+  String get filledIcons {
+    return Intl.message(
+      'Filled icons',
+      name: 'filledIcons',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Monochrome icon`
   String get monochromeIcon {
     return Intl.message(

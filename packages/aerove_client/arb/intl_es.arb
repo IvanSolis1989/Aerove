@@ -980,6 +980,8 @@
   "delayTestTimeout": "Tiempo de espera de la prueba de latencia",
   "sidebar": "Barra lateral",
   "backgroundBlur": "Desenfoque de fondo",
+  "listIcons": "Iconos de lista",
+  "filledIcons": "Iconos rellenos",
   "monochromeIcon": "Icono monocromo",
   "pluginPath": "Ruta del complemento",
   "pluginUsername": "Usuario del complemento",

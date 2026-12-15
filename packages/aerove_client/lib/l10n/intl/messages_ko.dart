@@ -737,6 +737,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "파일이 수정되었습니다. 변경 사항을 저장하시겠습니까?",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("채워진 아이콘"),
     "filter": MessageLookupByLibrary.simpleMessage("필터"),
     "filters": MessageLookupByLibrary.simpleMessage("필터"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("프로세스 찾기"),
@@ -989,6 +990,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "맑은 광채 모드는 본문 영역의 유리 굴절과 풍부한 광학적 깊이감을 유지하므로 그래픽 렌더링 부하가 높습니다.",
     ),
     "list": MessageLookupByLibrary.simpleMessage("목록"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("목록 아이콘"),
     "listen": MessageLookupByLibrary.simpleMessage("수신"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage("수신 라우팅 마크"),
     "listenRoutingMarkDesc": MessageLookupByLibrary.simpleMessage(

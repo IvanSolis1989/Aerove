@@ -980,6 +980,8 @@
   "delayTestTimeout": "Тайм-аут теста задержки",
   "sidebar": "Боковая панель",
   "backgroundBlur": "Размытие фона",
+  "listIcons": "Значки списков",
+  "filledIcons": "Заполненные значки",
   "monochromeIcon": "Монохромный значок",
   "pluginPath": "Путь плагина",
   "pluginUsername": "Имя пользователя плагина",

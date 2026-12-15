@@ -942,6 +942,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "Le fichier a été modifié. Enregistrer les modifications ?",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("Icônes remplies"),
     "filter": MessageLookupByLibrary.simpleMessage("Filtrer"),
     "filters": MessageLookupByLibrary.simpleMessage("Filtres"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage(
@@ -1251,6 +1252,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Le mode Éclat limpide conserve la réfraction du verre et une profondeur optique plus riche dans le contenu principal, avec une charge de rendu graphique plus élevée.",
     ),
     "list": MessageLookupByLibrary.simpleMessage("Liste"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("Icônes de liste"),
     "listen": MessageLookupByLibrary.simpleMessage("Écoute"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage(
       "Marque de routage d’écoute",

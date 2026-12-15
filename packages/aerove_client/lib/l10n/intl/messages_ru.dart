@@ -920,6 +920,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "Файл изменён. Сохранить изменения?",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("Заполненные значки"),
     "filter": MessageLookupByLibrary.simpleMessage("Фильтр"),
     "filters": MessageLookupByLibrary.simpleMessage("Фильтры"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("Поиск процесса"),
@@ -1209,6 +1210,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Режим «Кристальный» сохраняет преломление стекла и более богатую оптическую глубину в основной области содержимого, но создаёт более высокую нагрузку при отрисовке.",
     ),
     "list": MessageLookupByLibrary.simpleMessage("Список"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("Значки списков"),
     "listen": MessageLookupByLibrary.simpleMessage("Прослушивание"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage(
       "Метка маршрутизации",

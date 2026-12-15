@@ -980,6 +980,8 @@
   "delayTestTimeout": "Délai d’expiration du test de latence",
   "sidebar": "Barre latérale",
   "backgroundBlur": "Flou d’arrière-plan",
+  "listIcons": "Icônes de liste",
+  "filledIcons": "Icônes remplies",
   "monochromeIcon": "Icône monochrome",
   "pluginPath": "Chemin du plugin",
   "pluginUsername": "Nom d’utilisateur du plugin",

@@ -369,6 +369,7 @@ _ThemeProps _$ThemePropsFromJson(Map<String, dynamic> json) => _ThemeProps(
       ColorStyle.vivid,
   pureBlack: json['pureBlack'] as bool? ?? false,
   sidebarBlur: json['sidebarBlur'] as bool? ?? true,
+  filledPrefixIcons: json['filledPrefixIcons'] as bool? ?? false,
   liquidGlass:
       $enumDecodeNullable(
         _$LiquidGlassModeEnumMap,
@@ -395,6 +396,7 @@ Map<String, dynamic> _$ThemePropsToJson(_ThemeProps instance) =>
       'colorStyle': _$ColorStyleEnumMap[instance.colorStyle]!,
       'pureBlack': instance.pureBlack,
       'sidebarBlur': instance.sidebarBlur,
+      'filledPrefixIcons': instance.filledPrefixIcons,
       'liquidGlass': _$LiquidGlassModeEnumMap[instance.liquidGlass]!,
       'auroraEnabled': instance.auroraEnabled,
       'auroraColors': instance.auroraColors,

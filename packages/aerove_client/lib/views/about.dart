@@ -11,11 +11,14 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class AboutView extends ConsumerWidget {
-  const AboutView({super.key});
+  const AboutView({super.key, this.product});
+
+  final ProductSpec? product;
 
   Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
     if (ref.read(loadingProvider(LoadingTag.checkUpdate))) return;
@@ -31,14 +34,22 @@ class AboutView extends ConsumerWidget {
     );
   }
 
-  Widget _buildLinkItem({
+  Widget _buildLeading(BuildContext context, Glyph glyph) {
+    if (ListLeadingStyle.maybeOf(context)?.toneOf != null) {
+      return GlyphIcon(glyph);
+    }
+    return _LinkBadge(glyph: glyph);
+  }
+
+  Widget _buildLinkItem(
+    BuildContext context, {
     required Glyph glyph,
     required String title,
     required String url,
     required String label,
   }) {
     return ListItem(
-      leading: _LinkBadge(glyph: glyph),
+      leading: _buildLeading(context, glyph),
       title: GlassText(title),
       subtitle: GlassText(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: const GlyphIcon(AppGlyphs.openExternal),
@@ -52,6 +63,8 @@ class AboutView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final isLoading = ref.watch(loadingProvider(LoadingTag.checkUpdate));
+    final product = this.product ?? ClientProduct.current;
+    final coreSource = Uri.parse(product.coreSourceUrl);
     return CommonScaffold(
       isLoading: isLoading,
       title: appLocalizations.about,
@@ -62,6 +75,7 @@ class AboutView extends ConsumerWidget {
         ),
         children: [
           _AboutHero(
+            product: product,
             isCheckingUpdate: isLoading,
             onCheckUpdate: () {
               _checkUpdate(context, ref);
@@ -78,15 +92,32 @@ class AboutView extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           generateSection(
+            title: appLocalizations.update,
+            items: [
+              ConfigToggleItem(
+                leading: _buildLeading(context, AppGlyphs.autoCheckUpdate),
+                title: (l) => l.autoCheckUpdate,
+                selector: appSettingProvider.select(
+                  (state) => state.autoCheckUpdate,
+                ),
+                onChanged: (ref, value) => ref
+                    .read(appSettingProvider.notifier)
+                    .update((state) => state.copyWith(autoCheckUpdate: value)),
+              ),
+            ],
+          ),
+          generateSection(
             title: appLocalizations.more,
             items: [
               _buildLinkItem(
+                context,
                 glyph: AppGlyphs.code,
                 title: appLocalizations.project,
                 url: 'https://github.com/$repository',
                 label: 'github.com/$repository',
               ),
               _buildLinkItem(
+                context,
                 glyph: AppGlyphs.code,
                 title: appLocalizations.source,
                 url:
@@ -94,20 +125,21 @@ class AboutView extends ConsumerWidget {
                 label: 'docs/development/upstreams.md',
               ),
               _buildLinkItem(
+                context,
                 glyph: AppGlyphs.cpu,
                 title: appLocalizations.core,
-                url: ClientProduct.current.coreSourceUrl,
-                label:
-                    Uri.parse(ClientProduct.current.coreSourceUrl).host +
-                    Uri.parse(ClientProduct.current.coreSourceUrl).path,
+                url: product.coreSourceUrl,
+                label: coreSource.host + coreSource.path,
               ),
               _buildLinkItem(
+                context,
                 glyph: AppGlyphs.send,
                 title: appLocalizations.aboutTelegramChannel,
                 url: 'https://t.me/IvanSolis89',
                 label: 't.me/IvanSolis89',
               ),
               _buildLinkItem(
+                context,
                 glyph: AppGlyphs.send,
                 title: appLocalizations.aboutTelegramGroup,
                 url: 'https://t.me/Olympus_Habitue',
@@ -122,11 +154,13 @@ class AboutView extends ConsumerWidget {
 }
 
 class _AboutHero extends StatelessWidget {
+  final ProductSpec product;
   final bool isCheckingUpdate;
   final VoidCallback onCheckUpdate;
   final VoidCallback onEnterDeveloperMode;
 
   const _AboutHero({
+    required this.product,
     required this.isCheckingUpdate,
     required this.onCheckUpdate,
     required this.onEnterDeveloperMode,
@@ -138,7 +172,7 @@ class _AboutHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
-    final resources = ClientProduct.current.resources;
+    final resources = product.resources;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(
@@ -159,7 +193,7 @@ class _AboutHero extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           GlassText(
-            displayAppName,
+            product.displayName,
             style: AppTextStyle.title2.of(context, emphasized: true),
           ),
           const SizedBox(height: 10),
@@ -183,14 +217,13 @@ class _AboutHero extends StatelessWidget {
               ),
             ],
           ),
-          if (ClientProduct.current.id == 'aerove-lite')
-            const CandidateIdentityPanel(),
+          if (product.id == 'aerove-lite') const CandidateIdentityPanel(),
           const SizedBox(height: 16),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: GlassText(
               productCoreCopy(
-                ClientProduct.current.expectedCoreId,
+                product.expectedCoreId,
                 appLocalizations,
               ).description,
               textAlign: TextAlign.center,

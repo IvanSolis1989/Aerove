@@ -43,6 +43,13 @@ class Navigation implements NavigationPort {
         modes: [NavigationItemMode.moreFull],
       ),
       NavigationItem(
+        glyph: AppGlyphs.resources,
+        label: PageLabel.resources,
+        builder: (_) =>
+            const ResourcesView(key: GlobalObjectKey(PageLabel.resources)),
+        modes: [NavigationItemMode.more],
+      ),
+      NavigationItem(
         glyph: AppGlyphs.connections,
         label: PageLabel.connections,
         builder: (_) =>
@@ -55,13 +62,6 @@ class Navigation implements NavigationPort {
         builder: (_) =>
             const DnsQueriesView(key: GlobalObjectKey(PageLabel.dns)),
         modes: [NavigationItemMode.moreFull],
-      ),
-      NavigationItem(
-        glyph: AppGlyphs.resources,
-        label: PageLabel.resources,
-        builder: (_) =>
-            const ResourcesView(key: GlobalObjectKey(PageLabel.resources)),
-        modes: [NavigationItemMode.more],
       ),
       NavigationItem(
         glyph: AppGlyphs.logs,

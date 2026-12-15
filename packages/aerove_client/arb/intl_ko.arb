@@ -980,6 +980,8 @@
   "delayTestTimeout": "지연 테스트 시간 제한",
   "sidebar": "사이드바",
   "backgroundBlur": "배경 흐림",
+  "listIcons": "목록 아이콘",
+  "filledIcons": "채워진 아이콘",
   "monochromeIcon": "모노크롬 아이콘",
   "pluginPath": "플러그인 경로",
   "pluginUsername": "플러그인 사용자 이름",

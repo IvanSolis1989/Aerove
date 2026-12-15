@@ -67,9 +67,9 @@ class _ToolViewState extends ConsumerState<ToolsView> {
       items: [
         const AppLanguageSelector(),
         const _ThemeItem(),
-        const _BackupItem(),
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isAndroid) const _AccessItem(),
+        const _BackupItem(),
         const _AdvancedConfigItem(),
         const _CustomResourcesItem(),
         const _GeneralItem(),
@@ -142,7 +142,7 @@ class _BackupItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.cloudSync),
+      leading: const GlyphIcon(AppGlyphs.backupRestore),
       title: GlassText(context.appLocalizations.backupAndRestore),
       widget: const BackupAndRestore(),
     );

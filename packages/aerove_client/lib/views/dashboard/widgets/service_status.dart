@@ -329,7 +329,7 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard>
         mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           DashboardCardHeader(
-            glyph: AppGlyphs.verified,
+            glyph: AppGlyphs.radar,
             title: widget.includeStats
                 ? appLocalizations.dashboardNetworkOverview
                 : appLocalizations.serviceStatus,

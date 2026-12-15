@@ -949,6 +949,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "El archivo se ha modificado. ¿Guardar los cambios?",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("Iconos rellenos"),
     "filter": MessageLookupByLibrary.simpleMessage("Filtro"),
     "filters": MessageLookupByLibrary.simpleMessage("Filtros"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("Buscar proceso"),
@@ -1254,6 +1255,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "El modo Brillo cristalino conserva la refracción del cristal y una mayor profundidad óptica en el contenido principal, con una carga de renderizado gráfico más alta.",
     ),
     "list": MessageLookupByLibrary.simpleMessage("Lista"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("Iconos de lista"),
     "listen": MessageLookupByLibrary.simpleMessage("Escucha"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage(
       "Marca de enrutamiento de escucha",

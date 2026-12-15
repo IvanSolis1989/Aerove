@@ -687,6 +687,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "file": MessageLookupByLibrary.simpleMessage("文件"),
     "fileDesc": MessageLookupByLibrary.simpleMessage("直接上传配置文件"),
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage("文件有修改，是否保存修改"),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("填充图标"),
     "filter": MessageLookupByLibrary.simpleMessage("筛选"),
     "filters": MessageLookupByLibrary.simpleMessage("筛选"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("查找进程"),
@@ -915,6 +916,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "流光清透模式保留正文玻璃折射与更丰富的光学层次，图形渲染负担较高。",
     ),
     "list": MessageLookupByLibrary.simpleMessage("列表"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("列表图标"),
     "listen": MessageLookupByLibrary.simpleMessage("监听"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage("监听路由标记"),
     "listenRoutingMarkDesc": MessageLookupByLibrary.simpleMessage(
