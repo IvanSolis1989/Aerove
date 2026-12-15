@@ -19,7 +19,7 @@
 
 ## 固定来源
 
-- 核心：`meow-rs/meow-rs` 的 `v0.26.1`，提交 `727ddcd06f592e2f12c5222c4de6cce328df808c`，MIT。
+- 核心：`meow-rs/meow-rs` 的 `v0.31.2`，提交 `8563fc98ca955051ac690f85bf7922bc256e7444`，MIT（`codex/lite-meow-v0312-20261215` 升级；下文旧版本链接与样本保留历史审计语境）。
 - Android 接入参考：`meow-rs/meow-android` 的 `4740012bf0efdb8bae8fbeeefaf4937dfa309f26`。
   该参考自己的 Cargo 仍固定 `v0.26.0` / `3e123030915233c5ffa599d72ee60908e65281eb`，不能冒充本产品的 `.1` 来源。
 - `.0` 到 `.1` 只改变 CHANGELOG、根 Cargo manifest/lock 和 meow-anytls manifest，Rust 源码没有变化；

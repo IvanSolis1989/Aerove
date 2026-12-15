@@ -10,7 +10,7 @@
 
 - **FlClash 正式版 v0.9.5**：`deba70d80d2af509171f9c6465de9d14719f0399`。官方仓库已迁至 [concord-net/FlClash](https://github.com/concord-net/FlClash)，旧 `chen08209/FlClash` 地址重定向到同一仓库。
 - **FlClash 最新预览版 v0.9.6-pre.4**：`8cd5c451af22fc4293e435b0b262262211f93486`（2026-12-14）。此前预览标签 `v0.9.5-rs.2+1` 为 `56a9cf9f9c3aec4bde3a5b50213233904930fed2`。预览线的核心是 Concord，不是本仓库的 Mihomo 或 meow-rs；下列客户端改动按单个上游提交和本项目架构核对后适配，未整套合并。
-- **Meow v0.31.2**：`8563fc98ca955051ac690f85bf7922bc256e7444`（2026-12-13 最新稳定版）。滚动预览 **Prerelease-Alpha** 对应 `main` 的 `e82adf4b195a90fce43a7742de7eb059953a9744`（2026-12-14，相对 v0.31.2 另有 lwIP UDP/TCP 收尾及配置文件保存修复 3 项提交）。
+- **Meow v0.31.2**：`8563fc98ca955051ac690f85bf7922bc256e7444`（2026-12-13 最新稳定版）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心从 v0.26.1 升级到 v0.31.2，并同步固定源清单/补丁/证明模式与宿主适配。滚动预览 **Prerelease-Alpha** 对应 `main` 的 `e82adf4b195a90fce43a7742de7eb059953a9744`（2026-12-14，相对 v0.31.2 另有 lwIP UDP/TCP 收尾及配置文件保存修复 3 项提交）；未将该预览提交冒充稳定固定源。
 - **Mihomo v1.19.35**：`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`（2026-12-12 最新稳定版）。本工作树仍固定 v1.19.33；独立分支 `codex/standard-mihomo-v11934-20261202` / `codex/standard-flclash095-logs-20261202` 已有 v1.19.34 候选，升级到 v1.19.35 尚未执行。
 - **AEROVE 基线**：本工作树基于 `handoff/dot-aerove-r15-20261202`（`7cf99420`）。草稿 PR #6 `dbcbbd0d` 仍为独立草稿，未合入。
 
@@ -43,6 +43,11 @@
 | 桌面 helper/托盘/服务启动、Android VPN 重启协同、Windows TUN/进程规则修复 | 不适用或后续 | Concord/FlClash 自有服务结构；本仓库 Standard/Lite 平台所有者不同，需按各自模块核对，不直接移植 |
 | 订阅畸形 `filename*`、age 密钥大小写、备份校验、代理/规则提供者延迟完善等修复 | 逐项核对 | 已适配畸形文件名与凭据编码；其余属于核心版本或备份模块，后续随对应模块验证 |
 
+### 两条暂停验收门禁修复
+
+- **Lite 首启 `get-profile-threw-other`**：根因是首启关联的 Smart-Config 脚本经共享 `handleEvaluate` → `rust_api.evaluateScript` 失败后被包装为未分类 `MessageException`，使 `setup.dart` 在 `meow-source-return` 与 `makeRealProfileTask` 之间抛错退出。独立分支 `codex/lite-script-native-20261215`（提交 `b0899952`）增加 `dev.aerove.lite/script` 原生通道，直接复用已打包的 `NativeScriptEngine`/`libaerove_meow_core.so` QuickJS 引擎并覆盖 Lite 的 `scriptEvaluator`，保留 Standard 默认行为；同时细分 setup trace 的 message/platform/plugin-missing 分类并补 Flutter 测试。真实模拟器首启仍需重新运行。
+- **Standard 日志观察器 CI 失败**：根因是 `SnapshotInstrumentation.findLogcat()` 依赖 General 页滚动容器类名硬编码为 `android.widget.ScrollView` 与英文地标，真实设置页容器语义不匹配导致 `logs-ui` 阶段失败。独立分支 `codex/standard-logs-observer-fix-20261215`（提交 `eaf10c2e`）改为按 `enabled && scrollable && bounds 非空 && supports ACTION_SCROLL_FORWARD` 识别并增加有界整页 hierarchy 兜底，保留唯一容器/可见性/Logcat 语义核验；真实 API 33 模拟器复验仍需在 CI 执行。
+
 ### Meow v0.31.2 + Prerelease-Alpha 审计结论
 
 - **新增能力范围**（按 v0.27.0–v0.31.2 及 alpha 发布说明核对）：
@@ -53,8 +58,8 @@
   - v0.31.0：`--pin-routing-mark`、`system`/`system://` DNS 上游、`strict` 默认严格准入（破坏性变更）、DoH HTTP/2、AnyTLS 去 SYNACK 等待、Hysteria2 UDP 负载修复、WireGuard 恢复等。
   - v0.31.1/0.31.2：`/connections` `sniffHost`、TLS/HTTP 重叠端口嗅探、AnyTLS 空闲会话回收与降噪日志、代理提供者刷新 `updatedAt`、`url-test` 容差、HTTP 健康检查错误、DNS policy 优先 fallback、Linux UDP 回包源地址、`route-exclude-address`、SOCKS5/HTTP 两跳数据面加速、依赖去重。
   - Prerelease-Alpha（`e82adf4`）：lwIP UDP 压力下等待完整回包、TUN 停止时回收 TCP 状态、保留磁盘配置外带编辑 3 项修复；非稳定发布，不直接作为产品固定源。
-- **本轮处置**：未升级 Lite 的固定核心 `v0.26.1` / `727ddcd06f592e2f12c5222c4de6cce328df808c`。宿主 `meow-native/patches/full-runtime.patch` 对 103 个上游文件有 13,782 行适配；与 v0.31.2 做三方合并试算时，63 个文件、267 个冲突块需要重放，且 `source.json`、`source-metadata/full-runtime.json`、`build-policy.json` 与证明模式哈希都需同步更新，不能以改版本号或跳过源码校验冒充升级。
-- **下一步门禁**：建立独立 Meow v0.31.2 升级分支，先重放并逐块审查 63 个冲突文件，再补齐宿主能力表/协议字段（WireGuard、新 DNS/嗅探字段等）、Kotlin 兼容验证与真实 Android 首启/取消/重连回归；在通过前不对外宣称 Lite 已吸收 Meow 新特性。
+- **本轮已实施**：独立分支 `codex/lite-meow-v0312-20261215` 已把固定核心升级为 `v0.31.2` / `8563fc98ca955051ac690f85bf7922bc256e7444`（归档 SHA256 `56cc5a91028a01e718297f4acccf98fac3f1e795c50057b8ad73bc3d0c68ef6e`）；`source.json`、`source-metadata/full-runtime.json`、`patches/full-runtime.patch`（140 个文件、1332 个适配文件）、`build-policy.json`、`Cargo.lock`、`core-tests.lock`、`build_policy.py` 与 `verify_apk.py` 证明常量、Kotlin 源身份检查均已同步并重新通过 `prepare.py` 校验。三方合并逐块重放了 all Anytls owned-shutdown、scoped_join 任务所有权、本地 provider 原子写入、ECH/离线校验、Tunnel observations、代理诊断与 API routes、listener UDP 规则归因等 AEROVE 覆盖层语义，同时吸收 v0.27–v0.31 的 AnyTLS 空闲回收、Hysteria2、Direct splice、DNS/DoH/DoQ、Geodata 别名、provider 刷新、sniffer/route-exclude 等上游改动。宿主代码已适配 `with_mtu_and_buffers`、listener route override/routing_mark、`update_routing` sub_rules、`ResolverSlot`/`ResolverGen`、`fetch_capped` direct_fallback 策略、selection/dns cell/tcp-idle/find-process-mode 注入。
+- **验证与剩余门禁**：本地上游 crate 单元回归通过（config 873、proxy 1129、tunnel 312、rules 302、api 54、anytls 239 等）；`test_build.py`、`test_core_tests.py` 与工具链 Python 测试通过。Lite host-only Linux CI 与真实 Android APK/首启/取消/重连仍以实际运行结果为准；WireGuard/MASQUE/插件新特性能力表与 Kotlin 兼容验证、Prerelease-Alpha 3 项修复未在本次稳定升级中宣称完成。
 
 ## 2026-12-02 核对（历史）
 
