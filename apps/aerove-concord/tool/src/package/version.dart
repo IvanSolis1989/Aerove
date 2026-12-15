@@ -22,9 +22,12 @@ String pubspecDescriptionOf(String root) {
 }
 
 String checkReleaseTag(String tag) {
-  if (!tag.startsWith('v') ||
+  if (!tag.startsWith(releaseTagPrefix) ||
       ReleaseVersion.tryParse(tag)?.isPublished != true) {
-    throw PackageError('tag $tag is neither vX.Y.Z nor vX.Y.Z-pre.N[+M]');
+    throw PackageError(
+      'tag $tag is neither ${releaseTagPrefix}X.Y.Z nor '
+      '${releaseTagPrefix}X.Y.Z-pre.N[+M]',
+    );
   }
   return tag;
 }
@@ -76,7 +79,7 @@ Future<String?> _tagAtHead(String root) async {
     '--points-at',
     'HEAD',
     '--list',
-    'v*',
+    '${releaseTagPrefix}*',
     '--sort=-v:refname',
   ], workingDirectory: root);
   return tags.isEmpty ? null : tags.split('\n').first.trim();

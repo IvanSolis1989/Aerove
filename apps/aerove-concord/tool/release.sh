@@ -17,9 +17,9 @@ usage() {
   cat <<'EOF'
 Usage: tool/release.sh <pre|stable> [options]
 
-  pre                Tag the next vX.Y.Z-pre.N prerelease on HEAD, no commit.
+  pre                Tag the next concord-vX.Y.Z-pre.N prerelease on HEAD, no commit.
   stable             Write the changelog, pause for edits, commit it, and
-                     tag vX.Y.Z.
+                     tag concord-vX.Y.Z.
 
 CI takes the app version from the tag and the build number from the clock,
 so neither mode writes a build number into pubspec.yaml.
@@ -27,7 +27,7 @@ so neither mode writes a build number into pubspec.yaml.
 Options:
   --version X.Y.Z    Target app version. Defaults to the pubspec version,
                      bumping the patch when that version is already tagged.
-  --rebuild          With pre: tag vX.Y.Z-pre.N+M, rebuilding the newest
+  --rebuild          With pre: tag concord-vX.Y.Z-pre.N+M, rebuilding the newest
                      prerelease N instead of starting N+1.
   --push             Push the branch and the tag once the local steps pass.
   --remote NAME      Remote to push to (default origin).
@@ -36,9 +36,9 @@ Options:
   -h, --help         Show this help.
 
 Examples:
-  tool/release.sh pre --push            # v0.8.97-pre.1, notes rendered by CI
-  tool/release.sh pre --rebuild --push  # v0.8.97-pre.1+1 after a fix
-  tool/release.sh stable --push         # v0.8.97 with a chore(release) commit
+  tool/release.sh pre --push            # concord-v0.8.97-pre.1, notes rendered by CI
+  tool/release.sh pre --rebuild --push  # concord-v0.8.97-pre.1+1 after a fix
+  tool/release.sh stable --push         # concord-v0.8.97 with a chore(release) commit
 EOF
 }
 
@@ -109,7 +109,7 @@ current="$(pubspec_version)"
 bumped=0
 if [[ -n "$want_version" ]]; then
   version="$want_version"
-elif git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
+elif git rev-parse -q --verify "refs/tags/concord-v$current" >/dev/null; then
   IFS='.' read -r vmaj vmin vpat <<<"$current"
   version="$vmaj.$vmin.$((vpat + 1))"
   echo "pubspec is at $current, which is already tagged; targeting $version"
@@ -117,27 +117,27 @@ else
   version="$current"
 fi
 
-git rev-parse -q --verify "refs/tags/v$version" >/dev/null &&
-  die "v$version is already tagged; pass --version with the next one"
+git rev-parse -q --verify "refs/tags/concord-v$version" >/dev/null &&
+  die "concord-v$version is already tagged; pass --version with the next one"
 
 if [[ "$version" != "$current" ]]; then
   bumped=1
 fi
 
 if [[ "$mode" != "stable" ]]; then
-  last="$(git tag --list "v$version-$mode.*" |
-    sed -n "s/^v$version-$mode\.\([0-9]*\)\(+[0-9]*\)\{0,1\}$/\1/p" | sort -n | tail -1)"
+  last="$(git tag --list "concord-v$version-$mode.*" |
+    sed -n "s/^concord-v$version-$mode\.\([0-9]*\)\(+[0-9]*\)\{0,1\}$/\1/p" | sort -n | tail -1)"
   if ((rebuild)); then
-    [[ -n "$last" ]] || die "no v$version-$mode.N to rebuild; run without --rebuild first"
-    builds="$(git tag --list "v$version-$mode.$last+*" |
-      sed -n "s/^v$version-$mode\.$last+\([0-9]*\)$/\1/p" | sort -n | tail -1)"
-    tag="v$version-$mode.$last+$(((${builds:-0}) + 1))"
+    [[ -n "$last" ]] || die "no concord-v$version-$mode.N to rebuild; run without --rebuild first"
+    builds="$(git tag --list "concord-v$version-$mode.$last+*" |
+      sed -n "s/^concord-v$version-$mode\.$last+\([0-9]*\)$/\1/p" | sort -n | tail -1)"
+    tag="concord-v$version-$mode.$last+$(((${builds:-0}) + 1))"
   else
-    tag="v$version-$mode.$(((${last:-0}) + 1))"
+    tag="concord-v$version-$mode.$(((${last:-0}) + 1))"
   fi
 else
   ((rebuild == 0)) || die "--rebuild only applies to pre"
-  tag="v$version"
+  tag="concord-v$version"
 fi
 
 rewritten=""
@@ -228,7 +228,7 @@ if [[ "$mode" == "stable" ]]; then
   git --no-pager diff --stat -- CHANGELOG.md changelog.json pubspec.yaml
   echo
   git add CHANGELOG.md changelog.json pubspec.yaml
-  git commit -m "chore(release): v$version"
+  git commit -m "chore(release): concord-v$version"
   committed=1
 fi
 

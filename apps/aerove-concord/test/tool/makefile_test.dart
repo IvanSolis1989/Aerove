@@ -72,13 +72,13 @@ void main() {
         'FORM=deb,rpm',
         'DRY=1',
         'APP_ENV=stable',
-        'TAG=v1.2.3',
+        'TAG=concord-v1.2.3',
       ]);
 
       expect(
         (result.stdout as String).trim().split(RegExp(r'\s+')).join(' '),
         'dart tool/package.dart linux --arch arm64 --targets deb,rpm '
-        '--dry-run --env stable --tag v1.2.3',
+        '--dry-run --env stable --tag concord-v1.2.3',
       );
     });
 

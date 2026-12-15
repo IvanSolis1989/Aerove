@@ -51,7 +51,7 @@ void main() {
       bundle = await makeApp(p.join(temp.path, 'FlClash RS.app'), 'old');
       directory = p.join(temp.path, 'update');
       await Directory(directory).create();
-      dmg = p.join(directory, 'FlClash-1.0.0-macos-arm64.dmg');
+      dmg = p.join(directory, 'AEROVE-Concord-1.0.0-macos-arm64.dmg');
       await File(dmg).writeAsString('dmg');
       calls = [];
       bundleIds = {bundle: 'com.follow.clash.rs'};
@@ -180,9 +180,8 @@ void main() {
 
   Future<String> writeOpener(String opened) async {
     final opener = p.join(temp.path, 'open.sh');
-    await File(
-      opener,
-    ).writeAsString('#!/bin/sh\nprintf %s "\$1" > "$opened"\n');
+    await File(opener)
+        .writeAsString('#!/bin/sh\nprintf %s "\$1" > "$opened"\n');
     await Process.run('chmod', ['+x', opener]);
     return opener;
   }

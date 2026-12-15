@@ -111,18 +111,18 @@ const _feed = '''
   <link type="application/atom+xml" rel="self" href="https://github.com/owner/repo/releases.atom"/>
   <title>Release notes from repo</title>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.3"/>
-    <title>v0.9.3</title>
+    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/concord-v0.9.3"/>
+    <title>concord-v0.9.3</title>
     <content type="html">&lt;h3&gt;Features&lt;/h3&gt;</content>
   </entry>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-rs.2"/>
+    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/concord-v0.9.4-rs.2"/>
   </entry>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-pre.2%2B2"/>
+    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/concord-v0.9.4-pre.2%2B2"/>
   </entry>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-pre.1"/>
+    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/concord-v0.9.4-pre.1"/>
   </entry>
 </feed>
 ''';
@@ -166,7 +166,7 @@ void main() {
     test('reads the release from the API', () async {
       final request = requestAnswering({
         'api.github.com': () => ResponseBody.fromString(
-          '{"tag_name":"v1.2.3","body":"notes"}',
+          '{"tag_name":"concord-v1.2.3","body":"notes"}',
           200,
           headers: {
             Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -175,7 +175,7 @@ void main() {
       });
 
       expect(await request.latestRelease(), {
-        'tag_name': 'v1.2.3',
+        'tag_name': 'concord-v1.2.3',
         'body': 'notes',
       });
     });
@@ -190,13 +190,13 @@ void main() {
             302,
             headers: {
               HttpHeaders.locationHeader: [
-                'https://github.com/owner/repo/releases/tag/v1.2.4',
+                'https://github.com/owner/repo/releases/tag/concord-v1.2.4',
               ],
             },
           ),
         });
 
-        expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
+        expect(await request.latestRelease(), {'tag_name': 'concord-v1.2.4'});
       },
     );
 
@@ -208,14 +208,14 @@ void main() {
           302,
           headers: {
             HttpHeaders.locationHeader: [
-              'https://github.com/owner/repo/releases/tag/v1.2.4',
-              'https://github.com/owner/repo/releases/tag/v1.2.5',
+              'https://github.com/owner/repo/releases/tag/concord-v1.2.4',
+              'https://github.com/owner/repo/releases/tag/concord-v1.2.5',
             ],
           },
         ),
       });
 
-      expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
+      expect(await request.latestRelease(), {'tag_name': 'concord-v1.2.4'});
     });
 
     test('fails instead of answering when neither endpoint does', () async {
@@ -255,7 +255,10 @@ void main() {
         'body': ?body,
         'assets': [
           if (uploaded) {'name': updateChecksumsName(tag)},
-          {'name': 'FlClash-${releaseVersionOfTag(tag)}-android-arm64.apk'},
+          {
+            'name':
+                'AEROVE-Concord-${releaseVersionOfTag(tag)}-android-arm64.apk',
+          },
         ],
       };
     }
@@ -263,60 +266,80 @@ void main() {
     const api = 'api.github.com/repos/$repository/releases';
     const feed = 'github.com/$repository/releases.atom';
 
-    test('stable reads only the latest release', () async {
+    test(
+      'stable skips prereleases and picks the newest stable release',
+      () async {
+        final request = requestAnswering({
+          api: () => json([
+            listed('concord-v1.3.0-pre.1'),
+            listed('concord-v1.2.0', body: 'stable'),
+            listed('concord-v1.1.0'),
+          ]),
+        });
+
+        final release = await request.newestRelease(UpdateChannel.stable);
+        expect(release['tag_name'], 'concord-v1.2.0');
+        expect(release['body'], 'stable');
+      },
+    );
+
+    test('pre ignores releases from other AEROVE products', () async {
       final request = requestAnswering({
-        '$api/latest': () => json({'tag_name': 'v1.2.0'}),
         api: () => json([
-          {'tag_name': 'v1.3.0-pre.1'},
+          listed('v9.9.9'),
+          listed('lite-v9.9.9'),
+          listed('concord-v1.2.0-pre.1'),
         ]),
       });
 
-      expect(await request.newestRelease(UpdateChannel.stable), {
-        'tag_name': 'v1.2.0',
-      });
+      expect(
+        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+        'concord-v1.2.0-pre.1',
+      );
     });
 
     test('pre takes the newest published release from the list', () async {
       final request = requestAnswering({
         api: () => json([
-          listed('v1.3.0-rs.4', body: 'rs'),
-          listed('v1.3.0-pre.9', draft: true),
-          listed('v1.3.0-pre.2', body: 'pre 2'),
-          listed('v1.3.0-pre.10', body: 'pre 10'),
-          listed('v1.2.0', body: 'stable'),
+          listed('concord-v1.3.0-rs.4', body: 'rs'),
+          listed('concord-v1.3.0-pre.9', draft: true),
+          listed('concord-v1.3.0-pre.2', body: 'pre 2'),
+          listed('concord-v1.3.0-pre.10', body: 'pre 10'),
+          listed('concord-v1.2.0', body: 'stable'),
         ]),
       });
 
       final release = await request.newestRelease(UpdateChannel.pre);
 
-      expect(release['tag_name'], 'v1.3.0-pre.10');
+      expect(release['tag_name'], 'concord-v1.3.0-pre.10');
       expect(release['body'], 'pre 10');
     });
 
     test('pre passes over the -rs.N tags of the Concord preview', () async {
       final request = requestAnswering({
         api: () => json([
-          listed('v0.9.5-rs.3'),
-          listed('v0.9.6-pre.1', body: 'pre 1'),
-          listed('v0.9.5-rs.1'),
-          listed('v0.9.5'),
+          listed('concord-v0.9.5-rs.3'),
+          listed('concord-v0.9.6-pre.1', body: 'pre 1'),
+          listed('concord-v0.9.5-rs.1'),
+          listed('concord-v0.9.5'),
         ]),
       });
 
       final release = await request.newestRelease(UpdateChannel.pre);
 
-      expect(release['tag_name'], 'v0.9.6-pre.1');
+      expect(release['tag_name'], 'concord-v0.9.6-pre.1');
       expect(release['body'], 'pre 1');
     });
 
     test('pre answers a stable release newer than every prerelease', () async {
       final request = requestAnswering({
-        api: () => json([listed('v1.3.0-pre.2'), listed('v1.3.0')]),
+        api: () =>
+            json([listed('concord-v1.3.0-pre.2'), listed('concord-v1.3.0')]),
       });
 
       expect(
         (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0',
+        'concord-v1.3.0',
       );
     });
 
@@ -325,14 +348,15 @@ void main() {
       () async {
         final request = Request()
           ..dio.httpClientAdapter = _PageAdapter({
-            '1': () =>
-                json([for (var i = 1; i <= 100; i++) listed('v1.3.0-rs.$i')]),
-            '2': () => json([listed('v1.3.0-pre.2')]),
+            '1': () => json([
+              for (var i = 1; i <= 100; i++) listed('concord-v1.3.0-rs.$i'),
+            ]),
+            '2': () => json([listed('concord-v1.3.0-pre.2')]),
           });
 
         expect(
           (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-          'v1.3.0-pre.2',
+          'concord-v1.3.0-pre.2',
         );
       },
     );
@@ -340,14 +364,14 @@ void main() {
     test('pre skips a release still uploading its files', () async {
       final request = requestAnswering({
         api: () => json([
-          listed('v1.3.0-pre.3', uploaded: false),
-          listed('v1.3.0-pre.2'),
+          listed('concord-v1.3.0-pre.3', uploaded: false),
+          listed('concord-v1.3.0-pre.2'),
         ]),
       });
 
       expect(
         (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0-pre.2',
+        'concord-v1.3.0-pre.2',
       );
     });
 
@@ -362,12 +386,12 @@ void main() {
       final request = requestAnswering({
         api: () => json({'message': 'rate limited'}, 403),
         feed: () => ResponseBody.fromString(_feed, 200),
-        published('v0.9.4-pre.2+2'): redirect,
-        published('v0.9.4-pre.1'): redirect,
+        published('concord-v0.9.4-pre.2+2'): redirect,
+        published('concord-v0.9.4-pre.1'): redirect,
       });
 
       expect(await request.newestRelease(UpdateChannel.pre), {
-        'tag_name': 'v0.9.4-pre.2+2',
+        'tag_name': 'concord-v0.9.4-pre.2+2',
       });
     });
 
@@ -375,15 +399,15 @@ void main() {
       final request = requestAnswering({
         api: () => json({'message': 'rate limited'}, 403),
         feed: () => ResponseBody.fromString(_feed, 200),
-        published('v0.9.4-pre.1'): redirect,
+        published('concord-v0.9.4-pre.1'): redirect,
       });
 
       expect(await request.newestRelease(UpdateChannel.pre), {
-        'tag_name': 'v0.9.4-pre.1',
+        'tag_name': 'concord-v0.9.4-pre.1',
       });
     });
 
-    const unnamed = ['nightly', 'v1.3.0-beta-1', 'v1.2.0+1'];
+    const unnamed = ['nightly', 'concord-v1.3.0-beta-1', 'concord-v1.2.0+1'];
 
     test(
       'pre passes over a listed tag no release files are named after',
@@ -392,13 +416,13 @@ void main() {
           api: () => json([
             for (final tag in unnamed)
               {'tag_name': tag, 'draft': false, 'assets': <Object>[]},
-            listed('v1.2.0-pre.2'),
+            listed('concord-v1.2.0-pre.2'),
           ]),
         });
 
         expect(
           (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-          'v1.2.0-pre.2',
+          'concord-v1.2.0-pre.2',
         );
       },
     );
@@ -420,14 +444,14 @@ void main() {
         final request = requestAnswering({
           api: () => json({'message': 'rate limited'}, 403),
           feed: () => ResponseBody.fromString(
-            feedOf([...unnamed, 'v1.2.0-pre.2']),
+            feedOf([...unnamed, 'concord-v1.2.0-pre.2']),
             200,
           ),
-          published('v1.2.0-pre.2'): redirect,
+          published('concord-v1.2.0-pre.2'): redirect,
         });
 
         expect(await request.newestRelease(UpdateChannel.pre), {
-          'tag_name': 'v1.2.0-pre.2',
+          'tag_name': 'concord-v1.2.0-pre.2',
         });
       },
     );
@@ -438,14 +462,14 @@ void main() {
         final request = requestAnswering({
           api: () => json({'message': 'rate limited'}, 403),
           feed: () => ResponseBody.fromString(
-            feedOf([for (var n = 5; n > 0; n--) 'v1.2.0-pre.$n']),
+            feedOf([for (var n = 5; n > 0; n--) 'concord-v1.2.0-pre.$n']),
             200,
           ),
-          published('v1.2.0-pre.1'): redirect,
+          published('concord-v1.2.0-pre.1'): redirect,
         });
 
         expect(await request.newestRelease(UpdateChannel.pre), {
-          'tag_name': 'v1.2.0-pre.1',
+          'tag_name': 'concord-v1.2.0-pre.1',
         });
       },
     );
@@ -465,10 +489,10 @@ void main() {
 
   test('releaseTagsOfFeed reads every entry and decodes the tag', () {
     expect(releaseTagsOfFeed(_feed).toList(), [
-      'v0.9.3',
-      'v0.9.4-rs.2',
-      'v0.9.4-pre.2+2',
-      'v0.9.4-pre.1',
+      'concord-v0.9.3',
+      'concord-v0.9.4-rs.2',
+      'concord-v0.9.4-pre.2+2',
+      'concord-v0.9.4-pre.1',
     ]);
   });
 
@@ -489,8 +513,8 @@ void main() {
 
     tearDown(() => directory.delete(recursive: true));
 
-    const release = '/$repository/releases/download/v1.2.3';
-    final sumsPath = '$release/${updateChecksumsName('v1.2.3')}';
+    const release = '/$repository/releases/download/concord-v1.2.3';
+    final sumsPath = '$release/${updateChecksumsName('concord-v1.2.3')}';
 
     Request requestAt(Map<String, ResponseBody Function()> byPath) {
       return Request()..releaseDio.httpClientAdapter = _PathAdapter(byPath);
@@ -505,7 +529,7 @@ void main() {
 
     Future<String> download(Request request) {
       return request.downloadVerifiedRelease(
-        tag: 'v1.2.3',
+        tag: 'concord-v1.2.3',
         name: name,
         directory: directory.path,
       );

@@ -53,6 +53,9 @@ void main() {
       expect(_v('v1.2.0').isPublished, isTrue);
       expect(_v('v1.2.0-pre.1').isPublished, isTrue);
       expect(_v('v1.2.0-pre.1+2').isPublished, isTrue);
+      expect(_v('concord-v1.2.0-alpha.1').isPublished, isTrue);
+      expect(_v('v1.2.0-beta.1').isPublished, isTrue);
+      expect(_v('v1.2.0-rc.1').isPublished, isTrue);
       for (final tag in [
         'v1.2.0+1',
         'v1.2.0-rs.1',
@@ -60,7 +63,6 @@ void main() {
         'v1.2.0-pre',
         'v1.2.0-pre.x',
         'v1.2.0-pre.1.2',
-        'v1.2.0-beta.1',
         'v1.2.0-nightly.20261106.394f5bb',
       ]) {
         expect(_v(tag).isPublished, isFalse, reason: tag);
@@ -75,6 +77,12 @@ void main() {
       expect(ReleaseVersion.tryParse('v1.2'), isNull);
       expect(ReleaseVersion.tryParse('v1.2.3+build.1'), isNull);
       expect(ReleaseVersion.tryParse(''), isNull);
+    });
+
+    test('accepts the AEROVE Concord release tag prefix', () {
+      expect(_v('concord-v1.2.3').compareTo(_v('v1.2.3')), 0);
+      expect(ReleaseVersion.tryParse('lite-v1.2.3'), isNull);
+      expect(ReleaseVersion.tryParse('concord-v1.2'), isNull);
     });
 
     test('prints back the tag it was read from', () {

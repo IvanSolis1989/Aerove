@@ -18,7 +18,7 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
   final int build;
 
   static final _pattern = RegExp(
-    r'^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+(\d+))?$',
+    r'^(?:concord-v|v)?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+(\d+))?$',
   );
 
   static ReleaseVersion? tryParse(String tag) {
@@ -39,7 +39,9 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
   /// them above `-pre.N`, so only the forms the release workflow tags count.
   bool get isPublished => switch (prerelease) {
     [] => build == 0,
-    ['pre', final number] => _numeric.hasMatch(number),
+    [final channel, final number]
+        when const {'pre', 'alpha', 'beta', 'rc'}.contains(channel) =>
+      _numeric.hasMatch(number),
     _ => false,
   };
 

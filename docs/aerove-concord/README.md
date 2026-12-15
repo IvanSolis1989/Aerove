@@ -24,7 +24,9 @@ The imported baseline retains the pre.4 Rust/Concord capabilities in this standa
 | Android application id | `dev.aerove.concord`; launcher label `AEROVE Concord` |
 | Internal Android namespace | Retained upstream `com.follow.clash` for Kotlin/Java/JNI/ProGuard compatibility |
 
-Standard, Lite and Concord maintain separate source roots, versions, packages, signing identities and update channels. The shared UI contract applies to Standard and Lite; AEROVE Concord keeps its own standalone Flutter tree and Prism UI integration. Internal helper/core names (`FlClash`, `FlClashCore`, `FlClashHelperService`), helper protocol identifiers and external `clash`/`clashmeta`/`flclash` schemes remain upstream-compatible. Release asset naming, signing, update-channel metadata and the desktop executable/bundle names remain on the upstream baseline and are release blockers until replaced with independent AEROVE Concord configuration.
+Standard, Lite and Concord maintain separate source roots, versions, packages, signing identities and update channels. The shared UI contract applies to Standard and Lite; AEROVE Concord keeps its own standalone Flutter tree and Prism UI integration. Internal helper/core names (`FlClash`, `FlClashCore`, `FlClashHelperService`), helper protocol identifiers and external `clash`/`clashmeta`/`flclash` schemes remain upstream-compatible.
+
+Release assets use the independent `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>` naming, release tags use the `concord-v<version>+<build>` prefix, and the updater filters to `IvanSolis1989/Aerove` releases with matching `AEROVE-Concord-` checksum manifests. Android signing uses `AEROVE_CONCORD_KEYSTORE`, `AEROVE_CONCORD_STORE_PASSWORD`, `AEROVE_CONCORD_KEY_ALIAS` and `AEROVE_CONCORD_KEY_PASSWORD` (or `aeroveConcord*` `local.properties` properties with `aerove-concord-release.jks`). No production keystore is provisioned yet; desktop executable/bundle and helper compatibility names remain upstream-compatible and signing/device/release acceptance remains a release blocker.
 
 ## Build and verification status
 
@@ -71,7 +73,7 @@ Recorded for this baseline:
 | Android 应用 ID | `dev.aerove.concord`；启动器标签 `AEROVE Concord` |
 | Android 内部 namespace | 保留上游 `com.follow.clash`，兼容 Kotlin/Java/JNI/ProGuard 类名 |
 
-标准版、Lite 与 Concord 分别维护独立源码根、版本、包名、签名与更新通道。双向共享界面契约适用于标准版与 Lite；AEROVE Concord 保留独立 Flutter 源码树与 Prism UI 集成。内部助手/核心名称（`FlClash`、`FlClashCore`、`FlClashHelperService`）、助手协议标识及 `clash`/`clashmeta`/`flclash` 外部协议 scheme 保持上游兼容。发行资产命名、签名、更新通道元数据及桌面可执行文件/bundle 名称仍沿用上游基线，公开发行前须替换为 AEROVE Concord 独立配置。
+标准版、Lite 与 Concord 分别维护独立源码根、版本、包名、签名与更新通道。双向共享界面契约适用于标准版与 Lite；AEROVE Concord 保留独立 Flutter 源码树与 Prism UI 集成。内部助手/核心名称（`FlClash`、`FlClashCore`、`FlClashHelperService`）、助手协议标识及 `clash`/`clashmeta`/`flclash` 外部协议 scheme 保持上游兼容。发行资产命名已改为 `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>`，发行 tag 使用 `concord-v<version>+<build>` 前缀，更新器只选取 `IvanSolis1989/Aerove` 仓库中带匹配 `AEROVE-Concord-` 校验清单的版本；Android 签名使用独立环境变量 `AEROVE_CONCORD_KEYSTORE`、`AEROVE_CONCORD_STORE_PASSWORD`、`AEROVE_CONCORD_KEY_ALIAS`、`AEROVE_CONCORD_KEY_PASSWORD`（或 `aeroveConcord*` `local.properties` 与 `aerove-concord-release.jks`）。生产签名密钥尚未配置；桌面内部可执行/助手名称保留上游兼容标识，签名、真机与发行验收完成前仍不得公开发行。
 
 ## 构建与验证状态
 
@@ -87,6 +89,6 @@ python tooling/workspace.py run aerove-concord -- flutter analyze --no-fatal-inf
 - `python tooling/workspace.py check`：通过（布局、产品与文档分类注册、必需入口及本地链接）。
 - `flutter gen-l10n`：使用本机 Flutter 3.47.6 通过；提交的 `lib/l10n` 保留上游 Flutter 3.50 生成器模板，并已同步全部 ARB 文案改动。
 - 临时验证副本（不提交）用本地镜像填充 `concord` 与 `prism_ui`，仅在该副本中降低 SDK/test 约束以适配本机 Flutter 3.47.6（基线声明 Flutter `>=3.50.0`）；`flutter pub get` 已解析依赖，但因 Windows 插件符号链接/开发人员模式退出非零。`flutter analyze --no-fatal-infos --no-pub` 仅报告 15 个由 Flutter 3.47.6 缺少 `ScrollCacheExtent` / `useLogicalSize` 导致的上游 API 错误，AEROVE Concord 包名替换与身份改动无剩余错误。
-- **未执行/剩余门禁：** Rust/Concord 核心构建（主机缺少固定 Rust 工具链）、Android Gradle/APK 构建、桌面打包、`flutter test`（受原生资产 hook 与 Flutter SDK 版本错配阻断）、真机/模拟器测试、独立签名/更新通道验证与发行验收。当前没有 AEROVE Concord 的 APK、桌面产物或公开发行。
+- **未执行/剩余门禁：** Rust/Concord 核心构建（主机缺少固定 Rust 工具链）、Android Gradle/APK 构建、桌面打包、`flutter test`（受原生资产 hook 与 Flutter SDK 版本错配阻断）、真机/模拟器测试、发行签名密钥配置验证与发行验收。当前没有 AEROVE Concord 的 APK、桌面产物或公开发行。
 
 </details>

@@ -95,9 +95,9 @@ void main() {
   });
 
   test('hands the build its tag only when it has one', () {
-    expect(package.buildDefines(env: 'pre', tag: 'v0.9.4-pre.2+1'), {
+    expect(package.buildDefines(env: 'pre', tag: 'concord-v0.9.4-pre.2+1'), {
       'APP_ENV': 'pre',
-      'RELEASE_TAG': 'v0.9.4-pre.2+1',
+      'RELEASE_TAG': 'concord-v0.9.4-pre.2+1',
     });
     expect(package.buildDefines(env: 'pre'), {'APP_ENV': 'pre'});
   });
@@ -203,15 +203,22 @@ hooks:
   });
 
   test('packages only a tag the release workflow publishes', () {
-    for (final tag in ['v0.9.6', 'v0.9.6-pre.1', 'v0.9.6-pre.1+2']) {
+    for (final tag in [
+      'concord-v0.9.6',
+      'concord-v0.9.6-pre.1',
+      'concord-v0.9.6-pre.1+2',
+      'concord-v0.1.0-alpha.1+2026121501',
+    ]) {
       expect(checkReleaseTag(tag), tag);
     }
     for (final tag in [
+      'v0.9.6',
       'v0.9.5-rs.1',
-      'v0.9.5-rs.1+2',
+      'concord-v0.9.5-rs.1',
+      'concord-v0.9.5-rs.1+2',
       '0.9.6',
-      'v0.9.6+1',
-      'v0.9.6-beta',
+      'concord-v0.9.6+1',
+      'concord-v0.9.6-beta',
     ]) {
       expect(() => checkReleaseTag(tag), throwsA(isA<PackageError>()));
     }
@@ -240,25 +247,25 @@ hooks:
 
     expect(
       names(ReleaseOs.windows, ['exe', 'zip'], arch: ReleaseArch.arm64),
-      'FlClash-0.9.4-pre.2-windows-arm64-setup.exe '
-      'FlClash-0.9.4-pre.2-windows-arm64-portable.zip',
+      'AEROVE-Concord-0.9.4-pre.2-windows-arm64-setup.exe '
+      'AEROVE-Concord-0.9.4-pre.2-windows-arm64-portable.zip',
     );
     expect(
       names(ReleaseOs.linux, ['deb', 'rpm', 'appimage']),
-      'FlClash-0.9.4-pre.2-linux-amd64.deb '
-      'FlClash-0.9.4-pre.2-linux-amd64.rpm '
-      'FlClash-0.9.4-pre.2-linux-amd64.AppImage',
+      'AEROVE-Concord-0.9.4-pre.2-linux-amd64.deb '
+      'AEROVE-Concord-0.9.4-pre.2-linux-amd64.rpm '
+      'AEROVE-Concord-0.9.4-pre.2-linux-amd64.AppImage',
     );
     expect(
       names(ReleaseOs.macos, ['dmg'], arch: ReleaseArch.arm64),
-      'FlClash-0.9.4-pre.2-macos-arm64.dmg',
+      'AEROVE-Concord-0.9.4-pre.2-macos-arm64.dmg',
     );
     expect(
       names(ReleaseOs.android, ['apk']),
-      'FlClash-0.9.4-pre.2-android-arm64.apk '
-      'FlClash-0.9.4-pre.2-android-armv7.apk '
-      'FlClash-0.9.4-pre.2-android-amd64.apk '
-      'FlClash-0.9.4-pre.2-android-universal.apk',
+      'AEROVE-Concord-0.9.4-pre.2-android-arm64.apk '
+      'AEROVE-Concord-0.9.4-pre.2-android-armv7.apk '
+      'AEROVE-Concord-0.9.4-pre.2-android-amd64.apk '
+      'AEROVE-Concord-0.9.4-pre.2-android-universal.apk',
     );
     expect(() => names(ReleaseOs.macos, ['deb']), throwsA(isA<PackageError>()));
   });
@@ -434,7 +441,7 @@ hooks:
       );
       final checksums = writeManifest(dir, [entry]);
 
-      expect(checksums, 'FlClash-0.9.4-SHA256SUMS');
+      expect(checksums, 'AEROVE-Concord-0.9.4-SHA256SUMS');
       expect(
         File(p.join(dir, checksums)).readAsStringSync(),
         '${sha256.convert(utf8.encode(entry.name))}  ${entry.name}\n',
@@ -445,7 +452,7 @@ hooks:
       expect(json['checksums'], checksums);
       expect(json['artifacts'], [
         {
-          'name': 'FlClash-0.9.4-linux-amd64.deb',
+          'name': 'AEROVE-Concord-0.9.4-linux-amd64.deb',
           'sha256': entry.sha256,
           'size': entry.name.length,
           'version': '0.9.4',
@@ -472,17 +479,20 @@ hooks:
       final checksums = await mergeManifests([linux, macos], out);
 
       expect(readManifest(out).map((entry) => entry.name), [
-        'FlClash-0.9.4-linux-amd64.deb',
-        'FlClash-0.9.4-macos-arm64.dmg',
+        'AEROVE-Concord-0.9.4-linux-amd64.deb',
+        'AEROVE-Concord-0.9.4-macos-arm64.dmg',
       ]);
       expect(
-        File(
-          p.join(out, checksums),
-        ).readAsLinesSync().map((l) => l.split('  ').last),
-        ['FlClash-0.9.4-linux-amd64.deb', 'FlClash-0.9.4-macos-arm64.dmg'],
+        File(p.join(out, checksums))
+            .readAsLinesSync()
+            .map((l) => l.split('  ').last),
+        [
+          'AEROVE-Concord-0.9.4-linux-amd64.deb',
+          'AEROVE-Concord-0.9.4-macos-arm64.dmg',
+        ],
       );
       expect(
-        File(p.join(out, 'FlClash-0.9.4-macos-arm64.dmg')).existsSync(),
+        File(p.join(out, 'AEROVE-Concord-0.9.4-macos-arm64.dmg')).existsSync(),
         isTrue,
       );
     });

@@ -51,7 +51,7 @@ Lite 首个候选继续采用 **`0.1.0-beta.1`**。第三产品 AEROVE Concord �
 | --- | --- | --- |
 | AEROVE 标准版 | [pubspec.yaml](../../apps/aerove/pubspec.yaml) 的语义版本；由 `tool/aerove_version.py` 解析 | 保留 `com.follow.clash.dev` 与持久签名；安装编号为 `2026102200 + 原实际构建 GITHUB_RUN_NUMBER`；tag 为 `v<产品版本>+<安装编号>` |
 | AEROVE Lite | [version.properties](../../apps/aerove-lite/version.properties) | 保留 `dev.aerove.lite` 与独立持久签名；`versionCode` 显式维护、在新发行构建前递增且不回退；tag 为 `lite-v<产品版本>+<versionCode>` |
-| AEROVE Concord | [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml) 的语义版本（当前基线 `0.1.0-alpha.1+2026121501`） | Android 应用 ID `dev.aerove.concord`；独立签名、发行 tag/资产命名与更新通道尚未配置，配置前不得公开分发；上游标签只记录来源 |
+| AEROVE Concord | [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml) 的语义版本（当前基线 `0.1.0-alpha.1+2026121501`） | Android 应用 ID `dev.aerove.concord`；独立资产命名 `AEROVE-Concord-*`、tag 前缀 `concord-v`、独立签名环境变量/密钥库与更新通道已配置；生产签名密钥与发行验收尚未完成，完成前不得公开分发 |
 
 包名、签名、安装编号与更新地址属于升级兼容边界，不能为了版本规则重置。编号必须高于该产品已发布的最高编号，处于 Android 允许范围内；仓库重建、工作流改名或计数重置时先验证已有发行记录，不能套用新计数后覆盖旧包。
 

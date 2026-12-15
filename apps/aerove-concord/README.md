@@ -20,7 +20,7 @@ Nested development metadata and site artifacts (`.github`, `.agents`, `.claude`,
 - Android: `applicationId = "dev.aerove.concord"`, launcher label `AEROVE Concord`; the internal Kotlin/Java namespace, JNI symbols and ProGuard class names remain `com.follow.clash` to keep the imported baseline buildable.
 - Flutter user-visible name and ARB strings: `AEROVE Concord`, with regenerated `lib/l10n`.
 - Desktop visible labels, platform bundle/application IDs and data directories are separated where configured; internal executable/helper names (`FlClash`, `FlClashCore`, `FlClashHelperService`), the helper protocol and the `clash`/`clashmeta`/`flclash` URL schemes remain upstream-compatible.
-- Release asset naming, signing and update-channel metadata still inherit the upstream FlClash baseline and must be made independent before any public AEROVE Concord release.
+- Release assets now use the independent `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>` naming, tags use the `concord-v<version>+<build>` prefix, and the in-app updater filters releases to `IvanSolis1989/Aerove` tags with matching `AEROVE-Concord-` checksums. Android release signing requires the independent `AEROVE_CONCORD_KEYSTORE`/`AEROVE_CONCORD_STORE_PASSWORD`/`AEROVE_CONCORD_KEY_ALIAS`/`AEROVE_CONCORD_KEY_PASSWORD` environment variables (or matching `aeroveConcord*` `local.properties` entries and `aerove-concord-release.jks`); no production signing key has been provisioned, so no public AEROVE Concord release can be published yet.
 
 The edition includes the upstream Concord features of this baseline, including MITM, Tailscale, smart proxy groups, Requests/HTTP capture, Usage, Prism UI and editable template import, as part of the standalone Flutter tree.
 

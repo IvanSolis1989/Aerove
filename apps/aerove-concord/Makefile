@@ -8,7 +8,7 @@ SHELL := /bin/bash
 ##> FORM=a,b       package: exe, zip, dmg, deb, rpm, appimage or apk
 ##> DRY=1          package: print artifact names and steps, build nothing
 ##> APP_ENV=name   package: dev, pre (default) or stable
-##> TAG=vX.Y.Z     package: release tag to name the build after
+##> TAG=concord-vX.Y.Z package: release tag to name the build after
 ##> DEVICE=id      run: flutter device to run on
 ##> KIND=name      release-plan: pre (default) or stable
 

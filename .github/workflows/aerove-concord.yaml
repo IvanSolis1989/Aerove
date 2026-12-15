@@ -49,11 +49,11 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+      - uses: ./.github/actions/flutter
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          cache: false
 
       - name: Install Linux desktop build dependencies
         run: |
@@ -120,11 +120,11 @@ jobs:
           fi
           echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
 
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+      - uses: ./.github/actions/flutter
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          cache: false
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:

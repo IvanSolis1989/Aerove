@@ -2,7 +2,8 @@
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 
-const releaseFilePrefix = 'FlClash';
+const releaseFilePrefix = 'AEROVE-Concord';
+const releaseTagPrefix = 'concord-v';
 
 /// The Core executable beside the app, without the platform's extension.
 const coreFileName = 'FlClashCore';
@@ -16,7 +17,10 @@ enum ReleaseForm { setup, portable }
 /// GitHub rewrites `+` in asset names, so a rebuild tag such as
 /// `v0.9.4-pre.1+2` names its files `0.9.4-pre.1.2`.
 String releaseVersionOfTag(String tag) {
-  final version = tag.startsWith('v') ? tag.substring(1) : tag;
+  var version = tag.startsWith(releaseTagPrefix)
+      ? tag.substring(releaseTagPrefix.length)
+      : tag;
+  if (version.startsWith('v')) version = version.substring(1);
   return version.replaceAll('+', '.');
 }
 
@@ -109,6 +113,7 @@ String updateAssetName(String tag, SelfUpdateAsset asset) {
 /// False for a tag such as `nightly`, `v1.2.0-beta-1` or a stable rebuild
 /// `v1.2.0+1`, which no release file can be named after.
 bool namesReleaseFiles(String tag) =>
+    tag.startsWith(releaseTagPrefix) &&
     _version.hasMatch(releaseVersionOfTag(tag));
 
 String updateChecksumsName(String tag) {

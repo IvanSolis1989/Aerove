@@ -119,16 +119,15 @@ class Request {
   }
 
   Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) {
-    return switch (channel) {
-      UpdateChannel.stable => latestRelease(),
-      UpdateChannel.pre => newestOfAllReleases(),
-    };
+    return newestOfAllReleases(stableOnly: channel == UpdateChannel.stable);
   }
 
   /// `releases/latest` never names a prerelease, so this reads the list. The
   /// feed answers without the hourly API quota but carries no release body,
   /// and holds only GitHub's ten newest entries, so each can be probed.
-  Future<Map<String, dynamic>> newestOfAllReleases() async {
+  Future<Map<String, dynamic>> newestOfAllReleases({
+    bool stableOnly = false,
+  }) async {
     try {
       for (var page = 1; page <= _releasePages; page++) {
         final response = await dio.get<List<dynamic>>(
@@ -142,10 +141,9 @@ class Request {
             if (release case {'draft': false, 'tag_name': final String tag})
               tag: release as Map<String, dynamic>,
         };
-        for (final tag in _candidates(releases.keys)) {
-          if (releases[tag] case {
-            'assets': final List<dynamic> assets,
-          } when _namesChecksums(assets, tag)) {
+        for (final tag in _candidates(releases.keys, stableOnly: stableOnly)) {
+          if (releases[tag] case {'assets': final List<dynamic> assets}
+              when _namesChecksums(assets, tag)) {
             return releases[tag]!;
           }
         }
@@ -164,14 +162,27 @@ class Request {
       'https://github.com/$repository/releases.atom',
       options: Options(responseType: ResponseType.plain),
     );
-    for (final tag in _candidates(releaseTagsOfFeed(response.data ?? ''))) {
+    for (final tag in _candidates(
+      releaseTagsOfFeed(response.data ?? ''),
+      stableOnly: stableOnly,
+    )) {
       if (await _hasChecksums(tag)) return {'tag_name': tag};
     }
     throw const FormatException('No release in the feed');
   }
 
-  Iterable<String> _candidates(Iterable<String> tags) =>
-      releaseTagsNewestFirst(tags).where(namesReleaseFiles);
+  Iterable<String> _candidates(
+    Iterable<String> tags, {
+    bool stableOnly = false,
+  }) =>
+      releaseTagsNewestFirst(
+        tags.where((tag) => tag.startsWith(releaseTagPrefix)),
+      ).where((tag) {
+        if (!namesReleaseFiles(tag)) return false;
+        if (!stableOnly) return true;
+        final version = ReleaseVersion.tryParse(tag);
+        return version != null && !version.isPrerelease;
+      });
 
   bool _namesChecksums(List<dynamic> assets, String tag) {
     final name = updateChecksumsName(tag);

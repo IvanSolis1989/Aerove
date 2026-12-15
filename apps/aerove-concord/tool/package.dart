@@ -50,7 +50,7 @@ ArgParser createPackageArgParser() {
     ..addOption(
       'tag',
       help:
-          'Release tag the build is named after; defaults to the v* tag on '
+          'Release tag the build is named after; defaults to the concord-v* tag on '
           'HEAD, else a nightly name.',
     )
     ..addOption('out', defaultsTo: 'dist', help: 'Output directory.')

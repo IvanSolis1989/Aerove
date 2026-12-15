@@ -13,10 +13,18 @@ val localProperties = Properties().apply {
     }
 }
 
-val releaseStoreFile = file("keystore.jks")
-val releaseStorePassword = localProperties.getProperty("storePassword")
-val releaseKeyAlias = localProperties.getProperty("keyAlias")
-val releaseKeyPassword = localProperties.getProperty("keyPassword")
+val releaseStoreFile =
+    System.getenv("AEROVE_CONCORD_KEYSTORE")?.let(::file)
+        ?: file("aerove-concord-release.jks")
+val releaseStorePassword =
+    System.getenv("AEROVE_CONCORD_STORE_PASSWORD")
+        ?: localProperties.getProperty("aeroveConcordStorePassword")
+val releaseKeyAlias =
+    System.getenv("AEROVE_CONCORD_KEY_ALIAS")
+        ?: localProperties.getProperty("aeroveConcordKeyAlias")
+val releaseKeyPassword =
+    System.getenv("AEROVE_CONCORD_KEY_PASSWORD")
+        ?: localProperties.getProperty("aeroveConcordKeyPassword")
 val hasReleaseSigning = releaseStoreFile.exists() &&
     releaseStorePassword != null &&
     releaseKeyAlias != null &&

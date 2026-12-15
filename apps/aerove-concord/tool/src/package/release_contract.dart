@@ -16,7 +16,7 @@ typedef ReleaseLookup = ({String reader, String name});
 const _desktopArches = ['amd64', 'arm64'];
 
 List<String> siteAssetNames(String script, String version) {
-  const naming = r'`FlClash-${release.version}-${id}`';
+  const naming = r'`AEROVE-Concord-${release.version}-${id}`';
   if (!script.contains(naming)) {
     throw const PackageError(
       '$siteScript no longer builds names as $naming; '
@@ -36,7 +36,7 @@ List<String> siteAssetNames(String script, String version) {
   return [
     for (final id in ids)
       for (final expanded in _expandArch(id, r'${goArch(arch)}'))
-        'FlClash-$version-$expanded',
+        'AEROVE-Concord-$version-$expanded',
   ];
 }
 
@@ -54,11 +54,10 @@ List<String> releaseNotesAssetNames(String template, String version) {
 
 List<String> homebrewAssetNames(String cask, String version) {
   final url = RegExp(
-    r'url "[^"]*/releases/download/v#\{version\}/([^"]+)"',
+    r'url "[^"]*/releases/download/concord-v#\{version\}/([^"]+)"',
   ).firstMatch(cask);
-  final arches = RegExp(
-    r'arch arm: "([^"]+)", intel: "([^"]+)"',
-  ).firstMatch(cask);
+  final arches = RegExp(r'arch arm: "([^"]+)", intel: "([^"]+)"')
+      .firstMatch(cask);
   if (url == null || arches == null) {
     throw const PackageError(
       '$homebrewCaskTemplate has no release url or arch line',
