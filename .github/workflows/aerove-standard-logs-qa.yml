@@ -184,13 +184,29 @@ jobs:
           export AEROVE_GRADLE_SELECTOR_EVIDENCE="$RUNNER_TEMP/standard-logs-evidence/gradle-selector.txt"
           mkdir -p "$GRADLE_USER_HOME/init.d"
           cat > "$GRADLE_USER_HOME/init.d/aerove-logs-kotlin.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+          def rewrite = { repos ->
+              repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  def text = repo.url.toString()
+                  if (central.any { text.startsWith(it) }) repo.url = URI.create(mirror)
+              }
+          }
+          gradle.beforeSettings { settings ->
+              rewrite(settings.pluginManagement.repositories)
+              rewrite(settings.buildscript.repositories)
+          }
+          gradle.allprojects { project ->
+              rewrite(project.buildscript.repositories)
+              rewrite(project.repositories)
+          }
           def flutterBuild = new File(System.getenv('AEROVE_FLUTTER_GRADLE_DIR')).canonicalFile
           gradle.beforeSettings { settings ->
               if (settings.settingsDir.canonicalFile != flutterBuild) return
               def repos = settings.pluginManagement.repositories
               def direct = repos.maven {
                   name = 'AeroveFlutterKotlinCentral'
-                  url = URI.create('https://repo1.maven.org/maven2')
+                  url = URI.create(mirror)
                   content {
                       includeVersionByRegex('org[.]jetbrains[.]kotlin', '.+', '2[.]2[.]20|2[.]4[.]10')
                   }
@@ -201,7 +217,7 @@ jobs:
                   "versions=2.2.20,2.4.10\nplugin_portal=${portal.url.host}\n", 'UTF-8')
           }
           GRADLE
-          printf '%s\n' selector=configured scope=flutter_tools/gradle repository=repo1.maven.org \
+          printf '%s\n' selector=configured scope=flutter_tools/gradle repository=maven-central.storage-download.googleapis.com \
             versions=2.2.20,2.4.10 plugin_portal=plugins.gradle.org > "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
           verify_go_locks() {
             printf '%s  core/go.mod\n%s  core/go.sum\n' "$AEROVE_LOGS_MIHOMO_GO_MOD" "$AEROVE_LOGS_MIHOMO_GO_SUM" \

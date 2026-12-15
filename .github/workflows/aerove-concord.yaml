@@ -171,6 +171,25 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           find . -name '*.gradle.kts' -print0 | xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/aerove-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+          def rewrite = { repos ->
+              repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  def text = repo.url.toString()
+                  if (central.any { text.startsWith(it) }) repo.url = URI.create(mirror)
+              }
+          }
+          gradle.beforeSettings { settings ->
+              rewrite(settings.pluginManagement.repositories)
+              rewrite(settings.buildscript.repositories)
+          }
+          gradle.allprojects { project ->
+              rewrite(project.buildscript.repositories)
+              rewrite(project.repositories)
+          }
+          GRADLE
           {
             echo "flutter.sdk=$FLUTTER_ROOT"
             echo "sdk.dir=$ANDROID_HOME"
