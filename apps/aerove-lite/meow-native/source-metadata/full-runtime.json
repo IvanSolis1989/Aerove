@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "fbf5eb8f5c9e287d76e2ff8a357d6ae123911aac90b403e104cbe92471ac0426",
+  "patchSha256": "ac6128084fe97c09f992834b7af5b9ff2005109d7651f4566329016e01a251a3",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "2c9ccd6d5fab3d862359059c749eb840b69870933fbd21c23a9d73df204d830a",
+  "adaptedFileManifestSha256": "6a2d5d2841a8521ead172f0b8658c30d0a876e42e70b5d99e26bd808bfc16431",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -127,7 +127,7 @@
     },
     "crates/meow-config/src/dns_parser.rs": {
       "beforeSha256": "2a8030958ce089a6cb36efb8634348c2455d0ec8637d5afedd17100c833e3303",
-      "afterSha256": "07baf72c0df763657f92d9c34472861acea600ae8e75536724fe0a96984a116a"
+      "afterSha256": "0fe8cd415eb9ef575a097c4eb9caaada757e43b7369860b7729f3222352eee76"
     },
     "crates/meow-config/src/ech_dns.rs": {
       "beforeSha256": "d69e94250ddeed52b8b13d319305911486824919c92027fa8b1e2717cf81a969",
@@ -941,7 +941,7 @@
     "crates/meow-common/tests/transport_scope_compat.rs": "a6b5b364350964e1c4638ad20dc26604b8557bc8d4aa6e17a786d03d7515d18e",
     "crates/meow-config/Cargo.toml": "767a5341a8d5180e5a509f8cc77adfb44e41513886201104b7164400ad68b0d1",
     "crates/meow-config/src/auth.rs": "2e967ac126b38b57ef2e56dcda21996231fcf6a2b7085c706a0d0ee4f89288b8",
-    "crates/meow-config/src/dns_parser.rs": "07baf72c0df763657f92d9c34472861acea600ae8e75536724fe0a96984a116a",
+    "crates/meow-config/src/dns_parser.rs": "0fe8cd415eb9ef575a097c4eb9caaada757e43b7369860b7729f3222352eee76",
     "crates/meow-config/src/dns_proxy.rs": "8d4457dee4ef734da501150c370ac610c8adf0d2f09565c6f0fc70390ccb7c41",
     "crates/meow-config/src/dns_response_rules.rs": "9c2e99499b1e0caa98e47ee58a625c92eba0992494a67eec589a89a2ed1d3abf",
     "crates/meow-config/src/dropped_providers.rs": "aaf246eabbf6341266cad89bb090c3c2d9acc68be371941ed91e8cc36eb5beb1",

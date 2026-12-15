@@ -3317,7 +3317,7 @@
      resolver.set_system_hosts(system_hosts);
  
      // Fake-IP wiring: only when enhanced-mode == fake-ip. Errors here are
-@@ -639,6 +740,46 @@
+@@ -639,6 +740,47 @@
      })
  }
  
@@ -3340,9 +3340,10 @@
 +    let enabled=raw.dns.as_ref().is_some_and(|dns|dns.enable.unwrap_or(false));
 +    let strict=raw.strict.unwrap_or(false);
 +    let respect_rules=raw.dns.as_ref().is_some_and(|dns|dns.respect_rules.unwrap_or(false));
++    let exclusive=raw.dns.as_ref().and_then(|dns|dns.nameserver_policy_exclusive).unwrap_or(true);
 +    let policy=match raw.dns.as_ref().filter(|_|enabled).and_then(|dns|dns.nameserver_policy.as_ref()).filter(|map|!map.is_empty()){
 +        Some(map)=>Some(build_nameserver_policy_with_retained(map,geosite.as_ref(),&[],&HashMap::new(),rule_providers,strict,respect_rules,
-+            Some(prior.nameserver_policy().ok_or_else(||anyhow::anyhow!("owned Geo DNS policy source missing"))?)).await?),None=>None,
++            Some(prior.nameserver_policy().ok_or_else(||anyhow::anyhow!("owned Geo DNS policy source missing"))?)).await?.with_exclusive(exclusive)),None=>None,
 +    };
 +    let filter=match raw.dns.as_ref().filter(|dns|enabled && dns.fallback.as_ref().is_some_and(|fallback|!fallback.is_empty())){
 +        Some(dns)=>Some(build_fallback_filter(dns.fallback_filter.as_ref(),mmdb_path,strict)?),None=>None,
@@ -3364,7 +3365,7 @@
  async fn install_fakeip(
      resolver: &mut Resolver,
      dns: &crate::raw::RawDns,
-@@ -926,6 +1067,57 @@
+@@ -926,6 +1068,57 @@
  
  /// Parse nameserver strings into `NameServerEntry`s — every entry must
  /// parse or load fails. No silent warn-and-drop.
@@ -3422,7 +3423,7 @@
  fn parse_nameserver_entries(servers: &[String]) -> Result<Vec<NameServerEntry>, anyhow::Error> {
      servers
          .iter()
-@@ -1086,6 +1278,36 @@
+@@ -1086,6 +1279,36 @@
      // `dns.respect-rules`: untagged policy upstreams join the rule-routed
      // set instead of dialling direct (see `RawDns::respect_rules`).
      respect_rules: bool,
@@ -3459,7 +3460,7 @@
  ) -> Result<NameserverPolicy, anyhow::Error> {
      let mut policy = NameserverPolicy::new();
      let mut warned_unsupported_prefix = false;
-@@ -1234,19 +1456,29 @@
+@@ -1234,19 +1457,29 @@
              }
              continue;
          }
@@ -3498,7 +3499,7 @@
          for pattern in patterns {
              match pattern {
                  PolicyPattern::Domain(domain) => {
-@@ -1712,7 +1944,7 @@
+@@ -1712,7 +1945,7 @@
      }
  
      // Attempt to load GeoIP MMDB for the geoip gate.
@@ -3507,7 +3508,7 @@
          let mmdb_path =
              explicit_mmdb_path.map_or_else(crate::default_geoip_path, std::path::PathBuf::from);
          match std::fs::read(&mmdb_path)
-@@ -2209,7 +2441,8 @@
+@@ -2209,7 +2442,8 @@
                  .resolver
                  .forward_generic("confined.test", &name, RecordType::TXT)
                  .await
@@ -3517,7 +3518,7 @@
              assert_eq!(msg.metadata.response_code, expected, "flag {yaml_flag}");
  
              // A domain the policy does not cover still reaches the main
-@@ -2219,7 +2452,8 @@
+@@ -2219,7 +2453,8 @@
                  .resolver
                  .forward_generic("other.test", &other, RecordType::TXT)
                  .await
@@ -3527,7 +3528,7 @@
              assert_eq!(
                  msg.metadata.response_code,
                  ResponseCode::NoError,
-@@ -2242,7 +2476,8 @@
+@@ -2242,7 +2477,8 @@
              .resolver
              .forward_generic("confined.test", &name, RecordType::TXT)
              .await
@@ -3537,7 +3538,7 @@
          assert_eq!(reply.metadata.response_code, ResponseCode::NXDomain);
          let mut packet = [0u8; 512];
          assert!(
-@@ -5738,13 +5973,15 @@
+@@ -5738,13 +5974,15 @@
                  let answer = proxy
                      .forward_generic(host, &name, RecordType::TXT)
                      .await
@@ -3555,7 +3556,7 @@
                  assert_eq!(ordinary.metadata.response_code, ResponseCode::NoError);
              }
          }
-@@ -5766,7 +6003,7 @@
+@@ -5766,7 +6004,7 @@
          .await
          .unwrap();
          assert!(

@@ -1102,7 +1102,10 @@ impl RouteControl {
         // Retain the route generation throughout the probe and commit, as the
         // official handler does for chained registry ownership.
         drop(route);
-        let (epoch, revision) = match committed { Ok(stamp) => stamp, Err(error) => return error.response() };
+        let (epoch, revision) = match committed { Ok(stamp) => stamp, Err(error) => {
+            #[cfg(test)] eprintln!("node-delay-commit-error name={name} error={error:?}");
+            return error.response();
+        } };
         self.groups_changed.notify_one();
         let mut response = match result {
             Ok(measured) => Json(serde_json::json!({"delay":measured.delay})).into_response(),

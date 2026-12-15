@@ -75,6 +75,7 @@ pub async fn run(control: Arc<RouteControl>, plane: Arc<ControlPlane>, policy: P
             _ = ticker.tick() => {},
         }
         let stamp = control.provider_health_stamp(&policy.name).ok();
+        #[cfg(test)] eprintln!("ph-run name={} stamp={stamp:?} completed={completed_source:?} lazy={} recent={}", policy.name, policy.lazy, control.provider_health_recent_use(&policy));
         if stamp.is_some() && (completed_source != stamp || !policy.lazy || control.provider_health_recent_use(&policy)) {
             // Superseded rounds discard results; the next tick retries without publishing a stale timeout.
             // Timer entry retains startup context; refresh transport before capturing this round's ProbeSnapshot.
@@ -85,7 +86,9 @@ pub async fn run(control: Arc<RouteControl>, plane: Arc<ControlPlane>, policy: P
                 let _=send.send(result);
             });
             meow_common::transport_tasks::wrap_current(work).await;
-            if let Ok(Ok(stamp))=receive.await { completed_source=Some(stamp); }
+            let outcome=receive.await;
+            #[cfg(test)] eprintln!("ph-run-result name={} outcome={outcome:?}", policy.name);
+            if let Ok(Ok(stamp))=outcome { completed_source=Some(stamp); }
         }
     }
 }
