@@ -124,15 +124,15 @@ public final class SnapshotInstrumentation extends Instrumentation {
             exerciseLogs();
             finish(Activity.RESULT_OK, receipt("passed"));
         } catch (Failure failure) {
-            dumpHierarchy(failure.kind);
+            dumpHierarchy("hierarchy.txt", failure.kind);
             finish(Activity.RESULT_CANCELED, receipt(failure.kind));
         } catch (RuntimeException failure) {
-            dumpHierarchy("observer-error");
+            dumpHierarchy("hierarchy.txt", "observer-error");
             finish(Activity.RESULT_CANCELED, receipt("observer-error"));
         }
     }
 
-    private void dumpHierarchy(String status) {
+    private void dumpHierarchy(String name, String status) {
         try {
             File directory = getContext().getExternalFilesDir(null);
             if (directory == null) {
@@ -140,7 +140,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
             }
             directory.mkdirs();
             try (Writer writer = new OutputStreamWriter(
-                    new FileOutputStream(new File(directory, "hierarchy.txt")), StandardCharsets.UTF_8)) {
+                    new FileOutputStream(new File(directory, name)), StandardCharsets.UTF_8)) {
                 writer.write("phase=" + phase + "\nstatus=" + status + "\n");
                 writer.write(hierarchyDump());
             }
@@ -270,9 +270,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
         navigate(TOOLS, 0, Page::toolsOpen, "confirm-tools-route");
 
         mark("open-general");
-        navigate(GENERAL, 1,
-                page -> page.hasTitle(GENERAL) && page.targets(GENERAL).isEmpty(),
-                "confirm-general-route");
+        openGeneral();
 
         mark("enable-logcat");
         Item logcat = findLogcat();
@@ -316,6 +314,33 @@ public final class SnapshotInstrumentation extends Instrumentation {
         back();
         await(page -> page.logsOpen() && page.targets(RESET).isEmpty());
         mark("complete");
+    }
+
+    private Page openGeneral() throws Failure {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (waitFor(Page::toolsOpen, 3_000) == null) {
+                touchTap(control(TOOLS, 0));
+                await(Page::toolsOpen);
+            }
+            Item item = control(GENERAL, 1);
+            SystemClock.sleep(500);
+            Page settled = snapshot();
+            List<Item> fresh = settled.targets(GENERAL);
+            if (fresh.size() == 1) {
+                item = fresh.get(0);
+            } else if (fresh.isEmpty()) {
+                continue;
+            }
+            touchTap(item);
+            Page general = waitFor(Page::generalSettingsOpen, 8_000);
+            if (general != null) {
+                actions.add(GENERAL);
+                mark("confirm-general-route");
+                dumpHierarchy("general.txt", "opened");
+                return general;
+            }
+        }
+        throw new Failure("ui-wait-timeout");
     }
 
     private Item openFilter(String stage) throws Failure {
@@ -796,6 +821,10 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
         private boolean generalRoute() {
             return hasTitle(GENERAL) && targets(GENERAL).isEmpty();
+        }
+
+        private boolean generalSettingsOpen() {
+            return generalRoute() && hasTitle("Startup and background");
         }
 
         private void requireGeneralList() throws Failure {

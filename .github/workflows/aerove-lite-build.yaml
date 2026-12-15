@@ -155,6 +155,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Prefetch the exact official Kotlin compiler with verified checksums
       run: python3 tooling/kotlin_compiler_prefetch.py
     - name: Resolve the canonical shared Flutter client graph

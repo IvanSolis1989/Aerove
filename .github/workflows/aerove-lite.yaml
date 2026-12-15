@@ -243,6 +243,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Build only the independent public-API Surface diagnostic runner
       if: (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface' || inputs.diagnostic_target == 'lite328-surface' || (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill')))
       env:
@@ -903,6 +904,9 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: 'line-tables-only'
       CARGO_PROFILE_TEST_DEBUG: 'line-tables-only'
+      # Debug BoringSSL frames are much larger than release; keep Rust-spawned
+      # test and runtime threads off the 2 MiB default.
+      RUST_MIN_STACK: '16777216'
     steps:
     - name: Validate exclusive full Meow host-only request
       if: ${{ inputs.meow_host_only }}
@@ -1090,6 +1094,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Resolve the existing Standard fixture entry with production hooks enabled
       working-directory: apps/aerove
       run: |-
@@ -1234,6 +1239,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Resolve the actual Lite Flutter plugin graph
       working-directory: apps/aerove-lite
       run: flutter pub get --enforce-lockfile
@@ -3169,6 +3175,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Build only the independent public-API Surface diagnostic runner
       env:
         KEYSTORE_BASE64: ${{ secrets.AEROVE_LITE_KEYSTORE }}
@@ -3409,6 +3416,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Build only the independent public-API Surface diagnostic runner
       env:
         KEYSTORE_BASE64: ${{ secrets.AEROVE_LITE_KEYSTORE }}
