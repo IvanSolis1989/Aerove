@@ -33,7 +33,9 @@ class _ReleaseAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.uri.path.endsWith('/${updateChecksumsName('v0.8.96')}')) {
+    if (options.uri.path.endsWith(
+      '/${updateChecksumsName('concord-v0.8.96')}',
+    )) {
       return ResponseBody.fromString(sums, 200);
     }
     return asset();
@@ -46,7 +48,7 @@ class _ReleaseAdapter implements HttpClientAdapter {
 const _runningVersion = '0.8.95';
 
 const _payload =
-    '{"schemaVersion":2,"versions":[{"version":"0.8.96","tag":"v0.8.96",'
+    '{"schemaVersion":2,"versions":[{"version":"0.8.96","tag":"concord-v0.8.96",'
     '"date":"2026-08-16","prerelease":false,"groups":['
     '{"type":"breaking","entries":[{"id":"af20769","text":'
     '"Re-import backups"}]},'
@@ -76,8 +78,16 @@ class _FeedAdapter implements HttpClientAdapter {
   ) async {
     requests++;
     await gate;
+    final tag = release['tag_name'];
+    final listed = <String, dynamic>{
+      ...release,
+      'draft': false,
+      'assets': [
+        if (tag is String) {'name': updateChecksumsName(tag)},
+      ],
+    };
     return ResponseBody.fromString(
-      jsonEncode(release),
+      jsonEncode([listed]),
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -108,7 +118,7 @@ class _FailingAdapter implements HttpClientAdapter {
 /// one newer than the running build.
 _FeedAdapter _serveRelease(
   String? body, {
-  String? tag = 'v0.8.96',
+  String? tag = 'concord-v0.8.96',
   Future<void>? gate,
 }) {
   final previous = request.dio.httpClientAdapter;
@@ -173,7 +183,7 @@ void main() {
     final shown = checkUpdate(container);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('v0.8.96'), findsOneWidget);
+    expect(find.textContaining('concord-v0.8.96'), findsOneWidget);
     expect(find.textContaining('Re-import backups'), findsOneWidget);
     expect(find.textContaining('Override scripts'), findsOneWidget);
     expect(find.textContaining('Breaking changes'), findsOneWidget);
@@ -468,7 +478,9 @@ void main() {
 
       expect(container.read(appUpdateStateProvider), isA<UpdateIdle>());
       expect(launched, [
-        Uri.parse('https://github.com/$repository/releases/tag/v0.8.96'),
+        Uri.parse(
+          'https://github.com/$repository/releases/tag/concord-v0.8.96',
+        ),
       ]);
       expect(
         printed,
@@ -497,7 +509,7 @@ void main() {
       );
 
       final ready = container.read(appUpdateStateProvider) as UpdateReady;
-      expect(ready.tag, 'v0.8.96');
+      expect(ready.tag, 'concord-v0.8.96');
       expect(File(ready.path).readAsBytesSync(), package);
       expect(shows('Update failed'), isFalse);
 
@@ -536,7 +548,7 @@ void main() {
     'a manual check of a current build says so and keeps the setting',
     (tester) async {
       final container = await pumpApp(tester);
-      _serveRelease(_bulletsOnly, tag: 'v$_runningVersion');
+      _serveRelease(_bulletsOnly, tag: 'concord-v$_runningVersion');
 
       final shown = checkUpdate(container, user: true);
       await tester.pumpAndSettle();

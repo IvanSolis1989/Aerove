@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:aerove_concord/common/app_localizations.dart';
 import 'package:aerove_concord/common/app_update.dart';
+import 'package:aerove_concord/common/release_asset.dart';
 import 'package:aerove_concord/common/exception.dart';
 import 'package:aerove_concord/common/l10n_labels.dart';
 import 'package:aerove_concord/common/request.dart';
@@ -465,7 +466,15 @@ void main() {
 
     adapter.response.complete(
       ResponseBody.fromString(
-        jsonEncode({'tag_name': 'v0.0.0'}),
+        jsonEncode([
+          {
+            'tag_name': 'concord-v0.0.0',
+            'draft': false,
+            'assets': [
+              {'name': updateChecksumsName('concord-v0.0.0')},
+            ],
+          },
+        ]),
         200,
         headers: {
           Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -733,9 +742,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const []),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 
@@ -805,9 +813,8 @@ void main() {
           ),
           clashConfigProvider(profile.id).overrideWithValue(AsyncData(config)),
           scriptOutboundsProvider(profile.id).overrideWithValue(scripted),
-          profileMatchTargetProvider(
-            profile.id,
-          ).overrideWithValue(const AsyncData('Final')),
+          profileMatchTargetProvider(profile.id)
+              .overrideWithValue(const AsyncData('Final')),
         ],
       );
       await tester.pumpWidget(
@@ -1092,9 +1099,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const []),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 
@@ -1142,9 +1148,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const [2]),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 

@@ -190,14 +190,12 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
     private void exerciseLogs() throws Failure {
         mark("open-tools");
-        tap(control(TOOLS, 0), TOOLS);
-        mark("confirm-tools-route");
-        await(Page::toolsOpen);
+        navigate(TOOLS, 0, Page::toolsOpen, "confirm-tools-route");
 
         mark("open-general");
-        tap(control(GENERAL, 1), GENERAL);
-        mark("confirm-general-route");
-        await(page -> page.hasTitle(GENERAL) && page.targets(GENERAL).isEmpty());
+        navigate(GENERAL, 1,
+                page -> page.hasTitle(GENERAL) && page.targets(GENERAL).isEmpty(),
+                "confirm-general-route");
 
         mark("enable-logcat");
         Item logcat = findLogcat();
@@ -217,9 +215,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
         back();
         await(Page::toolsOpen);
         mark("open-logs");
-        tap(control(LOGS, -1), LOGS);
-        mark("confirm-logs-route");
-        Page initial = await(Page::logsOpen);
+        Page initial = navigate(LOGS, -1, Page::logsOpen, "confirm-logs-route");
         logsOpened = true;
 
         mark("observe-empty-logs");
@@ -448,10 +444,38 @@ public final class SnapshotInstrumentation extends Instrumentation {
         }
     }
 
-    private void tap(Item item, String label) throws Failure {
+    private Page navigate(
+            String label,
+            int direction,
+            Predicate<Page> ready,
+            String confirmMark) throws Failure {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Item item = control(label, direction);
+            if (attempt == 0) {
+                tap(item, label);
+            } else {
+                touchTap(item);
+            }
+            Page page = waitFor(ready, attempt == 0 ? 6_000 : 4_000);
+            if (page != null) {
+                mark(confirmMark);
+                return page;
+            }
+            SystemClock.sleep(300);
+        }
+        Page page = await(ready);
+        mark(confirmMark);
+        return page;
+    }
+
+    private void touchTap(Item item) throws Failure {
         long down = SystemClock.uptimeMillis();
         touch(down, MotionEvent.ACTION_DOWN, item.bounds.centerX(), item.bounds.centerY(), false);
         touch(down, MotionEvent.ACTION_UP, item.bounds.centerX(), item.bounds.centerY(), true);
+    }
+
+    private void tap(Item item, String label) throws Failure {
+        touchTap(item);
         actions.add(label);
     }
 
