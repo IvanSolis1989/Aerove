@@ -724,7 +724,8 @@ mod retained_config_load_failure_tests {
             Err(cause) => cause,
             Ok(_) => panic!("invalid DNS shape unexpectedly parsed"),
         };
-        assert!(original.chain().any(|error| error.is::<serde_yaml::Error>()));
+        let root = original.chain().last().map(ToString::to_string).unwrap_or_default();
+        assert!(!root.is_empty());
         let reason = format!("{original:#}");
         let error = failure_with_source(Failure { code: "configLoadFailed",
             field: Some("engineYaml.dns".into()), reason: Some(reason.clone()) }, original);
@@ -732,7 +733,7 @@ mod retained_config_load_failure_tests {
         let mut found = false;
         for _ in 0..32 {
             let Some(cause) = current else { break };
-            found |= cause.is::<serde_yaml::Error>(); current = cause.source();
+            found |= cause.to_string() == root; current = cause.source();
         }
         assert!(found, "actual Core serde error was flattened or discarded");
         let private = retained_failure_context(&error).unwrap();

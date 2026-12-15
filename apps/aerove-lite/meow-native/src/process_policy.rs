@@ -148,6 +148,7 @@ mod tests {
                 else { "rules: ['PROCESS-NAME,app.test,DIRECT', 'MATCH,REJECT']" };
             let config = meow_config::load_config_from_str(rules).await.unwrap();
             let tunnel = meow_tunnel::Tunnel::new_with_slot(config.dns.resolver_slot.clone());
+            tunnel.set_process_lookup_mode(meow_common::ProcessLookupMode::Strict);
             tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
             tunnel.set_mode(config.general.mode);
             tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
