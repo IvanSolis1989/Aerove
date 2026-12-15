@@ -891,8 +891,8 @@ mod tests {
         let upstream=tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();let upstream_address=upstream.local_addr().unwrap();
         let bootstrap_count=Arc::new(AtomicU64::new(0));let query_count=Arc::new(AtomicU64::new(0));let stop=CancellationToken::new();
         let serve=|socket:tokio::net::UdpSocket,count:Arc<AtomicU64>,ip:Ipv4Addr,stop:CancellationToken|tokio::spawn(async move{let mut buffer=[0;4096];loop{tokio::select!{biased;_=stop.cancelled()=>return,
-            packet=socket.recv_from(&mut buffer)=>{let(size,peer)=packet.unwrap();count.fetch_add(1,Ordering::SeqCst);let query=Message::from_bytes(&buffer[..size]).unwrap();
-                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));socket.send_to(&response.to_bytes().unwrap(),peer).await.unwrap();}
+            packet=socket.recv_from(&mut buffer)=>{let(size,peer)=packet.unwrap();count.fetch_add(1,Ordering::SeqCst);eprintln!("geo-reload server recv size={size} peer={peer:?}");let query=Message::from_bytes(&buffer[..size]).unwrap();
+                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));let bytes=response.to_bytes().unwrap();eprintln!("geo-reload server send bytes={}",bytes.len());socket.send_to(&bytes,peer).await.unwrap();}
         }}});
         let boot=serve(bootstrap,bootstrap_count.clone(),Ipv4Addr::LOCALHOST,stop.clone());let server=serve(upstream,query_count.clone(),Ipv4Addr::new(192,0,2,92),stop.clone());
         let dns=format!("dns: {{enable: true,use-system-hosts: false,nameserver: ['https://resolver.test:443/dns-query'],fallback: ['tls://resolver.test:853'],default-nameserver: ['udp://{bootstrap_address}'],proxy-server-nameserver: ['https://resolver.test:443/dns-query'],nameserver-policy: {{'geosite:unit': ['udp://{upstream_address}']}}}}");

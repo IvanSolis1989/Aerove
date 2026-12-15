@@ -1605,8 +1605,11 @@ mod cleanup_ack_tests {
         let capture = owner.tunnel_capture.get().and_then(std::sync::Weak::upgrade).unwrap();
         let identity = owner.processes.prepare_network_invalidation().unwrap();
         let (stamp,retired) = owner.plane.commit_policy(owner.route_stamp().0,true,|| {
+            eprintln!("hot-binding install=processes");
             let old_identity = owner.processes.install_network_invalidation(identity);
+            eprintln!("hot-binding install=resolver");
             capture.tunnel.set_resolver(physical.core_resolver(), capture.tunnel.resolver_slot().read().enabled);
+            eprintln!("hot-binding install=slot");
             (owner.network_slot.replace(&next),old_identity)
         }).unwrap();
         eprintln!("hot-binding step=policy-committed");

@@ -177,7 +177,10 @@ async fn dns_ipv6_invalid_types_fail_native_config_loading_before_dns_work() {
         assert!(meow_config::load_config_from_str_owned(&yaml,&scope).await.is_err(),"dns.ipv6={value}");
     }
     let coerced=format!("strict: true\ndns: {{enable: true, ipv6: 'true', nameserver: ['udp://{}']}}\n",server.address);
-    assert_eq!(meow_config::load_config_from_str_owned(&coerced,&scope).await.unwrap().raw.dns.as_ref().unwrap().ipv6,Some(true));
+    let positive_dns=Owner::new();
+    let positive_scope=OwnedLoadScope::with_context(Arc::new(Context{dns:Some(positive_dns.clone()),physical:server.address}));positive_dns.bind(&positive_scope);
+    assert_eq!(meow_config::load_config_from_str_owned(&coerced,&positive_scope).await.unwrap().raw.dns.as_ref().unwrap().ipv6,Some(true));
+    positive_dns.close().await;positive_scope.close().await.unwrap();
     assert_eq!(dns.starts.load(Ordering::SeqCst),0);
     dns.close().await;scope.close().await.unwrap();server.close().await;
 }
