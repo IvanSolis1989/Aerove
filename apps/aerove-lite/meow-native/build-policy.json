@@ -2,7 +2,7 @@
  "schema": 1,
  "manifestSha256": "1d0c0e1152708d283f0e18ef9bb638942600de4077a0805f118e09cd1b7fcb1b",
  "resolveLock": false,
- "expectedLockBeforeSha256": "ec00e6e997fd13f573edd1f8ca6268e4fcd30fada33c3b4758fada78d85630fd",
+ "expectedLockBeforeSha256": "fd74ab31bb03a60a68eadfea9614dab13e551bfd32678dc922a3c0ffb7d7926c",
  "targets": [
   "lib",
   "anytls_owned_shutdown",
