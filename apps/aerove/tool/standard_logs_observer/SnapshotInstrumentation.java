@@ -331,6 +331,18 @@ public final class SnapshotInstrumentation extends Instrumentation {
             } else if (fresh.isEmpty()) {
                 continue;
             }
+            int navTop = settled.bottomNavTop();
+            for (int nudge = 0; nudge < 3 && navTop > 0 && item.bounds.centerY() >= navTop - 24; nudge++) {
+                swipe(new Rect(0, 0, displaySize.x, navTop), 1);
+                Page moved = snapshot();
+                List<Item> movedItems = moved.targets(GENERAL);
+                if (movedItems.size() != 1) {
+                    break;
+                }
+                item = movedItems.get(0);
+                navTop = moved.bottomNavTop();
+            }
+            dumpHierarchy("tools.txt", "before-general-tap");
             touchTap(item);
             Page general = waitFor(Page::generalSettingsOpen, 8_000);
             if (general != null) {
@@ -825,6 +837,19 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
         private boolean generalSettingsOpen() {
             return generalRoute() && hasTitle("Startup and background");
+        }
+
+        private int bottomNavTop() {
+            int top = Integer.MAX_VALUE;
+            for (Item item : nodes) {
+                if (!item.clickable || item.bounds.isEmpty() || item.bounds.top < displaySize.y * 2 / 3) {
+                    continue;
+                }
+                if (item.labels.contains("Profiles") || item.labels.contains(TOOLS) || item.labels.contains(DASHBOARD)) {
+                    top = Math.min(top, item.bounds.top);
+                }
+            }
+            return top == Integer.MAX_VALUE ? 0 : top;
         }
 
         private void requireGeneralList() throws Failure {

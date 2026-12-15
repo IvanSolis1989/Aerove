@@ -239,7 +239,7 @@ class Smoke:
             self.result["observerPhases"] = observer_phase_prefix(failure.stdout)
             raise
         finally:
-            for name in ("hierarchy.txt", "general.txt"):
+            for name in ("hierarchy.txt", "general.txt", "tools.txt"):
                 try:
                     self.adb("pull", "/sdcard/Android/data/dev.aerove.qa.standardlogtree/files/" + name,
                              str(self.args.out / ("observer-" + name)), timeout=10,
