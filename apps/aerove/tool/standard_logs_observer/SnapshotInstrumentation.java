@@ -795,8 +795,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 }
             }
             item.end = nodes.size();
-            if ("enable-logcat".equals(phase) && item.enabled && item.scrollable && !item.bounds.isEmpty()
-                    && supportsScrollForward(node)) {
+            if ("enable-logcat".equals(phase) && item.enabled && item.scrollable && !item.bounds.isEmpty()) {
                 noteGeneralList(node, item);
             }
         }
