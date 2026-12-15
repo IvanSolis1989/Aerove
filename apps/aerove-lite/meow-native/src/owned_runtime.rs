@@ -1609,18 +1609,24 @@ mod cleanup_ack_tests {
             capture.tunnel.set_resolver(physical.core_resolver(), capture.tunnel.resolver_slot().read().enabled);
             (owner.network_slot.replace(&next),old_identity)
         }).unwrap();
+        eprintln!("hot-binding step=policy-committed");
         let (old,old_identity) = retired.unwrap();
         if let Some(dns) = old.dns_owner() { timeout(Duration::from_secs(5),dns.close()).await.unwrap().unwrap(); }
+        eprintln!("hot-binding step=dns-closed");
         drop((old,old_identity));
         let live = owner.network.lock().as_ref().unwrap().clone();
+        eprintln!("hot-binding step=attachment-plan");
         let (attachment,captured) = attachment_plan(&json,&live).unwrap(); let attachment:serde_json::Value=serde_json::from_str(&attachment).unwrap();
+        eprintln!("hot-binding step=attachment-ready");
         assert_eq!(attachment["physicalNetwork"]["handle"],"2"); assert_eq!(attachment["physicalNetwork"]["dns"],serde_json::to_value(&host_dns).unwrap());
         assert_eq!(captured.network_handle(),Some(2)); assert_eq!(captured.physical_dns_snapshot(),Some(vec!["127.0.0.2:53".parse().unwrap()]));
         assert_eq!(attachment["tun"]["mtu"],1500); assert_eq!(attachment["tun"]["dnsHijack"],serde_json::json!(["any:53"]));
         let mut stale: serde_json::Value = serde_json::from_str(&json).unwrap(); stale["initiallyParked"] = false.into();
+        eprintln!("hot-binding step=stale-driver-start");
         let stale = TunDriver::start(&stale.to_string(),caller.as_fd(),captured,CancellationToken::new(),|_,_| {
             std::future::ready(Err::<Arc<dyn crate::tun_driver::PacketHandler>,io::Error>(error("stalePlanFactoryMustNotRun")))
         });
+        eprintln!("hot-binding step=stale-driver-result");
         match stale {
             Err(error) => assert_eq!(error.to_string(),"physical network binding context mismatch"),
             Ok(driver) => { let _ = driver.stop().await; panic!("stale network binding was admitted"); },

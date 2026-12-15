@@ -172,10 +172,12 @@ async fn dns_ipv6_pending_query_is_joined_on_cancel_and_new_owner_recovers() {
 async fn dns_ipv6_invalid_types_fail_native_config_loading_before_dns_work() {
     let server=Server::new().await;let dns=Owner::new();
     let scope=OwnedLoadScope::with_context(Arc::new(Context{dns:Some(dns.clone()),physical:server.address}));dns.bind(&scope);
-    for value in ["'true'","1","[]","{}"] {
+    for value in ["'yes'","1","[]","{}"] {
         let yaml=format!("strict: true\ndns: {{enable: true, ipv6: {value}, nameserver: ['udp://{}']}}\n",server.address);
         assert!(meow_config::load_config_from_str_owned(&yaml,&scope).await.is_err(),"dns.ipv6={value}");
     }
+    let coerced=format!("strict: true\ndns: {{enable: true, ipv6: 'true', nameserver: ['udp://{}']}}\n",server.address);
+    assert_eq!(meow_config::load_config_from_str_owned(&coerced,&scope).await.unwrap().raw.dns.as_ref().unwrap().ipv6,Some(true));
     assert_eq!(dns.starts.load(Ordering::SeqCst),0);
     dns.close().await;scope.close().await.unwrap();server.close().await;
 }

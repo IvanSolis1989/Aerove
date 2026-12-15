@@ -902,7 +902,7 @@ mod tests {
         assert!(Arc::ptr_eq(&previous.main.main_nameservers()[0],&prepared.main.main_nameservers()[0]));assert!(Arc::ptr_eq(&previous.proxy.as_ref().unwrap().main_nameservers()[0],&prepared.proxy.as_ref().unwrap().main_nameservers()[0]));
         assert_eq!(timeout(Duration::from_secs(10),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
         fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));
-        assert_eq!(timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap(),Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.
