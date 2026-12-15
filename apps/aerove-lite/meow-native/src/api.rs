@@ -120,6 +120,7 @@ impl CoreApi {
             ui_storage: Default::default(),
             cors: config.api.cors.clone(),
             listener_gate: None,
+            disk_baseline: Default::default(),
         });
         let control = crate::control::RouteControl::with_plane(state.clone(), plane.clone());
         let counts = Router::new().route("/aerove/connections/count", axum::routing::get(connection_count_route))
