@@ -1,6 +1,8 @@
 name: AEROVE Concord verification
 
 on:
+  push:
+    branches: [codex/three-edition-20261215]
   workflow_dispatch:
 
 permissions:
