@@ -19,7 +19,7 @@
 - **FlClash 正式版 v0.9.5**：`deba70d80d2af509171f9c6465de9d14719f0399`。官方仓库已迁至 [concord-net/FlClash](https://github.com/concord-net/FlClash)，旧 `chen08209/FlClash` 地址重定向到同一仓库。
 - **FlClash 最新预览版 v0.9.6-pre.4**：`8cd5c451af22fc4293e435b0b262262211f93486`（2026-12-14）。此前预览标签 `v0.9.5-rs.2+1` 为 `56a9cf9f9c3aec4bde3a5b50213233904930fed2`。预览线的核心是 Concord，不是本仓库的 Mihomo 或 meow-rs；下列客户端改动按单个上游提交和本项目架构核对后适配，未整套合并。
 - **Meow v0.31.2**：`8563fc98ca955051ac690f85bf7922bc256e7444`（2026-12-13 最新稳定版）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心从 v0.26.1 升级到 v0.31.2，并同步固定源清单/补丁/证明模式与宿主适配。滚动预览 **Prerelease-Alpha** 对应 `main` 的 `e82adf4b195a90fce43a7742de7eb059953a9744`（2026-12-14，相对 v0.31.2 另有 lwIP UDP/TCP 收尾及配置文件保存修复 3 项提交）；未将该预览提交冒充稳定固定源。
-- **Mihomo v1.19.35**：`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`（2026-12-12 最新稳定版）。集成分支 `codex/three-edition-20261215` 已将 Standard 固定版本升级到 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（`result_tree` `5df127020ed7805a5c741fc110266968868f2a60`，沿用 v1.19.33 补丁链重放）；v1.19.35 尚未升级。
+- **Mihomo v1.19.35**：`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`（2026-12-12 最新稳定版）。集成分支 `codex/three-edition-20261215` 已将 Standard 固定版本升级到 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（`result_tree` `51568d47547d718748552e2e51de9e4e303637d5`，沿用 v1.19.33 补丁链重放）；v1.19.35 尚未升级。
 - **AEROVE 基线**：本工作树基于 `handoff/dot-aerove-r15-20261202`（`7cf99420`）。草稿 PR #6 `dbcbbd0d` 仍为独立草稿，未合入。
 
 ### 本轮已落地的 FlClash 预览/正式改动

@@ -25,7 +25,7 @@ jobs:
             version: v1.19.34
             commit: 0455d0d28c4526937380505153e65a843d8612e8
             upstream_tree: 5b00e24b977cab5024e872cc2c9fab1f89dc5851
-            prepared_tree: 5df127020ed7805a5c741fc110266968868f2a60
+            prepared_tree: 51568d47547d718748552e2e51de9e4e303637d5
             go_mod: 83ca6bf0ac01be6e27d867bce5e2cd88545e0109569f80918943a1a74ffae2cf
             go_sum: 2261c66083889f247acddf9757411fa6980581bf43f009302223e2c94dcb7c3e
     defaults:
