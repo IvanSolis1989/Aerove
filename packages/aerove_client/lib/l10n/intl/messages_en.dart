@@ -252,10 +252,16 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "${label} must be a URL";
 
-  static String m95(count) =>
+  static String m95(count) => "Only the first ${count} names are shown.";
+
+  static String m96(percent) => "${percent}% proxied";
+
+  static String m97(percent) => "${percent}% of traffic";
+
+  static String m98(count) =>
       "${Intl.plural(count, one: '1 year ago', other: '${count} years ago')}";
 
-  static String m96(count) => "${Intl.plural(count, other: '${count}y ago')}";
+  static String m99(count) => "${Intl.plural(count, other: '${count}y ago')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -2003,6 +2009,53 @@ class MessageLookup extends MessageLookupByLibrary {
     "uploadBandwidth": MessageLookupByLibrary.simpleMessage("Upload bandwidth"),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage("All apps"),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage("All domains"),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("All hosts"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("All nodes"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "Delete every usage row recorded on this device? This cannot be undone.",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage(
+      "Clear usage history",
+    ),
+    "usageCleared": MessageLookupByLibrary.simpleMessage(
+      "Usage history cleared",
+    ),
+    "usageDay": MessageLookupByLibrary.simpleMessage("Day"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage("Usage details"),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage(
+      "No usage recorded yet",
+    ),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("Last month"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("Last week"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("Month"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage(
+      "No traffic in this period",
+    ),
+    "usageNode": MessageLookupByLibrary.simpleMessage("Node"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("Proxy"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("Refresh"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("This month"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("This week"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("Today"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage("Unknown app"),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage(
+      "Unknown domain",
+    ),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage("Unknown host"),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage("Unknown node"),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("Week"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("Yesterday"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Use hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("Use system hosts"),
     "usedShort": MessageLookupByLibrary.simpleMessage("used"),
@@ -2027,8 +2080,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "Write to system also sets the system clock; Android ignores it.",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("Yes"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Simplified Chinese"),
   };

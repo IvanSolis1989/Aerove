@@ -1033,6 +1033,57 @@
         "type": "String"
       }
     }
+  },
+  "usageDay": "Jour",
+  "usageWeek": "Semaine",
+  "usageMonth": "Mois",
+  "usageToday": "Aujourd'hui",
+  "usageYesterday": "Hier",
+  "usageThisWeek": "Cette semaine",
+  "usageLastWeek": "Semaine dernière",
+  "usageThisMonth": "Ce mois-ci",
+  "usageLastMonth": "Mois dernier",
+  "usageAllApps": "Toutes les applications",
+  "usageAllDomains": "Tous les domaines",
+  "usageAllHosts": "Tous les hôtes",
+  "usageAllNodes": "Tous les nœuds",
+  "usageEmptyTitle": "Aucune utilisation enregistrée",
+  "usageEmptyDescription": "Tant qu'AEROVE reste au premier plan et que le proxy fonctionne, le nouveau trafic est résumé par application, domaine, hôte et nœud. Le trafic antérieur au début de l'enregistrement ne peut pas être reconstitué.",
+  "usagePrivacyNote": "L'utilisation est conservée uniquement dans une base locale sur cet appareil. Elle n'est pas incluse dans les sauvegardes de profils et n'est jamais envoyée.",
+  "usageUnknownApp": "Application inconnue",
+  "usageUnknownDomain": "Domaine inconnu",
+  "usageUnknownHost": "Hôte inconnu",
+  "usageUnknownNode": "Nœud inconnu",
+  "usageNode": "Nœud",
+  "usageProxy": "Proxy",
+  "usageProxyShare": "{percent}% via proxy",
+  "usageShare": "{percent}% du trafic",
+  "usageNoRangeData": "Aucun trafic sur cette période",
+  "usageAllLimitNote": "Seuls les {count} premiers noms sont affichés.",
+  "usageRefresh": "Actualiser",
+  "usageDetails": "Détails de l'utilisation",
+  "usageClearHistory": "Effacer l'historique d'utilisation",
+  "usageClearConfirm": "Supprimer toutes les données d'utilisation enregistrées sur cet appareil ? Cette action est irréversible.",
+  "usageCleared": "Historique d'utilisation effacé",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
-
 }

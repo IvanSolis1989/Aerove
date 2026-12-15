@@ -262,10 +262,16 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "${label} doit être une URL";
 
-  static String m95(count) =>
+  static String m95(count) => "Seuls les ${count} premiers noms sont affichés.";
+
+  static String m96(percent) => "${percent}% via proxy";
+
+  static String m97(percent) => "${percent}% du trafic";
+
+  static String m98(count) =>
       "${Intl.plural(count, one: 'il y a 1 an', other: 'il y a ${count} ans')}";
 
-  static String m96(count) =>
+  static String m99(count) =>
       "${Intl.plural(count, other: 'il y a ${count} a')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
@@ -2160,6 +2166,61 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage(
+      "Toutes les applications",
+    ),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage(
+      "Tous les domaines",
+    ),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("Tous les hôtes"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("Tous les nœuds"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "Supprimer toutes les données d\'utilisation enregistrées sur cet appareil ? Cette action est irréversible.",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage(
+      "Effacer l\'historique d\'utilisation",
+    ),
+    "usageCleared": MessageLookupByLibrary.simpleMessage(
+      "Historique d\'utilisation effacé",
+    ),
+    "usageDay": MessageLookupByLibrary.simpleMessage("Jour"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage(
+      "Détails de l\'utilisation",
+    ),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "Tant qu\'AEROVE reste au premier plan et que le proxy fonctionne, le nouveau trafic est résumé par application, domaine, hôte et nœud. Le trafic antérieur au début de l\'enregistrement ne peut pas être reconstitué.",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage(
+      "Aucune utilisation enregistrée",
+    ),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("Mois dernier"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("Semaine dernière"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("Mois"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage(
+      "Aucun trafic sur cette période",
+    ),
+    "usageNode": MessageLookupByLibrary.simpleMessage("Nœud"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "L\'utilisation est conservée uniquement dans une base locale sur cet appareil. Elle n\'est pas incluse dans les sauvegardes de profils et n\'est jamais envoyée.",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("Proxy"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("Actualiser"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("Ce mois-ci"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("Cette semaine"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("Aujourd\'hui"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage(
+      "Application inconnue",
+    ),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage(
+      "Domaine inconnu",
+    ),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage("Hôte inconnu"),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage("Nœud inconnu"),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("Semaine"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("Hier"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Utiliser hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage(
       "Utiliser les hosts du système",
@@ -2188,8 +2249,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "Écrire dans le système règle aussi l’horloge système ; Android l’ignore.",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("Oui"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Chinois simplifié"),
   };

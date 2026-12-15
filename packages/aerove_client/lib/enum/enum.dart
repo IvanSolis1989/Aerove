@@ -552,6 +552,7 @@ enum PageLabel {
   resources,
   connections,
   dns,
+  usage,
 }
 
 enum RuleAction {

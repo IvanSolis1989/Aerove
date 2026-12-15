@@ -1033,6 +1033,57 @@
         "type": "String"
       }
     }
+  },
+  "usageDay": "Day",
+  "usageWeek": "Week",
+  "usageMonth": "Month",
+  "usageToday": "Today",
+  "usageYesterday": "Yesterday",
+  "usageThisWeek": "This week",
+  "usageLastWeek": "Last week",
+  "usageThisMonth": "This month",
+  "usageLastMonth": "Last month",
+  "usageAllApps": "All apps",
+  "usageAllDomains": "All domains",
+  "usageAllHosts": "All hosts",
+  "usageAllNodes": "All nodes",
+  "usageEmptyTitle": "No usage recorded yet",
+  "usageEmptyDescription": "While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.",
+  "usagePrivacyNote": "Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.",
+  "usageUnknownApp": "Unknown app",
+  "usageUnknownDomain": "Unknown domain",
+  "usageUnknownHost": "Unknown host",
+  "usageUnknownNode": "Unknown node",
+  "usageNode": "Node",
+  "usageProxy": "Proxy",
+  "usageProxyShare": "{percent}% proxied",
+  "usageShare": "{percent}% of traffic",
+  "usageNoRangeData": "No traffic in this period",
+  "usageAllLimitNote": "Only the first {count} names are shown.",
+  "usageRefresh": "Refresh",
+  "usageDetails": "Usage details",
+  "usageClearHistory": "Clear usage history",
+  "usageClearConfirm": "Delete every usage row recorded on this device? This cannot be undone.",
+  "usageCleared": "Usage history cleared",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
-
 }

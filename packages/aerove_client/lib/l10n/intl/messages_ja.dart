@@ -226,9 +226,15 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "${label}はURLである必要があります";
 
-  static String m95(count) => "${count} 年前";
+  static String m95(count) => "先頭の ${count} 件の名前のみ表示しています。";
 
-  static String m96(count) => "${count} 年前";
+  static String m96(percent) => "プロキシ ${percent}%";
+
+  static String m97(percent) => "通信量の ${percent}%";
+
+  static String m98(count) => "${count} 年前";
+
+  static String m99(count) => "${count} 年前";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -1733,6 +1739,43 @@ class MessageLookup extends MessageLookupByLibrary {
     "uploadBandwidth": MessageLookupByLibrary.simpleMessage("アップロード帯域幅"),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage("すべてのアプリ"),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage("すべてのドメイン"),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("すべてのホスト"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("すべてのノード"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "このデバイスに記録されたすべての使用量を削除しますか？この操作は元に戻せません。",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage("使用量の履歴を消去"),
+    "usageCleared": MessageLookupByLibrary.simpleMessage("使用量の履歴を消去しました"),
+    "usageDay": MessageLookupByLibrary.simpleMessage("日"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage("使用量の詳細"),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "AEROVE を前面に表示してプロキシを実行している間の新しい通信量を、アプリ、ドメイン、ホスト、ノード別に集計します。記録開始前の通信量は復元できません。",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage("使用量はまだ記録されていません"),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("先月"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("先週"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("月"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage("この期間の通信量はありません"),
+    "usageNode": MessageLookupByLibrary.simpleMessage("ノード"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "使用量はこのデバイスのローカルデータベースにのみ保存され、プロファイルのバックアップには含まれず、アップロードもされません。",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("プロキシ"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("更新"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("今月"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("今週"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("今日"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage("不明なアプリ"),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage("不明なドメイン"),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage("不明なホスト"),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage("不明なノード"),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("週"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("昨日"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Hostsを使用"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("システムのHostsを使用"),
     "usedShort": MessageLookupByLibrary.simpleMessage("使用済み"),
@@ -1755,8 +1798,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "システムに書き込むを有効にするとシステムクロックも設定します。Android では無視されます。",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("はい"),
     "zhCN": MessageLookupByLibrary.simpleMessage("簡体字中国語"),
   };

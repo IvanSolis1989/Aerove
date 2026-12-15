@@ -1033,6 +1033,57 @@
         "type": "String"
       }
     }
+  },
+  "usageDay": "日",
+  "usageWeek": "周",
+  "usageMonth": "月",
+  "usageToday": "今天",
+  "usageYesterday": "昨天",
+  "usageThisWeek": "本周",
+  "usageLastWeek": "上周",
+  "usageThisMonth": "本月",
+  "usageLastMonth": "上月",
+  "usageAllApps": "全部应用",
+  "usageAllDomains": "全部域名",
+  "usageAllHosts": "全部主机",
+  "usageAllNodes": "全部节点",
+  "usageEmptyTitle": "暂无用量记录",
+  "usageEmptyDescription": "在 AEROVE 保持前台并运行代理期间，新产生的流量会按应用、域名、主机和节点汇总。开始记录前的流量无法追溯。",
+  "usagePrivacyNote": "用量仅保存在本机独立数据库，不随配置备份，也不会上传。",
+  "usageUnknownApp": "未知应用",
+  "usageUnknownDomain": "未知域名",
+  "usageUnknownHost": "未知主机",
+  "usageUnknownNode": "未知节点",
+  "usageNode": "节点",
+  "usageProxy": "代理",
+  "usageProxyShare": "代理占 {percent}%",
+  "usageShare": "占总流量 {percent}%",
+  "usageNoRangeData": "该时段暂无流量",
+  "usageAllLimitNote": "仅显示前 {count} 个名称。",
+  "usageRefresh": "刷新",
+  "usageDetails": "用量详情",
+  "usageClearHistory": "清除用量记录",
+  "usageClearConfirm": "删除本机记录的全部用量数据？此操作不可撤销。",
+  "usageCleared": "已清除用量记录",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
-
 }

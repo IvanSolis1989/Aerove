@@ -250,10 +250,16 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "Значение «${label}» должно быть URL";
 
-  static String m95(count) =>
+  static String m95(count) => "Показаны только первые ${count} названий.";
+
+  static String m96(percent) => "Прокси: ${percent}%";
+
+  static String m97(percent) => "${percent}% трафика";
+
+  static String m98(count) =>
       "${Intl.plural(count, one: '${count} год назад', few: '${count} года назад', many: '${count} лет назад', other: '${count} года назад')}";
 
-  static String m96(count) =>
+  static String m99(count) =>
       "${Intl.plural(count, one: '${count} г. назад', few: '${count} г. назад', many: '${count} л. назад', other: '${count} г. назад')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
@@ -2096,6 +2102,61 @@ class MessageLookup extends MessageLookupByLibrary {
     "uploadBandwidth": MessageLookupByLibrary.simpleMessage("Скорость отдачи"),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage("Все приложения"),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage("Все домены"),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("Все хосты"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("Все узлы"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "Удалить все записи использования на этом устройстве? Это действие нельзя отменить.",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage(
+      "Очистить историю использования",
+    ),
+    "usageCleared": MessageLookupByLibrary.simpleMessage(
+      "История использования очищена",
+    ),
+    "usageDay": MessageLookupByLibrary.simpleMessage("День"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage(
+      "Детали использования",
+    ),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "Пока AEROVE открыт на переднем плане и прокси работает, новый трафик суммируется по приложениям, доменам, хостам и узлам. Трафик до начала записи восстановить нельзя.",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage(
+      "Использование ещё не записано",
+    ),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("Прошлый месяц"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("Прошлая неделя"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("Месяц"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage(
+      "В этом периоде нет трафика",
+    ),
+    "usageNode": MessageLookupByLibrary.simpleMessage("Узел"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "Использование хранится только в локальной базе на этом устройстве. Оно не входит в резервную копию профилей и никогда не загружается.",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("Прокси"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("Обновить"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("Этот месяц"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("Эта неделя"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("Сегодня"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage(
+      "Неизвестное приложение",
+    ),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage(
+      "Неизвестный домен",
+    ),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage(
+      "Неизвестный хост",
+    ),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage(
+      "Неизвестный узел",
+    ),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("Неделя"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("Вчера"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Использовать hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage(
       "Использовать системный hosts",
@@ -2128,8 +2189,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "«Записывать в систему» также устанавливает системные часы; Android это игнорирует.",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("Да"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Упрощённый китайский"),
   };

@@ -24,6 +24,7 @@
 | 仪表盘内存历史 | [c7b27778](https://github.com/concord-net/FlClash/commit/c7b27778) | `memory_info.dart` 增加有界内存采样历史（最多 60 点），卡片与详情轮询均记录，详情页以 `LineChart` 显示；出口质量/组织/国家已有 AEROVE 等价实现 | `memory_info_test.dart` 新增重复读取后显示图表用例；原有内存卡/详情测试通过 |
 | 未保存配置退出保护 | [7e648b0c](https://github.com/concord-net/FlClash/commit/7e648b0c) | `views/profiles/edit.dart` 在名称、URL、age 密钥、自动更新或配置正文修改后退出时询问保存/放弃；未修改时不拦截 | 新增 `edit_profile_discard_test.dart`：已修改弹出确认、取消放弃并退出；未修改直接退出 |
 | 日志页等级筛选 | [0db670d4](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330)（正式版 v0.9.5） | 将上一阶段 Standard 独立候选已验证的共享 `logs.dart` 与 `logs_view_test.dart` 移植到本共享工作树，使 Lite 同样获得筛选入口 | `logs_view_test.dart` 与 `requests_test.dart` 全部通过 |
+| Usage 流量账本与排行页 | [58bf395f](https://github.com/concord-net/FlClash/commit/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08)（v0.9.6-pre.4） | 共享 `models/usage.dart`、`database/usage.dart`（独立 `usage.sqlite`，schemaVersion 1）、`common/usage_sampler.dart`、`common/usage_recorder.dart`、`providers/usage.dart`、`views/usage/*`；日/周/月、应用/域名/主机/节点排行、详情、空态、刷新、清除历史与工具入口。采集复用 Core `request`/`requestTraffic` 和 `getConnections`，未导入上游 Android 后台 spool/collector；不可见期间不记录，缺失维度显示未知 | 新增 `usage_range_test.dart`、`usage_l10n_test.dart`、`usage_sampler_test.dart`、`usage_recorder_test.dart`、`usage_test.dart`、`usage_view_test.dart`；另补 `app_data_test.dart` 的本地用量清除断言。共享与 Lite 分析无新增 error/warning；七个相关套件 40 项通过。Android 后台采集、真实设备与整包 APK 未验证 |
 
 ### FlClash v0.9.6-pre.4 / pre.3+1 其余新特性处置
 
@@ -34,7 +35,7 @@
 | 导航/图标/文字选择菜单/无障碍刷新 | 不整套采纳 | 与共享 UI 契约冲突；文字选择菜单属于上游 `prism_ui` 依赖，AEROVE 保留自有交互 |
 | 可编辑模板导入、订阅保留 inbounds | 未完成 | 需要新增资料模型、事务与核心源能力；本轮仅落地退出保护；后续单独模块不得以占位入口交付 |
 | 代理大组搜索、入场展开、延迟结果逐项到达 | 已在 AEROVE 实现 | `unfoldSetProvider`、`queryProvider(QueryTag.proxies)`、`delayDataSourceProvider` 已存在并有相关回归；本批不重复移植 |
-| 流量用量页（按日周月、应用/域名/节点排行、Android 后台采集） | 未完成 | AEROVE 现有 local usage ledger 只覆盖本机订阅用量口径；按应用/域名/节点排行需要新账本、采集与隐私边界，列入后续独立模块 |
+| 流量用量页（按日周月、应用/域名/节点排行） | 已吸收共享客户端账本与页面 | 固定 `58bf395f` 的数据库/区间/页面结构已适配 `packages/aerove_client`，独立 `usage.sqlite`，采集复用 Core 事件与连接快照；四维含主机。FlClash 的 Android 后台 `UsageCollector`/`UsageSpool` 未导入，应用不可见期间不记录，真实设备与后台验收仍缺 |
 | 请求页路线/时间线/HTTP 捕获、按分钟分组、筛选记忆 | 部分已有、其余待做 | AEROVE 请求页已有规则、出口链、DNS 查询与列排序；HTTP 捕获/时间线需要核心抓包字段，筛选记忆后续接入 |
 | MITM（Surge/Loon/Quantumult X 模块、脚本改写、地图本地） | 核心阻断 | Mihomo v1.19.35 源码未找到 MITM 模块实现，meow v0.31.2 亦无；按共同契约记录核心例外，不在 APP 放置占位入口 |
 | Tailscale 入网、每配置上游、状态页 | Standard 候选 / Lite 阻断 | 核对 Mihomo v1.19.35 存在 `adapter/outbound/tailscale.go`；meow v0.31.2 无 Tailscale。客户端入口需按能力集合分版实现，本轮未接入 |

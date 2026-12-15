@@ -223,9 +223,15 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "${label}必须为URL";
 
-  static String m95(count) => "${count} 年前";
+  static String m95(count) => "仅显示前 ${count} 个名称。";
 
-  static String m96(count) => "${count} 年前";
+  static String m96(percent) => "代理占 ${percent}%";
+
+  static String m97(percent) => "占总流量 ${percent}%";
+
+  static String m98(count) => "${count} 年前";
+
+  static String m99(count) => "${count} 年前";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -1574,6 +1580,43 @@ class MessageLookup extends MessageLookupByLibrary {
     "uploadBandwidth": MessageLookupByLibrary.simpleMessage("上行带宽"),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage("全部应用"),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage("全部域名"),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("全部主机"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("全部节点"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "删除本机记录的全部用量数据？此操作不可撤销。",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage("清除用量记录"),
+    "usageCleared": MessageLookupByLibrary.simpleMessage("已清除用量记录"),
+    "usageDay": MessageLookupByLibrary.simpleMessage("日"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage("用量详情"),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "在 AEROVE 保持前台并运行代理期间，新产生的流量会按应用、域名、主机和节点汇总。开始记录前的流量无法追溯。",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage("暂无用量记录"),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("上月"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("上周"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("月"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage("该时段暂无流量"),
+    "usageNode": MessageLookupByLibrary.simpleMessage("节点"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "用量仅保存在本机独立数据库，不随配置备份，也不会上传。",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("代理"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("刷新"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("本月"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("本周"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("今天"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage("未知应用"),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage("未知域名"),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage("未知主机"),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage("未知节点"),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("周"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("昨天"),
     "useHosts": MessageLookupByLibrary.simpleMessage("使用Hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("使用系统Hosts"),
     "usedShort": MessageLookupByLibrary.simpleMessage("已用"),
@@ -1596,8 +1639,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "写入系统会同时设置系统时钟，Android 上不生效。",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("是"),
     "zhCN": MessageLookupByLibrary.simpleMessage("中文简体"),
   };

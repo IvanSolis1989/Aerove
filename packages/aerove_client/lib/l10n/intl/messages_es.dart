@@ -258,10 +258,16 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m94(label) => "${label} debe ser una URL";
 
-  static String m95(count) =>
+  static String m95(count) => "Solo se muestran los primeros ${count} nombres.";
+
+  static String m96(percent) => "${percent}% por proxy";
+
+  static String m97(percent) => "${percent}% del tráfico";
+
+  static String m98(count) =>
       "${Intl.plural(count, one: 'hace 1 año', other: 'hace ${count} años')}";
 
-  static String m96(count) => "${Intl.plural(count, other: 'hace ${count} a')}";
+  static String m99(count) => "${Intl.plural(count, other: 'hace ${count} a')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -2159,6 +2165,63 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m94,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage(
+      "Todas las aplicaciones",
+    ),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage(
+      "Todos los dominios",
+    ),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("Todos los hosts"),
+    "usageAllLimitNote": m95,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("Todos los nodos"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "¿Eliminar todos los registros de uso de este dispositivo? Esta acción no se puede deshacer.",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage(
+      "Borrar historial de uso",
+    ),
+    "usageCleared": MessageLookupByLibrary.simpleMessage(
+      "Historial de uso borrado",
+    ),
+    "usageDay": MessageLookupByLibrary.simpleMessage("Día"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage("Detalles de uso"),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "Mientras AEROVE permanece en primer plano y el proxy está activo, el nuevo tráfico se resume por aplicación, dominio, host y nodo. El tráfico anterior al inicio del registro no se puede reconstruir.",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage(
+      "Aún no hay uso registrado",
+    ),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("Mes pasado"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("Semana pasada"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("Mes"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage(
+      "No hay tráfico en este período",
+    ),
+    "usageNode": MessageLookupByLibrary.simpleMessage("Nodo"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "El uso solo se guarda en una base de datos local de este dispositivo. No se incluye en las copias de seguridad de perfiles y nunca se sube.",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("Proxy"),
+    "usageProxyShare": m96,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("Actualizar"),
+    "usageShare": m97,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("Este mes"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("Esta semana"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("Hoy"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage(
+      "Aplicación desconocida",
+    ),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage(
+      "Dominio desconocido",
+    ),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage(
+      "Host desconocido",
+    ),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage(
+      "Nodo desconocido",
+    ),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("Semana"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("Ayer"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Usar hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage(
       "Usar hosts del sistema",
@@ -2187,8 +2250,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "Escribir en el sistema también ajusta el reloj del sistema; Android lo ignora.",
     ),
-    "yearsAgo": m95,
-    "yearsAgoShort": m96,
+    "yearsAgo": m98,
+    "yearsAgoShort": m99,
     "yes": MessageLookupByLibrary.simpleMessage("Sí"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Chino simplificado"),
   };

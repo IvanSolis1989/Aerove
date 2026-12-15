@@ -109,6 +109,12 @@ class AppPath {
     return join(mHomeDirPath, 'database.sqlite');
   }
 
+  /// Usage history lives in its own file and is never part of a profile backup.
+  Future<String> get usageDatabasePath async {
+    final mHomeDirPath = await homeDirPath;
+    return join(mHomeDirPath, 'usage.sqlite');
+  }
+
   Future<String> get tempFilePath async {
     final mTempDir = await _tempDir.value;
     return join(mTempDir.path, 'temp$uniqueId');

@@ -1,4 +1,5 @@
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/usage.dart';
 import 'package:fl_clash/ui/color.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.resources => appLocalizations.resources,
       PageLabel.connections => appLocalizations.liveConnections,
       PageLabel.dns => appLocalizations.dnsQueries,
+      PageLabel.usage => appLocalizations.trafficUsage,
     };
   }
 }
@@ -30,6 +32,29 @@ extension DnsQueryInitiatorL10n on DnsQueryInitiator {
       DnsQueryInitiator.direct => appLocalizations.direct,
       DnsQueryInitiator.proxy => appLocalizations.proxies,
       DnsQueryInitiator.other => appLocalizations.other,
+    };
+  }
+}
+
+extension UsagePeriodL10n on UsagePeriod {
+  String get periodLabel {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      UsagePeriod.day => appLocalizations.usageDay,
+      UsagePeriod.week => appLocalizations.usageWeek,
+      UsagePeriod.month => appLocalizations.usageMonth,
+    };
+  }
+}
+
+extension UsageDimensionL10n on UsageDimension {
+  String get dimensionLabel {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      UsageDimension.app => appLocalizations.app,
+      UsageDimension.domain => appLocalizations.domain,
+      UsageDimension.host => appLocalizations.host,
+      UsageDimension.node => appLocalizations.usageNode,
     };
   }
 }
