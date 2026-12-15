@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "3681358cdcd6caf5464a457a2708313e2335f5ae120586c463b4b80eef299a96",
+  "patchSha256": "42c152764058c6c208bafaf9ca986c4754bfc2c406f2ce1aaa07ca0ab3c43d02",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "bd80419fe8f43494c8e195cb025ed233d5c8e683bbed5d3c05eaf4061b349fa1",
+  "adaptedFileManifestSha256": "21a55746d48ec6e87cc54f784cc3f071bf97958836e645a02dad3fe1eac6adba",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -15,7 +15,7 @@
     },
     "crates/meow-anytls/src/client/session_pool.rs": {
       "beforeSha256": "5d6a71dc4e4de07a51a67ace3b16b63c725a733697166f2dc943f6279a408322",
-      "afterSha256": "60ff6abe425dfac41b85ec90ca1cf5676330d4c04501796662d8c1d112881273"
+      "afterSha256": "d603dda097ef4579e5db15e1d50f119f9d42cc53a94ef14f0067fd19ae1ab43a"
     },
     "crates/meow-anytls/src/session/session.rs": {
       "beforeSha256": "47dc26efde932f44aff46968bff0c5b0ab527ad9bf1e8184fa95db017b8105cb",
@@ -776,7 +776,7 @@
     "crates/meow-anytls/src/client/client.rs": "8e5e819ce20dec84c8d808eafeede67803123b2ed88681d585650683a11444cb",
     "crates/meow-anytls/src/client/http_proxy.rs": "e40d80b72af4926eb8e4967cefe1ff3bf17f53a227ea4ba1129cdffb14f270ed",
     "crates/meow-anytls/src/client/mod.rs": "9321946c3b220a11941c20f570b18ad716243db71e2611a2c33d94c19d80c92c",
-    "crates/meow-anytls/src/client/session_pool.rs": "60ff6abe425dfac41b85ec90ca1cf5676330d4c04501796662d8c1d112881273",
+    "crates/meow-anytls/src/client/session_pool.rs": "d603dda097ef4579e5db15e1d50f119f9d42cc53a94ef14f0067fd19ae1ab43a",
     "crates/meow-anytls/src/padding/factory.rs": "4b5d4f1a5561bf8858a1b440dbe14af75b2ef5e0c4ef79f5c225421f93dd37e6",
     "crates/meow-anytls/src/padding/mod.rs": "e29b62ae1d9731fd5408a3ae2100621095ee0262b7b9ff93e5cf8dc6e3e130d4",
     "crates/meow-anytls/src/protocol/codec.rs": "a5ed669e19e0d79e729e25b2caabcd63c9de28f178c8c17d59f433b573645e90",
