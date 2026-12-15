@@ -16,7 +16,7 @@ import zlib
 HELPER_LIBRARIES = ("libaerove_filter_helper.so", "libaerove_filter_jni.so")
 HELPER_LICENSE_PREFIX = "assets/licenses/client-helper/"
 ANDROID_MAX_PAGE_SIZE = 16 * 1024
-MEOW_SOURCE = "8563fc98ca955051ac690f85bf7922bc256e7444"
+MEOW_SOURCE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
 CORE_LIBRARY = "libaerove_meow_core.so"
 MEOW_ROOT = Path(__file__).resolve().parents[1] / "meow-native"
 _ORIGINAL19_CORE_JNI_SYMBOLS = tuple("Java_dev_aerove_lite_core_MeowNativeCore_" + name for name in
@@ -271,7 +271,7 @@ def native_identity(root=MEOW_ROOT):
     policy = json.loads((root / "build-policy.json").read_text())
     if "featureBoundary" in policy and policy["featureBoundary"] != "capabilities-no-default":
         raise ValueError("Unknown Meow feature boundary check")
-    if (spec.get("commit") != MEOW_SOURCE or spec.get("tag") != "v0.31.2"
+    if (spec.get("commit") != MEOW_SOURCE or spec.get("tag") != "v0.31.3"
             or not re.fullmatch(r"[0-9a-f]{64}", str(spec.get("archiveSha256", "")))
             or policy.get("resolveLock") is not False):
         raise ValueError("Meow requires a pinned source and accepted committed lock policy")
@@ -309,7 +309,7 @@ def native_identity(root=MEOW_ROOT):
     if "coreTests" in policy and sha256(owned("core-tests.lock")) != policy["coreTestLockSha256"]:
         raise ValueError("Meow Core unit test lock identity changed")
     validate_selection_owner_source(policy)
-    return dict(meow_source=MEOW_SOURCE, meow_version="v0.31.2", core_library=CORE_LIBRARY, meow_source_spec_sha256=sha256(root / "source.json"),
+    return dict(meow_source=MEOW_SOURCE, meow_version="v0.31.3", core_library=CORE_LIBRARY, meow_source_spec_sha256=sha256(root / "source.json"),
         meow_lock_sha256=sha256(root / "Cargo.lock"), meow_manifest_sha256=sha256(root / "Cargo.toml"),
         meow_policy_sha256=sha256(root / "build-policy.json"), meow_overlay_sha256=policy["overlaySha256"],
         meow_patch_sha256=overlay["patchSha256"], meow_archive_sha256=spec["archiveSha256"],
@@ -325,7 +325,7 @@ def validate_native_receipt(receipt_path, abi=None, image=None, root=MEOW_ROOT, 
             or receipt.get("bootstrapRequested") is not False or receipt.get("resolveLockRequested") is not False
             or receipt.get("lockUnchangedDuringLockedCommand") is not True
             or not str(receipt.get("toolchain", "")).startswith("rustc 1.98.1 ")
-            or source.get("commit") != MEOW_SOURCE or source.get("tag") != "v0.31.2"
+            or source.get("commit") != MEOW_SOURCE or source.get("tag") != "v0.31.3"
             or source.get("archiveHashBootstrapped") is not False):
         raise ValueError("Meow receipt is not an accepted locked build")
     fields = {"declaredSourceSpecSha256": "meow_source_spec_sha256", "bridgeManifestSha256": "meow_manifest_sha256",

@@ -1008,6 +1008,12 @@ mod streaming_rule_admission_tests {
 fn yaml_payload(source: &str) -> Result<Vec<String>, String> {
     // The event pass already bounds depth (<=128) and values before serde_yaml's recursive Value walk.
     yaml_value_bound(source)?;
+    // Keep the fixed parser's typed diagnostics. Its node budget is below the
+    // rule value bound, so only that one rejection may fall through.
+    if let Err(error) = meow_config::parse_raw_yaml(source) {
+        let text = error.to_string();
+        if !text.contains("budget breached") { return Err(text); }
+    }
     let mut value: Value = serde_yaml::from_str(source).map_err(|e| e.to_string())?;
     value.apply_merge().map_err(|e| e.to_string())?;
     let mut entries = Vec::new(); let mut found = false;

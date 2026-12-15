@@ -96,8 +96,8 @@ object MeowCapabilitiesCodec {
         fun hash(key: String) = raw.text(key).also { require(it.matches(Regex("[0-9a-f]{64}"))) { "Invalid Meow source hash: $key" } }
         val source = MeowCapabilitySource(raw.text("repository"), raw.text("commit"), raw.text("tag"),
             hash("rawFileManifestSha256"), hash("adaptedFileManifestSha256"), hash("overlaySha256"))
-        require(source.repository == "https://github.com/meow-rs/meow-rs" && source.commit == "8563fc98ca955051ac690f85bf7922bc256e7444" &&
-            source.tag == "v0.31.2" && source.rawFileManifestSha256 == "d4bdbb56508d6e5ca4638612f983ae41e04e2808dd684976ce5244683f290ed0") { "Meow capability source differs from fixed core" }
+        require(source.repository == "https://github.com/meow-rs/meow-rs" && source.commit == "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a" &&
+            source.tag == "v0.31.3" && source.rawFileManifestSha256 == "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6") { "Meow capability source differs from fixed core" }
         val compiled = row.identifiers("compiledFeatures")
         val verified = row.identifiers("verifiedFeatures")
         require(compiled.all { it in features } && compiled == verified) { "Meow compiled/factory-verified feature mismatch" }

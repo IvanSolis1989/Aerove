@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "manifestSha256": "1d0c0e1152708d283f0e18ef9bb638942600de4077a0805f118e09cd1b7fcb1b",
+ "manifestSha256": "4859a46e1244e31317b2b816290bd7ff1176ad2665c6d13e4f8a6c42e10bb8d4",
  "resolveLock": false,
  "expectedLockBeforeSha256": "fd74ab31bb03a60a68eadfea9614dab13e551bfd32678dc922a3c0ffb7d7926c",
  "targets": [
@@ -48,7 +48,7 @@
   "user_request_context"
  ],
  "overlay": "source-metadata/full-runtime.json",
- "overlaySha256": "581923fc1956d4737a5f5d2aadac5adaa2719c84aa992b383f17d9bad5e8ed92",
+ "overlaySha256": "868971c377c61a9837056ef7207516f8cea993d7c39affe03bcd8c0626f4d39c",
  "featureBoundary": "capabilities-no-default",
  "coreTests": "policy-runtime-counter-epoch-v1",
  "coreTestLockSha256": "09ab657cd4cd9c78389b177b443c7b54ea87a15daadaff7e2c3854c19e67346f"

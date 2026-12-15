@@ -408,7 +408,7 @@ def host_lock_resolution_result(plan_path, phase, root=MEOW_ROOT, environment=No
         raise PromotionError('Pending host producer did not preserve the explicit full host execution')
     source = receipt.get('source', {})
     overlay = policy['overlayMetadata']
-    if any(source.get(key) != value for key, value in dict(commit=MEOW_SOURCE, tag='v0.31.2', archiveSha256=spec['archiveSha256'],
+    if any(source.get(key) != value for key, value in dict(commit=MEOW_SOURCE, tag='v0.31.3', archiveSha256=spec['archiveSha256'],
             overlaySha256=policy['overlaySha256'], patchSha256=overlay['patchSha256'], fileManifestSha256=overlay['adaptedFileManifestSha256']).items()):
         raise PromotionError('Pending host producer source identity changed')
     core = receipt.get('coreTests', {})

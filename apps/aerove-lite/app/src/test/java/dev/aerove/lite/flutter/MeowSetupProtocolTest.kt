@@ -1144,7 +1144,7 @@ class MeowSetupProtocolTest {
         val payload = File(bundle, "domains.txt").apply { writeText("example.com\n") }
         File(bundle, "input.yaml").writeText("{}")
         File(bundle, "config.yaml").writeText("{}")
-        File(bundle, "manifest.json").writeText(JSONObject().put("schema", 1).put("coreVersion", "meow-rs/0.31.2/$MEOW_RUNTIME_CORE_SHA")
+        File(bundle, "manifest.json").writeText(JSONObject().put("schema", 1).put("coreVersion", "meow-rs/0.31.3/$MEOW_RUNTIME_CORE_SHA")
             .put("profileId", "id").put("generation", "generation").put("sourceSha256", runtimeSha256("{}".toByteArray()))
             .put("compiledInputSha256", runtimeSha256("{}".toByteArray())).put("configSha256", runtimeSha256("{}".toByteArray()))
             .put("records", org.json.JSONArray().put(JSONObject().put("file", payload.name).put("bytes", payload.length()).put("sha256", runtimeSha256(payload.readBytes())))).toString())

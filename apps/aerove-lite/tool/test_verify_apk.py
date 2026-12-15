@@ -465,14 +465,14 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');write('Cargo.lock','lock')
             patch=write('patches/core.patch','patch')
             overlay=write('source-metadata/overlay.json',dict(patch='patches/core.patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveSha256='a'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='a'*64))
             policy=dict(resolveLock=False,manifestSha256=manifest,overlay='source-metadata/overlay.json',overlaySha256=overlay,targets=['lib','proxy_runtime'])
             write('build-policy.json',policy);identity=module.native_identity(root)
             receipt=dict(command=["cargo","test","--locked","--lib","--test","proxy_runtime","--","--test-threads=1","--nocapture"],schema=1,commandExit=0,acceptedLock=True,bootstrapRequested=False,resolveLockRequested=False,
                 lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,representativeTargets=policy['targets'],
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,buildPolicySha256=identity['meow_policy_sha256'],
                 lockSha256Before=identity['meow_lock_sha256'],resolvedLockSha256=identity['meow_lock_sha256'],lockSha256After=identity['meow_lock_sha256'],
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveHashBootstrapped=False,archiveSha256='a'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='a'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch))
             self.assertEqual(identity,module.validate_native_receipt(receipt,root=root))
             for changes in [dict(acceptedLock=False),dict(resolveLockRequested=True),dict(lockSha256Before='f'*64),dict(representativeTargets=['lib']),dict(toolchain='rustc 1.99.0')]:
@@ -538,7 +538,7 @@ class ApkInspectionTests(unittest.TestCase):
             upstream_lock = hashlib.sha256(b'original-upstream-lock').hexdigest()
             overlay = write('source-metadata/overlay.json', dict(patch='patches/core.patch',
                 patchSha256=patch, adaptedFileManifestSha256='d'*64, files={'Cargo.lock': upstream_lock}))
-            write('source.json', dict(commit=module.MEOW_SOURCE, tag='v0.31.2', archiveSha256='a'*64))
+            write('source.json', dict(commit=module.MEOW_SOURCE, tag='v0.31.3', archiveSha256='a'*64))
             targets = list(module.HOST_POLICY_RUNTIME_TARGETS)
             self.assertEqual(29, len(targets))
             self.assertEqual(22, len(module.CORE_POLICY_TEST_CASES))
@@ -574,7 +574,7 @@ class ApkInspectionTests(unittest.TestCase):
                 toolchain='rustc 1.98.1 (fixture)', androidTarget=None, representativeTargets=targets,
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'], bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash, lockSha256Before=lock, resolvedLockSha256=lock, lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE, tag='v0.31.2', archiveHashBootstrapped=False,
+                source=dict(commit=module.MEOW_SOURCE, tag='v0.31.3', archiveHashBootstrapped=False,
                     archiveSha256='a'*64, fileManifestSha256='d'*64, overlaySha256=overlay, patchSha256=patch),
                 featureBoundaryCommand=['cargo', 'test', '--locked', '--no-default-features', '--lib',
                     'capabilities::tests::', '--', '--test-threads=1', '--nocapture'], featureBoundaryExit=0,
@@ -690,7 +690,7 @@ class ApkInspectionTests(unittest.TestCase):
             core_lock=write('core-tests.lock','independent-core-v2-lock');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files={'Cargo.lock':'a'*64},patch='patch',
                 patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_V2_TARGETS);self.assertEqual(33,len(targets))
             policy=dict(resolveLock=False,manifestSha256=manifest,overlay='overlay.json',overlaySha256=overlay,
                 targets=targets,featureBoundary='capabilities-no-default',coreTests='policy-runtime-v2',coreTestLockSha256=core_lock)
@@ -704,7 +704,7 @@ class ApkInspectionTests(unittest.TestCase):
                 toolchain='rustc 1.98.1 (fixture)',androidTarget=None,representativeTargets=targets,
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveHashBootstrapped=False,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,
                     archiveSha256='e'*64,fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib',
                     'capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0,coreTests=state)
@@ -800,7 +800,7 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');lock=write('Cargo.lock','accepted-bridge')
             core_lock=write('core-tests.lock','accepted-core');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files={'Cargo.lock':'a'*64},patch='patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_OBSERVABILITY_TARGETS)
             self.assertEqual(35,len(targets))
             self.assertEqual(list(module.HOST_POLICY_RUNTIME_TRAFFIC_TARGETS),[t for t in targets if t!='native_observability'])
@@ -815,7 +815,7 @@ class ApkInspectionTests(unittest.TestCase):
                 resolveLockRequested=False,lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,
                 representativeTargets=targets,declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveHashBootstrapped=False,archiveSha256='e'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='e'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),coreTests=state,
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
             module.validate_native_receipt(receipt,root=root)
@@ -894,7 +894,7 @@ class ApkInspectionTests(unittest.TestCase):
             lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (synthetic receipt contract fixture)',androidTarget=None,
             representativeTargets=policy['targets'],declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=identity['meow_manifest_sha256'],
             buildPolicySha256=identity['meow_policy_sha256'],lockSha256Before=identity['meow_lock_sha256'],resolvedLockSha256=identity['meow_lock_sha256'],lockSha256After=identity['meow_lock_sha256'],
-            source=dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveHashBootstrapped=False,archiveSha256=identity['meow_archive_sha256'],
+            source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256=identity['meow_archive_sha256'],
                 fileManifestSha256=identity['meow_file_manifest_sha256'],overlaySha256=identity['meow_overlay_sha256'],patchSha256=identity['meow_patch_sha256']),
             coreTests=state,addedNativeTests=module.COUNTER_EPOCH_CASES if policy["coreTests"]==module.COUNTER_EPOCH_MODE else module.SELECTION_STALE_CASES if policy["coreTests"]==module.SELECTION_STALE_MODE else module.GEO_EMPTY_CASES if policy["coreTests"]=="policy-runtime-geo-empty-v1" else module.GEO_OWNER_CASES if policy["coreTests"]==module.GEO_OWNER_MODE else module.SELECTION_OWNER_CASES,
             featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
@@ -1169,7 +1169,7 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');lock=write('Cargo.lock','accepted-bridge')
             core_lock=write('core-tests.lock','accepted-core');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files=adapted,patch='patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS if resource_health else module.HOST_POLICY_RUNTIME_PROVIDER_GENERAL_TARGETS)
             self.assertEqual(42 if resource_health else 41,len(targets))
             self.assertEqual(list(module.HOST_POLICY_RUNTIME_OBSERVABILITY_TARGETS),[t for t in targets if t not in ['provider_groups','provider_projection_gate','runtime_dialers','runtime_general_groups','runtime_provider_projection','runtime_providers','resource_fetch']])
@@ -1184,7 +1184,7 @@ class ApkInspectionTests(unittest.TestCase):
                 resolveLockRequested=False,lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,
                 representativeTargets=targets,declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.2',archiveHashBootstrapped=False,archiveSha256='e'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='e'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),coreTests=state,
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
             if resource_health:receipt['addedNativeTests']=module.RESOURCE_HEALTH_CASES

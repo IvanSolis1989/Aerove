@@ -3,7 +3,7 @@ package dev.aerove.lite.data
 import org.json.JSONObject
 
 internal object MeowUnsupportedOutbounds {
-    const val CORE = "meow-rs/0.31.2/8563fc98ca955051ac690f85bf7922bc256e7444"
+    const val CORE = "meow-rs/0.31.3/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
     const val FILTER = "meow-provider-outbounds-v2"
     val readableFilters = setOf("meow-provider-outbounds-v1", FILTER)
     val types: Set<String> = setOf("tuic", "ssh", "wireguard", "tailscale", "shadowquic", "mieru")

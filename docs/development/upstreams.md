@@ -608,7 +608,7 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 
 #### [meow-rs/meow-rs](https://github.com/meow-rs/meow-rs)
 
-**固定版本 / revision：** `v0.31.2` / `8563fc98ca955051ac690f85bf7922bc256e7444`；原始 Git 文件 map `d4bdbb56508d6e5ca4638612f983ae41e04e2808dd684976ce5244683f290ed0`（归档 SHA256 `56cc5a91028a01e718297f4acccf98fac3f1e795c50057b8ad73bc3d0c68ef6e`）
+**固定版本 / revision：** `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a`；原始 Git 文件 map `67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6`（归档 SHA256 `611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052`）
 
 **用途与采用方式：** Lite 选定 Rust 核心，迁移中；[Run17](https://github.com/IvanSolis1989/Aerove/actions/runs/39994659739) 的历史证据为 56 项宿主测试及双 Android ABI 链接。[Run94](https://github.com/IvanSolis1989/Aerove/actions/runs/40117349063) 后续已产出双 ABI APK 并实际执行 Android 测试，但启动及清透帧验收仍失败，整体尚未接受或首发。保留此前公开基准、DNS 与官方 Android FFI/Cargo 参考记录。
 
@@ -618,11 +618,11 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 
 启动 DNS 适配继续维护在 `meow-native/patches/full-runtime.patch`：保留 `proxy-server-nameserver` 的 typed bootstrap cause；Android owned loader 在缺省 bootstrap 时使用捕获的物理 DNS（保留端口与 IPv6 scope ID），断网不查询系统或公共回退。显式默认解析器与 policy 的既有 IP 主解析器优先级不变；IP 字面量 DoH/DoT bootstrap 复用固定 Core 的协议客户端，不降级 UDP/53。离线验证沿用仅结构检查的不可路由占位，真实运行不使用该占位。Kotlin provider 依赖捕获按同版 `NameServerEntry::parse` 区分 plain `#proxy` 与加密 `#SNI`，并保留列表 policy 和完整代理名称。以上为 Aerove 宿主适配，不新增依赖或升级上游版本；宿主回归与完整 Android 验收分别记录。
 
-**许可证、署名与证据：** MIT；[固定 LICENSE](https://github.com/meow-rs/meow-rs/blob/8563fc98ca955051ac690f85bf7922bc256e7444/LICENSE) 原始 SHA256 `b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5`；[固定 Cargo.toml](https://github.com/meow-rs/meow-rs/blob/8563fc98ca955051ac690f85bf7922bc256e7444/Cargo.toml)。
+**许可证、署名与证据：** MIT；[固定 LICENSE](https://github.com/meow-rs/meow-rs/blob/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a/LICENSE) 原始 SHA256 `b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5`；[固定 Cargo.toml](https://github.com/meow-rs/meow-rs/blob/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a/Cargo.toml)。
 
 固定核心订阅处理另核对 `crates/meow-config/src/subscription.rs` 的贡献追踪与移除语义。其同名远端覆盖及远端规则前插不适合保留合集主配置；本项目复用既有客户端命名与引用处理，不接入核心另一套定时刷新，也不使用 `strict=false` 跳过一般解析错误。
 
-2026-12-15 核对最新稳定版 `v0.31.2` / `8563fc98ca955051ac690f85bf7922bc256e7444` 与滚动预览 `Prerelease-Alpha` / `e82adf4b195a90fce43a7742de7eb059953a9744`（含 v0.27.0–v0.31.2 的 WireGuard、Gecko、流量账本、DNS/TUN/嗅探与性能修复）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心及 `source.json`、`source-metadata/full-runtime.json`、`patches/full-runtime.patch`、`build-policy.json`、锁与证明模式常量升级到 v0.31.2；三方合并逐块保留 AEROVE 覆盖层并吸收上游 v0.27–v0.31 改动，宿主与 Kotlin 源身份检查已同步。Host-only Linux CI 与真实 Android 验收分别记录，不把源码合并表述为设备验收；轮询预览 3 项修复未冒充稳定源。
+2026-12-15 核对最新稳定版 `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a` 与滚动预览 `Prerelease-Alpha` / `e82adf4b195a90fce43a7742de7eb059953a9744`（含 v0.27.0–v0.31.3 的 WireGuard、Gecko、流量账本、DNS/TUN/嗅探与性能修复）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心及 `source.json`、`source-metadata/full-runtime.json`、`patches/full-runtime.patch`、`build-policy.json`、锁与证明模式常量升级到 v0.31.3；三方合并逐块保留 AEROVE 覆盖层并吸收上游 v0.27–v0.31 改动，宿主与 Kotlin 源身份检查已同步。Host-only Linux CI 与真实 Android 验收分别记录，不把源码合并表述为设备验收；轮询预览 3 项修复未冒充稳定源。
 
 #### [mihomo-party-org/clash-party](https://github.com/mihomo-party-org/clash-party)
 

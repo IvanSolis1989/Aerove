@@ -1,7 +1,7 @@
 {
   "engine": {
     "repository": "https://github.com/meow-rs/meow-rs",
-    "commit": "8563fc98ca955051ac690f85bf7922bc256e7444",
+    "commit": "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a",
     "license": "MIT",
     "retainedFile": "meow-rs-MIT.txt"
   },

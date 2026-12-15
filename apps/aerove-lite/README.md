@@ -16,7 +16,7 @@ separate source assets.
 
 ## Development
 
-The selected replacement is Meow v0.31.2 at `8563fc98ca955051ac690f85bf7922bc256e7444`.
+The selected replacement is Meow v0.31.3 at `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a`.
 The application build and JNI entry now use `meow-native/`; the old `native/` directory remains a preserved
 clash-rs checkpoint. Build integration does not establish complete runtime or release acceptance.
 See the [migration record](../../docs/aerove-lite/core/meow-migration.md) for current gates.

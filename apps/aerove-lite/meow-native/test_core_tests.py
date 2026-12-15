@@ -127,7 +127,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             upstream=Path(directory);packages=[];nodes=[]
             for name in core_tests.PACKAGES:
-                packages.append(dict(id=name,name=name,version='0.31.2',manifest_path=str(upstream/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(upstream/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=['z','a']))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertTrue(all(features==['a','z'] for features in core_tests.feature_matrix(metadata,upstream).values()))
@@ -163,7 +163,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
             packages=[];nodes=[]
             for name in core_tests.packages_for_mode(contract):
                 p=up/'crates'/name/'Cargo.toml';p.parent.mkdir(parents=True);p.write_text('')
-                packages.append(dict(id=name,name=name,version='0.31.2',manifest_path=str(p)))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(p)))
                 features=sorted({feature for spec in core_tests.entries(contract) if spec['package']==name for feature in spec['requiredFeatures']})
                 if name=='meow-common':features=sorted(set(features+['aerove-android-runtime']))
                 nodes.append(dict(id=name,features=features,deps=[]))
@@ -365,7 +365,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             up=Path(directory);packages=[];nodes=[]
             for name in core_tests.packages_for_mode(core_tests.MODE_OBSERVABILITY):
-                packages.append(dict(id=name,name=name,version='0.31.2',manifest_path=str(up/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(up/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=[]))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertEqual(8,len(core_tests.feature_matrix(metadata,up,core_tests.MODE_OBSERVABILITY)))
@@ -389,7 +389,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             up=Path(directory);packages=[];nodes=[]
             for name in core_tests.packages_for_mode(core_tests.MODE_PROVIDER_GENERAL):
-                packages.append(dict(id=name,name=name,version='0.31.2',manifest_path=str(up/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(up/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=[]))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertEqual(9,len(core_tests.feature_matrix(metadata,up,core_tests.MODE_PROVIDER_GENERAL)))
