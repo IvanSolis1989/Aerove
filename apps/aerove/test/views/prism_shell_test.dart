@@ -58,6 +58,7 @@ void main() {
       PageLabel.resources,
       PageLabel.connections,
       PageLabel.dns,
+      PageLabel.usage,
       PageLabel.logs,
       PageLabel.tools,
     ]);
@@ -69,6 +70,7 @@ void main() {
       AppGlyphs.resources,
       AppGlyphs.connections,
       AppGlyphs.dns,
+      AppGlyphs.usage,
       AppGlyphs.logs,
       AppGlyphs.tools,
     ]);
