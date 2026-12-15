@@ -343,7 +343,6 @@ class UsageBars extends StatelessWidget {
   Widget build(BuildContext context) {
     final peak = bars.fold<int>(0, (value, bar) => math.max(value, bar.total));
     final colorScheme = context.colorScheme;
-    final l = context.appLocalizations;
     final material = MaterialLocalizations.of(context);
     final narrowWeekdays = material.narrowWeekdays;
     return SizedBox(

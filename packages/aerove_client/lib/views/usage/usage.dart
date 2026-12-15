@@ -96,6 +96,7 @@ class _UsageViewState extends ConsumerState<UsageView>
     super.dispose();
   }
 
+  @override
   Future<void> poll(PollGuard isCurrent) async {
     final today = _currentDay();
     if (today != _today) {
