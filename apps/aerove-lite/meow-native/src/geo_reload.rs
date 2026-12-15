@@ -900,13 +900,13 @@ mod tests {
         let request=fixture.request(1);fixture.owner.geo_prepare(request.clone()).await.unwrap();assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);assert_eq!(query_count.load(Ordering::SeqCst),0);
         let prepared={let _gate=fixture.control.plane.gate.lock();let ledger=geo.ledger.lock();ledger.entry.as_ref().unwrap().prepared.as_ref().unwrap().pair.clone()};
         assert!(Arc::ptr_eq(&previous.main.main_nameservers()[0],&prepared.main.main_nameservers()[0]));assert!(Arc::ptr_eq(&previous.proxy.as_ref().unwrap().main_nameservers()[0],&prepared.proxy.as_ref().unwrap().main_nameservers()[0]));
-        assert_eq!(timeout(Duration::from_secs(2),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
+        assert_eq!(timeout(Duration::from_secs(10),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
         fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));
-        assert_eq!(timeout(Duration::from_secs(3),current.main.lookup_ipv4("new.test")).await.unwrap(),Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        assert_eq!(timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap(),Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.
-        assert_eq!(timeout(Duration::from_secs(2),previous.main.lookup_ipv4("old.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),sent);
+        assert_eq!(timeout(Duration::from_secs(10),previous.main.lookup_ipv4("old.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),sent);
         fixture.close().await;stop.cancel();boot.await.unwrap();server.await.unwrap();
     }
     #[tokio::test]

@@ -1575,9 +1575,16 @@ mod cleanup_ack_tests {
         timeout(Duration::from_secs(5),session.stop()).await.unwrap().unwrap(); assert!(owner.cleanup_confirmed());
         assert!(dns_owner.cleanup_confirmed()); assert!(TcpListener::bind(address).await.is_ok());
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn hot_binding_park_resume_uses_one_live_plan_and_joins_real_stack_without_closing_caller() {
         use tokio::{net::TcpListener, time::{timeout,Duration}};
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let _watchdog = std::thread::spawn(move || {
+            if done_rx.recv_timeout(std::time::Duration::from_secs(30)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                eprintln!("hot-binding watchdog fired");
+                std::process::abort();
+            }
+        });
         let roots = super::resume_roots::Roots::new();
         let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let private_address = private.local_addr().unwrap(); drop(private);
         let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap(); drop(mixed);
@@ -1586,8 +1593,11 @@ mod cleanup_ack_tests {
         let initial = NetworkContext::platform(CancellationToken::new()).fixture_network_identity(1).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
         let session = crate::Registry::start_owned(json.clone(),None,initial,None).unwrap();
         timeout(Duration::from_secs(5),session.ready()).await.unwrap().unwrap(); let owner = session.owned_runtime().unwrap(); let generation = session.generation();
+        eprintln!("hot-binding step=first-resume");
         assert!(timeout(Duration::from_secs(5),owner.resume(Some(caller.try_clone().unwrap().into()))).await.unwrap().unwrap().tun_ready);
+        eprintln!("hot-binding step=first-park");
         assert!(!timeout(Duration::from_secs(5),owner.park()).await.unwrap().unwrap().listening);
+        eprintln!("hot-binding step=policy-commit");
         let host_dns = crate::runtime_plan::PhysicalDns { default_interface:Some("second".into()),interfaces:std::collections::BTreeMap::from([("second".into(),vec!["127.0.0.2".into()])]) };
         let base = owner.network.lock().as_ref().unwrap().clone().fixture_network_identity(2);
         let physical = crate::physical_dns::PhysicalResolver::from_snapshot(&host_dns,base,false).unwrap();
@@ -1615,13 +1625,18 @@ mod cleanup_ack_tests {
             Err(error) => assert_eq!(error.to_string(),"physical network binding context mismatch"),
             Ok(driver) => { let _ = driver.stop().await; panic!("stale network binding was admitted"); },
         }
+        eprintln!("hot-binding step=second-resume");
         let resumed = timeout(Duration::from_secs(5),owner.resume(Some(caller.try_clone().unwrap().into()))).await.unwrap().unwrap();
         assert!(resumed.tun_ready && resumed.listening); assert_eq!(resumed.core_epoch,stamp.0.to_string());
         assert_eq!(session.generation(),generation);
+        eprintln!("hot-binding step=second-park");
         assert!(!timeout(Duration::from_secs(5),owner.park()).await.unwrap().unwrap().listening);
+        eprintln!("hot-binding step=stop");
         timeout(Duration::from_secs(5),session.stop()).await.unwrap().unwrap(); assert!(owner.cleanup_confirmed());
+        eprintln!("hot-binding step=done");
         assert!(unsafe{libc::fcntl(caller.as_raw_fd(),libc::F_GETFD)}>=0);
         assert!(TcpListener::bind(private_address).await.is_ok()); assert!(TcpListener::bind(mixed_address).await.is_ok());
+        let _ = done_tx.send(());
     }
 
 
