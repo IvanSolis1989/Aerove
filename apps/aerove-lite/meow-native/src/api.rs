@@ -463,8 +463,35 @@ fn public_control_route(method: &Method, path: &str) -> bool {
     }
 }
 
+fn request_name(path: &str) -> Option<String> {
+    let parts: Vec<_> = path.split('/').skip(1).collect();
+    let raw = match parts.as_slice() {
+        ["proxies", name, "delay"] | ["group", name, "delay"]
+        | ["proxies", name] | ["providers", "proxies", name] | ["providers", "rules", name] => *name,
+        _ => return None,
+    };
+    (!raw.is_empty()).then(|| percent_decode(raw))
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes(); let mut output = Vec::with_capacity(bytes.len()); let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex_digit(bytes[index + 1]), hex_digit(bytes[index + 2])) {
+                output.push(high * 16 + low); index += 3; continue;
+            }
+        }
+        output.push(bytes[index]); index += 1;
+    }
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte { b'0'..=b'9' => Some(byte - b'0'), b'a'..=b'f' => Some(byte - b'a' + 10), b'A'..=b'F' => Some(byte - b'A' + 10), _ => None }
+}
+
 async fn public_control(policy: &Boundary, request: Request) -> Response {
-    use axum::{Json, extract::{FromRequestParts, Path}};
+    use axum::{Json, extract::FromRequestParts};
     fn failure(code: &str) -> Response {
         let status = match code {
             "providerBusy" => StatusCode::CONFLICT,
@@ -478,12 +505,8 @@ async fn public_control(policy: &Boundary, request: Request) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     let (mut parts, body) = request.into_parts();
-    let name = if path != "/configs" && path != "/providers/proxies" && path != "/providers/rules" {
-        match Path::<String>::from_request_parts(&mut parts, &()).await {
-            Ok(Path(name)) => Some(name),
-            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
-        }
-    } else { None };
+    // Boundary middleware is outside the route extractors; parse the validated path.
+    let name = request_name(&path);
     if method == Method::DELETE && path.starts_with("/proxies/") {
         let query = match axum::extract::Query::<crate::control::UnpinQuery>::from_request_parts(&mut parts, &()).await {
             Ok(axum::extract::Query(query)) => query,

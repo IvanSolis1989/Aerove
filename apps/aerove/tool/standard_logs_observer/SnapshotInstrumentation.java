@@ -20,6 +20,12 @@ import android.view.WindowManager;
 import android.view.WindowMetrics;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -118,10 +124,81 @@ public final class SnapshotInstrumentation extends Instrumentation {
             exerciseLogs();
             finish(Activity.RESULT_OK, receipt("passed"));
         } catch (Failure failure) {
+            dumpHierarchy(failure.kind);
             finish(Activity.RESULT_CANCELED, receipt(failure.kind));
         } catch (RuntimeException failure) {
+            dumpHierarchy("observer-error");
             finish(Activity.RESULT_CANCELED, receipt("observer-error"));
         }
+    }
+
+    private void dumpHierarchy(String status) {
+        try {
+            File directory = getContext().getExternalFilesDir(null);
+            if (directory == null) {
+                return;
+            }
+            directory.mkdirs();
+            try (Writer writer = new OutputStreamWriter(
+                    new FileOutputStream(new File(directory, "hierarchy.txt")), StandardCharsets.UTF_8)) {
+                writer.write("phase=" + phase + "\nstatus=" + status + "\n");
+                writer.write(hierarchyDump());
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+    }
+
+    private String hierarchyDump() {
+        AccessibilityNodeInfo root = automation == null ? null : automation.getRootInActiveWindow();
+        if (root == null) {
+            return "root-unavailable";
+        }
+        StringBuilder text = new StringBuilder();
+        try {
+            appendHierarchy(text, root, 0);
+        } catch (RuntimeException error) {
+            text.append("dump-error: ").append(error.getClass().getSimpleName());
+        } finally {
+            root.recycle();
+        }
+        return text.toString();
+    }
+
+    private static void appendHierarchy(StringBuilder text, AccessibilityNodeInfo node, int depth) {
+        if (depth > 40 || text.length() > 64 * 1024) {
+            return;
+        }
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        text.append(depth).append(' ')
+                .append(node.getClassName()).append(' ')
+                .append(bounds.toShortString())
+                .append(node.isVisibleToUser() ? " vis" : "")
+                .append(node.isScrollable() ? " scroll" : "")
+                .append(node.isClickable() ? " click" : "")
+                .append(node.isEnabled() ? "" : " disabled")
+                .append(" text=").append(oneLine(node.getText()))
+                .append(" desc=").append(oneLine(node.getContentDescription()))
+                .append('\n');
+        for (int index = 0; index < node.getChildCount(); index++) {
+            AccessibilityNodeInfo child = node.getChild(index);
+            if (child == null) {
+                continue;
+            }
+            try {
+                appendHierarchy(text, child, depth + 1);
+            } finally {
+                child.recycle();
+            }
+        }
+    }
+
+    private static String oneLine(CharSequence value) {
+        if (value == null) {
+            return "";
+        }
+        String text = value.toString().replace('\n', ' ');
+        return text.length() > 120 ? text.substring(0, 120) : text;
     }
 
     private void exerciseConsent() throws Failure {

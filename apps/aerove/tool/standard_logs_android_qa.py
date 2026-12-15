@@ -238,6 +238,13 @@ class Smoke:
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as failure:
             self.result["observerPhases"] = observer_phase_prefix(failure.stdout)
             raise
+        finally:
+            try:
+                self.adb("pull", "/sdcard/Android/data/dev.aerove.qa.standardlogtree/files/hierarchy.txt",
+                         str(self.args.out / "observer-hierarchy.txt"), timeout=10,
+                         operation="pull-observer-hierarchy")
+            except (OSError, subprocess.SubprocessError, TimeoutError):
+                pass
         self.result["observerPhases"] = observer_phase_prefix(output)
         receipt, actions = observer_receipt(output)
         self.result.update(receipt)

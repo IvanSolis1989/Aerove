@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 # Explicit file-driven host diagnostic; never a production default.
 fresh-producer-replay = []
-default = ["ss", "trojan", "vless", "vless-vision", "vless-encryption", "ech-tls-tunnel", "vmess", "snell", "hysteria2", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3"]
+default = ["ss", "ss-obfs", "ss-v2ray-plugin", "trojan", "vless", "vless-vision", "vless-encryption", "ech-tls-tunnel", "vmess", "snell", "hysteria2", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3", "shadow-tls", "restls", "jls", "gost-plugin", "dns-encrypted"]
 ss = ["meow-config/ss"]
 trojan = ["meow-config/trojan"]
 vless = ["meow-config/vless"]
@@ -27,6 +27,15 @@ kcptun = ["ss", "mux", "meow-config/kcptun"]
 anytls = ["meow-config/anytls"]
 trusttunnel = ["meow-config/trusttunnel"]
 trusttunnel-h3 = ["trusttunnel", "meow-config/trusttunnel-h3"]
+ss-obfs = ["ss", "meow-config/ss-obfs"]
+ss-v2ray-plugin = ["ss", "meow-config/ss-v2ray-plugin"]
+shadow-tls = ["ss", "meow-config/shadow-tls"]
+restls = ["ss", "meow-config/restls"]
+jls = ["ss", "meow-config/jls"]
+gost-plugin = ["ss", "mux", "meow-config/gost-plugin"]
+# Encrypted DNS is part of the fixed Core's default surface: DoT and DoH must
+# construct offline instead of degrading to a cleartext resolver.
+dns-encrypted = ["meow-config/dns-encrypted", "meow-dns/encrypted", "meow-dns/doh-h2"]
 
 [dependencies]
 anyhow = "=1.0.104"

@@ -80,6 +80,7 @@ pub fn normalize_config_fields(source: &str) -> Result<String, String> {
     normalize_proxy_options(&mut original)?;
     let normalized = serde_yaml::to_string(&original).map_err(|e| e.to_string())?;
     let raw = meow_config::parse_raw_yaml(&normalized).map_err(|e| format!("$: {e}"))?;
+    if let Some(key) = raw.extra.keys().next() { return Err(format!("$.{key}: unknown field would be discarded")); }
     if raw.strict == Some(false) { return Err("$.strict: strict native conversion cannot be disabled".into()); }
     let typed = serde_yaml::to_value(&raw).map_err(|e| e.to_string())?;
     require_preserved_keys(&original, &typed, "$")?;
@@ -1005,9 +1006,8 @@ mod streaming_rule_admission_tests {
 }
 
 fn yaml_payload(source: &str) -> Result<Vec<String>, String> {
+    // The event pass already bounds depth (<=128) and values before serde_yaml's recursive Value walk.
     yaml_value_bound(source)?;
-    // Reuse fixed raw parser's depth guard before serde Value recursion/merge expansion.
-    meow_config::parse_raw_yaml(source).map_err(|e| e.to_string())?;
     let mut value: Value = serde_yaml::from_str(source).map_err(|e| e.to_string())?;
     value.apply_merge().map_err(|e| e.to_string())?;
     let mut entries = Vec::new(); let mut found = false;

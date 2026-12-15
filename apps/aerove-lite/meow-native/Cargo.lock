@@ -1924,16 +1924,20 @@ name = "meow-dns"
 version = "0.31.2"
 dependencies = [
  "async-trait",
+ "bytes",
  "core-foundation",
  "core-foundation-sys",
  "dashmap",
  "futures",
+ "h2",
  "hickory-proto",
+ "http",
  "ipnet",
  "libc",
  "lru 0.18.5",
  "maxminddb",
  "meow-common",
+ "meow-transport",
  "meow-trie",
  "parking_lot",
  "rand 0.9.5",
@@ -1944,6 +1948,7 @@ dependencies = [
  "system-configuration-sys",
  "thiserror",
  "tokio",
+ "tokio-boring",
  "tracing",
  "windows-sys 0.60.2",
 ]

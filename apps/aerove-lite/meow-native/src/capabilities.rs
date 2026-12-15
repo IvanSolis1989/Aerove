@@ -63,7 +63,7 @@ fn node(feature: &str) -> Option<String> {
         "trusttunnel" | "trusttunnel-h3" => format!("type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: {}",feature == "trusttunnel-h3"),
         "mux" => format!("{SS}\nsmux: {{enabled: true}}"),
         "kcptun" => format!("{SS}\nplugin: kcptun\nplugin-opts: {{crypt: salsa20, mode: fast3, conn: 2, nocomp: true, datashard: 6, parityshard: 3}}"),
-        "ech-tls-tunnel" => format!("{SS}\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEX+DQBBRwAgACBs1mZ0bOlNXgMxOAxJgD/h+pSyM6F7nGhmGyR0R0p3agAEAAEAAQAOcHVibGljLmV4YW1wbGUAAA=="),
+        "ech-tls-tunnel" => format!("{SS}\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEn+DQBF/gAgACCQeNQYP6XhS1bAPcT1x0nWjCNDLiaAg83tJwDi3QhDDwAIAAEAAQABAAMAEnd3dy5jbG91ZGZsYXJlLmNvbQAA"),
         "direct" => "type: direct".into(),
         "http" => "type: http\nserver: 127.0.0.1\nport: 443".into(),
         "socks5" => "type: socks5\nserver: 127.0.0.1\nport: 443".into(),
