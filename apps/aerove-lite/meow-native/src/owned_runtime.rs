@@ -1608,7 +1608,8 @@ mod cleanup_ack_tests {
             eprintln!("hot-binding install=processes");
             let old_identity = owner.processes.install_network_invalidation(identity);
             eprintln!("hot-binding install=resolver");
-            capture.tunnel.set_resolver(physical.core_resolver(), capture.tunnel.resolver_slot().read().enabled);
+            let enabled = capture.tunnel.resolver_slot().read().enabled;
+            capture.tunnel.set_resolver(physical.core_resolver(), enabled);
             eprintln!("hot-binding install=slot");
             (owner.network_slot.replace(&next),old_identity)
         }).unwrap();
