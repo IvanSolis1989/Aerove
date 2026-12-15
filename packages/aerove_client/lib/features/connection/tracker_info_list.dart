@@ -156,6 +156,7 @@ Widget _buildTrackerInfoItem(
       trackerInfo: trackerInfo,
       table: table,
       striped: striped,
+      isLive: isLive,
       detailTitle: detailTitle,
     );
   }

@@ -270,6 +270,8 @@ abstract class AppSettingProps with _$AppSettingProps {
     @Default([]) List<String> serviceOrder,
     @Default([]) List<String> disabledServices,
     @Default({}) Map<String, Map<String, double>> tableColumnWidths,
+    @Default({})
+    Map<ConnectionFilterSegment, RecordFilterProps> connectionFilters,
   }) = _AppSettingProps;
 
   factory AppSettingProps.fromJson(Map<String, Object?> json) =>
@@ -281,6 +283,50 @@ abstract class AppSettingProps with _$AppSettingProps {
     }
     return decodeSalvaging('app settings', json, AppSettingProps.fromJson);
   }
+}
+
+extension AppSettingPropsConnectionFiltersExt on AppSettingProps {
+  RecordFilterProps? savedConnectionFilters(ConnectionFilterSegment segment) =>
+      connectionFilters[segment];
+}
+
+@freezed
+abstract class RecordFilterProps with _$RecordFilterProps {
+  const factory RecordFilterProps({
+    /// The name in the segment's own status enum; null keeps all.
+    String? status,
+    @Default(ConnectionOrder.time) ConnectionOrder order,
+    @Default([]) List<ConditionProps> conditions,
+    @Default([]) List<FacetProps> facets,
+  }) = _RecordFilterProps;
+
+  factory RecordFilterProps.fromJson(Map<String, Object?> json) =>
+      _$RecordFilterPropsFromJson(json);
+}
+
+@freezed
+abstract class ConditionProps with _$ConditionProps {
+  const factory ConditionProps({
+    /// The name in the list's own field enum.
+    required String field,
+    required String value,
+    @Default(false) bool excludes,
+    @Default(ConditionMatch.contains) ConditionMatch match,
+  }) = _ConditionProps;
+
+  factory ConditionProps.fromJson(Map<String, Object?> json) =>
+      _$ConditionPropsFromJson(json);
+}
+
+@freezed
+abstract class FacetProps with _$FacetProps {
+  const factory FacetProps({
+    required RecordFacetKind kind,
+    required String value,
+  }) = _FacetProps;
+
+  factory FacetProps.fromJson(Map<String, Object?> json) =>
+      _$FacetPropsFromJson(json);
 }
 
 @freezed

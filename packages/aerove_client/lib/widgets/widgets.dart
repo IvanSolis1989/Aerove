@@ -8,6 +8,7 @@ export 'interaction_paced.dart';
 export 'last_update_time_text.dart';
 export 'palette.dart';
 export 'record.dart';
+export 'record_minute_list.dart';
 export 'record_table.dart';
 export 'subscription_info_view.dart';
 export 'package:fl_clash/ui/ui.dart';

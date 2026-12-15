@@ -4,6 +4,54 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_localizations.dart';
 
+extension ConnectionOrderL10n on ConnectionOrder {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      ConnectionOrder.time => appLocalizations.time,
+      ConnectionOrder.total => appLocalizations.totalTraffic,
+      ConnectionOrder.speed => appLocalizations.filterOrderSpeed,
+    };
+  }
+}
+
+extension ConnectionStatusL10n on ConnectionStatus {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      ConnectionStatus.all => appLocalizations.filterStatusAll,
+      ConnectionStatus.proxied => appLocalizations.filterStatusProxied,
+      ConnectionStatus.direct => appLocalizations.filterStatusDirect,
+    };
+  }
+}
+
+extension DnsQueryStatusL10n on DnsQueryStatus {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      DnsQueryStatus.all => appLocalizations.filterStatusAll,
+      DnsQueryStatus.failed => appLocalizations.filterStatusFailed,
+      DnsQueryStatus.cached => appLocalizations.filterStatusCached,
+    };
+  }
+}
+
+extension RecordFacetKindL10n on RecordFacetKind {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      RecordFacetKind.network => appLocalizations.protocol,
+      RecordFacetKind.rule => appLocalizations.rule,
+      RecordFacetKind.app => appLocalizations.app,
+      RecordFacetKind.proxy => appLocalizations.outboundExit,
+      RecordFacetKind.type => appLocalizations.recordType,
+      RecordFacetKind.initiator => appLocalizations.initiator,
+      RecordFacetKind.rcode => appLocalizations.responseCode,
+    };
+  }
+}
+
 extension PageLabelL10n on PageLabel {
   String get label {
     final appLocalizations = currentAppLocalizations;
