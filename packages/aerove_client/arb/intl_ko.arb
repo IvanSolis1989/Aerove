@@ -1021,10 +1021,22 @@
   },
   "subscriptionCompatibilityTunStack": "현재 코어가 지원하는 lwIP TUN 스택을 적용했습니다.",
   "quotaLastReported": "이전 보고: {time}",
-  "@quotaLastReported": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "quotaLegacyUnverified": "이전 수치 · 출처 미확인",
   "quotaCheckedAt": "응답 확인: {time}",
-  "@quotaCheckedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "sourceSavedApplyUnconfirmed": "소스는 저장되었지만 적용이 확인되지 않았습니다. 다시 적용해 주세요. 다시 시작해야 할 수 있습니다.",
   "sourceSavedApplyFailed": "소스는 저장되었지만 적용하지 못했습니다: {detail}",
   "@sourceSavedApplyFailed": {
@@ -1033,6 +1045,10 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "trustSubscription": "이 구독 신뢰",
+  "trustSubscriptionDesc": "신뢰한 구독의 인바운드는 유지되며, 인증 없이 로컬 네트워크에 열릴 수 있습니다. 직접 만든 구성이나 믿을 수 있는 구독만 신뢰하세요.",
+  "ignoredInbounds": "{count, plural, other{이 구독의 인바운드 {count}개를 무시했습니다. 구독 설정에서 신뢰할 수 있습니다}}",
+  "customImportSkipped": "{count, plural, other{편집기에서 지원하지 않는 설정 {count}개를 건너뛰었습니다}}",
+  "importEntryInvalid": "항목이 잘못되었거나 지원되지 않는 필드가 포함되어 있습니다"
 }

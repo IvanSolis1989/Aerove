@@ -7,7 +7,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 void main() {
   test(
-    'fixed old22 declarations upgrade business data to23 with a new durable identity',
+    'fixed old22 declarations upgrade business data to24 with a new durable identity',
     () async {
       final home = await Directory.systemTemp.createTemp('rule-schema22-');
       final file = File('${home.path}/database.sqlite');
@@ -30,7 +30,7 @@ void main() {
           (await db.customSelect('PRAGMA user_version').get()).single.read<int>(
             'user_version',
           ),
-          23,
+          24,
         );
         final proof = await db.ruleSqlInfrastructureProof(resolved: true);
         expect(proof['incarnation'], matches(r'^[0-9a-f-]{36}$'));
@@ -46,7 +46,7 @@ void main() {
     },
   );
   test(
-    'unknown version24 keeps its exact database bytes, version and business rows',
+    'unknown version25 keeps its exact database bytes, version and business rows',
     () async {
       final home = await Directory.systemTemp.createTemp('rule-future-schema-');
       final file = File('${home.path}/database.sqlite');
@@ -60,7 +60,7 @@ void main() {
       );
       await db.close();
       final raw = sqlite.sqlite3.open(file.path);
-      raw.execute('PRAGMA user_version=24');
+      raw.execute('PRAGMA user_version=25');
       raw.dispose();
       final original = await file.readAsBytes();
       db = Database(NativeDatabase(file));
@@ -81,7 +81,7 @@ void main() {
         try {
           expect(
             observer.select('PRAGMA user_version').single['user_version'],
-            24,
+            25,
           );
           expect(
             observer
@@ -98,7 +98,7 @@ void main() {
     },
   );
   test(
-    'schema23 rejects an unknown table after an already cached successful proof',
+    'schema24 rejects an unknown table after an already cached successful proof',
     () async {
       final home = await Directory.systemTemp.createTemp(
         'rule-schema-unknown-',

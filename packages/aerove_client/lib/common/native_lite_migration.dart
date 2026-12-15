@@ -276,7 +276,8 @@ class NativeLiteMigration {
         !state.containsKey('databaseSchema') || state['databaseSchema'] == 22;
     if (state.containsKey('databaseSchema') &&
         state['databaseSchema'] != 22 &&
-        state['databaseSchema'] != 23)
+        state['databaseSchema'] != 23 &&
+        state['databaseSchema'] != 24)
       legacyFailure(
         'migration.databaseSchema',
         'unsupported persistent database proof version',
@@ -491,15 +492,20 @@ class NativeLiteMigration {
   }
 }
 
-Future<Map<String, dynamic>> nativeLiteDatabaseProof(Database database) async {
+Future<Map<String, dynamic>> nativeLiteDatabaseProof(
+  Database database, {
+  Map<String, Set<String>> omittedColumns = const {},
+}) async {
   await database.ruleSqlInfrastructureProof(resolved: true);
   final result = <String, dynamic>{};
   final names =
       database.allTables.map((table) => table.actualTableName).toList()..sort();
   for (final name in names) {
+    final omitted = omittedColumns[name] ?? const <String>{};
     final columns =
         (await database.customSelect('PRAGMA table_info("$name")').get())
             .map((row) => row.data['name'] as String)
+            .where((column) => !omitted.contains(column))
             .toList();
     final rows = await database
         .customSelect('SELECT * FROM "$name" ORDER BY rowid')
@@ -1027,9 +1033,16 @@ Future<bool> _nativeReceiptTablesMatch(
   Database database,
   Map<String, dynamic> receipt,
 ) async {
-  final actual = await nativeLiteDatabaseProof(database);
   final expected = Map<String, dynamic>.from(receipt['tables'] as Map);
-  if (receipt['databaseSchema'] == 22 && database.schemaVersion == 23) {
+  final receiptSchema = receipt['databaseSchema'];
+  if (receiptSchema == 22 &&
+      (database.schemaVersion == 23 || database.schemaVersion == 24)) {
+    final actual = await nativeLiteDatabaseProof(
+      database,
+      omittedColumns: const {
+        'profiles': {'trust_inbounds'},
+      },
+    );
     if (!const SetEquality<String>().equals(
       expected.keys.toSet(),
       ruleSqlBusinessTables,
@@ -1040,7 +1053,17 @@ Future<bool> _nativeReceiptTablesMatch(
         }) ==
         nativeLiteJsonHash(expected);
   }
-  return receipt['databaseSchema'] == 23 &&
+  if (receiptSchema == 23 && database.schemaVersion == 24) {
+    final legacy = await nativeLiteDatabaseProof(
+      database,
+      omittedColumns: const {
+        'profiles': {'trust_inbounds'},
+      },
+    );
+    return nativeLiteJsonHash(legacy) == nativeLiteJsonHash(expected);
+  }
+  final actual = await nativeLiteDatabaseProof(database);
+  return receiptSchema == database.schemaVersion &&
       nativeLiteJsonHash(actual) == nativeLiteJsonHash(expected);
 }
 

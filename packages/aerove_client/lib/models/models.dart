@@ -4,6 +4,8 @@ export 'clash_config.dart';
 export 'common.dart';
 export 'config.dart';
 export 'core.dart';
+export 'custom_profile_import.dart';
+export 'custom_profile_issues.dart';
 export 'ip_quality.dart';
 export 'native_usage.dart';
 export 'profile.dart';

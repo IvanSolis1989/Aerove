@@ -1021,10 +1021,22 @@
   },
   "subscriptionCompatibilityTunStack": "已使用当前内核支持的 lwIP 网络栈。",
   "quotaLastReported": "上次报告：{time}",
-  "@quotaLastReported": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "quotaLegacyUnverified": "旧额度记录，来源未确认",
   "quotaCheckedAt": "本次响应检查于：{time}",
-  "@quotaCheckedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "sourceSavedApplyUnconfirmed": "来源已保存，但尚未确认应用成功。请重新应用，可能需要重启。",
   "sourceSavedApplyFailed": "来源已保存，但应用失败：{detail}",
   "@sourceSavedApplyFailed": {
@@ -1033,6 +1045,10 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "trustSubscription": "信任此订阅",
+  "trustSubscriptionDesc": "信任后保留订阅里的入站，它们可能对局域网开放且没有认证。仅建议信任自己的配置或可信的订阅。",
+  "ignoredInbounds": "{count, plural, other{已忽略此订阅的 {count} 个入站，可在订阅设置中信任}}",
+  "customImportSkipped": "{count, plural, other{已跳过 {count} 项界面不支持的设置}}",
+  "importEntryInvalid": "条目无效或包含不支持的字段"
 }

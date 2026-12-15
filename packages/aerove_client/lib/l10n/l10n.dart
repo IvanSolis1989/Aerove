@@ -8532,6 +8532,62 @@ class AppLocalizations {
       args: [detail],
     );
   }
+
+  /// `Trust this subscription`
+  String get trustSubscription {
+    return Intl.message(
+      'Trust this subscription',
+      name: 'trustSubscription',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.`
+  String get trustSubscriptionDesc {
+    return Intl.message(
+      'A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.',
+      name: 'trustSubscriptionDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `{count, plural, =1{1 inbound of this subscription was ignored. You can trust the subscription in its settings.} other{{count} inbounds of this subscription were ignored. You can trust the subscription in its settings.}}`
+  String ignoredInbounds(num count) {
+    return Intl.plural(
+      count,
+      one:
+          '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
+      other:
+          '$count inbounds of this subscription were ignored. You can trust the subscription in its settings.',
+      name: 'ignoredInbounds',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `{count, plural, =1{Skipped 1 setting the editor does not support} other{Skipped {count} settings the editor does not support}}`
+  String customImportSkipped(num count) {
+    return Intl.plural(
+      count,
+      one: 'Skipped 1 setting the editor does not support',
+      other: 'Skipped $count settings the editor does not support',
+      name: 'customImportSkipped',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `The entry is invalid or contains unsupported fields`
+  String get importEntryInvalid {
+    return Intl.message(
+      'The entry is invalid or contains unsupported fields',
+      name: 'importEntryInvalid',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

@@ -12,17 +12,19 @@ private val ruleUuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f
 private val ruleSha = Regex("[0-9a-f]{64}")
 
 internal fun verifyRuleSqlSchema(root: File, db: SQLiteDatabase): JSONObject? {
-    check(db.version == 22 || db.version == 23) { "shared_source_schema_unknown" }
+    check(db.version in 22..24) { "shared_source_schema_unknown" }
     db.rawQuery("SELECT name FROM sqlite_master WHERE type IN ('view','trigger')",null).use { check(!it.moveToFirst()) { "rule_sql_unexpected_sql_object" } }
-    val expected = ruleSqlBusinessColumns.keys + if (db.version == 23) ruleSqlInfrastructureTables else emptySet()
+    val expectedColumns = if (db.version >= 24) ruleSqlBusinessColumns + ("profiles" to (ruleSqlBusinessColumns.getValue("profiles") + ("trust_inbounds" to "INTEGER"))) else ruleSqlBusinessColumns
+    val expectedFlags = if (db.version >= 24) ruleSqlBusinessColumnFlags + ("profiles" to (ruleSqlBusinessColumnFlags.getValue("profiles") + ("trust_inbounds" to listOf(1, 0)))) else ruleSqlBusinessColumnFlags
+    val expected = expectedColumns.keys + if (db.version >= 23) ruleSqlInfrastructureTables else emptySet()
     val names = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", null).use { c ->
         buildSet { while (c.moveToNext()) add(c.getString(0)) }
     }
     check(names == expected) { "shared_source_table_schema_unknown" }
-    ruleSqlBusinessColumns.forEach { (table, columns) ->
+    expectedColumns.forEach { (table, columns) ->
         val actual = db.rawQuery("PRAGMA table_info(\"$table\")", null).use { c ->
             buildMap { while(c.moveToNext()) {
-                val name=c.getString(c.getColumnIndexOrThrow("name"));val flags=ruleSqlBusinessColumnFlags.getValue(table)[name]
+                val name=c.getString(c.getColumnIndexOrThrow("name"));val flags=expectedFlags.getValue(table)[name]
                 check(flags!=null && c.getInt(c.getColumnIndexOrThrow("notnull"))==flags[0] && c.getInt(c.getColumnIndexOrThrow("pk"))==flags[1]) { "rule_sql_business_column_flags" }
                 put(name,c.getString(c.getColumnIndexOrThrow("type")).uppercase())
             } }
@@ -32,7 +34,7 @@ internal fun verifyRuleSqlSchema(root: File, db: SQLiteDatabase): JSONObject? {
     val marker = File(root, "rule-sql-publications/connection-uncertain.json")
     val pendingMarker=File(root,"rule-sql-publications/connection-uncertain.json.pending")
     check(!marker.exists() && !Files.isSymbolicLink(marker.toPath()) && !pendingMarker.exists() && !Files.isSymbolicLink(pendingMarker.toPath())) { "rule_sql_connection_uncertain" }
-    if (db.version == 22) {
+    if (db.version < 23) {
         check(File(root,"rule-sql-publications").listFiles().orEmpty().none {
             ruleUuid.matches(it.name) || it.name.startsWith(".finished-")
         }) { "rule_sql_infrastructure_requires_upgrade" }
