@@ -233,9 +233,15 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "${label}은(는) URL이어야 합니다";
 
-  static String m97(count) => "${Intl.plural(count, other: '${count}년 전')}";
+  static String m97(count) => "처음 ${count}개 이름만 표시합니다.";
 
-  static String m98(count) => "${Intl.plural(count, other: '${count}년 전')}";
+  static String m98(percent) => "프록시 ${percent}%";
+
+  static String m99(percent) => "트래픽의 ${percent}%";
+
+  static String m100(count) => "${Intl.plural(count, other: '${count}년 전')}";
+
+  static String m101(count) => "${Intl.plural(count, other: '${count}년 전')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -1759,6 +1765,43 @@ class MessageLookup extends MessageLookupByLibrary {
     "uploadBandwidth": MessageLookupByLibrary.simpleMessage("업로드 대역폭"),
     "url": MessageLookupByLibrary.simpleMessage("URL"),
     "urlTip": m96,
+    "usageAllApps": MessageLookupByLibrary.simpleMessage("모든 앱"),
+    "usageAllDomains": MessageLookupByLibrary.simpleMessage("모든 도메인"),
+    "usageAllHosts": MessageLookupByLibrary.simpleMessage("모든 호스트"),
+    "usageAllLimitNote": m97,
+    "usageAllNodes": MessageLookupByLibrary.simpleMessage("모든 노드"),
+    "usageClearConfirm": MessageLookupByLibrary.simpleMessage(
+      "이 기기에 기록된 모든 사용량 데이터를 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
+    ),
+    "usageClearHistory": MessageLookupByLibrary.simpleMessage("사용량 기록 지우기"),
+    "usageCleared": MessageLookupByLibrary.simpleMessage("사용량 기록을 지웠습니다"),
+    "usageDay": MessageLookupByLibrary.simpleMessage("일"),
+    "usageDetails": MessageLookupByLibrary.simpleMessage("사용량 세부정보"),
+    "usageEmptyDescription": MessageLookupByLibrary.simpleMessage(
+      "AEROVE가 전면에 있고 프록시가 실행되는 동안 새 트래픽을 앱, 도메인, 호스트, 노드별로 집계합니다. 기록 시작 전 트래픽은 복원할 수 없습니다.",
+    ),
+    "usageEmptyTitle": MessageLookupByLibrary.simpleMessage("아직 사용량 기록이 없습니다"),
+    "usageLastMonth": MessageLookupByLibrary.simpleMessage("지난달"),
+    "usageLastWeek": MessageLookupByLibrary.simpleMessage("지난주"),
+    "usageMonth": MessageLookupByLibrary.simpleMessage("월"),
+    "usageNoRangeData": MessageLookupByLibrary.simpleMessage("이 기간에 트래픽이 없습니다"),
+    "usageNode": MessageLookupByLibrary.simpleMessage("노드"),
+    "usagePrivacyNote": MessageLookupByLibrary.simpleMessage(
+      "사용량은 이 기기의 로컬 데이터베이스에만 저장되며 프로필 백업에 포함되지 않고 업로드되지 않습니다.",
+    ),
+    "usageProxy": MessageLookupByLibrary.simpleMessage("프록시"),
+    "usageProxyShare": m98,
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("새로 고침"),
+    "usageShare": m99,
+    "usageThisMonth": MessageLookupByLibrary.simpleMessage("이번 달"),
+    "usageThisWeek": MessageLookupByLibrary.simpleMessage("이번 주"),
+    "usageToday": MessageLookupByLibrary.simpleMessage("오늘"),
+    "usageUnknownApp": MessageLookupByLibrary.simpleMessage("알 수 없는 앱"),
+    "usageUnknownDomain": MessageLookupByLibrary.simpleMessage("알 수 없는 도메인"),
+    "usageUnknownHost": MessageLookupByLibrary.simpleMessage("알 수 없는 호스트"),
+    "usageUnknownNode": MessageLookupByLibrary.simpleMessage("알 수 없는 노드"),
+    "usageWeek": MessageLookupByLibrary.simpleMessage("주"),
+    "usageYesterday": MessageLookupByLibrary.simpleMessage("어제"),
     "useHosts": MessageLookupByLibrary.simpleMessage("hosts 사용"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("시스템 hosts 사용"),
     "usedShort": MessageLookupByLibrary.simpleMessage("사용"),
@@ -1781,8 +1824,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "시스템에 기록하면 시스템 시계도 설정합니다. Android에서는 무시됩니다.",
     ),
-    "yearsAgo": m97,
-    "yearsAgoShort": m98,
+    "yearsAgo": m100,
+    "yearsAgoShort": m101,
     "yes": MessageLookupByLibrary.simpleMessage("예"),
     "zhCN": MessageLookupByLibrary.simpleMessage("중국어 간체"),
   };

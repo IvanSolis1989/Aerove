@@ -52,6 +52,7 @@ class CoreCapabilities {
     required this.globalTcpKeepAliveTuning,
     required this.geoDataLoaderSelection,
     required this.httpCapture,
+    required this.usageLedger,
   });
 
   static const mihomo = CoreCapabilities._(
@@ -64,6 +65,7 @@ class CoreCapabilities {
     globalTcpKeepAliveTuning: true,
     geoDataLoaderSelection: true,
     httpCapture: false,
+    usageLedger: true,
   );
   static const meow = CoreCapabilities._(
     coreId: 'meow-rs',
@@ -75,6 +77,7 @@ class CoreCapabilities {
     globalTcpKeepAliveTuning: false,
     geoDataLoaderSelection: false,
     httpCapture: false,
+    usageLedger: true,
   );
 
   static CoreCapabilities forCore(String coreId) => switch (coreId) {
@@ -150,4 +153,7 @@ class CoreCapabilities {
   /// Whether the Core reports captured HTTP requests for a connection.
   /// Neither shipped Core exposes HTTP capture fields yet.
   final bool httpCapture;
+
+  /// Whether this product has the local usage ledger page and collector.
+  final bool usageLedger;
 }

@@ -106,6 +106,12 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
+  static const usage = Glyph([
+    GlyphBox(4, 12.5, 7.6, 20, 1.4),
+    GlyphBox(10.2, 6, 13.8, 20, 1.4),
+    GlyphBox(16.4, 9.5, 20, 20, 1.4),
+  ]);
+
   static const connections = Glyph([
     GlyphCircle(12, 5.2, 2.4),
     GlyphCircle(5.2, 17.6, 2.4),

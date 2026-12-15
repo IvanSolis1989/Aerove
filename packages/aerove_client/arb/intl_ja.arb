@@ -1088,5 +1088,57 @@
   "clearFilterMemory": "フィルター記憶をクリア",
   "filterMemoryCleared": "フィルター記憶をクリアしました",
   "filterMemoryRestored": "保存したフィルターを復元しました",
-  "filterMemoryEmpty": "このセクションに保存されたフィルターはありません"
+  "filterMemoryEmpty": "このセクションに保存されたフィルターはありません",
+  "usageDay": "日",
+  "usageWeek": "週",
+  "usageMonth": "月",
+  "usageToday": "今日",
+  "usageYesterday": "昨日",
+  "usageThisWeek": "今週",
+  "usageLastWeek": "先週",
+  "usageThisMonth": "今月",
+  "usageLastMonth": "先月",
+  "usageAllApps": "すべてのアプリ",
+  "usageAllDomains": "すべてのドメイン",
+  "usageAllHosts": "すべてのホスト",
+  "usageAllNodes": "すべてのノード",
+  "usageEmptyTitle": "使用量はまだ記録されていません",
+  "usageEmptyDescription": "AEROVE を前面に表示してプロキシを実行している間の新しい通信量を、アプリ、ドメイン、ホスト、ノード別に集計します。記録開始前の通信量は復元できません。",
+  "usagePrivacyNote": "使用量はこのデバイスのローカルデータベースにのみ保存され、プロファイルのバックアップには含まれず、アップロードもされません。",
+  "usageUnknownApp": "不明なアプリ",
+  "usageUnknownDomain": "不明なドメイン",
+  "usageUnknownHost": "不明なホスト",
+  "usageUnknownNode": "不明なノード",
+  "usageNode": "ノード",
+  "usageProxy": "プロキシ",
+  "usageProxyShare": "プロキシ {percent}%",
+  "usageShare": "通信量の {percent}%",
+  "usageNoRangeData": "この期間の通信量はありません",
+  "usageAllLimitNote": "先頭の {count} 件の名前のみ表示しています。",
+  "usageRefresh": "更新",
+  "usageDetails": "使用量の詳細",
+  "usageClearHistory": "使用量の履歴を消去",
+  "usageClearConfirm": "このデバイスに記録されたすべての使用量を削除しますか？この操作は元に戻せません。",
+  "usageCleared": "使用量の履歴を消去しました",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

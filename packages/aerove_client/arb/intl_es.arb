@@ -1088,5 +1088,57 @@
   "clearFilterMemory": "Borrar memoria de filtros",
   "filterMemoryCleared": "Memoria de filtros borrada",
   "filterMemoryRestored": "Filtros guardados restaurados",
-  "filterMemoryEmpty": "No hay filtros guardados para esta sección"
+  "filterMemoryEmpty": "No hay filtros guardados para esta sección",
+  "usageDay": "Día",
+  "usageWeek": "Semana",
+  "usageMonth": "Mes",
+  "usageToday": "Hoy",
+  "usageYesterday": "Ayer",
+  "usageThisWeek": "Esta semana",
+  "usageLastWeek": "Semana pasada",
+  "usageThisMonth": "Este mes",
+  "usageLastMonth": "Mes pasado",
+  "usageAllApps": "Todas las aplicaciones",
+  "usageAllDomains": "Todos los dominios",
+  "usageAllHosts": "Todos los hosts",
+  "usageAllNodes": "Todos los nodos",
+  "usageEmptyTitle": "Aún no hay uso registrado",
+  "usageEmptyDescription": "Mientras AEROVE permanece en primer plano y el proxy está activo, el nuevo tráfico se resume por aplicación, dominio, host y nodo. El tráfico anterior al inicio del registro no se puede reconstruir.",
+  "usagePrivacyNote": "El uso solo se guarda en una base de datos local de este dispositivo. No se incluye en las copias de seguridad de perfiles y nunca se sube.",
+  "usageUnknownApp": "Aplicación desconocida",
+  "usageUnknownDomain": "Dominio desconocido",
+  "usageUnknownHost": "Host desconocido",
+  "usageUnknownNode": "Nodo desconocido",
+  "usageNode": "Nodo",
+  "usageProxy": "Proxy",
+  "usageProxyShare": "{percent}% por proxy",
+  "usageShare": "{percent}% del tráfico",
+  "usageNoRangeData": "No hay tráfico en este período",
+  "usageAllLimitNote": "Solo se muestran los primeros {count} nombres.",
+  "usageRefresh": "Actualizar",
+  "usageDetails": "Detalles de uso",
+  "usageClearHistory": "Borrar historial de uso",
+  "usageClearConfirm": "¿Eliminar todos los registros de uso de este dispositivo? Esta acción no se puede deshacer.",
+  "usageCleared": "Historial de uso borrado",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

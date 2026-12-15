@@ -52,6 +52,8 @@ export 'system_fonts.dart';
 export 'task.dart';
 export 'task_pool.dart';
 export 'traffic_format.dart';
+export 'usage_recorder.dart';
+export 'usage_sampler.dart';
 export 'webdav.dart';
 export 'yaml.dart';
 export 'maintenance_visibility.dart';

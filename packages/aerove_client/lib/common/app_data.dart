@@ -17,4 +17,17 @@ Future<void> clearAppData() async {
   }
   await File(await appPath.databasePath).safeDelete(recursive: true);
   await Directory(await appPath.profilesPath).safeDelete(recursive: true);
+  // Usage history is a separate local file. An open reader on Windows may hold
+  // it, so a failed delete must not turn a successful data clear into an error.
+  final usagePath = await appPath.usageDatabasePath;
+  for (final path in [usagePath, '$usagePath-wal', '$usagePath-shm']) {
+    try {
+      await File(path).safeDelete();
+    } catch (error) {
+      commonPrint.log(
+        'delete usage database failed: $error',
+        logLevel: LogLevel.warning,
+      );
+    }
+  }
 }

@@ -1088,5 +1088,57 @@
   "clearFilterMemory": "Очистить память фильтров",
   "filterMemoryCleared": "Память фильтров очищена",
   "filterMemoryRestored": "Сохранённые фильтры восстановлены",
-  "filterMemoryEmpty": "В этом разделе нет сохранённых фильтров"
+  "filterMemoryEmpty": "В этом разделе нет сохранённых фильтров",
+  "usageDay": "День",
+  "usageWeek": "Неделя",
+  "usageMonth": "Месяц",
+  "usageToday": "Сегодня",
+  "usageYesterday": "Вчера",
+  "usageThisWeek": "Эта неделя",
+  "usageLastWeek": "Прошлая неделя",
+  "usageThisMonth": "Этот месяц",
+  "usageLastMonth": "Прошлый месяц",
+  "usageAllApps": "Все приложения",
+  "usageAllDomains": "Все домены",
+  "usageAllHosts": "Все хосты",
+  "usageAllNodes": "Все узлы",
+  "usageEmptyTitle": "Использование ещё не записано",
+  "usageEmptyDescription": "Пока AEROVE открыт на переднем плане и прокси работает, новый трафик суммируется по приложениям, доменам, хостам и узлам. Трафик до начала записи восстановить нельзя.",
+  "usagePrivacyNote": "Использование хранится только в локальной базе на этом устройстве. Оно не входит в резервную копию профилей и никогда не загружается.",
+  "usageUnknownApp": "Неизвестное приложение",
+  "usageUnknownDomain": "Неизвестный домен",
+  "usageUnknownHost": "Неизвестный хост",
+  "usageUnknownNode": "Неизвестный узел",
+  "usageNode": "Узел",
+  "usageProxy": "Прокси",
+  "usageProxyShare": "Прокси: {percent}%",
+  "usageShare": "{percent}% трафика",
+  "usageNoRangeData": "В этом периоде нет трафика",
+  "usageAllLimitNote": "Показаны только первые {count} названий.",
+  "usageRefresh": "Обновить",
+  "usageDetails": "Детали использования",
+  "usageClearHistory": "Очистить историю использования",
+  "usageClearConfirm": "Удалить все записи использования на этом устройстве? Это действие нельзя отменить.",
+  "usageCleared": "История использования очищена",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

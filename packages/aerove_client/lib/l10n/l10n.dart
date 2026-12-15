@@ -8908,6 +8908,256 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Day`
+  String get usageDay {
+    return Intl.message('Day', name: 'usageDay', desc: '', args: []);
+  }
+
+  /// `Week`
+  String get usageWeek {
+    return Intl.message('Week', name: 'usageWeek', desc: '', args: []);
+  }
+
+  /// `Month`
+  String get usageMonth {
+    return Intl.message('Month', name: 'usageMonth', desc: '', args: []);
+  }
+
+  /// `Today`
+  String get usageToday {
+    return Intl.message('Today', name: 'usageToday', desc: '', args: []);
+  }
+
+  /// `Yesterday`
+  String get usageYesterday {
+    return Intl.message(
+      'Yesterday',
+      name: 'usageYesterday',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `This week`
+  String get usageThisWeek {
+    return Intl.message('This week', name: 'usageThisWeek', desc: '', args: []);
+  }
+
+  /// `Last week`
+  String get usageLastWeek {
+    return Intl.message('Last week', name: 'usageLastWeek', desc: '', args: []);
+  }
+
+  /// `This month`
+  String get usageThisMonth {
+    return Intl.message(
+      'This month',
+      name: 'usageThisMonth',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Last month`
+  String get usageLastMonth {
+    return Intl.message(
+      'Last month',
+      name: 'usageLastMonth',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All apps`
+  String get usageAllApps {
+    return Intl.message('All apps', name: 'usageAllApps', desc: '', args: []);
+  }
+
+  /// `All domains`
+  String get usageAllDomains {
+    return Intl.message(
+      'All domains',
+      name: 'usageAllDomains',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All hosts`
+  String get usageAllHosts {
+    return Intl.message('All hosts', name: 'usageAllHosts', desc: '', args: []);
+  }
+
+  /// `All nodes`
+  String get usageAllNodes {
+    return Intl.message('All nodes', name: 'usageAllNodes', desc: '', args: []);
+  }
+
+  /// `No usage recorded yet`
+  String get usageEmptyTitle {
+    return Intl.message(
+      'No usage recorded yet',
+      name: 'usageEmptyTitle',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.`
+  String get usageEmptyDescription {
+    return Intl.message(
+      'While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.',
+      name: 'usageEmptyDescription',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.`
+  String get usagePrivacyNote {
+    return Intl.message(
+      'Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.',
+      name: 'usagePrivacyNote',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown app`
+  String get usageUnknownApp {
+    return Intl.message(
+      'Unknown app',
+      name: 'usageUnknownApp',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown domain`
+  String get usageUnknownDomain {
+    return Intl.message(
+      'Unknown domain',
+      name: 'usageUnknownDomain',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown host`
+  String get usageUnknownHost {
+    return Intl.message(
+      'Unknown host',
+      name: 'usageUnknownHost',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown node`
+  String get usageUnknownNode {
+    return Intl.message(
+      'Unknown node',
+      name: 'usageUnknownNode',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Node`
+  String get usageNode {
+    return Intl.message('Node', name: 'usageNode', desc: '', args: []);
+  }
+
+  /// `Proxy`
+  String get usageProxy {
+    return Intl.message('Proxy', name: 'usageProxy', desc: '', args: []);
+  }
+
+  /// `{percent}% proxied`
+  String usageProxyShare(int percent) {
+    return Intl.message(
+      '$percent% proxied',
+      name: 'usageProxyShare',
+      desc: '',
+      args: [percent],
+    );
+  }
+
+  /// `{percent}% of traffic`
+  String usageShare(int percent) {
+    return Intl.message(
+      '$percent% of traffic',
+      name: 'usageShare',
+      desc: '',
+      args: [percent],
+    );
+  }
+
+  /// `No traffic in this period`
+  String get usageNoRangeData {
+    return Intl.message(
+      'No traffic in this period',
+      name: 'usageNoRangeData',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Only the first {count} names are shown.`
+  String usageAllLimitNote(int count) {
+    return Intl.message(
+      'Only the first $count names are shown.',
+      name: 'usageAllLimitNote',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `Refresh`
+  String get usageRefresh {
+    return Intl.message('Refresh', name: 'usageRefresh', desc: '', args: []);
+  }
+
+  /// `Usage details`
+  String get usageDetails {
+    return Intl.message(
+      'Usage details',
+      name: 'usageDetails',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear usage history`
+  String get usageClearHistory {
+    return Intl.message(
+      'Clear usage history',
+      name: 'usageClearHistory',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Delete every usage row recorded on this device? This cannot be undone.`
+  String get usageClearConfirm {
+    return Intl.message(
+      'Delete every usage row recorded on this device? This cannot be undone.',
+      name: 'usageClearConfirm',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Usage history cleared`
+  String get usageCleared {
+    return Intl.message(
+      'Usage history cleared',
+      name: 'usageCleared',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {
