@@ -224,7 +224,7 @@ impl ResourceFetch {
                 crate::config_validation::validate_resource_controlled("geosite",&canonical,"","dat",owner.cancel.clone()).await.map_err(error)?;
             }
             for (i,node) in raw.proxies.iter().flatten().enumerate() {
-                if let Some(plugin)=node.get("plugin").and_then(serde_yaml::Value::as_str) {
+                if let Some(plugin)=node.get("plugin").and_then(serde_json::Value::as_str) {
                     if !["obfs","simple-obfs","v2ray-plugin","gost-plugin","shadow-tls","restls","jls","kcptun","ech-tls-tunnel"].contains(&plugin) {
                         return Err(error(format!("$.proxies[{i}].plugin: external process is forbidden in resource bootstrap")));
                     }
@@ -260,7 +260,7 @@ impl ResourceFetch {
         let headers=request.headers.into_iter().flat_map(|(name,values)|values.into_iter().map(move|value|(name.clone(),value))).collect::<Vec<_>>();
         let owner=self.clone();
         self.operation(async move {
-            let response=meow_config::internal_http::fetch_capped(&request.url,proxy.as_ref(),&headers,request.max_bytes).await.map_err(|cause| io::Error::other(ResourceHttpFailure::new(cause)))?;
+            let response=meow_config::internal_http::fetch_capped(&request.url,proxy.as_ref(),&headers,request.max_bytes,false).await.map_err(|cause| io::Error::other(ResourceHttpFailure::new(cause)))?;
             let info=response.header("subscription-userinfo").map(str::to_owned); let bytes=response.body.len();
             let job=owner.scope.spawn_blocking_owned(move || {
                 use std::io::Write;

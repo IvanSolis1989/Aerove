@@ -449,11 +449,11 @@ fn geo_only_raw(previous_engine:&str,candidate:&Candidate,mut actual:meow_config
     if before_value!=next_value{return Err(bad("geo.nonGeoEngineChanged"));}
     if candidate.assets.is_empty() {
         if [&before,&next].into_iter().any(|raw|raw.geodata.as_ref().is_some_and(|geo|geo.mmdb_path.is_some() || geo.asn_path.is_some() || geo.geosite_path.is_some())) {return Err(bad("geo.emptyAssetsExplicitPath"));}
-        if next.geodata.as_ref().is_some_and(|geo|geo.auto_update){return Err(bad("geo.coreAutoUpdateDenied"));}
+        if next.geodata.as_ref().is_some_and(|geo|geo.auto_update==Some(true)){return Err(bad("geo.coreAutoUpdateDenied"));}
         actual.geodata=next.geodata;return Ok(actual);
     }
     let geo=next.geodata.as_ref().ok_or_else(||bad("geo.geodataMissing"))?;
-    if geo.auto_update{return Err(bad("geo.coreAutoUpdateDenied"));}
+    if geo.auto_update==Some(true){return Err(bad("geo.coreAutoUpdateDenied"));}
     let root=Path::new(&candidate.read_root);let mut count=0;
     for (kind,path) in [(Kind::Geoip,&geo.mmdb_path),(Kind::Asn,&geo.asn_path),(Kind::Geosite,&geo.geosite_path)] {
         if let Some(path)=path {count+=1;let asset=candidate.assets.iter().find(|asset|asset.kind==kind).ok_or_else(||bad("geo.assetMissing"))?;
@@ -951,7 +951,7 @@ mod tests {
             let mut raw=meow_config::parse_raw_yaml(&fixture.initial_engine).unwrap();
             if case=="subrule"{raw.sub_rules=Some(std::collections::HashMap::from([("hidden".into(),vec!["AND,((GEOSITE,unit),(NETWORK,TCP)),B".into()]) ]));}
             if case=="dns-fallback"{raw.dns.as_mut().unwrap().fallback=Some(vec!["udp://127.0.0.1:10".into()]);}
-            if case=="dns-policy"{raw.dns.as_mut().unwrap().nameserver_policy=Some(std::collections::HashMap::from([("+.safe.test,geosite:unit".into(),meow_config::raw::RawNspValue::One("udp://127.0.0.1:10".into()))]));}
+            if case=="dns-policy"{raw.dns.as_mut().unwrap().nameserver_policy=Some([("+.safe.test,geosite:unit".into(),meow_config::raw::RawNspValue::One("udp://127.0.0.1:10".into()))].into_iter().collect());}
             let sources=meow_config::SealedGeoSources::new(None,None,None).unwrap();
             let scope=meow_config::owned_load::OwnedLoadScope::with_context(Arc::new(GeoContext{network:geo.network.captured(),stage:None,_sources:Some(sources.clone()),_dns_activation:None}));
             let result=scope.run(meow_config::prepare_geo_reload(raw,sources,before.proxies.as_ref().clone(),before.dialer_registry.clone(),None)).await;

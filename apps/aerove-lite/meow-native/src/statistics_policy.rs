@@ -73,8 +73,8 @@ mod tests {
         let (mut client,mut left)=tokio::io::duplex(64); let (mut right,mut server)=tokio::io::duplex(64);
         let up=stats.clone(); let dn=stats.clone(); let up_c=counters.clone(); let dn_c=counters.clone();
         let relay=tokio::spawn(async move { let mut a=[0u8;16]; let mut b=[0u8;16];
-            meow_tunnel::relay::copy_bidirectional_buf_tracked(&mut left,&mut right,&mut a,&mut b,
-                |n|up.record_upload(&up_c,n as Int),|n|dn.record_download(&dn_c,n as Int)).await.unwrap(); });
+            let (sent, received) = meow_tunnel::relay::copy_bidirectional_buf(&mut left,&mut right,&mut a,&mut b).await.unwrap();
+            up.record_upload(&up_c, sent as Int); dn.record_download(&dn_c, received as Int); });
         let peer=tokio::spawn(async move { let mut payload=[0u8;3];server.read_exact(&mut payload).await.unwrap(); assert_eq!(&payload,b"abc");server.write_all(b"response").await.unwrap();server.shutdown().await.unwrap(); });
         client.write_all(b"abc").await.unwrap();client.shutdown().await.unwrap();let mut answer=Vec::new();client.read_to_end(&mut answer).await.unwrap();assert_eq!(answer,b"response");
         peer.await.unwrap();relay.await.unwrap();stats.sample_traffic();assert_eq!(stats.totals_for(true),(3,8));

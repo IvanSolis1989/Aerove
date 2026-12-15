@@ -53,6 +53,7 @@ dependencies = [
  "meow-lwip",
  "meow-proxy",
  "meow-transport",
+ "meow-trie",
  "meow-tunnel",
  "parking_lot",
  "regex",

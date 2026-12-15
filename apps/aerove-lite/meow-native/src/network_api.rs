@@ -150,6 +150,8 @@ impl Settings {
         .map(|(spec, port, name)| {
             let previous = prior.iter().find(|entry| entry.spec == spec);
             NamedListener {
+                route_override: None,
+                routing_mark: None,
                 name: previous.map_or_else(|| name.to_owned(), |entry| entry.name.clone()),
                 spec,
                 port,

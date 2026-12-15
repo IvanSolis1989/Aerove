@@ -37,6 +37,7 @@ meow-common = { path = ".upstream/meow-rs/crates/meow-common", features = ["aero
 meow-dns = { path = ".upstream/meow-rs/crates/meow-dns", default-features = false, features = ["aerove-android-runtime"] }
 meow-config = { path = ".upstream/meow-rs/crates/meow-config", default-features = false }
 meow-tunnel = { path = ".upstream/meow-rs/crates/meow-tunnel" }
+meow-trie = { path = ".upstream/meow-rs/crates/meow-trie" }
 meow-listener = { path = ".upstream/meow-rs/crates/meow-listener", default-features = false, features = ["listener-mixed", "aerove-android-runtime"] }
 meow-api = { path = ".upstream/meow-rs/crates/meow-api", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio"] }

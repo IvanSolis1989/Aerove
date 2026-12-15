@@ -236,7 +236,7 @@ mod resolver_observation_binding_tests {
     use super::*;
     fn resolver() -> Arc<meow_dns::Resolver> {
         Arc::new(meow_dns::Resolver::new(Vec::new(), Vec::new(), meow_common::DnsMode::Normal,
-            Default::default(), false, false).unavailable(std::io::ErrorKind::NotConnected))
+            meow_trie::DomainTrie::new(), false, false).unavailable(std::io::ErrorKind::NotConnected))
     }
     #[tokio::test]
     async fn same_session_pair_is_idempotent_and_terminal_stop_closes_its_feed() {
