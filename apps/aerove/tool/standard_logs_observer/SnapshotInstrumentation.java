@@ -466,7 +466,9 @@ public final class SnapshotInstrumentation extends Instrumentation {
             SystemClock.sleep(Math.max(0, down + i * 35 - SystemClock.uptimeMillis()));
             touch(down, MotionEvent.ACTION_MOVE, pane.centerX(), from + (to - from) * i / 10, false);
         }
+        SystemClock.sleep(200);
         touch(down, MotionEvent.ACTION_UP, pane.centerX(), to, true);
+        SystemClock.sleep(250);
         swipes++;
     }
 

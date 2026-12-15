@@ -93,7 +93,7 @@ jobs:
 
       - name: Run Flutter tests
         working-directory: apps/aerove-concord
-        run: dart run tool/test.dart -- --reporter expanded
+        run: flutter test --no-pub --reporter expanded
 
   android:
     name: Concord Android Rust/JNI unit build

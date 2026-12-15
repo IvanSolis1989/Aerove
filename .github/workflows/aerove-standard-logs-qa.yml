@@ -2,7 +2,10 @@ name: AEROVE Standard Logs Android API 33 compatibility QA
 'on':
   push:
     branches: [codex/standard-flclash095-logs-20261202, codex/three-edition-20261215]
-    paths: [.github/workflows/aerove-standard-logs-qa.yml]
+    paths:
+      - .github/workflows/aerove-standard-logs-qa.yml
+      - apps/aerove/tool/standard_logs_android_qa.py
+      - apps/aerove/tool/standard_logs_observer/**
   workflow_dispatch:
 permissions:
   contents: read
