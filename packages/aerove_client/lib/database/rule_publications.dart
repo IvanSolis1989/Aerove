@@ -87,7 +87,7 @@ extension RuleSqlInfrastructure on Database {
         (await customSelect(
               'PRAGMA user_version',
             ).get()).single.read<int>('user_version') !=
-            23)
+            schemaVersion)
       throw StateError('Rule SQL schema version changed');
     final cookie = (await customSelect(
       'PRAGMA schema_version',
@@ -104,7 +104,7 @@ extension RuleSqlInfrastructure on Database {
         ...ruleSqlBusinessTables,
         ...ruleSqlInfrastructureTables,
       }))
-        throw StateError('schema23: unknown or missing table');
+        throw StateError('schema$schemaVersion: unknown or missing table');
       for (final entry in ruleSqlBusinessColumns.entries) {
         final columns = await customSelect(
           'PRAGMA table_info("${entry.key}")',
@@ -115,7 +115,9 @@ extension RuleSqlInfrastructure on Database {
           if (flags == null ||
               column.read<int>('notnull') != flags[0] ||
               column.read<int>('pk') != flags[1])
-            throw StateError('schema23: unknown business column flags');
+            throw StateError(
+              'schema$schemaVersion: unknown business column flags',
+            );
         }
         final actual = {
           for (final column in columns)
@@ -124,7 +126,9 @@ extension RuleSqlInfrastructure on Database {
                 .toUpperCase(),
         };
         if (!const MapEquality<String, String>().equals(actual, entry.value))
-          throw StateError('schema23: unknown business column schema');
+          throw StateError(
+            'schema$schemaVersion: unknown business column schema',
+          );
       }
       const expected = <String, Map<String, String>>{
         'rule_sql_identity': {'slot': 'INTEGER', 'incarnation': 'TEXT'},
@@ -206,6 +210,7 @@ const ruleSqlBusinessColumns = <String, Map<String, String>>{
     'auto_update_duration_millis': 'INTEGER',
     'subscription_info': 'TEXT',
     'auto_update': 'INTEGER',
+    'trust_inbounds': 'INTEGER',
     'selected_map': 'TEXT',
     'unfold_set': 'TEXT',
     'order': 'INTEGER',
@@ -294,6 +299,7 @@ const ruleSqlBusinessColumnFlags = <String, Map<String, List<int>>>{
     'auto_update_duration_millis': [1, 0],
     'subscription_info': [0, 0],
     'auto_update': [1, 0],
+    'trust_inbounds': [1, 0],
     'selected_map': [1, 0],
     'unfold_set': [1, 0],
     'order': [0, 0],

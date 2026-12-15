@@ -1023,10 +1023,22 @@
   },
   "subscriptionCompatibilityTunStack": "現在のコアが対応する lwIP TUN スタックを適用しました。",
   "quotaLastReported": "前回の報告：{time}",
-  "@quotaLastReported": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "quotaLegacyUnverified": "以前の値・提供元未確認",
   "quotaCheckedAt": "応答確認：{time}",
-  "@quotaCheckedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "sourceSavedApplyUnconfirmed": "ソースは保存されましたが、適用は確認できませんでした。再度適用してください。再起動が必要な場合があります。",
   "sourceSavedApplyFailed": "ソースは保存されましたが、適用できませんでした：{detail}",
   "@sourceSavedApplyFailed": {
@@ -1035,6 +1047,10 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "trustSubscription": "このサブスクリプションを信頼",
+  "trustSubscriptionDesc": "信頼するとサブスクリプションのインバウンドが保持されます。認証なしで LAN に公開される場合があります。自分の設定か信頼できる配布元のみ信頼してください。",
+  "ignoredInbounds": "{count, plural, other{このサブスクリプションのインバウンド {count} 件を無視しました。サブスクリプションの設定で信頼できます}}",
+  "customImportSkipped": "{count, plural, other{編集画面で対応していない設定を {count} 件スキップしました}}",
+  "importEntryInvalid": "エントリが無効か、サポートされていない項目が含まれています"
 }

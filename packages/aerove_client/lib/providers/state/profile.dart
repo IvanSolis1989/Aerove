@@ -22,6 +22,23 @@ Profile? profile(Ref ref, int? profileId) {
   );
 }
 
+typedef IgnoredInboundsNotice = ({int profileId, int count});
+
+/// The latest subscription apply that dropped inbound entries.
+@riverpod
+class IgnoredInbounds extends _$IgnoredInbounds {
+  @override
+  IgnoredInboundsNotice? build() => null;
+
+  void report(int? profileId, int count) {
+    final next = profileId == null || count <= 0
+        ? null
+        : (profileId: profileId, count: count);
+    if (state == next) return;
+    state = next;
+  }
+}
+
 @riverpod
 ExtendType extendType(Ref ref, int? profileId) {
   return ref.watch(
@@ -198,6 +215,7 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
             extendType == ExtendType.standard
         ? profile?.matchTarget
         : null,
+    trustInbounds: profile?.trustInbounds ?? false,
   );
 }
 

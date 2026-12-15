@@ -119,7 +119,7 @@ final class ProfilesProvider
   }
 }
 
-String _$profilesHash() => r'b53a7789b24a12f2d3fa528b5403f6c8e81fecd5';
+String _$profilesHash() => r'53208f637f36ae83c15ccb113f2e10a56fbe03f4';
 
 abstract class _$Profiles extends $Notifier<List<Profile>> {
   List<Profile> build();

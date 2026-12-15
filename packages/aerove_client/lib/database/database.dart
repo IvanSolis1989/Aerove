@@ -86,7 +86,7 @@ class Database extends _$Database {
   final int? ruleSqlOwnerPid;
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   static LazyDatabase _openConnection() {
     return LazyDatabase(() async {
@@ -166,6 +166,9 @@ class Database extends _$Database {
               'INSERT OR IGNORE INTO rule_sql_identity (slot, incarnation) VALUES (1, ?)',
               [uuidV4],
             );
+          }
+          if (from < 24) {
+            await _addColumnIfMissing(m, profiles, profiles.trustInbounds);
           }
           if (from < 22) {
             await _createTableIfMissing(m, ipQualities);

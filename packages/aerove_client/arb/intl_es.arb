@@ -1023,10 +1023,22 @@
   },
   "subscriptionCompatibilityTunStack": "Se ha aplicado la pila TUN lwIP compatible con este núcleo.",
   "quotaLastReported": "Informe anterior: {time}",
-  "@quotaLastReported": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "quotaLegacyUnverified": "Datos antiguos; origen sin verificar",
   "quotaCheckedAt": "Respuesta comprobada: {time}",
-  "@quotaCheckedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "sourceSavedApplyUnconfirmed": "La fuente se guardó, pero no se confirmó su aplicación. Vuelve a aplicarla; puede ser necesario reiniciar.",
   "sourceSavedApplyFailed": "La fuente se guardó, pero no se pudo aplicar: {detail}",
   "@sourceSavedApplyFailed": {
@@ -1035,6 +1047,10 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "trustSubscription": "Confiar en esta suscripción",
+  "trustSubscriptionDesc": "Una suscripción de confianza conserva sus entradas, que pueden quedar abiertas a la red local sin autenticación. Confía solo en tu propia configuración o en una fuente fiable.",
+  "ignoredInbounds": "{count, plural, =1{Se ignoró 1 entrada de esta suscripción. Puedes confiar en ella en sus ajustes.} other{Se ignoraron {count} entradas de esta suscripción. Puedes confiar en ella en sus ajustes.}}",
+  "customImportSkipped": "{count, plural, =1{Se omitió 1 ajuste que el editor no admite} other{Se omitieron {count} ajustes que el editor no admite}}",
+  "importEntryInvalid": "La entrada no es válida o contiene campos no admitidos"
 }

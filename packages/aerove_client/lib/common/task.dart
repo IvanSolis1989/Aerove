@@ -392,7 +392,8 @@ class ProfileSelectionPolicy {
         proof == null ||
         !(proof['schema'] == 2 && proof['databaseSchema'] == 22 ||
             (proof['schema'] == 3 || proof['schema'] == 4) &&
-                proof['databaseSchema'] == 23 &&
+                (proof['databaseSchema'] == 23 ||
+                    proof['databaseSchema'] == 24) &&
                 proof['ruleSql'] is Map) ||
         proof['tables'] is! Map ||
         (proof['tables'] as Map)['profiles'] is! Map) {
@@ -437,7 +438,166 @@ typedef RealProfile = ({
   ConfigCounts counts,
   ProfileSelectionPolicy selectionPolicy,
   List<String> providerSourceWitness,
+  int ignoredInbounds,
 });
+
+void _turnOff(Map config, String key, Object value) {
+  if (config.containsKey(key)) {
+    config[key] = value;
+  }
+}
+
+int _inboundEntries(Object? value) => switch (value) {
+  List() => value.length,
+  Map() => value.length,
+  _ => 0,
+};
+
+int _inboundLinkCount(Object? value) =>
+    value is String && value.isNotEmpty ? 1 : 0;
+
+int _tuicServerCount(Object? value) =>
+    value is Map && value['enable'] == true ? 1 : 0;
+
+int _disableInbounds(Map config, {bool stripLegacyKeys = false}) {
+  final count =
+      _inboundEntries(config['listeners']) +
+      _inboundEntries(config['tunnels']) +
+      _inboundLinkCount(config['ss-config']) +
+      _inboundLinkCount(config['vmess-config']) +
+      _tuicServerCount(config['tuic-server']) +
+      _inboundEntries(config['inbounds']) +
+      _inboundEntries(config['inbound-providers']);
+  _turnOff(config, 'listeners', <Object>[]);
+  if (stripLegacyKeys) {
+    for (final key in const [
+      'tunnels',
+      'ss-config',
+      'vmess-config',
+      'tuic-server',
+    ]) {
+      config.remove(key);
+    }
+  } else {
+    for (final key in const ['tunnels', 'ss-config', 'vmess-config']) {
+      _turnOff(config, key, switch (key) {
+        'ss-config' || 'vmess-config' => '',
+        _ => <Object>[],
+      });
+    }
+    _turnOff(config, 'tuic-server', {'enable': false});
+  }
+  config.remove('inbounds');
+  config.remove('inbound-providers');
+  return count;
+}
+
+int _gateTrustedInbounds(Map<String, dynamic> config, CoreCapabilities core) {
+  var ignored = 0;
+  if (config.containsKey('listeners')) {
+    final raw = config['listeners'];
+    if (!core.supportsInboundListeners) {
+      ignored += _inboundEntries(raw);
+      config['listeners'] = <Object>[];
+    } else if (core.androidHostTun) {
+      if (raw is! List) {
+        if (raw != null) ignored += 1;
+        config['listeners'] = <Object>[];
+      } else {
+        final kept = <Object?>[];
+        final names = <String>{};
+        for (final item in raw) {
+          if (item is Map) {
+            final listener = Map<String, Object?>.from(item);
+            if (core.acceptsInboundListener(listener, names: names)) {
+              kept.add(listener);
+            } else {
+              ignored++;
+            }
+          } else {
+            ignored++;
+          }
+        }
+        config['listeners'] = kept;
+      }
+    }
+  }
+  if (!core.supportsLegacyInboundKeys) {
+    ignored +=
+        _inboundEntries(config['tunnels']) +
+        _inboundLinkCount(config['ss-config']) +
+        _inboundLinkCount(config['vmess-config']) +
+        _tuicServerCount(config['tuic-server']);
+    if (core.androidHostTun) {
+      for (final key in const [
+        'tunnels',
+        'ss-config',
+        'vmess-config',
+        'tuic-server',
+      ]) {
+        config.remove(key);
+      }
+    } else {
+      _turnOff(config, 'tunnels', <Object>[]);
+      _turnOff(config, 'ss-config', '');
+      _turnOff(config, 'vmess-config', '');
+      _turnOff(config, 'tuic-server', {'enable': false});
+    }
+  }
+  ignored +=
+      _inboundEntries(config['inbounds']) +
+      _inboundEntries(config['inbound-providers']);
+  config.remove('inbounds');
+  config.remove('inbound-providers');
+  return ignored;
+}
+
+void _disableSystemEffects(Map<String, dynamic> config) {
+  _turnOff(config, 'iptables', {'enable': false});
+  final ntp = config['ntp'];
+  final writeToSystem = NtpOverrideKey.writeToSystem.path;
+  if (ntp is Map && ntp.containsKey(writeToSystem)) {
+    config['ntp'] = {...Map<String, dynamic>.from(ntp), writeToSystem: false};
+  }
+}
+
+/// Turns off what a subscription can do to the host beyond routing.
+///
+/// Untrusted subscriptions lose every inbound entry and the count is returned
+/// so the UI can report what was ignored. Trusted subscriptions keep only the
+/// inbound fields the active core actually consumes; `tls` custom certificates
+/// and system effects are always stripped.
+({Map<String, dynamic> config, int ignoredInbounds}) sanitizeSubscriptionConfig(
+  Map<String, dynamic> rawConfig, {
+  required bool trustInbounds,
+  String? coreId,
+  CoreCapabilities? capabilities,
+}) {
+  final core = capabilities ?? CoreCapabilities.forCore(coreId ?? 'mihomo');
+  final sanitized = Map<String, dynamic>.from(rawConfig);
+  final ignoredInbounds = trustInbounds
+      ? _gateTrustedInbounds(sanitized, core)
+      : _disableInbounds(sanitized, stripLegacyKeys: core.androidHostTun);
+  _disableSystemEffects(sanitized);
+  final tls = sanitized['tls'];
+  if (tls is Map) {
+    final nextTls = Map<String, dynamic>.from(tls)
+      ..remove('custom-certificates')
+      ..remove('custom-certifactes');
+    if (nextTls.isEmpty) {
+      sanitized.remove('tls');
+    } else {
+      sanitized['tls'] = nextTls;
+    }
+  }
+  if (core.androidHostTun) {
+    // The fixed Meow core has no top-level schema for these host effects.
+    sanitized.remove('iptables');
+    sanitized.remove('ntp');
+    sanitized.remove('tls');
+  }
+  return (config: sanitized, ignoredInbounds: ignoredInbounds);
+}
 
 /// Counts what the Core was handed, not what the profile file declares.
 ConfigCounts configCountsOf(Map<Object?, Object?> config) {
@@ -489,6 +649,7 @@ String setupInputsDigest(SetupInputsState state, {String coreId = 'mihomo'}) {
     'profile-id': setupState.profileId,
     'profile-last-update-date': setupState.profileLastUpdateDate,
     'profile-type': setupState.profileType.name,
+    'trust-inbounds': setupState.trustInbounds,
     'extend-type': setupState.extendType.name,
     'rules': setupState.rules,
     'proxy-groups': setupState.proxyGroups,
@@ -567,8 +728,19 @@ Future<RealProfile> _makeRealProfileTask(
     final text? => decodeScriptResult(text),
     null => Map.from(data.rawConfig),
   };
+  var input = Map<String, dynamic>.from(inputConfig);
+  var ignoredInbounds = 0;
+  if (data.subscriptionProfile) {
+    final sanitized = sanitizeSubscriptionConfig(
+      input,
+      trustInbounds: data.trustInbounds,
+      coreId: payload.coreId,
+    );
+    input = sanitized.config;
+    ignoredInbounds = sanitized.ignoredInbounds;
+  }
   final rawConfig = projectSubscriptionCompatibility(
-    Map<String, dynamic>.from(inputConfig),
+    input,
     coreId: payload.coreId,
   ).config;
   final sourceStoreSelected = _sourceStoreSelected(
@@ -1165,6 +1337,7 @@ Future<RealProfile> _makeRealProfileTask(
     counts: configCountsOf(projected),
     selectionPolicy: selectionPolicy,
     providerSourceWitness: providerSourceWitness,
+    ignoredInbounds: ignoredInbounds,
   );
 }
 

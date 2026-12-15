@@ -626,6 +626,11 @@ class Profiles extends _$Profiles {
             proposed.autoUpdate,
             current.autoUpdate,
           ),
+          trustInbounds: choose(
+            before.trustInbounds,
+            proposed.trustInbounds,
+            current.trustInbounds,
+          ),
           selectedMap: choose(
             before.selectedMap,
             proposed.selectedMap,

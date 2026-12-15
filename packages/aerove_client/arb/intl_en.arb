@@ -1023,10 +1023,22 @@
   },
   "subscriptionCompatibilityTunStack": "Applied the current core's supported lwIP TUN stack.",
   "quotaLastReported": "Previous report: {time}",
-  "@quotaLastReported": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "quotaLegacyUnverified": "Legacy figures; source unverified",
   "quotaCheckedAt": "Response checked: {time}",
-  "@quotaCheckedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "sourceSavedApplyUnconfirmed": "Source saved, but application was not confirmed. Apply it again; a restart may be required.",
   "sourceSavedApplyFailed": "Source saved, but it could not be applied: {detail}",
   "@sourceSavedApplyFailed": {
@@ -1035,6 +1047,10 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "trustSubscription": "Trust this subscription",
+  "trustSubscriptionDesc": "A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.",
+  "ignoredInbounds": "{count, plural, =1{1 inbound of this subscription was ignored. You can trust the subscription in its settings.} other{{count} inbounds of this subscription were ignored. You can trust the subscription in its settings.}}",
+  "customImportSkipped": "{count, plural, =1{Skipped 1 setting the editor does not support} other{Skipped {count} settings the editor does not support}}",
+  "importEntryInvalid": "The entry is invalid or contains unsupported fields"
 }

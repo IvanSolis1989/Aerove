@@ -36,6 +36,7 @@ typedef BuiltProfile = ({
   SetupBase? base,
   ProfileSelectionPolicy? selectionPolicy,
   List<String> providerSourceWitness,
+  int ignoredInbounds,
 });
 
 class _RunRequest {
@@ -1934,6 +1935,7 @@ class SetupAction extends _$SetupAction {
         base: null,
         selectionPolicy: null,
         providerSourceWitness: const <String>[],
+        ignoredInbounds: 0,
       );
     }
     final defaultUA = globalState.packageInfo.ua;
@@ -2072,6 +2074,8 @@ class SetupAction extends _$SetupAction {
             ? setupState.matchTarget
             : lastMatchTarget(profileBase.base.matchRules),
         safeMode: ref.read(safeModeProvider),
+        trustInbounds: setupState.trustInbounds,
+        subscriptionProfile: setupState.profileType == ProfileType.url,
       ),
       coreId: ClientProduct.current.expectedCoreId,
       providerFileReferences: injected.files,
@@ -2095,6 +2099,7 @@ class SetupAction extends _$SetupAction {
         base: null,
         selectionPolicy: res.selectionPolicy,
         providerSourceWitness: res.providerSourceWitness,
+        ignoredInbounds: res.ignoredInbounds,
       );
     }
     final (:base, :path) = profileBase;
@@ -2109,6 +2114,7 @@ class SetupAction extends _$SetupAction {
       base: SetupBase(path: path, overlay: res.yaml),
       selectionPolicy: res.selectionPolicy,
       providerSourceWitness: res.providerSourceWitness,
+      ignoredInbounds: res.ignoredInbounds,
     );
   }
 
@@ -2446,6 +2452,14 @@ class SetupAction extends _$SetupAction {
         : await globalState.safeRun(buildProfile, title: 'build profile');
     if (!setupCurrent()) return _SetupTaskResult.failed;
     final profileFailed = realProfile == null;
+    if (realProfile != null) {
+      ref
+          .read(ignoredInboundsProvider.notifier)
+          .report(
+            setupState?.profileId ?? profile?.id,
+            realProfile.ignoredInbounds,
+          );
+    }
     if (bindSharedSource && profileFailed) return _SetupTaskResult.failed;
     if (bindSharedSource) {
       await waitForDatabaseWrites();

@@ -164,6 +164,7 @@ class _BuiltSetup extends SetupAction {
       base: null,
       selectionPolicy: null,
       providerSourceWitness: const <String>[],
+      ignoredInbounds: 0,
     );
   }
 }

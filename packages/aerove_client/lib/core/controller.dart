@@ -122,6 +122,7 @@ class CoreController {
     String path, [
     String ageSecretKey = '',
     void Function(SubscriptionCompatibilityReport)? onCompatibility,
+    bool? trustInbounds,
   ]) async {
     final file = File(path);
     if (await file.isAgeEncrypted) {
@@ -142,9 +143,14 @@ class CoreController {
       );
       final candidate = File(await appPath.tempFilePath);
       try {
-        await candidate.safeWriteAsString(
-          await encodeYamlTask(projection.config),
-        );
+        final config = trustInbounds == null
+            ? projection.config
+            : sanitizeSubscriptionConfig(
+                projection.config,
+                trustInbounds: trustInbounds,
+                coreId: 'meow-rs',
+              ).config;
+        await candidate.safeWriteAsString(await encodeYamlTask(config));
         final message = await validateConfig(candidate.path);
         if (message.isEmpty) onCompatibility?.call(projection.report);
         return message;

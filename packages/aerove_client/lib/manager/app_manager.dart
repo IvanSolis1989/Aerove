@@ -97,6 +97,14 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(setupActionProvider.notifier).syncSuspend();
       }
     });
+    ref.listenManual(ignoredInboundsProvider, (_, notice) {
+      if (notice != null) {
+        dialogs.showNotifier(
+          currentAppLocalizations.ignoredInbounds(notice.count),
+          level: MessageLevel.info,
+        );
+      }
+    });
     final systemDns = systemDnsCoordinator;
     if (systemDns != null) {
       ref.listenManual(shouldPatchSystemDnsProvider, (prev, next) {

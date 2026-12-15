@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/core_capabilities.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -670,6 +671,109 @@ dns:
     });
   });
 
+  group('capability gating', () {
+    CustomProfileImport readWith(
+      String config, {
+      CoreCapabilities? capabilities,
+      CustomImportApp? app,
+      Set<String> existingProviderNames = const {},
+    }) => readCustomProfileImport(
+      (bytes: utf8.encode(config), app: app ?? _app()),
+      capabilities: capabilities,
+      existingProviderNames: existingProviderNames,
+    );
+
+    test('skips outbound types and field choices the fixed Meow core cannot '
+        'consume', () {
+      final config = readWith('''
+proxies:
+  - {name: kept, type: vmess, server: a.test, port: 443, uuid: u, alterId: 0, cipher: auto, network: ws}
+  - {name: legacy, type: vmess, server: a.test, port: 443, uuid: u, alterId: 4}
+  - {name: tuic, type: tuic, server: a.test, port: 443}
+  - {name: ssr, type: ssr, server: a.test, port: 443}
+  - {name: net, type: vmess, server: a.test, port: 443, uuid: u, network: mkcp}
+  - {name: gecko, type: hysteria2, server: a.test, password: p, obfs: gecko}
+  - {name: salamander, type: hysteria2, server: a.test, password: p, obfs: salamander}
+listeners:
+  - {name: extra, type: mixed, port: 7890}
+''', capabilities: CoreCapabilities.meow);
+
+      expect(
+        [for (final proxy in config.proxies) proxy['name']],
+        ['kept', 'salamander'],
+      );
+      expect(config.skipped, 6);
+    });
+
+    test('filters inline provider payloads and refuses use of a filtered '
+        'declared provider', () {
+      final app = _app(profileLabels: {'local'});
+      final config = readWith(
+        '''
+proxy-providers:
+  local:
+    type: inline
+    payload:
+      - {name: A, type: ss, server: a.test, port: 443, cipher: aes-128-gcm, password: p, plugin: restls}
+      - {name: B, type: tuic, server: b.test, port: 443}
+''',
+        capabilities: CoreCapabilities.meow,
+        app: app,
+      );
+      expect(config.proxyProviders.single.label, isNot('local'));
+      expect(config.skipped, 1);
+      expect(
+        [
+          for (final proxy
+              in (loadYaml(config.proxyProviders.single.content)
+                      as Map)['proxies']
+                  as List)
+            proxy['name'],
+        ],
+        ['A'],
+      );
+      expect(
+        () => readWith(
+          '''
+proxy-providers:
+  local: {type: inline, payload: [{name: B, type: tuic, server: b.test}]}
+proxy-groups: [{name: Pick, type: select, use: [local]}]
+''',
+          capabilities: CoreCapabilities.meow,
+          existingProviderNames: {'local'},
+        ),
+        throwsA(_issue(.provider, item: 'local')),
+      );
+    });
+
+    test('refuses provider options at the entry position and skips unknown '
+        'provider types', () {
+      expect(
+        () => readWith(
+          'proxy-providers: {first: null, bad: {health-check: []}}',
+          capabilities: CoreCapabilities.meow,
+        ),
+        throwsA(_issue(.entry, item: '#2 bad')),
+      );
+      final config = readWith('''
+proxy-providers: {weird: {type: rocket}}
+proxy-groups: [{name: Pick, type: select, proxies: [DIRECT]}]
+''', capabilities: CoreCapabilities.meow);
+      expect(config.proxyProviders, isEmpty);
+      expect(config.proxyGroups.single.name, 'Pick');
+    });
+
+    test('refuses a local rule target outside all groups', () {
+      expect(
+        () => readWith('''
+proxies: [{name: A, type: http, server: a.test, port: 80}]
+rules: ["MATCH,A"]
+'''),
+        throwsA(_issue(.ruleType, item: '#1 MATCH,A')),
+      );
+    });
+  });
+
   group('refuses', () {
     test('a file that is not a config', () {
       expect(() => _read('- a\n- b\n'), throwsA(_issue(.unreadable)));
@@ -901,6 +1005,71 @@ proxy-groups:
           target: 'Relay',
         ),
       ]);
+    });
+
+    test('rolls back the whole import when the transaction fails', () async {
+      final action = container.read(profilesActionProvider.notifier);
+      final config = await action.readCustomImport(
+        profileId,
+        utf8.encode('''
+proxy-providers:
+  local: {type: file, path: ./local.yaml}
+rule-providers:
+  ads: {type: http, url: https://example.com/ads.txt}
+proxies:
+  - {name: SG, type: ss, server: sg.example.com}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [SG]}
+rules:
+  - MATCH,Proxy
+dns: {enable: true}
+'''),
+      );
+      action.customImportWriteBarrier = () async =>
+          throw StateError('injected import failure');
+      addTearDown(() => action.customImportWriteBarrier = null);
+
+      await expectLater(
+        action.importCustomProfile(profileId, config),
+        throwsA(isA<StateError>()),
+      );
+      await pumpEventQueue();
+
+      expect(
+        [
+          for (final profile in await testDatabase.profilesDao.query().get())
+            profile.label,
+        ],
+        ['Custom'],
+      );
+      expect(await testDatabase.clashProvidersDao.query().get(), isEmpty);
+      expect(
+        [
+          for (final proxy in await testDatabase.customProxiesDao.query().get())
+            proxy.name,
+        ],
+        ['HK'],
+      );
+      expect(
+        (await testDatabase.proxyGroupsDao.query(profileId).get()).single.name,
+        'Old',
+      );
+      expect(
+        (await testDatabase.rulesDao.queryProfileRules(profileId).get())
+            .single
+            .realTarget,
+        'Old',
+      );
+      expect(
+        (await testDatabase.proxyDialersDao.query(profileId).get())
+            .single
+            .target,
+        'Old',
+      );
+      expect(
+        container.read(profileProvider(profileId))?.overrides,
+        custom.overrides,
+      );
     });
 
     test('reports what it cannot read in the app language', () async {

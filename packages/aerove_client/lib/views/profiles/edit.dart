@@ -32,6 +32,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   late final TextEditingController _ageSecretKeyController;
   late final TextEditingController _autoUpdateDurationController;
   late bool _autoUpdate;
+  late bool _trustInbounds;
   Uint8List? _editedData;
   bool _attempted = false;
   bool _saving = false;
@@ -48,6 +49,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       text: widget.profile.ageSecretKey,
     );
     _autoUpdate = widget.profile.autoUpdate;
+    _trustInbounds = widget.profile.trustInbounds;
     _autoUpdateDurationController = TextEditingController(
       text: widget.profile.autoUpdateDuration.inMinutes.toString(),
     );
@@ -141,6 +143,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       ageSecretKey: _ageSecretKeyController.text.trim(),
       label: _labelController.text,
       autoUpdate: _autoUpdate,
+      trustInbounds: _trustInbounds,
       autoUpdateDuration: interval != null && interval > 0
           ? Duration(minutes: interval)
           : current.autoUpdateDuration,
@@ -187,6 +190,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     if (_autoUpdate == value) return;
     setState(() {
       _autoUpdate = value;
+    });
+  }
+
+  void _setTrustInbounds(bool value) {
+    if (_trustInbounds == value) return;
+    setState(() {
+      _trustInbounds = value;
     });
   }
 
@@ -281,6 +291,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
         _urlController.text != profile.url ||
         _ageSecretKeyController.text.trim() != profile.ageSecretKey.trim() ||
         _autoUpdate != profile.autoUpdate ||
+        _trustInbounds != profile.trustInbounds ||
         (_autoUpdate &&
             _autoUpdateDurationController.text !=
                 profile.autoUpdateDuration.inMinutes.toString());
@@ -359,6 +370,20 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
                 onChanged: _handleChanged,
               ),
           ],
+        ),
+      if (isUrl)
+        generateSection(
+          items: [
+            FormRow(
+              title: appLocalizations.trustSubscription,
+              onPressed: () => _setTrustInbounds(!_trustInbounds),
+              trailing: CommonSwitch(
+                value: _trustInbounds,
+                onChanged: _setTrustInbounds,
+              ),
+            ),
+          ],
+          footer: appLocalizations.trustSubscriptionDesc,
         ),
       generateSection(
         items: [
