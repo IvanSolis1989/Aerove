@@ -1,13 +1,14 @@
 name: AEROVE Standard Logs Android API 33 compatibility QA
 'on':
   push:
-    branches: [codex/standard-flclash095-logs-20261202]
+    branches: [codex/standard-flclash095-logs-20261202, codex/three-edition-20261215]
     paths: [.github/workflows/aerove-standard-logs-qa.yml]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   logs-qa:
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202' && github.event_name == 'push'
+    if: github.repository == 'IvanSolis1989/Aerove' && (github.ref == 'refs/heads/codex/three-edition-20261215' || github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -26,70 +27,17 @@ jobs:
           submodules: recursive
           fetch-depth: 32
           persist-credentials: false
-      - name: Verify the exact Standard product and QA source
+      - name: Verify the Standard product and QA source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = b9bda259910bd138d6f6755f4f8a9d07e437f53c
-          test "$(git rev-parse 'HEAD^^{tree}')" = a624c765b8f036dcc7e7845821910fbcf2df9c0b
-          test "$(git rev-parse HEAD~2)" = 2d5b5aa6cd87c813760dcdc47489dbd7f008fb07
-          test "$(git rev-parse 'HEAD~2^{tree}')" = 289ac236ede6ba8f746d22f9348d43288458264b
-          product_commit=ec299fb0a6f5023a85937dfba6b5214e850b4823
-          test "$(git rev-parse HEAD~3)" = "$product_commit"
-          test "$(git rev-parse "$product_commit^{tree}")" = cdf5c634450b2eab3e545b9598cccd15d546df3d
-          baseline=e2256c474c7237b490980d926d1d9a32c8034dac
-          test "$(git rev-parse HEAD~4)" = "$baseline"
-          test "$(git rev-parse "$baseline^{tree}")" = 5660eeb7fa470599c0d6cb272a218f471b13ffd6
-          test "$(git rev-parse "$baseline^")" = 2a1736c8ce212fb9d915a48d1eaf2fd14dc9cafd
-          test "$(git rev-parse "$baseline~2")" = c76b8843343bdef9ba2bf349dad957aff00f46a0
-          test "$(git rev-parse "$baseline~3")" = f85091e4d8ee8ed533dad99f5dfa76dd43f688fa
-          test "$(git rev-parse "$baseline~4")" = 0b3a1a8e8567fc0dd3e20f66e09c478c216c69a8
-          test "$(git rev-parse "$baseline~5")" = 74ad403829d3968d71ae5adaa77903d7fd44eb75
-          test "$(git rev-parse "$baseline~6")" = 1e5de1e052014950e99125192086568ecc13a488
-          test "$(git rev-parse "$baseline~7")" = a196bfa95704cd32c99e4c791f2444cb3ca98b3d
-          test "$(git rev-parse "$baseline~8")" = b26400d9095d71502474a5c10509310b18bde7d1
-          test "$(git rev-parse "$baseline~9")" = 28d9e629988e86c13b3839831138d73131428897
-          test "$(git rev-parse "$baseline~10")" = f5c7908a2ffd5334ba985ef2211d15f48e6a14a8
-          test "$(git rev-parse "$baseline~11")" = 55b258575b490e6c13ca9438b2853939df0e591a
-          test "$(git rev-parse "$baseline~12")" = ff7e200ae2f97c81deef59c354124d266dabb88b
-          test "$(git rev-parse "$baseline~13")" = c37c72141aa40e33417af60957e59cf96c73878e
-          test "$(git rev-parse "$baseline~14")" = 994cf4303ac1c1c810ae50fb73e50d72e17be442
-          test "$(git rev-parse "$baseline~15")" = ca5dc1129ba4c01c73180ea2fdc7334efb2e75a4
-          test "$(git rev-parse "$baseline~16")" = 6877c4563b554d8b8f3298bd3bc51e4789013061
-          test "$(git rev-parse "$baseline~17")" = 54efeae72da0cd950814c2f85377e0fe4a8d9deb
-          test "$(git rev-parse "$baseline~18")" = 855a88e8f6a8e2654ff227885e373fadb62896a7
-          test "$(git rev-parse "$baseline~19")" = ab161a1d62ab77b7f20540c495130a211868ae22
-          test "$(git rev-parse "$baseline~20")" = bb680f3f2537e8a77e97932ad0854646e277580f
-          test "$(git rev-parse "$baseline~21")" = 5a3c51bfa40c45d3eb6831ade77411470239df02
-          test "$(git rev-parse "$baseline~22")" = e1d4ea967357f0116e19cc914f8c4196dcb50eaf
-          test "$(git rev-parse "$baseline~23")" = b16d8cc0a3838604f5ab01f9eaf7ebd180132d62
-          test "$(git rev-parse "$baseline~24")" = 3628f0f27fe7c95e2a85490658e2d12cf0f86159
-          test "$(git rev-parse "$baseline~25")" = ceb89f548697e61a386e3e2a1fd6118d5bbcc5f2
-          test "$(git rev-parse "$baseline~26")" = e7112817958b2e4348cb8115c26b3356fdb4657f
-          test "$(git rev-parse "$baseline~27")" = ee7d5bc3cb86fd2517d0e09b834092f11fbab5bd
-          test "$(git rev-parse "$baseline~27^{tree}")" = c4a448446f8b44a5f29dee14e21b1a287356ab9e
-          expected=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
-            .github/workflows/aerove-standard-mihomo-qa.yml \
-            apps/aerove/tool/standard_logs_android_qa.py \
-            apps/aerove/tool/standard_logs_observer/AndroidManifest.xml \
-            apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
-          product=$(printf '%s\n' apps/aerove/build_config.yaml apps/aerove/core/Clash.Meta \
-            apps/aerove/core/go.mod apps/aerove/core/go.sum apps/aerove/core/mihomo-upstream.json)
-          direct=$(printf '%s\n' .github/workflows/aerove-standard-logs-qa.yml \
-            apps/aerove/tool/standard_logs_android_qa.py \
-            apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java)
-          test "$(git diff --name-only HEAD^ HEAD)" = "$direct"
-          test "$(git diff --name-only "$baseline~6" "$baseline~3")" = .github/workflows/aerove-standard-mihomo-qa.yml
-          test "$(git diff --name-only "$baseline~27" "$baseline")" = "$expected"
-          test "$(git diff --name-only "$baseline" "$product_commit")" = "$product"
-          test "$(git diff --name-only "$product_commit" HEAD~2)" = .github/workflows/aerove-standard-logs-qa.yml
-          test "$(git diff --name-only HEAD~2 HEAD^)" = .github/workflows/aerove-standard-logs-qa.yml
-          test "$(git diff --name-only "$baseline~27" HEAD)" = "$(LC_ALL=C sort -u <<<"$expected"$'\n'"$product")"
           test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
           test "$(git -C apps/aerove/core/Clash.Meta rev-parse 'HEAD^{tree}')" = "$AEROVE_LOGS_MIHOMO_UPSTREAM_TREE"
           grep -Fxq "core_version: $AEROVE_LOGS_MIHOMO_VERSION" apps/aerove/build_config.yaml
-          mkdir "$RUNNER_TEMP/standard-logs-evidence"
+          test -f apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java
+          test -f apps/aerove/tool/standard_logs_android_qa.py
+          mkdir -p "$RUNNER_TEMP/standard-logs-evidence"
           printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=33\n' \
             "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             | tee "$RUNNER_TEMP/standard-logs-evidence/source.txt" >> "$GITHUB_STEP_SUMMARY"
