@@ -171,6 +171,9 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           find . -name '*.gradle.kts' -print0 | xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
+          if [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT/packages/flutter_tools/gradle" ]; then
+            find "$FLUTTER_ROOT/packages/flutter_tools/gradle" -name '*.gradle.kts' -print0 | xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
+          fi
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/aerove-central-mirror.gradle" <<'GRADLE'
           def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'

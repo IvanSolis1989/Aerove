@@ -181,6 +181,8 @@ jobs:
           export AEROVE_FLUTTER_GRADLE_DIR
           AEROVE_FLUTTER_GRADLE_DIR=$(realpath "$FLUTTER_ROOT/packages/flutter_tools/gradle")
           test -f "$AEROVE_FLUTTER_GRADLE_DIR/settings.gradle.kts"
+          find "$AEROVE_FLUTTER_GRADLE_DIR" -name '*.gradle.kts' -print0 |
+            xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
           export AEROVE_GRADLE_SELECTOR_EVIDENCE="$RUNNER_TEMP/standard-logs-evidence/gradle-selector.txt"
           mkdir -p "$GRADLE_USER_HOME/init.d"
           cat > "$GRADLE_USER_HOME/init.d/aerove-logs-kotlin.gradle" <<'GRADLE'
