@@ -2,9 +2,9 @@
   "schema": 1,
   "upstream": {
     "url": "https://github.com/MetaCubeX/mihomo.git",
-    "version": "v1.19.33",
-    "commit": "3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8",
-    "tree": "9690917ec3c0c1f59a263452fa9ca91f4aa64b17"
+    "version": "v1.19.34",
+    "commit": "0455d0d28c4526937380505153e65a843d8612e8",
+    "tree": "5b00e24b977cab5024e872cc2c9fab1f89dc5851"
   },
   "patches": [
     {
@@ -24,7 +24,7 @@
       "sha256": "70fe0ed028365ff16495bd2611e7c191e40cf81f5a137a3e464232867256bcc2"
     }
   ],
-  "result_tree": "d2a6c1820a43d8581949a4bf2c3bee0de35fc847",
+  "result_tree": "5df127020ed7805a5c741fc110266968868f2a60",
   "provenance": {
     "preserved_merge": "109e5954c116b3814a2e3dbb414aff03f26a491b",
     "adaptation_commits": [
