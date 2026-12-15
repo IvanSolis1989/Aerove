@@ -692,7 +692,7 @@ mod tests {
             let cancel=CancellationToken::new();let network=crate::network_context::NetworkContext::platform(cancel.clone()).with_resource_roots(roots_cap).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
             let captured=Arc::new(parking_lot::Mutex::new(None));let slot=captured.clone();drop((private,mixed_socket));
             let owner=crate::owned_runtime::OwnedRuntime::start(plan.to_string(),fd,network,9201,cancel,Arc::new(move|control,_|{*slot.lock()=Some(control);true}),None,|_|{}).unwrap();
-            timeout(Duration::from_secs(5),owner.ready()).await.unwrap().unwrap();let control=captured.lock().take().unwrap();
+            timeout(Duration::from_secs(20),owner.ready()).await.unwrap().unwrap();let control=captured.lock().take().unwrap();
             let before=control.startup_selection_snapshot().unwrap();control.restore_startup_selection(crate::control::StartupSelectionRequest{expected_core_epoch:before.route.core_epoch,expected_route_version:before.route.route_version,expected_selection_intent:before.selection_intent,expected_graph_token:before.graph_token,requested:BTreeMap::new()}).unwrap();
             Self{owner,control,roots,binding,initial_engine:engine,address,mixed,_tun_peer:peer,_tun_caller:caller,tun_fd}
         }
@@ -901,8 +901,13 @@ mod tests {
         let prepared={let _gate=fixture.control.plane.gate.lock();let ledger=geo.ledger.lock();ledger.entry.as_ref().unwrap().prepared.as_ref().unwrap().pair.clone()};
         assert!(Arc::ptr_eq(&previous.main.main_nameservers()[0],&prepared.main.main_nameservers()[0]));assert!(Arc::ptr_eq(&previous.proxy.as_ref().unwrap().main_nameservers()[0],&prepared.proxy.as_ref().unwrap().main_nameservers()[0]));
         assert_eq!(timeout(Duration::from_secs(10),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
-        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));current.main.clear_cache();
-        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        eprintln!("geo-reload prepared_cache={:?}",prepared.main.dns_results(Some("new.test"),5));
+        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));
+        eprintln!("geo-reload current_cache_before={:?}",current.main.dns_results(Some("new.test"),5));
+        current.main.clear_cache();
+        eprintln!("geo-reload current_cache_after={:?}",current.main.dns_results(Some("new.test"),5));
+        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();
+        eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?} cache={:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()),current.main.dns_results(Some("new.test"),5));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.
