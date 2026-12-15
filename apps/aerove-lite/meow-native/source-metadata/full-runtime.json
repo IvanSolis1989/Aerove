@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "1d2386b5216789f04b71e5ae424d1d5a73a195dbd258b3a587baf743107e0c87",
+  "patchSha256": "fbf5eb8f5c9e287d76e2ff8a357d6ae123911aac90b403e104cbe92471ac0426",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "3af47ca1112477ff785f5f9805a2ed68360ecf5dcce026e8e16ea2d61ece078a",
+  "adaptedFileManifestSha256": "2c9ccd6d5fab3d862359059c749eb840b69870933fbd21c23a9d73df204d830a",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -559,7 +559,7 @@
     },
     "crates/meow-tunnel/src/tunnel.rs": {
       "beforeSha256": "598c393ea29813ec10be768365813b865d97db6aeb7500470226cea81218f3c1",
-      "afterSha256": "e70ffeea180afa72d7676361ca6263ee4b5c195ba8a9be6e502ccd95d4219d57"
+      "afterSha256": "b7beb064628398d5b4941b3729d95f2387f58c770a2926d7d8108fb9ae7aed56"
     },
     "crates/meow-tunnel/src/udp.rs": {
       "beforeSha256": "6819b92cf12d2b9efe5bffc4755c37470990345fce28dad51ddacc4b130451e5",
@@ -1634,7 +1634,7 @@
     "crates/meow-tunnel/src/sniff.rs": "3bf91e4a17d06fe00d955d8fb8576674a81176e1b6c5197c7edb8ef6894bc330",
     "crates/meow-tunnel/src/statistics.rs": "169ccf3ed43a7c4a882bb80fa35a37842d01e51ae125777f746c935e3ec1e03d",
     "crates/meow-tunnel/src/tcp.rs": "101337478409c9f736d8469417196b84d9155156364194d170cc1b29e7b53865",
-    "crates/meow-tunnel/src/tunnel.rs": "e70ffeea180afa72d7676361ca6263ee4b5c195ba8a9be6e502ccd95d4219d57",
+    "crates/meow-tunnel/src/tunnel.rs": "b7beb064628398d5b4941b3729d95f2387f58c770a2926d7d8108fb9ae7aed56",
     "crates/meow-tunnel/src/udp.rs": "52a4480e8b471c2b3f603aa3cd085da58cd9c2eae43db6a6ae2f05e33b5f6f8c",
     "crates/meow-tunnel/tests/alloc_count_test.rs": "0cda31589b3da81401fb2e49634d415900a5b96f4daac0f99608837662a119c2",
     "crates/meow-tunnel/tests/fakeip_test.rs": "70f458bb4e9f9e921ccbe81a396f7268d4323015aead0f1ceea9f3dad335242a",
