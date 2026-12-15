@@ -153,7 +153,12 @@ mod tests {
             tunnel.set_mode(config.general.mode);
             tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
             let lookup=Arc::new(Lookup(AtomicUsize::new(0)));
-            let policy=ProcessPolicy::new(9,Some(lookup.clone()),CancellationToken::new(),FindProcessMode::Strict).unwrap();
+            let hook_lookup=lookup.clone();
+            tunnel.set_process_lookup_hook(Arc::new(move |_| {
+                hook_lookup.0.fetch_add(1,Ordering::SeqCst);
+                Some(meow_common::ProcessInfo { name:"app.test".into(), path:"/app/test".into(), uid:Some(42) })
+            }));
+            let policy=ProcessPolicy::new(9,None,CancellationToken::new(),FindProcessMode::Strict).unwrap();
             let (src,dst)=pair(); let mut meta=Metadata { host:"early.test".into(),src_ip:Some(src.ip()),src_port:src.port(),dst_ip:Some(dst.ip()),dst_port:dst.port(),..Default::default() };
             policy.attach(&mut meta,src,dst).unwrap();
             let result=tunnel.inner().resolve_proxy_lazy(&mut meta).await.unwrap();
