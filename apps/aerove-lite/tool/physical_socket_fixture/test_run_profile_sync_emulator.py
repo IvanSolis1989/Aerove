@@ -108,7 +108,8 @@ class ImportFaultEvidenceTest(unittest.TestCase):
     def test_overlay_only_accepts_exact_unmodified_sources(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from stage_import_trace import ACTION, BOOT, CAPABILITIES, CONTROLLER, CORE_ACTION, HOST, MEOW, MODEL, PINS, prepare
+        from stage_import_trace import (ACTION, BOOT, CAPABILITIES, CONTROLLER, CORE_ACTION, HOST, MEOW, MODEL, PINS,
+                                        SETUP, VPN_DISPATCH_MARKS, prepare)
         repo = Path(__file__).resolve().parents[4]
         with TemporaryDirectory() as room:
             root = Path(room).resolve()
@@ -130,6 +131,13 @@ class ImportFaultEvidenceTest(unittest.TestCase):
             self.assertIn("traceImport?.call('validator-dispatch');", output[MEOW])
             self.assertIn("traceImport?.call('core-validation');", output[MODEL])
             self.assertIn("await _commitPreparedImport", output[ACTION])
+            for pattern, kind in (("MessageException()", "message"),
+                                  ("PlatformException()", "platform"),
+                                  ("MissingPluginException()", "plugin-missing")):
+                self.assertIn(f"      {pattern} => '{kind}',", output[SETUP])
+                for stage in ("setup-state-threw", "get-profile-threw", "setup-digest-threw"):
+                    self.assertIn(f"{stage}-{kind}", VPN_DISPATCH_MARKS)
+            self.assertIn("_traceQaSetupFault('setup-digest-threw', e);", output[SETUP])
             self.assertNotIn("aerove-import-", (root / ACTION).read_text())
             (root / ACTION).write_text("mutated")
             with self.assertRaisesRegex(ValueError, "Exact regular application source"):

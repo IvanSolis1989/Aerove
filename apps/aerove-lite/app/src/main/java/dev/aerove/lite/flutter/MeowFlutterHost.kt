@@ -9,6 +9,8 @@ import dev.aerove.lite.LiteApplication
 import dev.aerove.lite.VpnPhase
 import dev.aerove.lite.core.JniResourceFetch
 import dev.aerove.lite.core.MeowNativeCore
+import dev.aerove.lite.overrides.NativeScriptEngine
+import dev.aerove.lite.overrides.ScriptExecutionException
 import dev.aerove.lite.vpn.OwnedStartCancellation
 import dev.aerove.lite.vpn.VpnSnapshot
 import io.flutter.embedding.android.FlutterActivity
@@ -51,6 +53,7 @@ object MeowFlutterHost {
     fun attach(activity: FlutterActivity, engine: FlutterEngine) {
         check(activity.application is LiteApplication) { "Meow host requires the Lite application" }
         if (!engine.plugins.has(MeowLegacyMigrationPlugin::class.java)) engine.plugins.add(MeowLegacyMigrationPlugin())
+        if (!engine.plugins.has(MeowScriptPlugin::class.java)) engine.plugins.add(MeowScriptPlugin())
         if (!engine.plugins.has(MeowAppPlugin::class.java)) engine.plugins.add(MeowAppPlugin())
         if (!engine.plugins.has(MeowServiceBridge::class.java)) engine.plugins.add(MeowServiceBridge())
     }
@@ -108,6 +111,78 @@ private class MeowLegacyMigrationPlugin : FlutterPlugin, MethodChannel.MethodCal
         private val completed = AtomicBoolean()
         fun success(value: Any?) { if (completed.compareAndSet(false, true)) result.success(value) }
         fun error(reason: String, details: Any? = null) { if (completed.compareAndSet(false, true)) result.error("native_migration_blocked", reason, details) }
+    }
+}
+
+private val scriptErrorCodePattern = Regex("[a-z][a-z0-9_]{0,63}")
+
+private fun stableScriptErrorCode(code: String): String =
+    code.takeIf { scriptErrorCodePattern.matches(it) } ?: "engine"
+
+private class MeowScriptPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+    private lateinit var channel: MethodChannel
+    private lateinit var scope: CoroutineScope
+    private val main = Handler(Looper.getMainLooper())
+    private val replies = ConcurrentHashMap.newKeySet<ScriptReply>()
+    @Volatile private var attached = false
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        check(!attached) { "Script plugin is already attached" }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        channel = MethodChannel(binding.binaryMessenger, "dev.aerove.lite/script")
+        attached = true
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val reply = ScriptReply(result).also(replies::add)
+        if (!attached) return reply.error("detached", "Script engine is detached")
+        if (call.method != "evaluate") return reply.notImplemented()
+        val script = call.argument<String>("script")
+        val config = call.argument<String>("config")
+        if (script == null || config == null) {
+            return reply.error("invalid_arguments", "evaluate requires string script and config")
+        }
+        scope.launch {
+            try {
+                val output = NativeScriptEngine().evaluate(script, config)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                reply.success(output)
+            } catch (failure: ScriptExecutionException) {
+                reply.error(stableScriptErrorCode(failure.code), "Script evaluation failed")
+            } catch (_: CancellationException) {
+                if (attached) reply.error("cancelled", "Script evaluation cancelled")
+                else reply.error("detached", "Script engine is detached")
+            } catch (_: Throwable) {
+                reply.error("engine", "Script evaluation failed")
+            }
+        }
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        if (!attached) return
+        attached = false
+        channel.setMethodCallHandler(null)
+        scope.cancel()
+        replies.toList().forEach { it.error("detached", "Script engine is detached") }
+    }
+
+    private inner class ScriptReply(private val result: MethodChannel.Result) {
+        private val finished = AtomicBoolean(false)
+        fun success(value: Any?) = finish { result.success(value) }
+        fun error(code: String, message: String) = finish { result.error(code, message, null) }
+        fun notImplemented() = finish(result::notImplemented)
+        private fun finish(action: () -> Unit) {
+            onMain {
+                if (finished.compareAndSet(false, true)) {
+                    replies.remove(this)
+                    action()
+                }
+            }
+        }
+        private fun onMain(action: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action)
+        }
     }
 }
 

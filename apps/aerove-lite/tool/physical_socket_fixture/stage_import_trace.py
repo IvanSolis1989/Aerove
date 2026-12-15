@@ -19,7 +19,7 @@ PINS = {
     BOOT: "98db1da3e66c437865fd7f91ab9bac4d42e11793d0058c1c14b740199f7b8b43",
     CORE_ACTION: "5df330df1e7fbc57a198f7639b28afa53f6b73b53f5c0d1a83125b36fa59332c",
     SETUP: "795a414d7058d54f886d5ba05a77d58121ddd8ae7d5b6843c8f52b019e8601a0",
-    HOST: "ded9ed07505adc36cbabbff2349312a05f7e9c8c7e5d2a015203e026a4ed7c1b",
+    HOST: "d91186d18dc99e90acd68482c9671b8a422c13c4edf1e16d0f0f6fb4963f0727",
     CONTROLLER: "7c795555047eff376d7d22efc85dc6281bafa05887fd670cb099b32a15e9ac1d",
     MEOW: "cbd30fc824d088e2060044f60de7f16e668f9df7bbd4e6b21c193194695e3046",
     MODEL: "afe0f7c95d960337476b8f9a35e982186e453f23013d7f083bf49ab42c4da5d3",
@@ -42,6 +42,9 @@ SETUP_FAULT_KINDS = (
     ("FileSystemException()", "filesystem"),
     ("FormatException()", "format"),
     ("StateError()", "state"),
+    ("MessageException()", "message"),
+    ("PlatformException()", "platform"),
+    ("MissingPluginException()", "plugin-missing"),
     ("TypeError()", "type"),
     ("_", "other"),
 )
