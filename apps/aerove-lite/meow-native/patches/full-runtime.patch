@@ -9610,11 +9610,6 @@
 +        if mtu < 1280 {
 +            return Err(crate::Error::InvalidMtu(mtu));
 +        }
---- a/crates/meow-lwip/rust/lib.rs
-+++ b/crates/meow-lwip/rust/lib.rs
-@@ -17,0 +18,2 @@
-+    #[error("invalid Android TUN MTU ({0})")]
-+    InvalidMtu(u16),
 --- a/crates/meow-lwip/rust/stack.rs
 +++ b/crates/meow-lwip/rust/stack.rs
 @@ -39,0 +40,8 @@

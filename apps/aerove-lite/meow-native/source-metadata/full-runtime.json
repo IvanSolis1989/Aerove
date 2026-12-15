@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "a299a9a1a4a33db196ad22671ec4f8f8ffa1b033e0d232173d05aed67276a64a",
+  "patchSha256": "ab9057437766a34e36249498d1d3c9744eed84e05574d2d8b8effe69b115c98d",
   "rawFileManifestSha256": "d4bdbb56508d6e5ca4638612f983ae41e04e2808dd684976ce5244683f290ed0",
-  "adaptedFileManifestSha256": "2fbef944c275d9247d4462596c7c03cf6de7c5d8c11c3993d005a2d68e718837",
+  "adaptedFileManifestSha256": "41cef06901c1717877e48a4fa32bcb1e211f62b814c372f44271b4e7d3329560",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -276,10 +276,6 @@
     "crates/meow-lwip/rust/core.rs": {
       "beforeSha256": "e124d3b16a9fa5e03dfc7f0603badf32deefb7ced994afee3c453f2dea015419",
       "afterSha256": "5c92b8e56317fb811ba9993c9b9f45c5de91c5e3d61d0afcabc08427d232958d"
-    },
-    "crates/meow-lwip/rust/lib.rs": {
-      "beforeSha256": "b1bcd2fcf657ef8e8793d487142e6ce3856e1fef9e0c562bca2259e61770bd78",
-      "afterSha256": "67ede83dc94bcedd12b62a867b77ec3cc444467441602452fec9a772c17bd5b1"
     },
     "crates/meow-lwip/rust/stack.rs": {
       "beforeSha256": "b7fd09d8ee43c1b5b17fce4bd1d6dcd33f3de1c629025266ae2b6c1e30a630f6",
@@ -1316,7 +1312,7 @@
     "crates/meow-lwip/old-src/include/posix/sys/socket.h": "8b3edc25121de40cd1c3338d5d68be93091f0713ee8a23eba9789f14d41e0f6d",
     "crates/meow-lwip/rust/core.rs": "5c92b8e56317fb811ba9993c9b9f45c5de91c5e3d61d0afcabc08427d232958d",
     "crates/meow-lwip/rust/core_tests.rs": "66fa550ce9412f1a875d3fab972ef4bd71820db6442ec5e63ff26800ad637c5b",
-    "crates/meow-lwip/rust/lib.rs": "67ede83dc94bcedd12b62a867b77ec3cc444467441602452fec9a772c17bd5b1",
+    "crates/meow-lwip/rust/lib.rs": "b1bcd2fcf657ef8e8793d487142e6ce3856e1fef9e0c562bca2259e61770bd78",
     "crates/meow-lwip/rust/lwip.rs": "680aa4d50e512af087d938e2e75b54e4b9549b918f52af2684903cda29af7be6",
     "crates/meow-lwip/rust/lwipopts.h": "ab4d15779d6df113b7372a9b5060da62fec4903d83d140b3c1b5e93abd637009",
     "crates/meow-lwip/rust/stack.rs": "481fbabe9212462028f1c35173e8eadb15fea5af4ee847b19c78cb105c1682f1",
