@@ -14,9 +14,10 @@ Canonical Flutter client source is [packages/aerove_client](packages/aerove_clie
 - [Workspace and document policy](docs/development/REPOSITORY_LAYOUT.md): ownership, paths and archival rules.
 - [Project context](.agents/project.md), [commands](.agents/commands.md) and [engineering rules](.agents/rules.md).
 
-## 双版本开发硬契约（每次开发必读）
+## 三版本开发硬契约（每次开发必读）
 
-- 产品名称为 **AEROVE 标准版**（原完整版）和 **AEROVE Lite**。现阶段并行开发、独立安装和发行；两版 Android 共用同一份 Flutter 客户端 UI、交互与动效源码；Lite 保留原生 Android 平台接入与 meow-rs、最低 Android 13/API 33，标准版保留官方 Mihomo 与现有桌面支持。
+- 产品名称为 **AEROVE 标准版**（原完整版）、**AEROVE Lite** 和 **AEROVE Concord**。三版本现阶段并行开发、独立安装和发行；Standard 与 Lite 的 Android 共用同一份 Flutter 客户端 UI、交互与动效源码；Lite 保留原生 Android 平台接入与 meow-rs、最低 Android 13/API 33，标准版保留官方 Mihomo 与现有桌面支持。
+- **AEROVE Concord** 是独立第三版本：源码根为 `apps/aerove-concord/`，保留独立 Flutter/Prism UI 源码树并使用 Rust Concord 核心，对齐 FlClash `v0.9.6-pre.4`；不并入共享 `packages/aerove_client` 契约，不改变 Standard 的 Mihomo 与 Lite 的 meow-rs 固定核心。
 - 两版 Android 共用同一份界面、交互、动效和客户端刷新门禁实现，不复制两份 UI 分别维护。任一版的新增功能、修复或微调均须双向核对；
   另一版已正确实现时复用其证据，不制造无意义改动。不能把单端退化同步成新标准。
 - 只有固定 Rust 核心源码证明确实不支持的能力才可暂缓；必须记录核心 SHA、源码路径、行为证据和具体字段。

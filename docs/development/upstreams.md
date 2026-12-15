@@ -74,7 +74,7 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 
 #### [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 
-**固定版本 / revision：** `v1.19.33` / `3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8`
+**固定版本 / revision：** `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（集成分支；v1.19.33 及旧补丁链历史保留）
 
 **用途与采用方式：** 标准版 Go 代理核心，来源代码及本项目适配。Lite MRS 读取另只读参照固定 [`component/cidr/ipcidr_set_bin.go`](https://github.com/MetaCubeX/mihomo/blob/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8/component/cidr/ipcidr_set_bin.go)，核对闭区间端点编码；未复制 Go 实现或新增依赖
 
@@ -82,7 +82,7 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 
 **许可证、署名与证据：** GPL-3.0；`apps/aerove/core/mihomo-upstream.json`、`apps/aerove/core/Clash.Meta/LICENSE`、该目录源码及其原始版权头
 
-2026-12-15 另核对最新官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`，当前工作树尚未升级；独立 Standard 候选分支的 `v1.19.34` 升级仍待合入审查与设备回归。
+2026-12-15 另核对最新官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`；集成分支已固定 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8` 并保留旧补丁链重放，v1.19.35 尚未升级，Android 设备回归待执行。
 
 #### [go4org/netipx](https://github.com/go4org/netipx)
 

@@ -1,8 +1,8 @@
-# 双版本上游采纳表
+# 三版本上游采纳表
 
 [开发维护](README.md) · [上游来源与鸣谢](upstreams.md) · [交付验收](../shared/ACCEPTANCE.md)
 
-本表记录 Standard 与 Lite 的上游核对基线、采纳方向与验收进度。两版通过独立候选和证据交付，能复用的客户端能力进入共享 Flutter 包。
+本表记录 AEROVE Standard（Mihomo）、AEROVE Lite（Meow）与 AEROVE Concord（Rust/Concord）三版本的上游核对基线、采纳方向与验收进度。Standard 与 Lite 通过独立候选和共享 Flutter 客户端交付；AEROVE Concord 作为独立第三应用根对齐 FlClash v0.9.6-pre.4。
 
 ## 2026-12-15 核对
 
@@ -19,7 +19,7 @@
 - **FlClash 正式版 v0.9.5**：`deba70d80d2af509171f9c6465de9d14719f0399`。官方仓库已迁至 [concord-net/FlClash](https://github.com/concord-net/FlClash)，旧 `chen08209/FlClash` 地址重定向到同一仓库。
 - **FlClash 最新预览版 v0.9.6-pre.4**：`8cd5c451af22fc4293e435b0b262262211f93486`（2026-12-14）。此前预览标签 `v0.9.5-rs.2+1` 为 `56a9cf9f9c3aec4bde3a5b50213233904930fed2`。预览线的核心是 Concord，不是本仓库的 Mihomo 或 meow-rs；下列客户端改动按单个上游提交和本项目架构核对后适配，未整套合并。
 - **Meow v0.31.2**：`8563fc98ca955051ac690f85bf7922bc256e7444`（2026-12-13 最新稳定版）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心从 v0.26.1 升级到 v0.31.2，并同步固定源清单/补丁/证明模式与宿主适配。滚动预览 **Prerelease-Alpha** 对应 `main` 的 `e82adf4b195a90fce43a7742de7eb059953a9744`（2026-12-14，相对 v0.31.2 另有 lwIP UDP/TCP 收尾及配置文件保存修复 3 项提交）；未将该预览提交冒充稳定固定源。
-- **Mihomo v1.19.35**：`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`（2026-12-12 最新稳定版）。本工作树仍固定 v1.19.33；独立分支 `codex/standard-mihomo-v11934-20261202` / `codex/standard-flclash095-logs-20261202` 已有 v1.19.34 候选，升级到 v1.19.35 尚未执行。
+- **Mihomo v1.19.35**：`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`（2026-12-12 最新稳定版）。集成分支 `codex/three-edition-20261215` 已将 Standard 固定版本升级到 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（`result_tree` `5df127020ed7805a5c741fc110266968868f2a60`，沿用 v1.19.33 补丁链重放）；v1.19.35 尚未升级。
 - **AEROVE 基线**：本工作树基于 `handoff/dot-aerove-r15-20261202`（`7cf99420`）。草稿 PR #6 `dbcbbd0d` 仍为独立草稿，未合入。
 
 ### 本轮已落地的 FlClash 预览/正式改动
@@ -44,13 +44,18 @@
 | 可编辑模板导入、订阅保留 inbounds | 已适配共享客户端 | 新增 `models/custom_profile_import.dart` 与 `models/custom_profile_issues.dart`：按 Mihomo/Meow 能力集合筛选代理类型与选择字段、跳过不可消费段落、保留 DNS/NTP/Sniffer/TUN/提供者 override 与自定义 dialer，导入在 `ProfilesAction.importCustomProfile` 单事务写入并支持回滚；自定义资料编辑页导入入口保留并补充跳过/错误反馈。`Profile.trustInbounds` 经 schema v24（旧 v22/v23 自动迁移）持久化；`sanitizeSubscriptionConfig` 对非信任订阅关闭并计数入站、对信任订阅仅保留当前核心可消费的 `listeners`（Meow 过滤固定宿主白名单，Mihomo 保留 listeners/tunnels/legacy keys），同时始终剥离系统副作用并反馈 `ignoredInbounds`。备份快照与旧 schema 归档恢复、JSON 缺字段默认 false 已有回归 | `custom_import_test.dart`（能力门控、事务回滚与本地化错误）、`subscription_inbounds_test.dart`（Mihomo/Meow 入站门控、任务配置清洗、v23 迁移与旧备份恢复）、`edit_profile_trust_test.dart`；共享包与 Standard `flutter analyze` 通过，相关测试通过。Lite Android/Kotlin 宿主的 schema v24 证明常量与模拟器/真机未在本机执行 |
 | 代理大组搜索、入场展开、延迟结果逐项到达 | 已在 AEROVE 实现 | `unfoldSetProvider`、`queryProvider(QueryTag.proxies)`、`delayDataSourceProvider` 已存在并有相关回归；本批不重复移植 |
 | 流量用量页（按日周月、应用/域名/节点排行） | 已吸收共享客户端账本与页面 | 固定 `58bf395f` 的数据库/区间/页面结构已适配 `packages/aerove_client`，独立 `usage.sqlite`，采集复用 Core 事件与连接快照；四维含主机。FlClash 的 Android 后台 `UsageCollector`/`UsageSpool` 未导入，应用不可见期间不记录，真实设备与后台验收仍缺 |
-| 请求页路线/时间线/HTTP 捕获、按分钟分组、筛选记忆 | 部分已有、其余待做 | AEROVE 请求页已有规则、出口链、DNS 查询与列排序；HTTP 捕获/时间线需要核心抓包字段，筛选记忆后续接入 |
+| 请求页路线/时间线/HTTP 捕获、按分钟分组、筛选记忆 | 已适配共享客户端（HTTP 捕获按核心能力门控） | 新增 `models/connection_insight.dart`、`models/connection_query.dart`、`models/record_filter.dart`、`features/connection/connection_filters.dart`、`connection_filter_memory.dart`、`connection_filter_sheet.dart` 与 `widgets/record_minute_list.dart`；Requests 按分钟分组（最新在前，列排序时暂停），连接详情显示路线/DNS 关联/时间线/相关连接，Connections/Requests/DNS 三页筛选状态持久化与恢复。Mihomo 与 meow-rs 的 `CoreCapabilities.httpCapture` 均为 false，未放 HTTP 捕获占位；结束时间、失败原因、分阶段 timing 与 HTTP 交换内容仍需核心补字段 | 新增 5 个请求/时间线路由与筛选测试文件；与 Prism/模板/Usage 合并后 17 个特性套件 135 项全部通过，共享包与 Standard 静态分析 0 error/warning；真实 Android 设备未验证 |
 | MITM（Surge/Loon/Quantumult X 模块、脚本改写、地图本地） | 核心阻断 | Mihomo v1.19.35 源码未找到 MITM 模块实现，meow v0.31.2 亦无；按共同契约记录核心例外，不在 APP 放置占位入口 |
 | Tailscale 入网、每配置上游、状态页 | Standard 候选 / Lite 阻断 | 核对 Mihomo v1.19.35 存在 `adapter/outbound/tailscale.go`；meow v0.31.2 无 Tailscale。客户端入口需按能力集合分版实现，本轮未接入 |
-| 手工代理更多字段（TLS 客户端证书/私钥、SSH 私钥粘贴、ECH、smux、Reality X25519MLKEM768、OpenVPN/NaiveProxy 表单） | 待分批 | Mihomo v1.19.35 支持 OpenVPN/SSH/WireGuard/ECH 等部分字段；NaiveProxy 未找到；meow 固定 v0.26.1 不支持这些新字段。新增表单入口前必须按能力集合门控，不能仅改表单 |
-| 规则集混合域名/IP、规则提供者省略 `behavior`/`format`、严格准入变更 | 待 Meow 升级批次 | 属于核心/校验契约演进；固定 meow v0.26.1 与 Mihomo 版本行为不同，不能在共享 UI 单边放宽 |
+| 手工代理更多字段（TLS 客户端证书/私钥、SSH 私钥粘贴、ECH、smux、Reality X25519MLKEM768、OpenVPN/NaiveProxy 表单） | 待分批 | Mihomo v1.19.35 支持 OpenVPN/SSH/WireGuard/ECH 等部分字段；NaiveProxy 未找到；meow 已升级到 v0.31.2，但当前 meow-native 默认特性未启用全部新协议；新增表单入口前必须按实际编译特性与能力集合门控，不能仅改表单 |
+| 规则集混合域名/IP、规则提供者省略 `behavior`/`format`、严格准入变更 | Meow 已升级 v0.31.2，宿主侧需按最终能力表复核 | 属于核心/校验契约演进；Mihomo 与 meow v0.31.2 行为不同，不能在共享 UI 单边放宽，需由宿主校验器和能力表分别约束 |
 | 桌面 helper/托盘/服务启动、Android VPN 重启协同、Windows TUN/进程规则修复 | 不适用或后续 | Concord/FlClash 自有服务结构；本仓库 Standard/Lite 平台所有者不同，需按各自模块核对，不直接移植 |
 | 订阅畸形 `filename*`、age 密钥大小写、备份校验、代理/规则提供者延迟完善等修复 | 逐项核对 | 已适配畸形文件名与凭据编码；其余属于核心版本或备份模块，后续随对应模块验证 |
+
+### 集成分支验证
+
+- 集成分支 `codex/three-edition-20261215` 合并了 Meow v0.31.2、FlClash Prism/模板/Requests/Usage 四条特性分支、Lite 原生脚本通道修复、Standard Mihomo v1.19.34 与日志观察器修复，以及独立 AEROVE Concord 第三版本；ARB/l10n、核心能力字段、导航图标与文档冲突已人工合并。
+- 共享包与 Standard `flutter analyze --no-pub --no-fatal-infos`：0 error/warning；17 个特性测试套件合并运行 135 项全部通过；`python tooling/workspace.py check` 通过（checkedFiles 5118，layout valid）。`codex/lite-meow-v0312-20261215` 的 host-only CI 运行 49442137244 被取消，真实 Android/Kotlin/APK 与设备回归仍待执行；Concord 的静态/构建缺口见上文第三版本条目。
 
 ### 两条暂停验收门禁修复
 
