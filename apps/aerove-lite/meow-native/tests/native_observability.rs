@@ -129,7 +129,7 @@ async fn observation_socket_delivers_real_udp_dns_then_cache_and_joins_query_own
         udp.send_to(&reply.to_bytes().unwrap(),peer).await.unwrap();
     });
     let owner=Arc::new(DnsTasks::default());
-    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,Default::default(),false,false)
+    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false)
         .with_transport_scope(meow_common::transport_tasks::TransportScope::new(owner.clone())));
     // Publish under the existing plane CAS while retaining the retired resolver
     // outside its gate. The observation delivery remains the same runtime lease.
@@ -190,7 +190,7 @@ async fn continuous_real_dns_observations_do_not_starve_traffic_group_change_or_
         reply.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(std::net::Ipv4Addr::LOCALHOST))));udp.send_to(&reply.to_bytes().unwrap(),peer).await.unwrap();
     });
     let query_owner=Arc::new(DnsTasks::default());
-    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,Default::default(),false,false)
+    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false)
         .with_transport_scope(meow_common::transport_tasks::TransportScope::new(query_owner.clone())));
     f.tunnel.set_resolver(resolver.clone(), true);assert!(resolver.resolve_ips("flood.test").await.unwrap().is_some());
     tokio::time::timeout(Duration::from_secs(5),server).await.unwrap().unwrap();

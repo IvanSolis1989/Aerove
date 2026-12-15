@@ -44,16 +44,22 @@
 +    cleanup_task: Mutex<Option<ScopedJoin<()>>>,
 @@ -271,0 +273 @@
 +            spawner: Spawner::capture(),
-@@ -398 +400 @@
+@@ -316,0 +319,5 @@
++    }
++
++    /// Number of idle sessions in the pool (AEROVE compatibility alias).
++    pub fn idle_count(&self) -> usize {
++        self.inner.idle_count()
+@@ -398 +405 @@
 -        let handle = tokio::spawn(async move {
 +        let handle = self.spawner.try_spawn(async move {
-@@ -413,0 +416,3 @@
+@@ -413,0 +421,3 @@
 +        let Ok(handle) = handle else {
 +            return;
 +        };
-@@ -423,0 +429 @@
+@@ -423,0 +434 @@
 +            let _ = handle.await;
-@@ -425,0 +432,27 @@
+@@ -425,0 +437,27 @@
 +    }
 +
 +    /// Compatibility helper for the AEROVE owned-shutdown acceptance fixture:
@@ -81,7 +87,7 @@
 +            &checkout.session,
 +        );
 +        true
-@@ -436,4 +469,7 @@
+@@ -436,4 +474,7 @@
 -        let remaining = self.inner.take_all(true);
 -        for session in remaining {
 -            spawn_close(session);
@@ -93,7 +99,7 @@
 +        // paths keep upstream's asynchronous close.
 +        self.inner.state.lock().unwrap().idle.clear();
 +        self.inner.state.lock().unwrap().live.clear();
-@@ -1085,0 +1122,24 @@
+@@ -1085,0 +1127,24 @@
 +
 +#[cfg(test)]
 +mod scoped_reaper_tests {

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "ab9057437766a34e36249498d1d3c9744eed84e05574d2d8b8effe69b115c98d",
+  "patchSha256": "b4a851636efafd22496e5afe144c1309a65eef974b639e02374c4af8be9bf876",
   "rawFileManifestSha256": "d4bdbb56508d6e5ca4638612f983ae41e04e2808dd684976ce5244683f290ed0",
-  "adaptedFileManifestSha256": "41cef06901c1717877e48a4fa32bcb1e211f62b814c372f44271b4e7d3329560",
+  "adaptedFileManifestSha256": "155ac30df4026a7f6ec6c5b6b16c86e8ce1d76088fd6acc780a8e8fa4de381c0",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -15,7 +15,7 @@
     },
     "crates/meow-anytls/src/client/session_pool.rs": {
       "beforeSha256": "5d6a71dc4e4de07a51a67ace3b16b63c725a733697166f2dc943f6279a408322",
-      "afterSha256": "13960934c6e9560588c90e370e8ba3000f25042cbd24aa8a1ff572df0c7b9b59"
+      "afterSha256": "60ff6abe425dfac41b85ec90ca1cf5676330d4c04501796662d8c1d112881273"
     },
     "crates/meow-anytls/src/session/session.rs": {
       "beforeSha256": "47dc26efde932f44aff46968bff0c5b0ab527ad9bf1e8184fa95db017b8105cb",
@@ -773,7 +773,7 @@
     "crates/meow-anytls/src/client/client.rs": "8e5e819ce20dec84c8d808eafeede67803123b2ed88681d585650683a11444cb",
     "crates/meow-anytls/src/client/http_proxy.rs": "e40d80b72af4926eb8e4967cefe1ff3bf17f53a227ea4ba1129cdffb14f270ed",
     "crates/meow-anytls/src/client/mod.rs": "9321946c3b220a11941c20f570b18ad716243db71e2611a2c33d94c19d80c92c",
-    "crates/meow-anytls/src/client/session_pool.rs": "13960934c6e9560588c90e370e8ba3000f25042cbd24aa8a1ff572df0c7b9b59",
+    "crates/meow-anytls/src/client/session_pool.rs": "60ff6abe425dfac41b85ec90ca1cf5676330d4c04501796662d8c1d112881273",
     "crates/meow-anytls/src/lib.rs": "78acf0f37a301d4103eb3634a095b7fcc13dddc1218a26f6524b5c495b6d92ce",
     "crates/meow-anytls/src/padding/factory.rs": "4b5d4f1a5561bf8858a1b440dbe14af75b2ef5e0c4ef79f5c225421f93dd37e6",
     "crates/meow-anytls/src/padding/mod.rs": "e29b62ae1d9731fd5408a3ae2100621095ee0262b7b9ff93e5cf8dc6e3e130d4",

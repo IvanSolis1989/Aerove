@@ -19,7 +19,7 @@ async fn fetch_parts(parts: Vec<Vec<u8>>, keep_open: bool, limit: usize) -> Resu
         if keep_open { std::future::pending::<()>().await; }
     });
     let result = tokio::time::timeout(Duration::from_secs(2),
-        meow_config::internal_http::fetch_capped(&format!("http://{address}/synthetic-rule"), None, &[], limit))
+        meow_config::internal_http::fetch_capped(&format!("http://{address}/synthetic-rule"), None, &[], limit, false))
         .await.map_err(|_| "test response deadline".to_string())
         .and_then(|result| result.map(|response| response.body).map_err(|error| error.to_string()));
     server.abort(); let _ = server.await;

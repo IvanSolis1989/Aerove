@@ -429,6 +429,10 @@ impl OwnedRuntime {
         let mixed = specs.iter().find(|spec| matches!(spec.spec, ListenerSpec::Mixed)).ok_or_else(|| error("mixedListenerRequired"))?;
         let mixed_address = listener_address(mixed)?;
         let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
+        tunnel.set_dns_outbound_cell(Arc::clone(&config.provider_dns_cell));
+        tunnel.set_selection_backing(Arc::clone(&config.selection));
+        tunnel.set_tcp_idle_timeout(config.general.tcp_idle_timeout);
+        tunnel.set_process_lookup_mode(config.general.find_process_mode);
         let capture = Arc::new(TunnelCapture { tunnel: tunnel.clone() });
         self.tunnel_capture.set(Arc::downgrade(&capture)).map_err(|_| error("tunnelCaptureAlreadySet"))?;
         let resolver_slot = tunnel.resolver_slot();

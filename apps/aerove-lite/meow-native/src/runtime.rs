@@ -413,8 +413,11 @@ impl Session {
         })?;
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         tunnel.set_dns_outbound_cell(Arc::clone(&config.provider_dns_cell));
+        tunnel.set_selection_backing(Arc::clone(&config.selection));
         tunnel.set_mode(config.general.mode);
         tunnel.set_connection_notes(config.general.connection_notes);
+        tunnel.set_tcp_idle_timeout(config.general.tcp_idle_timeout);
+        tunnel.set_process_lookup_mode(config.general.find_process_mode);
         let api = TcpListener::bind(options.private_api).await
             .map_err(|_| Failure::new("privateApiBindFailed"))?;
         let mixed = TcpListener::bind(options.mixed).await

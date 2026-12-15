@@ -17,8 +17,8 @@ impl Fixture{
         let calls=Arc::new(AtomicUsize::new(0));let base=NetworkContext::protected(Arc::new(Protect(calls.clone())),None,CancellationToken::new());
         let physical=PhysicalResolver::from_servers(vec![physical_peer.local_addr().unwrap()],base,false).unwrap();let network=physical.network();let transport=network.dns_transport_scope().unwrap();
         let pair=transport.scope(async{ResolverPair{
-            main:Arc::new(Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),DnsMode::Normal,Default::default(),false,false)),
-            proxy:with_proxy.then(||Arc::new(Resolver::new(vec![proxy.local_addr().unwrap()],Vec::new(),DnsMode::Normal,Default::default(),false,false))),
+            main:Arc::new(Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),DnsMode::Normal,meow_trie::DomainTrie::new(),false,false)),
+            proxy:with_proxy.then(||Arc::new(Resolver::new(vec![proxy.local_addr().unwrap()],Vec::new(),DnsMode::Normal,meow_trie::DomainTrie::new(),false,false))),
         }}).await;let network=network.with_resolver_pair(pair.clone());
         Self{physical,physical_peer,main,proxy,network,pair,calls}
     }

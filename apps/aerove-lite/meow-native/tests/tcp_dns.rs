@@ -54,7 +54,12 @@ async fn real_core_fragmented_pipeline_and_live_resolver_reload() {
     client.write_all(&first[1..5]).await.unwrap(); client.write_all(&first[5..]).await.unwrap();
     let mut pipeline = frame(2); pipeline.extend(frame(3)); client.write_all(&pipeline).await.unwrap();
     for id in 1..=3 { answer(&mut client, id, Ipv4Addr::new(192,0,2,7)).await; }
-    let (_, next) = core("192.0.2.8", "127.0.0.1:9").await; *slot.write() = next.read().clone();
+    let (_, next) = core("192.0.2.8", "127.0.0.1:9").await;
+    let replacement = {
+        let guard = next.read();
+        meow_dns::ResolverGen { resolver: Arc::clone(&guard.resolver), enabled: guard.enabled }
+    };
+    *slot.write() = replacement;
     client.write_all(&frame(4)).await.unwrap(); answer(&mut client, 4, Ipv4Addr::new(192,0,2,8)).await;
     client.shutdown().await.unwrap(); timeout(Duration::from_secs(2), task).await.unwrap().unwrap().unwrap();
 }
