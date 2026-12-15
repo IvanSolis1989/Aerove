@@ -1578,13 +1578,6 @@ mod cleanup_ack_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn hot_binding_park_resume_uses_one_live_plan_and_joins_real_stack_without_closing_caller() {
         use tokio::{net::TcpListener, time::{timeout,Duration}};
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let _watchdog = std::thread::spawn(move || {
-            if done_rx.recv_timeout(std::time::Duration::from_secs(30)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                eprintln!("hot-binding watchdog fired");
-                std::process::abort();
-            }
-        });
         let roots = super::resume_roots::Roots::new();
         let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let private_address = private.local_addr().unwrap(); drop(private);
         let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap(); drop(mixed);
@@ -1593,11 +1586,8 @@ mod cleanup_ack_tests {
         let initial = NetworkContext::platform(CancellationToken::new()).fixture_network_identity(1).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
         let session = crate::Registry::start_owned(json.clone(),None,initial,None).unwrap();
         timeout(Duration::from_secs(5),session.ready()).await.unwrap().unwrap(); let owner = session.owned_runtime().unwrap(); let generation = session.generation();
-        eprintln!("hot-binding step=first-resume");
         assert!(timeout(Duration::from_secs(5),owner.resume(Some(caller.try_clone().unwrap().into()))).await.unwrap().unwrap().tun_ready);
-        eprintln!("hot-binding step=first-park");
         assert!(!timeout(Duration::from_secs(5),owner.park()).await.unwrap().unwrap().listening);
-        eprintln!("hot-binding step=policy-commit");
         let host_dns = crate::runtime_plan::PhysicalDns { default_interface:Some("second".into()),interfaces:std::collections::BTreeMap::from([("second".into(),vec!["127.0.0.2".into()])]) };
         let base = owner.network.lock().as_ref().unwrap().clone().fixture_network_identity(2);
         let physical = crate::physical_dns::PhysicalResolver::from_snapshot(&host_dns,base,false).unwrap();
@@ -1605,48 +1595,34 @@ mod cleanup_ack_tests {
         let capture = owner.tunnel_capture.get().and_then(std::sync::Weak::upgrade).unwrap();
         let identity = owner.processes.prepare_network_invalidation().unwrap();
         let (stamp,retired) = owner.plane.commit_policy(owner.route_stamp().0,true,|| {
-            eprintln!("hot-binding install=processes");
             let old_identity = owner.processes.install_network_invalidation(identity);
-            eprintln!("hot-binding install=resolver");
             let enabled = capture.tunnel.resolver_slot().read().enabled;
             capture.tunnel.set_resolver(physical.core_resolver(), enabled);
-            eprintln!("hot-binding install=slot");
             (owner.network_slot.replace(&next),old_identity)
         }).unwrap();
-        eprintln!("hot-binding step=policy-committed");
         let (old,old_identity) = retired.unwrap();
         if let Some(dns) = old.dns_owner() { timeout(Duration::from_secs(5),dns.close()).await.unwrap().unwrap(); }
-        eprintln!("hot-binding step=dns-closed");
         drop((old,old_identity));
         let live = owner.network.lock().as_ref().unwrap().clone();
-        eprintln!("hot-binding step=attachment-plan");
         let (attachment,captured) = attachment_plan(&json,&live).unwrap(); let attachment:serde_json::Value=serde_json::from_str(&attachment).unwrap();
-        eprintln!("hot-binding step=attachment-ready");
         assert_eq!(attachment["physicalNetwork"]["handle"],"2"); assert_eq!(attachment["physicalNetwork"]["dns"],serde_json::to_value(&host_dns).unwrap());
         assert_eq!(captured.network_handle(),Some(2)); assert_eq!(captured.physical_dns_snapshot(),Some(vec!["127.0.0.2:53".parse().unwrap()]));
         assert_eq!(attachment["tun"]["mtu"],1500); assert_eq!(attachment["tun"]["dnsHijack"],serde_json::json!(["any:53"]));
         let mut stale: serde_json::Value = serde_json::from_str(&json).unwrap(); stale["initiallyParked"] = false.into();
-        eprintln!("hot-binding step=stale-driver-start");
         let stale = TunDriver::start(&stale.to_string(),caller.as_fd(),captured,CancellationToken::new(),|_,_| {
             std::future::ready(Err::<Arc<dyn crate::tun_driver::PacketHandler>,io::Error>(error("stalePlanFactoryMustNotRun")))
         });
-        eprintln!("hot-binding step=stale-driver-result");
         match stale {
             Err(error) => assert_eq!(error.to_string(),"physical network binding context mismatch"),
             Ok(driver) => { let _ = driver.stop().await; panic!("stale network binding was admitted"); },
         }
-        eprintln!("hot-binding step=second-resume");
         let resumed = timeout(Duration::from_secs(5),owner.resume(Some(caller.try_clone().unwrap().into()))).await.unwrap().unwrap();
         assert!(resumed.tun_ready && resumed.listening); assert_eq!(resumed.core_epoch,stamp.0.to_string());
         assert_eq!(session.generation(),generation);
-        eprintln!("hot-binding step=second-park");
         assert!(!timeout(Duration::from_secs(5),owner.park()).await.unwrap().unwrap().listening);
-        eprintln!("hot-binding step=stop");
         timeout(Duration::from_secs(5),session.stop()).await.unwrap().unwrap(); assert!(owner.cleanup_confirmed());
-        eprintln!("hot-binding step=done");
         assert!(unsafe{libc::fcntl(caller.as_raw_fd(),libc::F_GETFD)}>=0);
         assert!(TcpListener::bind(private_address).await.is_ok()); assert!(TcpListener::bind(mixed_address).await.is_ok());
-        let _ = done_tx.send(());
     }
 
 

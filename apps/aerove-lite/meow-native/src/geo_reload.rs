@@ -891,8 +891,8 @@ mod tests {
         let upstream=tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();let upstream_address=upstream.local_addr().unwrap();
         let bootstrap_count=Arc::new(AtomicU64::new(0));let query_count=Arc::new(AtomicU64::new(0));let stop=CancellationToken::new();
         let serve=|socket:tokio::net::UdpSocket,count:Arc<AtomicU64>,ip:Ipv4Addr,stop:CancellationToken|tokio::spawn(async move{let mut buffer=[0;4096];loop{tokio::select!{biased;_=stop.cancelled()=>return,
-            packet=socket.recv_from(&mut buffer)=>{let(size,peer)=packet.unwrap();count.fetch_add(1,Ordering::SeqCst);eprintln!("geo-reload server recv size={size} peer={peer:?}");let query=Message::from_bytes(&buffer[..size]).unwrap();
-                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));let bytes=response.to_bytes().unwrap();eprintln!("geo-reload server send bytes={}",bytes.len());socket.send_to(&bytes,peer).await.unwrap();}
+            packet=socket.recv_from(&mut buffer)=>{let(size,peer)=packet.unwrap();count.fetch_add(1,Ordering::SeqCst);let query=Message::from_bytes(&buffer[..size]).unwrap();
+                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));let bytes=response.to_bytes().unwrap();socket.send_to(&bytes,peer).await.unwrap();}
         }}});
         let boot=serve(bootstrap,bootstrap_count.clone(),Ipv4Addr::LOCALHOST,stop.clone());let server=serve(upstream,query_count.clone(),Ipv4Addr::new(192,0,2,92),stop.clone());
         let dns=format!("dns: {{enable: true,use-system-hosts: false,nameserver: ['https://resolver.test:443/dns-query'],fallback: ['tls://resolver.test:853'],default-nameserver: ['udp://{bootstrap_address}'],proxy-server-nameserver: ['https://resolver.test:443/dns-query'],nameserver-policy: {{'geosite:unit': ['udp://{upstream_address}']}}}}");
@@ -901,20 +901,8 @@ mod tests {
         let prepared={let _gate=fixture.control.plane.gate.lock();let ledger=geo.ledger.lock();ledger.entry.as_ref().unwrap().prepared.as_ref().unwrap().pair.clone()};
         assert!(Arc::ptr_eq(&previous.main.main_nameservers()[0],&prepared.main.main_nameservers()[0]));assert!(Arc::ptr_eq(&previous.proxy.as_ref().unwrap().main_nameservers()[0],&prepared.proxy.as_ref().unwrap().main_nameservers()[0]));
         assert_eq!(timeout(Duration::from_secs(10),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
-        eprintln!("geo-reload prepared_cache={:?}",prepared.main.dns_results(Some("new.test"),5));
-        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));
-        eprintln!("geo-reload current_cache_before={:?}",current.main.dns_results(Some("new.test"),5));
-        current.main.clear_cache();
-        eprintln!("geo-reload current_cache_after={:?}",current.main.dns_results(Some("new.test"),5));
-        let feed=fixture.control.state.tunnel.statistics().observation_feed().clone();
-        let mut delivery=feed.activate().unwrap();
-        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();
-        let mut frames=Vec::new();
-        while let Ok(Ok(frame))=timeout(Duration::from_millis(100),delivery.next_frame()).await{
-            frames.push(frame);
-            if frames.len()>=4{break;}
-        }
-        eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?} cache={:?} observations={frames:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()),current.main.dns_results(Some("new.test"),5));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));current.main.clear_cache();
+        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.

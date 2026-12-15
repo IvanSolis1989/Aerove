@@ -174,11 +174,9 @@ async fn live_network_context_refreshes_each_round_after_hot_network_and_probe_e
     let timer_scope=OwnedLoadScope::with_context(Arc::new(live));
     assert!(scope_slot.set(Arc::downgrade(&timer_scope)).is_ok());
     let task=f.start_in(timer_scope.clone());let mut initial=f.request().await;
-    eprintln!("live-initial old_dials={} next_dials={}",old_dials.load(Ordering::SeqCst),next_dials.load(Ordering::SeqCst));
     initial.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();drop(initial);
     let mut old=f.request().await;assert!(f.delay()>0);
-    let old_count=old_dials.load(Ordering::SeqCst);
-    eprintln!("live-old old_count={old_count} next_dials={}",next_dials.load(Ordering::SeqCst));assert!(old_count>0);
+    let old_count=old_dials.load(Ordering::SeqCst);assert!(old_count>0);
     let next=NetworkContext::protected(Arc::new(Protect(next_dials.clone())),None,f.plane.cancel.clone())
         .with_control_plane(f.plane.clone()).with_probe_policies(f.probes.clone());
     let initial_epoch=f.plane.stamp().0;

@@ -6964,7 +6964,7 @@
  }
 --- a/crates/meow-config/src/proxy_provider_refresh.rs
 +++ b/crates/meow-config/src/proxy_provider_refresh.rs
-@@ -115,7 +115,7 @@
+@@ -115,47 +115,17 @@
              .collect();
  
          reconcile_map(&self.tasks, wanted, |name, interval| {
@@ -6973,16 +6973,51 @@
                  name.to_string(),
                  interval,
                  Arc::downgrade(registry),
-@@ -150,7 +150,7 @@
-             })
-             .collect();
-         reconcile_map(&self.health, wanted_health, |name, interval| {
+             ))
+         });
+ 
+-        // A periodic sweep exists only where upstream's `auto()` would
+-        // say so: `enable` set the interval and `NewHealthCheck` zeroes
+-        // it again on an empty url — both must hold, or there is nothing
+-        // scheduled to probe. The block's url/timeout/expected-status
+-        // still feed the manual endpoint and the API echo either way.
+-        let wanted_health: HashMap<String, u64> = registry
+-            .iter()
+-            .filter_map(|e| {
+-                let hc = e.value().health_check.as_ref()?;
+-                if !hc.enable || hc.url.is_empty() {
+-                    return None;
+-                }
+-                // `interval` is already ≥1 (`build_health_check_config`
+-                // maps 0 to the 300 s default); over the ceiling the
+-                // block is non-schedulable — dropped with a warn like
+-                // the refresh `wanted` set rather than silently clamped.
+-                if hc.interval > MAX_REFRESH_INTERVAL_SECS {
+-                    warn!(
+-                        provider = %e.key(),
+-                        interval = hc.interval,
+-                        "proxy-provider health-check interval exceeds the maximum; not scheduling probes"
+-                    );
+-                    return None;
+-                }
+-                Some((e.key().clone(), hc.interval))
+-            })
+-            .collect();
+-        reconcile_map(&self.health, wanted_health, |name, interval| {
 -            tokio::spawn(health_check_loop(
-+            crate::owned_load::spawn(health_check_loop(
-                 name.to_string(),
-                 interval,
-                 Arc::downgrade(registry),
-@@ -277,7 +277,7 @@
+-                name.to_string(),
+-                interval,
+-                Arc::downgrade(registry),
+-            ))
+-        });
++        // Aerove owns provider health checks through provider_health::run's
++        // control-plane admission, lazy gating and controlled refresh. Do not
++        // spawn the upstream unconditional sweep beside it.
++        let _ = &self.health;
+     }
+ 
+     /// Interval of a running health-check task (test introspection).
+@@ -277,7 +247,7 @@
          // provider's `refresh_lock`, and a failed refresh keeps the
          // last-good slot — the loop only schedules, it never degrades the
          // provider.

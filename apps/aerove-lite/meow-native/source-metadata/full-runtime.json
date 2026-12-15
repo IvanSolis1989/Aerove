@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "ac6128084fe97c09f992834b7af5b9ff2005109d7651f4566329016e01a251a3",
+  "patchSha256": "3681358cdcd6caf5464a457a2708313e2335f5ae120586c463b4b80eef299a96",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "6a2d5d2841a8521ead172f0b8658c30d0a876e42e70b5d99e26bd808bfc16431",
+  "adaptedFileManifestSha256": "bd80419fe8f43494c8e195cb025ed233d5c8e683bbed5d3c05eaf4061b349fa1",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -167,7 +167,7 @@
     },
     "crates/meow-config/src/proxy_provider_refresh.rs": {
       "beforeSha256": "24af34af8a3c45924a1d68cdcc53a6355a2e0cbe9279b5845d30a9a853c131d9",
-      "afterSha256": "09c23c082b152132cbc3ffd274d7c4679ac57e867610fd96c384d29e4ab6487c"
+      "afterSha256": "65f4bd09beaaf24c828d287037284a31c63399f6b3a59c030c713612958053fd"
     },
     "crates/meow-config/src/raw.rs": {
       "beforeSha256": "2b1792aef9735fda742fd4fb380764639d66a3e1e93effd874e7ce98227736a5",
@@ -960,7 +960,7 @@
     "crates/meow-config/src/provider_payload.rs": "533604359916551ddb8a7ab83a2725c9f214cd8e6c9d064cb974bb74cc9d2d19",
     "crates/meow-config/src/proxy_parser.rs": "4dfe5df53de6dca395b14dc35cc744995d440a921ed2e4e3961f0e89b8a106fd",
     "crates/meow-config/src/proxy_provider.rs": "d0505afd0d3fece009b5e0ccb2e9f744b9f12d13fce4a4162568e14da4514ede",
-    "crates/meow-config/src/proxy_provider_refresh.rs": "09c23c082b152132cbc3ffd274d7c4679ac57e867610fd96c384d29e4ab6487c",
+    "crates/meow-config/src/proxy_provider_refresh.rs": "65f4bd09beaaf24c828d287037284a31c63399f6b3a59c030c713612958053fd",
     "crates/meow-config/src/raw.rs": "63b78cc7a4da782948e39836fba991a4975265fafb4413ae22c842a12d8836c1",
     "crates/meow-config/src/rule_pages.rs": "86dae09d3606077cc47bf113358a2a5ae87a83337e8f64014c18869ba88d3fe6",
     "crates/meow-config/src/rule_parser.rs": "2699514c749e1d4461cd96253f81b32f3d8a584350c994b1f8659f093752b084",
