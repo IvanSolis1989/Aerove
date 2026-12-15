@@ -2,7 +2,7 @@
  "schema": 1,
  "manifestSha256": "4859a46e1244e31317b2b816290bd7ff1176ad2665c6d13e4f8a6c42e10bb8d4",
  "resolveLock": false,
- "expectedLockBeforeSha256": "fd74ab31bb03a60a68eadfea9614dab13e551bfd32678dc922a3c0ffb7d7926c",
+ "expectedLockBeforeSha256": "988c7240541bea41aa3884f6a79759827003a3b59b84b41eadfbcbddc49f70ff",
  "targets": [
   "lib",
   "anytls_owned_shutdown",
@@ -51,5 +51,5 @@
  "overlaySha256": "868971c377c61a9837056ef7207516f8cea993d7c39affe03bcd8c0626f4d39c",
  "featureBoundary": "capabilities-no-default",
  "coreTests": "policy-runtime-counter-epoch-v1",
- "coreTestLockSha256": "09ab657cd4cd9c78389b177b443c7b54ea87a15daadaff7e2c3854c19e67346f"
+ "coreTestLockSha256": "0c9c028ad8b67746f5c941a57c28af10b92cde8a3251076c9d479fb73956f4dc"
 }
