@@ -281,6 +281,10 @@ public final class SnapshotInstrumentation extends Instrumentation {
             initial.requireGeneralList();
             generalListIdentity = initial.retainedGeneralList;
             Page current = initial;
+            Item visibleLogcat = visiblePageLogcat(current, displayTouchable);
+            if (visibleLogcat != null) {
+                return visibleLogcat;
+            }
             for (int step = 0; step <= MAX_SCROLL_STEPS; step++) {
                 if (logcatReady(current, displayTouchable)) {
                     return unique(current.generalList.targets(LOGCAT));
@@ -324,6 +328,15 @@ public final class SnapshotInstrumentation extends Instrumentation {
         List<Item> found = page.generalList.targets(LOGCAT);
         return found.size() > 1 || found.size() == 1
                 && safeToggle(found.get(0).bounds, page.generalList.bounds, displayTouchable);
+    }
+
+    private Item visiblePageLogcat(Page page, Rect displayTouchable) {
+        List<Item> found = page.targets(LOGCAT);
+        if (found.size() != 1) {
+            return null;
+        }
+        Item item = found.get(0);
+        return safeToggle(item.bounds, page.generalList.bounds, displayTouchable) ? item : null;
     }
 
     private Item control(String label, int direction) throws Failure {
@@ -522,6 +535,11 @@ public final class SnapshotInstrumentation extends Instrumentation {
         return nodes.get(0);
     }
 
+    private static boolean supportsScrollForward(AccessibilityNodeInfo node) {
+        return node.getActionList().stream()
+                .anyMatch(action -> action.getId() == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+    }
+
     private static void approve(Set<String> labels, CharSequence original) {
         if (original == null || original.length() > 4096) {
             return;
@@ -638,7 +656,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
             }
             item.end = nodes.size();
             if ("enable-logcat".equals(phase) && item.enabled && item.scrollable && !item.bounds.isEmpty()
-                    && role != null && "android.widget.ScrollView".contentEquals(role)) {
+                    && supportsScrollForward(node)) {
                 noteGeneralList(node, item);
             }
         }
@@ -666,8 +684,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
             if (++generalListCount == 1) {
                 generalList = item;
                 generalLandmarkTops = tops;
-                generalScrollForward = node.getActionList().stream()
-                        .anyMatch(action -> action.getId() == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                generalScrollForward = supportsScrollForward(node);
                 if (retainNodes) {
                     retainedGeneralList = AccessibilityNodeInfo.obtain(node);
                 }
