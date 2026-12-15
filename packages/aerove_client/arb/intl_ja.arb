@@ -980,6 +980,8 @@
   "delayTestTimeout": "遅延テストのタイムアウト",
   "sidebar": "サイドバー",
   "backgroundBlur": "背景のぼかし",
+  "listIcons": "リストのアイコン",
+  "filledIcons": "塗りつぶしアイコン",
   "monochromeIcon": "モノクロームアイコン",
   "pluginPath": "プラグインパス",
   "pluginUsername": "プラグインユーザー名",

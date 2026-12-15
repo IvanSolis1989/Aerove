@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | 订阅文件名 `filename*` 非法转义回退 `filename`；URL 凭据无法解码时原样发送 | [3aa9739e](https://github.com/concord-net/FlClash/commit/3aa9739efeba8777dcfc268547909ff9abd125f7) | `packages/aerove_client/lib/common/request.dart`：`_tryDecodeComponent` 同时处理 `ArgumentError` 与 `FormatException`，解析失败不再中断导入 | `request_test.dart` 新增非法转义凭据用例；`helpers_test.dart` 新增 `%`、`%FF` 回退用例 |
 | 设置/链接/密钥字段键盘不自动纠错、不个性化学习 | [2753b313](https://github.com/concord-net/FlClash/commit/2753b313c3af24626d8a6cfd5d77ff6d8661ceb3) | 共享表单 `FormRowTextField` 默认关闭纠错/建议/学习，并显式覆盖密钥框、映射编辑、批量导入、URL 表单、代理表单、十六进制输入、CodeForge 编辑器与通用输入组件 | `named_url_form_test.dart` 核对名称、URL 与批量输入 `EditableText` 标志 |
-| 关于页/配置页其他预览 UI（Prism 外壳、图标、导航重排、橙红强调色、玻璃镜片控件） | `0fd5a454`、`a9569c18`、`bafff4e2` 等 | 不整套采纳；AEROVE 保留自有共享 Flutter UI、品牌图标、材质与导航契约，逐项交互另行评审 | 不改变现有 UI 验收与画板契约 |
+| 关于页/配置页其他预览 UI（Prism 外壳、图标、导航重排、橙红强调色、玻璃镜片控件） | `0fd5a454`、`a9569c18`、`bafff4e2` 等 | 部分适配：接入 `0fd5a454` 的 AppGlyphs 新图标与 `GlyphTone` 色调/`GlyphBadge`、`ListLeadingStyle` 和 `filledPrefixIcons` 设置；重排导航页面分组顺序，调整工具/关于/主题设置布局及仪表盘服务与代理组标题图标；玻璃镜片复用 AEROVE 既有材质、选中态与高对比度路径。由本地 `material_ui` 与自定义 painter 实现，不引入 `prism_ui` 子模块，也不替换 AEROVE 品牌图标、产品能力或橙红强调色 | 新增 `prism_shell_test.dart`、`glyph_tones_test.dart`；相关图标、主题、导航壳、设置/关于与仪表盘测试通过 |
 | 仪表盘内存历史 | [c7b27778](https://github.com/concord-net/FlClash/commit/c7b27778) | `memory_info.dart` 增加有界内存采样历史（最多 60 点），卡片与详情轮询均记录，详情页以 `LineChart` 显示；出口质量/组织/国家已有 AEROVE 等价实现 | `memory_info_test.dart` 新增重复读取后显示图表用例；原有内存卡/详情测试通过 |
 | 未保存配置退出保护 | [7e648b0c](https://github.com/concord-net/FlClash/commit/7e648b0c) | `views/profiles/edit.dart` 在名称、URL、age 密钥、自动更新或配置正文修改后退出时询问保存/放弃；未修改时不拦截 | 新增 `edit_profile_discard_test.dart`：已修改弹出确认、取消放弃并退出；未修改直接退出 |
 | 日志页等级筛选 | [0db670d4](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330)（正式版 v0.9.5） | 将上一阶段 Standard 独立候选已验证的共享 `logs.dart` 与 `logs_view_test.dart` 移植到本共享工作树，使 Lite 同样获得筛选入口 | `logs_view_test.dart` 与 `requests_test.dart` 全部通过 |
@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | Concord 核心、智能代理组、规则加载加速、延迟超时核心修复 | 不适用 | 本仓库标准版固定官方 Mihomo、Lite 固定 meow-rs；Mihomo v1.19.35 与 meow v0.31.2 均未发现 Concord 智能组实现 |
 | 出口质量/国家圆旗/组织/纯度评分、状态卡运行时间/模式、配置警告分组 | 已有等价或待核对 | `current_outbound.dart` 已有质量、组织、国家/地区旗标；配置警告分组待核心警告字段对齐 |
-| 导航/图标/文字选择菜单/无障碍刷新 | 不整套采纳 | 与共享 UI 契约冲突；文字选择菜单属于上游 `prism_ui` 依赖，AEROVE 保留自有交互 |
+| 导航/图标/文字选择菜单/无障碍刷新 | 部分适配 | 导航顺序、AppGlyphs 与色调体系已按 `0fd5a454` 适配到共享客户端；文字选择菜单仍属于上游 `prism_ui` 依赖，AEROVE 保留自有交互与无障碍标签 |
 | 可编辑模板导入、订阅保留 inbounds | 未完成 | 需要新增资料模型、事务与核心源能力；本轮仅落地退出保护；后续单独模块不得以占位入口交付 |
 | 代理大组搜索、入场展开、延迟结果逐项到达 | 已在 AEROVE 实现 | `unfoldSetProvider`、`queryProvider(QueryTag.proxies)`、`delayDataSourceProvider` 已存在并有相关回归；本批不重复移植 |
 | 流量用量页（按日周月、应用/域名/节点排行、Android 后台采集） | 未完成 | AEROVE 现有 local usage ledger 只覆盖本机订阅用量口径；按应用/域名/节点排行需要新账本、采集与隐私边界，列入后续独立模块 |

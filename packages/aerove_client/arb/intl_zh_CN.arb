@@ -980,6 +980,8 @@
   "delayTestTimeout": "延迟测试超时",
   "sidebar": "侧边栏",
   "backgroundBlur": "背景模糊",
+  "listIcons": "列表图标",
+  "filledIcons": "填充图标",
   "monochromeIcon": "单色图标",
   "pluginPath": "插件路径",
   "pluginUsername": "插件用户名",

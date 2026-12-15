@@ -58,6 +58,7 @@ class _DecorationListItemState extends State<DecorationListItem> {
       top: isStart ? AppCorner.xl : AppCorner.none,
       bottom: isEnd ? AppCorner.xl : AppCorner.none,
     );
+    final leading = styleListLeading(context, widget.leading);
     final row = _ListRowSeparator(
       separated: !proxyDecorator && !isEnd,
       emphasized: widget.invalid,
@@ -75,9 +76,9 @@ class _DecorationListItemState extends State<DecorationListItem> {
         child: LayoutBuilder(
           builder: (_, constraints) {
             final tile = ListTile(
-              leading: widget.leading == null
+              leading: leading == null
                   ? null
-                  : IgnorePointer(ignoring: sorting, child: widget.leading),
+                  : IgnorePointer(ignoring: sorting, child: leading),
               contentPadding:
                   widget.contentPadding ??
                   const EdgeInsets.only(right: 16, left: 16),

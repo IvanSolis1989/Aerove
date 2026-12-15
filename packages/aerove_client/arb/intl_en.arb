@@ -980,6 +980,8 @@
   "delayTestTimeout": "Delay test timeout",
   "sidebar": "Sidebar",
   "backgroundBlur": "Background blur",
+  "listIcons": "List icons",
+  "filledIcons": "Filled icons",
   "monochromeIcon": "Monochrome icon",
   "pluginPath": "Plugin path",
   "pluginUsername": "Plugin username",

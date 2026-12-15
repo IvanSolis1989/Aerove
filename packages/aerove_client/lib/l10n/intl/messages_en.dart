@@ -887,6 +887,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fileIsUpdate": MessageLookupByLibrary.simpleMessage(
       "The file has been modified. Save the changes?",
     ),
+    "filledIcons": MessageLookupByLibrary.simpleMessage("Filled icons"),
     "filter": MessageLookupByLibrary.simpleMessage("Filter"),
     "filters": MessageLookupByLibrary.simpleMessage("Filters"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("Find process"),
@@ -1174,6 +1175,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Clear shimmer mode keeps glass refraction and richer optical depth in the main content, with a higher graphics rendering load.",
     ),
     "list": MessageLookupByLibrary.simpleMessage("List"),
+    "listIcons": MessageLookupByLibrary.simpleMessage("List icons"),
     "listen": MessageLookupByLibrary.simpleMessage("Listen"),
     "listenRoutingMark": MessageLookupByLibrary.simpleMessage(
       "Listen routing mark",

@@ -233,14 +233,20 @@ class _SidebarOverlay extends StatelessWidget {
 }
 
 class _SidebarColors {
-  _SidebarColors(ColorScheme scheme)
-    : selectedFill = scheme.onSurface.withValues(alpha: 0.08),
+  _SidebarColors(ColorScheme scheme, {bool highContrast = false})
+    : selectedFill = scheme.onSurface.withValues(
+        alpha: highContrast ? 0.16 : 0.08,
+      ),
       label = scheme.onSurface,
       icon = scheme.onSurfaceVariant,
       indicator = scheme.primary,
       overlay = WidgetStateProperty.fromMap({
-        WidgetState.pressed: scheme.onSurface.withValues(alpha: 0.06),
-        WidgetState.focused: scheme.onSurface.withValues(alpha: 0.1),
+        WidgetState.pressed: scheme.onSurface.withValues(
+          alpha: highContrast ? 0.12 : 0.06,
+        ),
+        WidgetState.focused: scheme.onSurface.withValues(
+          alpha: highContrast ? 0.18 : 0.1,
+        ),
         WidgetState.hovered: scheme.onSurface.withValues(alpha: 0.04),
         WidgetState.any: Colors.transparent,
       });
@@ -275,7 +281,10 @@ class _SidebarPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = _SidebarColors(context.colorScheme);
+    final colors = _SidebarColors(
+      context.colorScheme,
+      highContrast: MediaQuery.maybeHighContrastOf(context) ?? false,
+    );
     final fontSize = AppTextStyle.subheadline.size;
     final labelOpacity = ((progress - 0.4) / 0.6).clamp(0.0, 1.0);
     final compactWidth = math.max(_compactWidth, windowControls.width);
@@ -488,6 +497,10 @@ class _DestinationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconTheme = IconTheme.of(context);
+    final toneColor = selected
+        ? glyphToneColor(context, glyphToneOf(destination.glyph))
+        : null;
     return ClipRect(
       child: OverflowBox(
         alignment: AlignmentDirectional.centerStart,
@@ -496,7 +509,12 @@ class _DestinationRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(width: iconInset),
-            AnimatedGlyph(glyph: destination.glyph, filled: selected),
+            IconTheme.merge(
+              data: toneColor == null
+                  ? iconTheme
+                  : iconTheme.copyWith(color: toneColor),
+              child: AnimatedGlyph(glyph: destination.glyph, filled: selected),
+            ),
             const SizedBox(width: _labelGap),
             Expanded(
               child: Opacity(
