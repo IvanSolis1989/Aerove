@@ -170,35 +170,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          init_dir="$GRADLE_USER_HOME/init.d"
-          mkdir -p "$init_dir"
-          cat > "$init_dir/central-mirror.gradle" <<'GRADLE'
-          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-          beforeSettings { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url mirror }
-              }
-              settings.dependencyResolutionManagement.repositories {
-                  maven { url mirror }
-                  google()
-                  mavenCentral()
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url mirror }
-                      google()
-                      mavenCentral()
-                  }
-              }
-              repositories {
-                  maven { url mirror }
-                  google()
-                  mavenCentral()
-              }
-          }
-          GRADLE
+          find . -name '*.gradle.kts' -print0 | xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
           {
             echo "flutter.sdk=$FLUTTER_ROOT"
             echo "sdk.dir=$ANDROID_HOME"

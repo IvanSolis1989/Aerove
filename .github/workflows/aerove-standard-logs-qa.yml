@@ -403,6 +403,7 @@ jobs:
             printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
 
             stage=adb-ownership
+            timeout 10 "$adb" kill-server >/dev/null 2>&1 || true
             timeout 10 "$adb" start-server >"$attempt_work/adb.log" 2>&1
             devices=$(timeout 10 "$adb" devices 2>>"$attempt_work/adb.log")
             test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
