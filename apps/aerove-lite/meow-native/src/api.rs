@@ -190,7 +190,15 @@ impl CoreApi {
             let registry = self.state.proxy_providers.clone();
             let supervisor = self.state.proxy_provider_refresh.clone();
             let rule_registry = self.state.rule_providers.clone(); let rule_supervisor = self.state.rule_provider_refresh.clone();
-            let raws = self.state.raw_config.read().proxy_providers.clone();
+            // Lite owns provider health checks through provider_health::run's
+            // control-plane admission, lazy gating, and on-demand refresh. The
+            // upstream supervisor's unconditional health loop would duplicate
+            // probes and bypass those gates, so the supervisor only receives
+            // the interval refresh declarations.
+            let raws = self.state.raw_config.read().proxy_providers.clone().map(|mut raws| {
+                for raw in raws.values_mut() { raw.health_check = None; }
+                raws
+            });
             // The API owner leases registration; each resulting task is registered
             // in the same Session load scope and wraps its captured network context.
             self.private_scope.spawn(async move {

@@ -906,8 +906,15 @@ mod tests {
         eprintln!("geo-reload current_cache_before={:?}",current.main.dns_results(Some("new.test"),5));
         current.main.clear_cache();
         eprintln!("geo-reload current_cache_after={:?}",current.main.dns_results(Some("new.test"),5));
+        let feed=fixture.control.state.tunnel.statistics().observation_feed().clone();
+        let mut delivery=feed.activate().unwrap();
         let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();
-        eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?} cache={:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()),current.main.dns_results(Some("new.test"),5));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        let mut frames=Vec::new();
+        while let Ok(Ok(frame))=timeout(Duration::from_millis(100),delivery.next_frame()).await{
+            frames.push(frame);
+            if frames.len()>=4{break;}
+        }
+        eprintln!("geo-reload lookup={geo_answer:?} queries={} policy={:?} cache={:?} observations={frames:?}",query_count.load(Ordering::SeqCst),current.main.nameserver_policy().map(|value|value.lookup("new.test").is_some()),current.main.dns_results(Some("new.test"),5));assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.
