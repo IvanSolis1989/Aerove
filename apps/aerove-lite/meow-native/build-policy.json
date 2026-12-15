@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "manifestSha256": "760c9f03b156265983f5cd3e725babd80151615050643661b6dc298d9c9c6d44",
+  "manifestSha256": "8948e68984ef1b5f127a016452d5cd96cab029e85177d05c7dfe24b7f8b0f082",
   "resolveLock": false,
-  "expectedLockBeforeSha256": "c86986578ea25e1a591eff6790c7e0c5c2f6c2b2494665e211faad03f2d67dee",
+  "expectedLockBeforeSha256": "91711e0f40729e18beb7d7c52f6a50068bb94fab40bb8b61ffd7918b02c222a8",
   "targets": [
     "lib",
     "anytls_owned_shutdown",
@@ -48,8 +48,8 @@
     "user_request_context"
   ],
   "overlay": "source-metadata/full-runtime.json",
-  "overlaySha256": "f1b76f8ad70aa5bbc2fd35acdf735d8309d23ac26d4056e2c00d6cb9363f12b2",
+  "overlaySha256": "fb964b9a01e73d5a15f19083e619de86ceb701b0cdde886b57edf6f595898ccd",
   "featureBoundary": "capabilities-no-default",
   "coreTests": "policy-runtime-counter-epoch-v1",
-  "coreTestLockSha256": "96b509814a2d833c39ac23c1cbee62a38e401f420ec1cf8f72a7738a71df6c58"
+  "coreTestLockSha256": "09ab657cd4cd9c78389b177b443c7b54ea87a15daadaff7e2c3854c19e67346f"
 }

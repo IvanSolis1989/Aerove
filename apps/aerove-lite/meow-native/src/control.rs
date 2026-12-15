@@ -1425,7 +1425,7 @@ mod provider_event_readiness_tests {
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api = Arc::new(CoreApi::assemble_with_plane(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
             "provider-event-final-secret-000000001", None, axum::Router::new(), plane).unwrap());
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         let initial = api.control.activate_groups(&scope).unwrap(); initial.abort(); let _ = initial.await;
         let mut receipts = api.control.plane.subscribe();
         api.activate_providers().unwrap();
@@ -1749,7 +1749,7 @@ mod delay_history_tests {
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
             "history-unit-private-secret-00000001", None, axum::Router::new(), 901, CancellationToken::new()).unwrap();
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         let events = api.control.activate_groups(&scope).unwrap();
         let target = tunnel.route_snapshot().proxies["DIRECT"].clone();
         (api, scope, events, target)
@@ -2000,7 +2000,7 @@ mod fallback_startup_cancel89 {
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api = crate::api::CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
             "startup-cancel-private-secret-00000001", None, axum::Router::new(), 77, CancellationToken::new()).unwrap();
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         let events = api.control.activate_groups(&scope).unwrap();
         (api, tunnel, scope, events)
     }
@@ -2050,7 +2050,7 @@ mod runtime_consume90 {
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api = crate::api::CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
             "runtime-consume-private-secret-00001",None,axum::Router::new(),90,CancellationToken::new()).unwrap();
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
         let events = api.control.activate_groups(&scope).unwrap();
         let before = api.control.startup_selection_snapshot().unwrap();
         api.control.restore_startup_selection(StartupSelectionRequest { expected_core_epoch: before.route.core_epoch,
@@ -2206,7 +2206,7 @@ mod runtime_consume90 {
             let tunnel=meow_tunnel::Tunnel::new_with_slot(config.dns.resolver_slot.clone());
             tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
             let api=crate::api::CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),"runtime-consume-wire-secret-000001",None,axum::Router::new(),90,CancellationToken::new()).unwrap();
-            tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+            tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
             let events=api.control.activate_groups(&scope).unwrap();
             // The same live owner memory commit used by manual selection; no probes or fake receipt.
             api.control.select("FB","B").await.unwrap();nodes[1].health().set_alive(false);

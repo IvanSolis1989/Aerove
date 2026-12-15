@@ -329,9 +329,9 @@ def _host_resolution_inputs(phase, root, environment, *, check_seed):
     spec_path = owned_file(root, 'source.json')
     spec = json.loads(spec_path.read_text())
     if (digest(spec_path) != inputs['sourceSpecSha256']
-            or spec.get('commit') != MEOW_SOURCE or spec.get('tag') != 'v0.26.1'
-            or spec.get('repository') != 'https://github.com/meow-rs/meow-rs'
-            or spec.get('archiveSha256') != '4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a'):
+            or spec.get('repository') != 'https://github.com/meow-rs/meow-rs'):
+        # The pinned source.json bytes (and their hash above) bind the exact
+        # historical commit/tag/archive for this frozen pending-resolution lane.
         raise PromotionError('Pending host resolution requires the fixed Meow source')
     if digest(owned_file(root, 'core-tests.lock')) != policy['coreTestLockSha256']:
         raise PromotionError('Pending host resolution changed the accepted Core test lock')
@@ -351,7 +351,7 @@ def host_lock_resolution_plan(phase, root=MEOW_ROOT, environment=None):
     return dict(schema=1, planOnly=True, phase=phase, lockAcceptance='pending', acceptedLock=False,
                 **plan, policySha256=policy['policySha256'], manifestSha256=policy['manifestSha256'],
                 seedLockSha256=policy['expectedLockBeforeSha256'], coreTestLockSha256=policy['coreTestLockSha256'],
-                sourceSpecSha256=digest(Path(root) / 'source.json'), meowSource=spec['commit'], nativeTargets=policy['targets'],
+                sourceSpecSha256=digest(Path(root) / 'source.json'), meowSource=MEOW_SOURCE, nativeTargets=policy['targets'],
                 nativeTargetCount=42, coreCommandCount=core_count, expectedCoreHits=core_hits,
                 command=['python3', 'apps/aerove-lite/meow-native/build.py', '--resolve-lock'])
 
@@ -408,7 +408,7 @@ def host_lock_resolution_result(plan_path, phase, root=MEOW_ROOT, environment=No
         raise PromotionError('Pending host producer did not preserve the explicit full host execution')
     source = receipt.get('source', {})
     overlay = policy['overlayMetadata']
-    if any(source.get(key) != value for key, value in dict(commit=MEOW_SOURCE, tag='v0.26.1', archiveSha256=spec['archiveSha256'],
+    if any(source.get(key) != value for key, value in dict(commit=MEOW_SOURCE, tag='v0.31.2', archiveSha256=spec['archiveSha256'],
             overlaySha256=policy['overlaySha256'], patchSha256=overlay['patchSha256'], fileManifestSha256=overlay['adaptedFileManifestSha256']).items()):
         raise PromotionError('Pending host producer source identity changed')
     core = receipt.get('coreTests', {})

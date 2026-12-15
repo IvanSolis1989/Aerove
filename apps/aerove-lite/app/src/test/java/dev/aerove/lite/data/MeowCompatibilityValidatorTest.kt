@@ -93,7 +93,7 @@ class MeowCompatibilityValidatorTest {
                 fail("Mieru must remain rejected by the fixed core")
             } catch (error: ConfigValidationException) {
                 assertEquals("$.proxies[1].type", error.issues.single().path)
-                assertEquals("No outbound implementation in fixed Meow v0.26.1: mieru", error.issues.single().reason)
+                assertEquals("No outbound implementation in fixed Meow v0.31.2: mieru", error.issues.single().reason)
             }
             assertEquals(before, ConfigYaml.dump(source))
         }

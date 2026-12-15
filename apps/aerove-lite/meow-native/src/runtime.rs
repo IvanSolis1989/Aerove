@@ -412,6 +412,7 @@ impl Session {
             code: "resolverObservationBindingFailed", field: Some("dns".into()), reason: Some(cause.to_string()),
         })?;
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
+        tunnel.set_dns_outbound_cell(Arc::clone(&config.provider_dns_cell));
         tunnel.set_mode(config.general.mode);
         tunnel.set_connection_notes(config.general.connection_notes);
         let api = TcpListener::bind(options.private_api).await
@@ -432,7 +433,7 @@ impl Session {
             *control = Some(core_api.control.clone());
         }
         core_api.install_log_sink().map_err(|error| Failure::new(error.0))?;
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         *self.tunnel.lock() = Some(tunnel.clone());
         let router = core_api.private_router();
         {
@@ -496,9 +497,9 @@ async fn mixed_connection(tunnel: Tunnel, stream: TcpStream, peer: SocketAddr, p
     if !matches!(tokio::time::timeout(meow_listener::DEFAULT_HANDSHAKE_TIMEOUT,
         stream.peek(&mut first)).await, Ok(Ok(1))) { return; }
     if first[0] == 5 {
-        meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port).await;
+        meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port, None, None).await;
     } else {
-        meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port).await;
+        meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port, None).await;
     }
 }
 

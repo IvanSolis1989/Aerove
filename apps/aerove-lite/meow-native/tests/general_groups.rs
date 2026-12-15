@@ -35,7 +35,7 @@ async fn fixture(yaml: &str) -> (Arc<CoreApi>, Tunnel, Arc<OwnedLoadScope>, Vec<
     tunnel.set_dialer_registry(config.provider_dialer_registry.clone()); tunnel.set_mode(config.general.mode);
     let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
         PRIVATE, Some(USER), Router::new(), 77, CancellationToken::new()).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     (Arc::new(api), tunnel, scope, specs)
 }
 
@@ -163,7 +163,7 @@ async fn owned_selection_flushes_real_store_after_memory_commit_and_owner_joins_
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
         PRIVATE, None, Router::new(), 78, CancellationToken::new()).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     let events = api.control.activate_groups(&scope).unwrap();
     let result = api.control.select("OUTER", "REJECT").await.unwrap();
     assert_eq!(result.picks["OUTER"], "REJECT"); assert_eq!(result.route_version, "1");
@@ -191,7 +191,7 @@ async fn forward(tunnel: Tunnel, expected_success: bool) {
     let address = listener.local_addr().unwrap();
     let serving = tokio::spawn(async move {
         let (socket, peer) = listener.accept().await.unwrap();
-        meow_listener::http_proxy::handle_http(&tunnel, socket, peer, None, None, "CONTROL-PROOF", address.port()).await;
+        meow_listener::http_proxy::handle_http(&tunnel, socket, peer, None, None, "CONTROL-PROOF", address.port(), None).await;
     });
     let mut client = TcpStream::connect(address).await.unwrap();
     client.write_all(format!("GET http://{destination}/proof HTTP/1.1\r\nHost: {destination}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();

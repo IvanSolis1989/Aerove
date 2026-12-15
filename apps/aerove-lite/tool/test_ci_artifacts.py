@@ -297,8 +297,8 @@ class HostLockResolutionPlanTests(unittest.TestCase):
         for name, data in [('Cargo.toml', b'fixture manifest'), ('Cargo.lock', b'approved fixture seed'),
                            ('core-tests.lock', b'approved fixture Core lock'), ('fixed.patch', b'fixture overlay patch')]:
             (self.root / name).write_bytes(data)
-        source = dict(repository='https://github.com/meow-rs/meow-rs', commit=ci.MEOW_SOURCE, tag='v0.26.1',
-                      archiveSha256='4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a')
+        source = dict(repository='https://github.com/meow-rs/meow-rs', commit=ci.MEOW_SOURCE, tag='v0.31.2',
+                      archiveSha256='56cc5a91028a01e718297f4acccf98fac3f1e795c50057b8ad73bc3d0c68ef6e')
         (self.root / 'source.json').write_text(json.dumps(source))
         overlay = dict(schema=1, patch='fixed.patch', patchSha256=ci.digest(self.root / 'fixed.patch'),
                        rawFileManifestSha256='1' * 64, adaptedFileManifestSha256=ci.hashlib.sha256(b'{}').hexdigest(), files={}, changes={})
@@ -526,7 +526,7 @@ class HostLockResolutionPlanTests(unittest.TestCase):
                        metadataCommand=['cargo', 'metadata', '--format-version', '1'], metadataExit=0,
                        resolvedLockSha256=resolved, lockSha256After=resolved, lockUnchangedDuringLockedCommand=True,
                        featureBoundaryCommand=feature_boundary_command(self.policy), featureBoundaryExit=0,
-                       source=dict(commit=ci.MEOW_SOURCE, tag='v0.26.1', archiveSha256='4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a',
+                       source=dict(commit=ci.MEOW_SOURCE, tag='v0.31.2', archiveSha256='56cc5a91028a01e718297f4acccf98fac3f1e795c50057b8ad73bc3d0c68ef6e',
                                    overlaySha256=self.policy['overlaySha256'], patchSha256=overlay['patchSha256'], fileManifestSha256=overlay['adaptedFileManifestSha256']),
                        coreTests=provider_core or dict(mode=self.policy['coreTests'], accepted=True, upstreamLockRestored=True,
                                       seedSha256=self.policy['coreTestLockSha256'], resolvedLockSha256=self.policy['coreTestLockSha256'],

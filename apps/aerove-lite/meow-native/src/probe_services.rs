@@ -225,7 +225,7 @@ mod tests {
             tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
             let api = Arc::new(CoreApi::assemble_with_plane(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
                 SECRET, None, Router::new(), plane).unwrap());
-            tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+            tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
             let events = api.control.activate_groups(&scope).unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();

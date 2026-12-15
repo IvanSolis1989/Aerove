@@ -3,7 +3,7 @@ use std::io;
 
 static VERIFIED: tokio::sync::OnceCell<Capabilities> = tokio::sync::OnceCell::const_new();
 
-const COMMIT: &str = "727ddcd06f592e2f12c5222c4de6cce328df808c";
+const COMMIT: &str = "8563fc98ca955051ac690f85bf7922bc256e7444";
 const PROVENANCE: &str = include_str!("../.upstream/meow-rs/AEROVE_SOURCE_PROVENANCE.json");
 const FEATURES: &[(&str, bool)] = &[
     ("ss", cfg!(feature = "ss")), ("trojan", cfg!(feature = "trojan")), ("vless", cfg!(feature = "vless")),
@@ -38,11 +38,11 @@ fn source_identity() -> io::Result<SourceIdentity> {
         if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) { return Err(invalid()); } Ok(value) };
     let source = SourceIdentity { repository: text("repository")?, commit: text("commit")?, tag: text("tag")?,
         raw_file_manifest_sha256: hash("rawFileManifestSha256")?, adapted_file_manifest_sha256: hash("fileManifestSha256")?, overlay_sha256: hash("overlaySha256")? };
-    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "v0.26.1"
-        || source.raw_file_manifest_sha256 != "a1948157edb77700f6f9152f3467907fb6a050c66cd153edfe98295bbf56e550"
-        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a")
+    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "v0.31.2"
+        || source.raw_file_manifest_sha256 != "d4bdbb56508d6e5ca4638612f983ae41e04e2808dd684976ce5244683f290ed0"
+        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("56cc5a91028a01e718297f4acccf98fac3f1e795c50057b8ad73bc3d0c68ef6e")
         || value.get("licenseSha256").and_then(serde_json::Value::as_str) != Some("b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5")
-        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("1a2daa4bca6871fdde99aeed6ec3e20dc2e9a9d357957ba02ae6ae6135bd7c4e")
+        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("8f4e40ef841ba7f31cb1d0dfdb3770bb09d00e7751578c295a8980be8555a0f6")
         || value.get("archiveHashBootstrapped").and_then(serde_json::Value::as_bool) != Some(false) { return Err(invalid()); }
     Ok(source)
 }

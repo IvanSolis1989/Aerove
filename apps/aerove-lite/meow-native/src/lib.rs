@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Independent Meow candidate; the existing Android core is not switched here.
 pub mod runtime;
 mod startup_diagnostic;

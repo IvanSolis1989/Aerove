@@ -106,6 +106,7 @@ impl CoreApi {
             config_path: None,
             raw_config: Arc::new(RwLock::new(raw)),
             log_tx,
+            ntp_reconcile: None,
             proxy_providers: Arc::new(config.proxy_providers.iter()
                 .map(|(name, provider)| (name.clone(), provider.clone())).collect()),
             provider_dialer_registry: config.provider_dialer_registry.clone(),
@@ -116,6 +117,9 @@ impl CoreApi {
             external_ui: None,
             traffic_feed: Default::default(),
             dns_server: Arc::new(RwLock::new(None)),
+            ui_storage: Default::default(),
+            cors: config.api.cors.clone(),
+            listener_gate: None,
         });
         let control = crate::control::RouteControl::with_plane(state.clone(), plane.clone());
         let counts = Router::new().route("/aerove/connections/count", axum::routing::get(connection_count_route))

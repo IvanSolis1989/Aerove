@@ -432,12 +432,12 @@ impl OwnedRuntime {
         let capture = Arc::new(TunnelCapture { tunnel: tunnel.clone() });
         self.tunnel_capture.set(Arc::downgrade(&capture)).map_err(|_| error("tunnelCaptureAlreadySet"))?;
         let resolver_slot = tunnel.resolver_slot();
-        let initial_resolver = Arc::clone(&resolver_slot.read());
+        let initial_resolver = Arc::clone(&resolver_slot.read().resolver);
         let initial_pair = crate::network_context::ResolverPair { main: initial_resolver, proxy: config.dns.proxy_resolver.clone() };
         self.safe_startup.lock().advance(crate::startup_diagnostic::Stage::DnsSetup);
         let (initial_pair,initial_dns_scope)=crate::geo_reload::rehome_initial_dns(initial_pair,network.captured()).await?;
         crate::network_policy::bind_resolver_observations(&tunnel, &initial_pair)?;
-        tunnel.set_resolver(initial_pair.main.clone());
+        tunnel.set_resolver(initial_pair.main.clone(), config.dns.enabled);
         let retired_initial = self.network_slot.replace(&network.captured().with_resolver_pair(initial_pair));
         drop(retired_initial);
         let dns_inputs=Arc::new(parking_lot::RwLock::new(Arc::new(meow_config::GeoReloadInputs::new(config.raw.clone(),config.proxies.clone(),config.dialer_registry.clone(),config.rule_providers.clone(),None,None))));
@@ -479,7 +479,7 @@ impl OwnedRuntime {
         self.network_state.lock().settings = Some(crate::network_api::initial(
             &specs, config.general.allow_lan, &config.general.bind_address, &auth));
         let health_specs = meow_config::extract_health_check_specs(config.raw.proxy_groups.as_deref().unwrap_or(&[]));
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         self.safe_startup.lock().advance(crate::startup_diagnostic::Stage::GraphActivation);
         let group_events = api.control.activate_groups(&scope).map_err(group_activation_error)?;
         core_slot.as_mut().expect("installed core").group_events = Some(group_events);
@@ -1108,8 +1108,8 @@ async fn inbound_connection(stream: TcpStream, peer: SocketAddr, spec: NamedList
             if !matches!(tokio::time::timeout(meow_listener::DEFAULT_HANDSHAKE_TIMEOUT, stream.peek(&mut byte)).await, Ok(Ok(1))) { return; } byte[0] == 5 },
         _ => return,
     };
-    if socks { meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), &spec.name, spec.port).await; }
-    else { meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), &spec.name, spec.port).await; }
+    if socks { meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), &spec.name, spec.port, None, None).await; }
+    else { meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), &spec.name, spec.port, None).await; }
 }
 async fn serve_dns(tcp: TcpListener, udp: UdpSocket, tunnel: Tunnel, cancel: CancellationToken, network: NetworkContext) {
     let udp = Arc::new(udp); let mut tasks = JoinSet::new(); let mut buffer = vec![0u8; 65535];
@@ -1592,7 +1592,7 @@ mod cleanup_ack_tests {
         let identity = owner.processes.prepare_network_invalidation().unwrap();
         let (stamp,retired) = owner.plane.commit_policy(owner.route_stamp().0,true,|| {
             let old_identity = owner.processes.install_network_invalidation(identity);
-            capture.tunnel.set_resolver(physical.core_resolver());
+            capture.tunnel.set_resolver(physical.core_resolver(), capture.tunnel.resolver_slot().read().enabled);
             (owner.network_slot.replace(&next),old_identity)
         }).unwrap();
         let (old,old_identity) = retired.unwrap();

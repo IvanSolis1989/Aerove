@@ -192,7 +192,7 @@ class ProviderHostLockResolutionTests(unittest.TestCase):
                        metadataCommand=['cargo', 'metadata', '--format-version', '1'], metadataExit=0,
                        resolvedLockSha256=resolved, lockSha256After=resolved, lockUnchangedDuringLockedCommand=True,
                        featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'], featureBoundaryExit=0,
-                       toolchain='rustc 1.98.1 unit-test fixture', source=dict(commit=ci.MEOW_SOURCE, tag='v0.26.1', archiveHashBootstrapped=False,
+                       toolchain='rustc 1.98.1 unit-test fixture', source=dict(commit=ci.MEOW_SOURCE, tag='v0.31.2', archiveHashBootstrapped=False,
                            archiveSha256=spec['archiveSha256'], overlaySha256=self.policy['overlaySha256'], patchSha256=overlay['patchSha256'], fileManifestSha256=overlay['adaptedFileManifestSha256']),
                        coreTests=self.core_fixture(), addedNativeTests=copy.deepcopy(ci.RESOURCE_HEALTH_CASES))
         path = build / 'host-receipt.json'

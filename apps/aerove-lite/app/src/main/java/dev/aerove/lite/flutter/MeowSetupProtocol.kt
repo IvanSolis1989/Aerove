@@ -605,7 +605,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     private fun manifest(directory: File): JSONObject {
         val manifest = JSONObject(read(checkedFile(File(directory, "manifest.json")), 1024 * 1024))
-        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.26.1/$MEOW_RUNTIME_CORE_SHA" ||
+        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.31.2/$MEOW_RUNTIME_CORE_SHA" ||
             manifest.getString("profileId") != directory.parentFile.name || manifest.getString("generation") != directory.name ||
             !manifest.getString("sourceSha256").matches(Regex("[0-9a-f]{64}"))) bad("$.resources", "Sealed source identity mismatch")
         for ((name, key) in listOf("config.yaml" to "configSha256", "input.yaml" to "compiledInputSha256")) {

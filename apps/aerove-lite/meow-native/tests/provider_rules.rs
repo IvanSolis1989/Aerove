@@ -60,7 +60,7 @@ async fn actual_accepted_rules_receipt_pages_and_same_count_change_are_coherent(
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = listener.local_addr().unwrap();
     let api = Arc::new(CoreApi::assemble_with_plane(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(), SECRET, None, Router::new(), plane.clone()).unwrap());
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry); api.activate_providers().unwrap();
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry); api.activate_providers().unwrap();
     let serving = api.clone(); let token = cancel.clone(); let server = tokio::spawn(async move { serving.serve_private(listener, token).await });
     let initial = tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
     assert_eq!(serde_json::to_value(&initial).unwrap()["kind"], "rule"); assert_eq!(initial.revision, "1"); assert_eq!(initial.phase, "initial");
@@ -120,7 +120,7 @@ async fn page_io_change_fences_old_result_and_cancel_joins_before_successor() {
     let config = meow_config::load_config_from_str_owned(yaml, &scope).await.unwrap();
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone()); let listener = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = listener.local_addr().unwrap();
     let api = Arc::new(CoreApi::assemble_with_plane(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(), SECRET, None, Router::new(), plane.clone()).unwrap());
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry); api.activate_providers().unwrap();
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry); api.activate_providers().unwrap();
     let serving = api.clone(); let token = cancel.clone(); let server = tokio::spawn(async move { serving.serve_private(listener, token).await });
     let first = body(&request(address, "GET", "/providers/rules/feed/rules?limit=1").await); let epoch = first["coreEpoch"].as_str().unwrap().to_owned();
     blocker.arm();

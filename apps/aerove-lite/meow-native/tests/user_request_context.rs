@@ -27,7 +27,7 @@ async fn user_keepalive_captures_context_for_each_real_http_request_and_joins() 
     let tunnel=Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     let api=Arc::new(CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
         "per-request-private-secret-00000001",None,Router::new(),321,CancellationToken::new()).unwrap());
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
     let context=Arc::new(Context{generation:AtomicU64::new(1),snapshots:Mutex::new(Vec::new())});
     let endpoint=Arc::new(api.user_endpoint("per-request-user-secret",context.clone()).unwrap());
     let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();

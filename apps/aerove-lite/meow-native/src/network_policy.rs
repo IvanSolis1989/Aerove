@@ -113,7 +113,7 @@ impl NetworkPolicyOwner {
         let (current_handle, current_dns) = self.network.current_identity();
         if current_handle == Some(captured.network_handle) && current_dns.as_deref() == Some(selected.as_slice()) {
             let slot = self.tunnel.resolver_slot();
-            let tunnel_resolver = Arc::clone(&slot.read());
+            let tunnel_resolver = Arc::clone(&slot.read().resolver);
             let binding_resolver = self.network.current_core_resolver().ok_or_else(|| "coreDnsResolverMissing".to_owned())?;
             let core_epoch = self.control.stamp().0;
             if core_epoch != captured.core_epoch { return Err("staleCoreEpoch".into()); }
@@ -135,7 +135,7 @@ impl NetworkPolicyOwner {
         let dns_servers = next_network.physical_dns_snapshot().ok_or_else(|| "physicalDnsSnapshotMissing".to_owned())?;
         if dns_servers.is_empty() { let _ = self.retire_dns(next.dns_owner()).await; return Err("physicalDnsSnapshotEmpty".into()); }
         let readback_slot = self.tunnel.resolver_slot();
-        let retired_resolver = Arc::clone(&readback_slot.read());
+        let retired_resolver = Arc::clone(&readback_slot.read().resolver);
         let build = (self.dns_factory)(next_network.clone(), Arc::clone(&retired_resolver));
         self.pending_scopes.lock().push(build.scope.clone());
         let pair = match build.scope.run(build.work).await {
@@ -164,7 +164,8 @@ impl NetworkPolicyOwner {
             if captured.intent != self.latest_intent.load(Ordering::Acquire) { None }
             else { Some(self.control.commit_policy(captured.core_epoch, true, || {
                 let retired_identity = processes.as_ref().zip(identity).map(|(owner,candidate)| owner.install_network_invalidation(candidate));
-                tunnel.set_resolver(Arc::clone(&resolver));
+                let enabled = tunnel.resolver_slot().read().enabled;
+                tunnel.set_resolver(Arc::clone(&resolver), enabled);
                 let retired_network = network_slot.replace(&next_network);
                 let retired_scope = self.current_scope.lock().replace(build.scope.clone());
                 (retired_resolver, retired_network, retired_identity, retired_scope)
@@ -197,7 +198,7 @@ impl NetworkPolicyOwner {
         if !retired_dns_joined { return Err("retiredDnsJoinFailed".into()); }
         if captured.intent != self.latest_intent.load(Ordering::Acquire) { return Err("supersededNetworkIntent".into()); }
         let slot = self.tunnel.resolver_slot();
-        let installed = Arc::clone(&slot.read());
+        let installed = Arc::clone(&slot.read().resolver);
         let resolver_readback = Arc::ptr_eq(&installed, &resolver);
         let (network_handle, servers) = self.network.current_identity();
         let binding_pair = self.network.current_resolver_pair();
@@ -270,13 +271,13 @@ mod resolver_observation_binding_tests {
         let plane = ControlPlane::new(1, CancellationToken::new()).unwrap();
         let before = plane.stamp();
         let result = bind_resolver_observations(&tunnel, &candidate).and_then(|()|
-            plane.commit_policy(before.0, true, || tunnel.set_resolver(candidate.main.clone()))
+            plane.commit_policy(before.0, true, || tunnel.set_resolver(candidate.main.clone(), true))
                 .map(|_| ()).map_err(std::io::Error::other));
         let cause = result.unwrap_err();
         assert_eq!(cause.kind(), std::io::ErrorKind::AlreadyExists);
         assert!(cause.to_string().starts_with("dns.proxy-server-nameserver:"));
         assert_eq!(plane.stamp(), before);
-        assert!(Arc::ptr_eq(&Arc::clone(&tunnel.resolver_slot().read()), &initial));
+        assert!(Arc::ptr_eq(&Arc::clone(&tunnel.resolver_slot().read().resolver), &initial));
         foreign_main.set_observation_feed(foreign_feed).unwrap();
         let bad_main = ResolverPair { main: foreign_main, proxy: None };
         let cause = bind_resolver_observations(&tunnel, &bad_main).unwrap_err();
@@ -284,9 +285,9 @@ mod resolver_observation_binding_tests {
         assert!(cause.to_string().starts_with("dns.resolver:"));
         let next = ResolverPair { main: resolver(), proxy: Some(resolver()) };
         bind_resolver_observations(&tunnel, &next).unwrap();
-        plane.commit_policy(before.0, true, || tunnel.set_resolver(next.main.clone())).unwrap();
+        plane.commit_policy(before.0, true, || tunnel.set_resolver(next.main.clone(), true)).unwrap();
         assert!(plane.stamp().0 > before.0);
-        assert!(Arc::ptr_eq(&Arc::clone(&tunnel.resolver_slot().read()), &next.main));
+        assert!(Arc::ptr_eq(&Arc::clone(&tunnel.resolver_slot().read().resolver), &next.main));
         plane.cancel();
         assert!(plane.commit_policy(plane.stamp().0, true, || panic!("cancelled publication")).is_err());
     }

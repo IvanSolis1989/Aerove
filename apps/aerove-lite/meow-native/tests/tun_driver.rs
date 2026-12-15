@@ -58,7 +58,7 @@ async fn handler(plan: Arc<RuntimePlan>, scope: Arc<meow_config::owned_load::Own
     let config = meow_config::load_config_from_str_owned(&plan.engine_yaml, &scope).await.map_err(io::Error::other)?;
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     tunnel.set_mode(config.general.mode); tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     Ok(Arc::new(EchoPackets { _same_tunnel: tunnel, observed }))
 }
 

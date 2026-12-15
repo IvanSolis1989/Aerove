@@ -303,7 +303,7 @@ def feature_matrix(metadata,upstream,mode=MODE):
     """Project only features from the real bridge graph onto the exact prepared member paths."""
     packages={p['id']:p for p in metadata['packages']};nodes={n['id']:n for n in metadata['resolve']['nodes']};result={}
     for name in packages_for_mode(mode):
-        found=[p for p in packages.values() if p['name']==name and p['version']=='0.26.1']
+        found=[p for p in packages.values() if p['name']==name and p['version']=='0.31.2']
         if len(found)!=1 or Path(found[0]['manifest_path']).resolve()!=(upstream/'crates'/name/'Cargo.toml').resolve():
             raise ValueError('Core unit package bypasses the prepared source')
         features=nodes[found[0]['id']]['features']

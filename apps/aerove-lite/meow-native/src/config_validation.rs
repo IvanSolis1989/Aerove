@@ -270,7 +270,7 @@ fn admit_upstream_entries(reader: &rules::mrs_parser::UpstreamRuleSetReader,
         }
     };
     let result = match reader.behavior() {
-        rules::mrs_parser::TYPE_DOMAIN => reader.for_each_domain(&mut admit),
+        rules::mrs_parser::TYPE_DOMAIN => reader.for_each_domain(&mut admit).map(|_| ()),
         rules::mrs_parser::TYPE_IPCIDR => reader.for_each_net(|net| admit(&net.to_string())),
         _ => return Err(invalid_rule("$.payload.mrs", "rule_set_invalid_mrs_behavior")),
     };
@@ -857,7 +857,7 @@ impl TextAdmission {
 fn streaming_yaml_bound<R: Read>(input: &mut StreamingRuleInput<'_, R>) -> Result<Option<String>, String> {
     use unsafe_libyaml as sys;
     // 0.2.11 calls an unsafe Rust fn (not extern C); its size_t is u64 and the borrowed reader outlives parser deletion.
-    unsafe fn read<R: Read>(data: *mut libc::c_void, buffer: *mut u8, size: u64, size_read: *mut u64) -> libc::c_int {
+    unsafe fn read<R: Read>(data: *mut std::ffi::c_void, buffer: *mut u8, size: u64, size_read: *mut u64) -> std::os::raw::c_int {
         let input = unsafe { &mut *(data as *mut StreamingRuleInput<'_, R>) };
         let length = (size as usize).min(64 * 1024);
         // libyaml's malloc buffer may be uninitialized; Read requires initialized bytes, even for an output slice.
@@ -876,7 +876,7 @@ fn streaming_yaml_bound<R: Read>(input: &mut StreamingRuleInput<'_, R>) -> Resul
     let _owned = Owned(parser);
     unsafe {
         sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
-        sys::yaml_parser_set_input(parser, read::<R>, input as *mut _ as *mut libc::c_void);
+        sys::yaml_parser_set_input(parser, read::<R>, input as *mut _ as *mut std::ffi::c_void);
     }
     let mut budget = YamlBudget::default();
     loop {

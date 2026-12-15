@@ -15,7 +15,7 @@ async fn committed_mode_and_selector_share_route_and_cancelled_generation_is_ter
     let cancel = CancellationToken::new();
     let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
         "control-plane-private-secret-00000001", None, Router::new(), u64::MAX, cancel.clone()).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     let initial = api.control.snapshot().await.unwrap();
     assert_eq!(initial.core_epoch, u64::MAX.to_string());
     assert_eq!(initial.route_version, "0");
@@ -62,7 +62,7 @@ async fn forward(tunnel: Tunnel, expected_success: bool) {
     let address = listener.local_addr().unwrap();
     let serving = tokio::spawn(async move {
         let (socket, peer) = listener.accept().await.unwrap();
-        meow_listener::http_proxy::handle_http(&tunnel, socket, peer, None, None, "CONTROL-PROOF", address.port()).await;
+        meow_listener::http_proxy::handle_http(&tunnel, socket, peer, None, None, "CONTROL-PROOF", address.port(), None).await;
     });
     let mut client = TcpStream::connect(address).await.unwrap();
     client.write_all(format!("GET http://{destination}/proof HTTP/1.1\r\nHost: {destination}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
@@ -88,7 +88,7 @@ async fn fallback_fixture(url: &str) -> (CoreApi, Tunnel) {
     tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
     let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
         "fallback-control-private-secret-0001", None, Router::new(), 17, CancellationToken::new()).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     tunnel.route_snapshot().proxies.get("DIRECT").unwrap().health().record_delay(0);
     (api, tunnel)
 }
@@ -173,7 +173,7 @@ async fn nested_fallback_is_rejected_before_dead_inner_pin_or_health_can_change(
     tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
     let api = CoreApi::assemble_with_epoch(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(),
         "nested-control-private-secret-00001", None, Router::new(), 18, CancellationToken::new()).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     let route = tunnel.route_snapshot();
     let inner = route.proxies.get("INNER").unwrap();
     let outer = route.proxies.get("OUTER").unwrap();

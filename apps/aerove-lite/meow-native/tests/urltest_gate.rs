@@ -39,7 +39,7 @@ impl Fixture{
         let specs=meow_config::extract_health_check_specs(config.raw.proxy_groups.as_deref().unwrap_or(&[]));
         let tunnel=Tunnel::new_with_slot(config.dns.resolver_slot.clone());tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api=Arc::new(CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),PRIVATE,Some(USER),Router::new(),800,CancellationToken::new()).unwrap());
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);let events=api.control.activate_groups(&scope).unwrap();
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);let events=api.control.activate_groups(&scope).unwrap();
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();let cancel=CancellationToken::new();
         let serving={let api=api.clone();let cancel=cancel.clone();tokio::spawn(async move{api.serve_user(listener,cancel).await.unwrap();})};
         Self{api,tunnel,scope,a,b,cache,address,cancel,serving,events,specs}

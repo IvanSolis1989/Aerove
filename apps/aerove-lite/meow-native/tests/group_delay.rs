@@ -29,7 +29,7 @@ impl Fixture {
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api=Arc::new(CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
             PRIVATE,Some(USER),Router::new(),123,CancellationToken::new()).unwrap());
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
         let events=api.control.activate_groups(&scope).unwrap();
         api.control.select("AUTO","DIRECT").await.unwrap();
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();

@@ -349,7 +349,7 @@ impl ProviderObserver for ControlPlane {
     }
 }
 impl ProviderLease for ActiveLease {
-    fn normalize_proxy_nodes(&self, document: &serde_yaml::Value, nodes: &mut Vec<std::collections::HashMap<String, serde_yaml::Value>>) -> Result<(), String> {
+    fn normalize_proxy_nodes(&self, document: &serde_json::Value, nodes: &mut Vec<std::collections::HashMap<String, serde_json::Value>>) -> Result<(), String> {
         {
             let gate = self.plane.gate.lock();
             if gate.closed || self.plane.cancel.is_cancelled() { return Err("cancelled".into()); }
@@ -358,9 +358,8 @@ impl ProviderLease for ActiveLease {
                 return Err("staleProviderSource".into());
             }
         }
-        if let Some(mapping) = document.as_mapping() {
+        if let Some(mapping) = document.as_object() {
             for key in mapping.keys() {
-                let key = key.as_str().ok_or_else(|| format!("proxy-providers.{}.payload: expected string keys", self.identity.name))?;
                 if key != "proxies" { return Err(format!("proxy-providers.{}.payload.{key}: no consumed payload field", self.identity.name)); }
             }
         }

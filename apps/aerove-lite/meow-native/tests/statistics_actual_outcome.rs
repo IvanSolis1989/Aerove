@@ -215,7 +215,7 @@ async fn plain_http_actual_dial_accounts_direct_and_proxy_before_view_switch() {
     let group=config.proxies["PICK"].clone();
     let tunnel=Arc::new(meow_tunnel::Tunnel::new_with_slot(config.dns.resolver_slot.clone()));
     tunnel.set_mode(config.general.mode);
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
     let stats=tunnel.statistics();
     assert_eq!(stats.totals_for(false),(0,0));assert_eq!(stats.totals_for(true),(0,0));
     let mut direct=(0,0);
@@ -232,7 +232,7 @@ async fn plain_http_actual_dial_accounts_direct_and_proxy_before_view_switch() {
         let inbound=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=inbound.local_addr().unwrap();let engine=tunnel.clone();
         let worker=tokio::spawn(async move {
             let(conn,source)=inbound.accept().await.unwrap();
-            meow_listener::http_proxy::handle_http(&engine,conn,source,None,None,"statistics-test",address.port()).await;
+            meow_listener::http_proxy::handle_http(&engine,conn,source,None,None,"statistics-test",address.port(), None).await;
         });
         let mut client=TcpStream::connect(address).await.unwrap();
         let request=format!("POST http://{destination}/tracked HTTP/1.1\r\nHost: {destination}\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc");

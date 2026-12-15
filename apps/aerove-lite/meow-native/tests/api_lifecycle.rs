@@ -23,7 +23,7 @@ async fn fixture() -> (Arc<CoreApi>, TcpListener, TcpListener, TcpListener) {
     let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = CoreApi::assemble(&config, tunnel.clone(), mixed.local_addr().unwrap(), PRIVATE,
         Some(USER), Router::new().route("/aerove/proof", get(|| async { "private-owner" }))).unwrap();
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     (Arc::new(api), private, user, mixed)
 }
 

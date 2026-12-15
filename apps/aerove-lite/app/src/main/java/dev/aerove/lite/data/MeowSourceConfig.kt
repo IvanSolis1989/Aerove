@@ -8,7 +8,7 @@ internal object MeowSourceConfig {
         MeowGeoPolicy.read(root, dev.aerove.lite.resources.GeoResourcePreferences())
         MeowGeoOrigin.read(root)
         root.remove(MeowGeoOrigin.KEY)
-        if (root.containsKey("inbound-providers")) invalid("$.inbound-providers", "No Meow v0.26.1 schema; bridge support is required")
+        if (root.containsKey("inbound-providers")) invalid("$.inbound-providers", "No Meow v0.31.2 schema; bridge support is required")
         listOf("firewall", "udp", "udp-timeout").forEach { if (root.containsKey(it)) invalid("$.$it", "Meow warns and ignores this root field") }
         val policy = MeowTunReconciliation.sourcePolicy(source)
         val explicit = policy.keys.firstOrNull { it != "enable" || policy[it] == true }

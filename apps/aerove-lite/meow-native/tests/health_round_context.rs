@@ -34,7 +34,7 @@ async fn real_periodic_round_reenters_context_and_rejects_old_epoch_health_befor
     let tunnel=Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     let cancel=CancellationToken::new();let api=CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
         "health-round-private-secret-00000001",None,Router::new(),600,cancel.clone()).unwrap();
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);let events=api.control.activate_groups(&scope).unwrap();
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);let events=api.control.activate_groups(&scope).unwrap();
     let source=Arc::new(Source{plane:api.control.plane.clone(),policy:Arc::new(ProbePolicy{unified_delay:false,tcp_concurrent:true}),cancel});
     let probe=ProbeScope::new(source.clone());let (finished,mut rounds)=mpsc::unbounded_channel();
     let transport=TransportScope::new(Arc::new(Transport{source,probe:probe.clone(),finished}));

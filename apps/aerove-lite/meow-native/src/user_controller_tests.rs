@@ -42,7 +42,7 @@ impl Fixture {
         let cancel = CancellationToken::new();
         let api = Arc::new(CoreApi::assemble_with_epoch(&config, tunnel.clone(), mixed.local_addr().unwrap(), PRIVATE,
             None, Router::new().route("/aerove/proof", get(|| async { "private-proof" })), 17, cancel.clone()).unwrap());
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         let serving = api.clone(); let stopping = cancel.clone();
         let private_task = tokio::spawn(async move { serving.serve_private(private, stopping).await });
         let context = Arc::new(TestContext);

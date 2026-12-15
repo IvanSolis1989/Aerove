@@ -60,7 +60,7 @@ async fn actual_native_join_then_retry_closes_pooled_peer_and_final_drop_release
     let closing = session.clone();
     let task = scope.scope(async { try_spawn(async move { closing.close().await }).unwrap() }).await;
     gate.entered.notified().await;
-    assert!(session.is_closed()); assert_eq!(pool.idle_count().await, 1);
+    assert!(session.is_closed()); assert_eq!(pool.idle_count(), 1);
     owner.cancel();
     owner.close_joined().await.unwrap();
     assert!(task.await.unwrap_err().is_cancelled());
