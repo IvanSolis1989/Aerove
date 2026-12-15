@@ -151,6 +151,7 @@ class _BuiltSetup extends SetupAction {
   Future<BuiltProfile> getProfile({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
   }) async {
     if (building?.isCompleted == false) building!.complete();
     await buildGate?.future;

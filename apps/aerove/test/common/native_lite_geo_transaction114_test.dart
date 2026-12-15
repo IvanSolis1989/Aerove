@@ -459,19 +459,22 @@ void main() {
     },
   );
 
-  test('failed Geo recovery preserves the original preparation error', () async {
-    await _withFixture((fixture) async {
-      globalState.lastConfigMd5 = 'previous-applied-body';
-      fixture.protocol.loseUpdateObserver = true;
-      fixture.protocol.unknownStatus = true;
-      await expectLater(
-        fixture.setup.updateMeowGeo('mmdb'),
-        throwsA(same(fixture.protocol.updateFailure)),
-      );
-      expect(fixture.protocol.operations, ['update', 'status']);
-      expect(globalState.lastConfigMd5, 'previous-applied-body');
-    });
-  });
+  test(
+    'failed Geo recovery preserves the original preparation error',
+    () async {
+      await _withFixture((fixture) async {
+        globalState.lastConfigMd5 = 'previous-applied-body';
+        fixture.protocol.loseUpdateObserver = true;
+        fixture.protocol.unknownStatus = true;
+        await expectLater(
+          fixture.setup.updateMeowGeo('mmdb'),
+          throwsA(same(fixture.protocol.updateFailure)),
+        );
+        expect(fixture.protocol.operations, ['update', 'status']);
+        expect(globalState.lastConfigMd5, 'previous-applied-body');
+      });
+    },
+  );
 
   test(
     'profile switch aborts the owned transaction and keeps the previous applied MD5',
@@ -558,10 +561,12 @@ class _DigestFailureSetupAction extends SetupAction {
   Future<BuiltProfile> getProfile({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
   }) async {
     final result = await super.getProfile(
       setupState: setupState,
       patchConfig: patchConfig,
+      sqlRuleRuntimePaths: sqlRuleRuntimePaths,
     );
     builtProfile = true;
     digestValues.add(double.nan);
@@ -751,8 +756,7 @@ class _GeoProtocol implements CoreHandlerInterface {
           active: false,
         );
       }
-      if (loseUpdateObserver)
-        throw updateFailure;
+      if (loseUpdateObserver) throw updateFailure;
     }
     final submitted = request!;
     expect(value.transactionId, submitted.transactionId);

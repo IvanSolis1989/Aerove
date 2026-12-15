@@ -128,6 +128,24 @@ void main() {
       expect(samples.single.up, 2);
       expect(samples.single.down, 5);
     });
+
+    test('a delayed traffic event never rewinds the baseline', () {
+      final sampler = UsageSampler();
+      sampler.observeConnections([
+        _tracker(upload: 200, download: 200, host: 'a.test'),
+      ], now: at);
+      expect(
+        sampler.observeTraffic({
+          'connection-1': (upload: 150, download: 150),
+        }, now: at),
+        isEmpty,
+      );
+      final samples = sampler.observeConnections([
+        _tracker(upload: 220, download: 230, host: 'a.test'),
+      ], now: at);
+      expect(samples.single.up, 20);
+      expect(samples.single.down, 30);
+    });
   });
 
   group('UsageSampler dimensions', () {

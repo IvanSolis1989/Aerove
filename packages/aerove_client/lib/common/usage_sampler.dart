@@ -142,6 +142,7 @@ class UsageSampler {
         entry.value.upload,
         entry.value.download,
         at,
+        allowReset: false,
       );
       if (sample != null) {
         samples.add(sample);
@@ -186,11 +187,15 @@ class UsageSampler {
     _TrackedConnection tracked,
     int up,
     int down,
-    DateTime at,
-  ) {
+    DateTime at, {
+    bool allowReset = true,
+  }) {
     final deltaUp = up - tracked.up;
     final deltaDown = down - tracked.down;
     if (deltaUp < 0 || deltaDown < 0) {
+      if (!allowReset) {
+        return null;
+      }
       // A reused id or a Core counter reset is a new baseline.
       tracked
         ..up = up

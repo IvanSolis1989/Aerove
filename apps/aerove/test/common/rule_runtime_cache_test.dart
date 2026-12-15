@@ -169,4 +169,77 @@ void main() {
       }
     },
   );
+  test('config YAML exposes applied rule-provider cache paths', () {
+    final paths = sqlRuleRuntimePathsFromYaml(
+      'rule-providers:\n  Library:\n    type: http\n    path: /tmp/rules/0123456789abcdef0123456789abcdef\n  Other:\n    type: file\n',
+    );
+    expect(paths, {'Library': '/tmp/rules/0123456789abcdef0123456789abcdef'});
+  });
+  test(
+    'metadata render reuses the applied SQL cache path without reseeding',
+    () async {
+      final home = await Directory.systemTemp.createTemp('rule-reuse-cache-');
+      const url = 'https://example.com/rules';
+      final source = File(
+        p.join(home.path, 'providers/rules', '11@$url'.toMd5()),
+      );
+      try {
+        await source.parent.create(recursive: true);
+        await source.writeAsString('first.example\n', flush: true);
+        final digest = sha256.convert(await source.readAsBytes()).toString();
+        final state = MakeRealProfileState(
+          profilesPath: p.join(home.path, 'profiles'),
+          profileId: 17,
+          rawConfig: const {},
+          realPatchConfig: const PatchClashConfig(),
+          appendSystemDns: false,
+          proxyGroups: const [],
+          rules: const [],
+          addedRules: const [],
+          defaultUA: 'fixture',
+          injectedRuleProviders: const {
+            'Library': {
+              'type': 'http',
+              'url': url,
+              'format': 'text',
+              'behavior': 'domain',
+              'interval': 3600,
+              'header': {
+                'Authorization': ['fixture'],
+              },
+            },
+          },
+        );
+        Future<RealProfile> build({Map<String, String> paths = const {}}) =>
+            makeRealProfileTask(
+              state,
+              providerFileReferences: (
+                proxies: const {},
+                rules: {'Library': source.path},
+              ),
+              ruleSourceRevisions: {
+                'Library': (providerId: 11, sha256: digest),
+              },
+              sqlRuleRuntimePaths: paths,
+            );
+        final first = await build();
+        final path =
+            ((loadYaml(first.yaml)
+                    as YamlMap)['rule-providers']['Library']['path'])
+                as String;
+        await File(path).writeAsString('core automatic refresh\n', flush: true);
+        final reused = await build(paths: {'Library': path});
+        expect(reused.md5, first.md5);
+        expect(reused.yaml, first.yaml);
+        expect(
+          ((loadYaml(reused.yaml)
+              as YamlMap)['rule-providers']['Library']['path']),
+          path,
+        );
+        expect(await File(path).readAsString(), 'core automatic refresh\n');
+      } finally {
+        await home.delete(recursive: true);
+      }
+    },
+  );
 }

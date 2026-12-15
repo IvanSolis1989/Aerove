@@ -1138,6 +1138,16 @@ class SetupAction extends _$SetupAction {
     );
   }
 
+  Future<Map<String, String>> _appliedSqlRuleRuntimePaths() async {
+    try {
+      final file = File(await appPath.configFilePath);
+      if (!await file.exists()) return const {};
+      return sqlRuleRuntimePathsFromYaml(await file.readAsString());
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Go records a setup only when it applies one, so inputs that moved without
   /// moving the YAML reach it here, or every reopen would rebuild the profile.
   Future<bool> _refreshRecord(
@@ -1917,13 +1927,19 @@ class SetupAction extends _$SetupAction {
   Future<BuiltProfile> getProfile({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
   }) => withProviderSourceWrite(
-    () => _getProfileSource(setupState: setupState, patchConfig: patchConfig),
+    () => _getProfileSource(
+      setupState: setupState,
+      patchConfig: patchConfig,
+      sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+    ),
   );
 
   Future<BuiltProfile> _getProfileSource({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
   }) async {
     final profileId = setupState.profileId;
     if (profileId == null &&
@@ -2081,6 +2097,7 @@ class SetupAction extends _$SetupAction {
       providerFileReferences: injected.files,
       ruleSourceRevisions: injected.revisions,
       ruleSourceDefinitions: injected.rules,
+      sqlRuleRuntimePaths: sqlRuleRuntimePaths,
       selectionBinding:
           profileId != null &&
               ClientProduct.current.expectedCoreId == 'meow-rs' &&
@@ -2444,7 +2461,13 @@ class SetupAction extends _$SetupAction {
     Future<BuiltProfile> buildProfile() async {
       final state = await ref.read(setupStateProvider(profile?.id).future);
       setupState = state;
-      return getProfile(setupState: state, patchConfig: realPatchConfig);
+      return getProfile(
+        setupState: state,
+        patchConfig: realPatchConfig,
+        sqlRuleRuntimePaths: metadataOnly
+            ? await _appliedSqlRuleRuntimePaths()
+            : const {},
+      );
     }
 
     final realProfile = rethrowFailures || setupIsCurrent != null

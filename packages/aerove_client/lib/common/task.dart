@@ -441,6 +441,26 @@ typedef RealProfile = ({
   int ignoredInbounds,
 });
 
+Map<String, String> sqlRuleRuntimePathsFromYaml(String content) {
+  try {
+    final root = loadPlainYaml(content);
+    if (root is! Map) return const {};
+    final providers = root['rule-providers'];
+    if (providers is! Map) return const {};
+    final paths = <String, String>{};
+    for (final entry in providers.entries) {
+      final name = entry.key;
+      final provider = entry.value;
+      if (name is! String || provider is! Map) continue;
+      final path = provider['path'];
+      if (path is String && path.isNotEmpty) paths[name] = path;
+    }
+    return paths;
+  } catch (_) {
+    return const {};
+  }
+}
+
 void _turnOff(Map config, String key, Object value) {
   if (config.containsKey(key)) {
     config[key] = value;
@@ -690,6 +710,7 @@ Future<RealProfile> makeRealProfileTask(
   ProfileSelectionBinding? selectionBinding,
   Map<String, ({int providerId, String sha256})> ruleSourceRevisions = const {},
   Map<String, dynamic> ruleSourceDefinitions = const {},
+  Map<String, String> sqlRuleRuntimePaths = const {},
   ({Map<String, String> proxies, Map<String, String> rules})
   providerFileReferences = const (
     proxies: {},
@@ -701,6 +722,7 @@ Future<RealProfile> makeRealProfileTask(
   selectionBinding: selectionBinding,
   providerFileReferences: providerFileReferences,
   ruleSourceRevisions: ruleSourceRevisions,
+  sqlRuleRuntimePaths: Map<String, String>.from(sqlRuleRuntimePaths),
   ruleSourceDefinitions: Map<String, dynamic>.from(
     jsonDecode(
           jsonEncode({...data.injectedRuleProviders, ...ruleSourceDefinitions}),
@@ -717,6 +739,7 @@ Future<RealProfile> _makeRealProfileTask(
     ({Map<String, String> proxies, Map<String, String> rules})
     providerFileReferences,
     Map<String, ({int providerId, String sha256})> ruleSourceRevisions,
+    Map<String, String> sqlRuleRuntimePaths,
     Map<String, dynamic> ruleSourceDefinitions,
   })
   payload,
@@ -900,6 +923,7 @@ Future<RealProfile> _makeRealProfileTask(
           const DeepCollectionEquality().equals(provider, sqlDefinition);
       String? sqlSource;
       String? sourceDigest;
+      String? appliedSqlPath;
       if (sqlLibrary) {
         final witness = payload.ruleSourceRevisions[name];
         sqlSource = fileReferences[name];
@@ -918,9 +942,19 @@ Future<RealProfile> _makeRealProfileTask(
         sourceDigest = witness.sha256;
         cacheKey =
             'sql-rule/${witness.providerId}/$sourceDigest/$runtimeGeneration/$name@$url';
+        final candidate = payload.sqlRuleRuntimePaths[name];
+        if (candidate != null &&
+            RegExp(r'^[0-9a-f]{32}$').hasMatch(basename(candidate)) &&
+            isWithin(
+              dirname(getProvidersFilePathInner(type, 'probe')),
+              candidate,
+            ) &&
+            File(candidate).existsSync()) {
+          appliedSqlPath = candidate;
+        }
       }
-      final path = getProvidersFilePathInner(type, cacheKey);
-      if (sqlLibrary)
+      final path = appliedSqlPath ?? getProvidersFilePathInner(type, cacheKey);
+      if (sqlLibrary && appliedSqlPath == null)
         await seedSqlRuleRuntimeCache(
           home: Directory(dirname(profilesPath)),
           source: sqlSource!,
