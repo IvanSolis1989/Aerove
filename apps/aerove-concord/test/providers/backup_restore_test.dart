@@ -91,7 +91,7 @@ void main() {
     );
     server.listen((request) async {
       expect(request.method, 'GET');
-      expect(request.uri.path, client.backupFile);
+      expect(Uri.decodeComponent(request.uri.path), client.backupFile);
       await archive.openRead().pipe(request.response);
     });
     final overrides = HttpOverrides.current;

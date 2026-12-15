@@ -286,8 +286,8 @@ void main() {
     test('pre ignores releases from other AEROVE products', () async {
       final request = requestAnswering({
         api: () => json([
-          listed('v9.9.9'),
-          listed('lite-v9.9.9'),
+          {'tag_name': 'v9.9.9', 'draft': false, 'assets': <Object>[]},
+          {'tag_name': 'lite-v9.9.9', 'draft': false, 'assets': <Object>[]},
           listed('concord-v1.2.0-pre.1'),
         ]),
       });
