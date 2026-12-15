@@ -6,7 +6,7 @@
 
 <h1 align="center">AEROVE</h1>
 <p align="center"><strong>看清连接，自在掌控。</strong></p>
-<p align="center">独立维护的代理客户端 · Android 与桌面 · 两款独立产品</p>
+<p align="center">独立维护的代理客户端 · Android 与桌面 · 三款独立产品</p>
 <p align="center">
   <a href="#download">下载与版本</a> ·
   <a href="#start">开始使用</a> ·
@@ -18,6 +18,7 @@
 AEROVE 将连接状态、流量、出站模式和配置集中在仪表盘中，提供分层卡片与可编辑布局。
 标准版采用 Flutter 与官方 Mihomo，保留 Android、Windows、macOS、Linux 工程；
 Lite 采用共享 Flutter 界面、原生 Android 平台接入与 meow-rs，面向 Android 13 及以上设备，正在开发验证中。
+AEROVE Concord 为独立 Rust/Concord 版本，以独立工程对齐 FlClash v0.9.6-pre.4，目前仅完成初始导入基线。
 
 ## <a name="download"></a>选择适合你的版本
 
@@ -45,6 +46,12 @@ Lite 采用共享 Flutter 界面、原生 Android 平台接入与 meow-rs，面�
 
 关注 [Lite 产品说明](../../docs/aerove-lite/README.md)与[开发进展](../../docs/aerove-lite/core/meow-migration.md)。当前没有公开 Lite 安装包。
 
+### AEROVE Concord
+
+**尚未公开发行。** 独立 Rust/Concord 版本，对齐 FlClash `v0.9.6-pre.4`（`8cd5c451...`），Android 应用 ID `dev.aerove.concord`；固定 `concord` 与 `prism_ui` 子模块，并保留 GPL-3.0 许可与上游署名。
+
+初始基线为 `0.1.0-alpha.1+2026121501`，Rust 核心、APK 与设备验收仍待完成。详见 [AEROVE Concord 说明](../../docs/aerove-concord/README.md)与[工程入口](../../apps/aerove-concord/README.md)。
+
 ## <a name="start"></a>从安装到连接
 
 1. **安装应用**：从上方标准版发行页面选择安装包，阅读版本说明后安装。
@@ -58,7 +65,7 @@ Lite 采用共享 Flutter 界面、原生 Android 平台接入与 meow-rs，面�
 **仪表盘与布局**　查看连接状态、网络速度、累计流量和当前配置，按自己的习惯编辑卡片布局。
 
 **主题与材质**　简约纯色、柔光磨砂、流光清透，配合随选单色、灵动极光与浅深色模式。
-两款产品以[共同外观规格](../../docs/shared/appearance.md)为目标，Lite 的完整呈现仍在验证中。
+标准版与 Lite 以[共同外观规格](../../docs/shared/appearance.md)为目标，Lite 的完整呈现仍在验证中。
 
 <!-- aerove:showcase:start -->
 标准版开发界面的十二种组合，点击图片查看原图。来自实际 Flutter 组件的离线单屏渲染，呈现空配置、未连接状态；不作为 Android 真机或 Lite 验收。
@@ -99,10 +106,10 @@ Lite 采用共享 Flutter 界面、原生 Android 平台接入与 meow-rs，面�
 ## 按需深入
 
 - **日常使用**：[标准版说明](../../docs/aerove/README.md) · [默认设置](../../docs/aerove/defaults.md) · [网络行为](../../docs/aerove/network-defaults.md) · [后台行为](../../docs/aerove/background.md)
-- **跟进变化**：[标准版更新记录](../../docs/aerove/CHANGELOG.md) · [Lite 进展](../../docs/aerove-lite/README.md) · [独立版本规则](../../docs/development/VERSIONING.md)
+- **跟进变化**：[标准版更新记录](../../docs/aerove/CHANGELOG.md) · [Lite 进展](../../docs/aerove-lite/README.md) · [AEROVE Concord 说明](../../docs/aerove-concord/README.md) · [独立版本规则](../../docs/development/VERSIONING.md)
 - **参与开发**：[开发指南](../../docs/development/README.md) · [构建命令](../../.agents/commands.md) · [共享界面与功能契约](../../docs/shared/UI_CONTRACT.md)
 
-完整目录见[文档导航](../../docs/README.md)。源码分别位于 [apps/aerove](../../apps/aerove/) 与 [apps/aerove-lite](../../apps/aerove-lite/)。
+完整目录见[文档导航](../../docs/README.md)。源码分别位于 [apps/aerove](../../apps/aerove/)、[apps/aerove-lite](../../apps/aerove-lite/) 与 [apps/aerove-concord](../../apps/aerove-concord/)。
 
 ## 交流与参与
 
@@ -114,7 +121,7 @@ Lite 采用共享 Flutter 界面、原生 Android 平台接入与 meow-rs，面�
 ## 来源与许可
 
 感谢 [FlClash](https://github.com/chen08209/FlClash) 原作者与贡献者提供的历史代码基础。
-AEROVE 现独立维护产品、版本与发行；标准版采用官方 Mihomo，Lite 选用 meow-rs。
+AEROVE 现独立维护产品、版本与发行；标准版采用官方 Mihomo，Lite 选用 meow-rs，AEROVE Concord 固定上游 Concord 核心与 prism_ui。
 
 完整来源、固定版本、采用方式和版权信息统一维护在[开源来源与鸣谢](../../docs/development/upstreams.md#开源来源与鸣谢)。
 本仓库遵循 [GPL-3.0](../../LICENSE)，各依赖保留原有许可证与署名。

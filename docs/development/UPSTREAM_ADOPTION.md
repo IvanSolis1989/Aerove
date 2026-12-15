@@ -6,6 +6,14 @@
 
 ## 2026-12-15 核对
 
+### 第三版本 AEROVE Concord（Rust/Concord）
+
+- 按用户要求新增独立第三应用根 `apps/aerove-concord/`，源码树对齐 FlClash `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486`；保留独立 Flutter 树，不并入 `packages/aerove_client`，也不改变 Standard/Lite 不引入 Concord 或 `prism_ui` 的既有处置。
+- 固定子模块：`apps/aerove-concord/concord` → [concord-net/concord](https://github.com/concord-net/concord) `e101dffb2720249b6a16b13cc63cc4629a67289f`（GPL-3.0-or-later）；`apps/aerove-concord/plugins/prism_ui` → [chen08209/prism_ui](https://github.com/chen08209/prism_ui) `be311026e8951345a39a9152559aa924fd9dc021`（GPL-3.0，保留子模块 `NOTICE`）。
+- 独立身份：Flutter/产品名 `AEROVE Concord`，Dart 包 `aerove_concord`，初始基线 `0.1.0-alpha.1+2026121501`（未公开发行），`core_bundle_id: dev.aerove.concord.core`，Android `applicationId = "dev.aerove.concord"`、显示标签 `AEROVE Concord`。Android 内部 Kotlin/Java/JNI/ProGuard namespace 保留 `com.follow.clash`；内部 helper/core 名称与 `clash`/`clashmeta`/`flclash` 外部 scheme 保持上游兼容。
+- 导入范围：保留上游 build/lib/android/plugins（除 `prism_ui` 子模块）、services/tool/test/assets/arb/pubspec/l10n 等；剔除嵌套开发元数据、`site`、`snapshots` 与嵌套 `.gitmodules`，子模块以根仓库 gitlink 维护。保留 GPL-3.0 许可证、上游版权与来源记录；`CHANGELOG.md` 与 `changelog.json` 仅作上游历史保留。发行资产命名、签名、更新通道及部分桌面内部名称仍沿用上游基线，属于公开发行前阻断。
+- 验证状态：`python tooling/workspace.py check` 与 `flutter gen-l10n` 通过；临时副本的依赖解析与静态分析受本机 Flutter 3.47.6（基线要求 `>=3.50.0`）及 Windows 插件符号链接限制，仅有 15 个 SDK 版本 API 错误；Rust/Concord 核心构建、Android/桌面打包、`flutter test`、设备测试与发行验收均未执行。详见 [AEROVE Concord 文档](../aerove-concord/README.md)。
+
 ### 版本基线
 
 - **FlClash 正式版 v0.9.5**：`deba70d80d2af509171f9c6465de9d14719f0399`。官方仓库已迁至 [concord-net/FlClash](https://github.com/concord-net/FlClash)，旧 `chen08209/FlClash` 地址重定向到同一仓库。
@@ -30,7 +38,7 @@
 
 | 特性 | 处置 | 依据 |
 | --- | --- | --- |
-| Concord 核心、智能代理组、规则加载加速、延迟超时核心修复 | 不适用 | 本仓库标准版固定官方 Mihomo、Lite 固定 meow-rs；Mihomo v1.19.35 与 meow v0.31.2 均未发现 Concord 智能组实现 |
+| Concord 核心、智能代理组、规则加载加速、延迟超时核心修复 | 不适用（Standard/Lite） | 本仓库标准版固定官方 Mihomo、Lite 固定 meow-rs；Mihomo v1.19.35 与 meow v0.31.2 均未发现 Concord 智能组实现。第三版本 AEROVE Concord 独立对齐 v0.9.6-pre.4 并保留这些能力，见上节 |
 | 出口质量/国家圆旗/组织/纯度评分、状态卡运行时间/模式、配置警告分组 | 已有等价或待核对 | `current_outbound.dart` 已有质量、组织、国家/地区旗标；配置警告分组待核心警告字段对齐 |
 | 导航/图标/文字选择菜单/无障碍刷新 | 部分适配 | 导航顺序、AppGlyphs 与色调体系已按 `0fd5a454` 适配到共享客户端；文字选择菜单仍属于上游 `prism_ui` 依赖，AEROVE 保留自有交互与无障碍标签 |
 | 可编辑模板导入、订阅保留 inbounds | 已适配共享客户端 | 新增 `models/custom_profile_import.dart` 与 `models/custom_profile_issues.dart`：按 Mihomo/Meow 能力集合筛选代理类型与选择字段、跳过不可消费段落、保留 DNS/NTP/Sniffer/TUN/提供者 override 与自定义 dialer，导入在 `ProfilesAction.importCustomProfile` 单事务写入并支持回滚；自定义资料编辑页导入入口保留并补充跳过/错误反馈。`Profile.trustInbounds` 经 schema v24（旧 v22/v23 自动迁移）持久化；`sanitizeSubscriptionConfig` 对非信任订阅关闭并计数入站、对信任订阅仅保留当前核心可消费的 `listeners`（Meow 过滤固定宿主白名单，Mihomo 保留 listeners/tunnels/legacy keys），同时始终剥离系统副作用并反馈 `ignoredInbounds`。备份快照与旧 schema 归档恢复、JSON 缺字段默认 false 已有回归 | `custom_import_test.dart`（能力门控、事务回滚与本地化错误）、`subscription_inbounds_test.dart`（Mihomo/Meow 入站门控、任务配置清洗、v23 迁移与旧备份恢复）、`edit_profile_trust_test.dart`；共享包与 Standard `flutter analyze` 通过，相关测试通过。Lite Android/Kotlin 宿主的 schema v24 证明常量与模拟器/真机未在本机执行 |

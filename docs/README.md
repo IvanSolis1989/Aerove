@@ -2,12 +2,13 @@
 
 [Project home](../README.md) / Documentation
 
-Start with product usage, development status or engineering references. The two products share client specifications but maintain separate implementations and release identities.
+Start with product usage, development status or engineering references. The repository maintains three independent products: Standard and Lite share client specifications, while AEROVE Concord is a standalone Rust/Concord edition. All maintain separate implementations and release identities.
 
 ## Products and usage
 
 - **[AEROVE Standard](aerove/README.md)**: application behavior, defaults, background operation and release history.
 - **[AEROVE Lite](aerove-lite/README.md)**: shared Flutter UI, native Android integration, pinned Meow migration and first-release requirements.
+- **[AEROVE Concord](aerove-concord/README.md)**: standalone Rust/Concord edition aligned with FlClash v0.9.6-pre.4, its fixed sources, identity and verification status.
 
 ## Engineering references
 
@@ -29,12 +30,13 @@ Language rollout is staged: these entry pages and the project README default to 
 
 [项目首页](../README.md) / 文档
 
-从日常使用、产品进展或参与开发开始，进入对应主题。两款产品共享规格，分别维护实现与发行。
+从日常使用、产品进展或参与开发开始，进入对应主题。仓库维护三款独立产品：标准版与 Lite 共享客户端规格，AEROVE Concord 为独立 Rust/Concord 版本；各自维护实现与发行身份。
 
 ## 使用与产品
 
 - **[AEROVE 标准版](aerove/README.md)**：使用行为、默认设置、后台行为与发行记录。
 - **[AEROVE Lite](aerove-lite/README.md)**：原生 Android 产品说明、Meow 迁移进展与首发边界。
+- **[AEROVE Concord](aerove-concord/README.md)**：独立 Rust/Concord 版本，对齐 FlClash v0.9.6-pre.4，记录固定来源、身份边界与验证状态。
 
 ## 开发与参考
 

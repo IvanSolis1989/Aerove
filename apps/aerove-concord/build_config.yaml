@@ -1,0 +1,4 @@
+concord_dir: concord
+core_bundle_id: dev.aerove.concord.core
+product_name: AEROVE Concord
+helper_dir: services/helper
