@@ -481,6 +481,13 @@ jobs:
                 fi
                 printf 'attempt=%d\nstage=%s\nhostWaitExit=%d\nappInstalled=false\nretryAllowed=%s\n' \
                   "$avd_attempt" "$stage" "$host_wait_exit" "$restart" > "$evidence/avd-attempt-$avd_attempt.txt"
+                cp "$attempt_work/emu.log" "$evidence/avd-emu-$avd_attempt.log" 2>/dev/null || true
+                if [[ "$restart" == true ]]; then
+                  pkill -f 'qemu-system-x86_64' 2>/dev/null || true
+                  pkill -f "$emu" 2>/dev/null || true
+                  sleep 2
+                  timeout 10 "$adb" kill-server >/dev/null 2>&1 || true
+                fi
                 test "$restart" = true
                 ;;
               android-boot) break ;;
