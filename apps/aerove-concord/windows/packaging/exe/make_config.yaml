@@ -1,0 +1,8 @@
+script_template: inno_setup.iss
+app_id: 7E9F0B3A-4D5C-4C1E-9B2A-6F8D1E3C5A71
+app_name: AEROVE Concord
+publisher: AEROVE
+publisher_url: https://github.com/IvanSolis1989/Aerove
+display_name: AEROVE Concord
+executable_name: FlClash.exe
+setup_icon_file: windows\runner\resources\app_icon.ico

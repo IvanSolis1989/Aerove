@@ -4,12 +4,13 @@
 
 仓库开发入口：产品规则、开发导航与交付边界。
 
-Read this entry point, then the applicable product instructions. The Standard edition and Lite are independent build roots:
+Read this entry point, then the applicable product instructions. The Standard edition, Lite and AEROVE Concord are independent build roots:
 
-Canonical Flutter client source is [packages/aerove_client](packages/aerove_client/). Standard's thin entry remains in `apps/aerove/`; Lite's Flutter host and Meow protocol integration remain in progress. Shared source extraction is not Android or release acceptance.
+Canonical Flutter client source is [packages/aerove_client](packages/aerove_client/). Standard's thin entry remains in `apps/aerove/`; Lite's Flutter host and Meow protocol integration remain in progress. Shared source extraction is not Android or release acceptance. AEROVE Concord is a standalone Rust/Concord edition with its own Flutter tree under `apps/aerove-concord/`, aligned with FlClash v0.9.6-pre.4.
 
 - [AEROVE 标准版](apps/aerove/AGENTS.md): Flutter and official Mihomo; run its commands in `apps/aerove/`.
 - [AEROVE Lite](apps/aerove-lite/AGENTS.md): shared Flutter client UI with native Android platform integration and meow-rs (migration in progress); run platform and core commands in `apps/aerove-lite/` and confirm the canonical shared Flutter source/build root before client work.
+- [AEROVE Concord](docs/aerove-concord/README.md): standalone Rust/Concord edition; run its commands in `apps/aerove-concord/` and preserve its separate license, source attribution and identity boundaries.
 - [Workspace and document policy](docs/development/REPOSITORY_LAYOUT.md): ownership, paths and archival rules.
 - [Project context](.agents/project.md), [commands](.agents/commands.md) and [engineering rules](.agents/rules.md).
 
