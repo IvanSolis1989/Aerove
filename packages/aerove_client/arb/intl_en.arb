@@ -1033,6 +1033,41 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "connectionRoute": "Connection route",
+  "timeline": "Timeline",
+  "timelineDns": "DNS query",
+  "timelineRule": "Rule",
+  "timelineProxy": "Proxy chain",
+  "timelineConnection": "Connection opened",
+  "timelineStatus": "Status",
+  "connectionActive": "Active",
+  "connectionRecorded": "Request recorded",
+  "connectionRuleNone": "No rule matched",
+  "relatedConnections": "Related connections",
+  "relatedSameHost": "Same host",
+  "relatedSameTarget": "Same target",
+  "relatedSameRule": "Same rule",
+  "relatedSameExit": "Same exit",
+  "relatedSameDns": "Same DNS query",
+  "dnsAssociation": "Linked DNS queries",
+  "filterStatusAll": "All",
+  "filterStatusProxied": "Proxied",
+  "filterStatusDirect": "Direct",
+  "filterStatusFailed": "Failed",
+  "filterStatusCached": "Cached",
+  "filterOrderSpeed": "Speed",
+  "conditions": "Conditions",
+  "addCondition": "Add condition",
+  "conditionField": "Field",
+  "conditionValue": "Value",
+  "conditionContains": "Contains",
+  "conditionEquals": "Equals",
+  "conditionExclude": "Exclude",
+  "conditionsEmpty": "No conditions",
+  "restoreFilters": "Restore saved filters",
+  "clearFilterMemory": "Clear filter memory",
+  "filterMemoryCleared": "Filter memory cleared",
+  "filterMemoryRestored": "Saved filters restored",
+  "filterMemoryEmpty": "No saved filters for this section"
 }

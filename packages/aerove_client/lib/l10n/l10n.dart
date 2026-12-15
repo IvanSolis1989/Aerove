@@ -8532,6 +8532,311 @@ class AppLocalizations {
       args: [detail],
     );
   }
+
+  /// `Connection route`
+  String get connectionRoute {
+    return Intl.message(
+      'Connection route',
+      name: 'connectionRoute',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Timeline`
+  String get timeline {
+    return Intl.message('Timeline', name: 'timeline', desc: '', args: []);
+  }
+
+  /// `DNS query`
+  String get timelineDns {
+    return Intl.message('DNS query', name: 'timelineDns', desc: '', args: []);
+  }
+
+  /// `Rule`
+  String get timelineRule {
+    return Intl.message('Rule', name: 'timelineRule', desc: '', args: []);
+  }
+
+  /// `Proxy chain`
+  String get timelineProxy {
+    return Intl.message(
+      'Proxy chain',
+      name: 'timelineProxy',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Connection opened`
+  String get timelineConnection {
+    return Intl.message(
+      'Connection opened',
+      name: 'timelineConnection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Status`
+  String get timelineStatus {
+    return Intl.message('Status', name: 'timelineStatus', desc: '', args: []);
+  }
+
+  /// `Active`
+  String get connectionActive {
+    return Intl.message('Active', name: 'connectionActive', desc: '', args: []);
+  }
+
+  /// `Request recorded`
+  String get connectionRecorded {
+    return Intl.message(
+      'Request recorded',
+      name: 'connectionRecorded',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No rule matched`
+  String get connectionRuleNone {
+    return Intl.message(
+      'No rule matched',
+      name: 'connectionRuleNone',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Related connections`
+  String get relatedConnections {
+    return Intl.message(
+      'Related connections',
+      name: 'relatedConnections',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same host`
+  String get relatedSameHost {
+    return Intl.message(
+      'Same host',
+      name: 'relatedSameHost',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same target`
+  String get relatedSameTarget {
+    return Intl.message(
+      'Same target',
+      name: 'relatedSameTarget',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same rule`
+  String get relatedSameRule {
+    return Intl.message(
+      'Same rule',
+      name: 'relatedSameRule',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same exit`
+  String get relatedSameExit {
+    return Intl.message(
+      'Same exit',
+      name: 'relatedSameExit',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same DNS query`
+  String get relatedSameDns {
+    return Intl.message(
+      'Same DNS query',
+      name: 'relatedSameDns',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Linked DNS queries`
+  String get dnsAssociation {
+    return Intl.message(
+      'Linked DNS queries',
+      name: 'dnsAssociation',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All`
+  String get filterStatusAll {
+    return Intl.message('All', name: 'filterStatusAll', desc: '', args: []);
+  }
+
+  /// `Proxied`
+  String get filterStatusProxied {
+    return Intl.message(
+      'Proxied',
+      name: 'filterStatusProxied',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Direct`
+  String get filterStatusDirect {
+    return Intl.message(
+      'Direct',
+      name: 'filterStatusDirect',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Failed`
+  String get filterStatusFailed {
+    return Intl.message(
+      'Failed',
+      name: 'filterStatusFailed',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Cached`
+  String get filterStatusCached {
+    return Intl.message(
+      'Cached',
+      name: 'filterStatusCached',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Speed`
+  String get filterOrderSpeed {
+    return Intl.message('Speed', name: 'filterOrderSpeed', desc: '', args: []);
+  }
+
+  /// `Conditions`
+  String get conditions {
+    return Intl.message('Conditions', name: 'conditions', desc: '', args: []);
+  }
+
+  /// `Add condition`
+  String get addCondition {
+    return Intl.message(
+      'Add condition',
+      name: 'addCondition',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Field`
+  String get conditionField {
+    return Intl.message('Field', name: 'conditionField', desc: '', args: []);
+  }
+
+  /// `Value`
+  String get conditionValue {
+    return Intl.message('Value', name: 'conditionValue', desc: '', args: []);
+  }
+
+  /// `Contains`
+  String get conditionContains {
+    return Intl.message(
+      'Contains',
+      name: 'conditionContains',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Equals`
+  String get conditionEquals {
+    return Intl.message('Equals', name: 'conditionEquals', desc: '', args: []);
+  }
+
+  /// `Exclude`
+  String get conditionExclude {
+    return Intl.message(
+      'Exclude',
+      name: 'conditionExclude',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No conditions`
+  String get conditionsEmpty {
+    return Intl.message(
+      'No conditions',
+      name: 'conditionsEmpty',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Restore saved filters`
+  String get restoreFilters {
+    return Intl.message(
+      'Restore saved filters',
+      name: 'restoreFilters',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear filter memory`
+  String get clearFilterMemory {
+    return Intl.message(
+      'Clear filter memory',
+      name: 'clearFilterMemory',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Filter memory cleared`
+  String get filterMemoryCleared {
+    return Intl.message(
+      'Filter memory cleared',
+      name: 'filterMemoryCleared',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Saved filters restored`
+  String get filterMemoryRestored {
+    return Intl.message(
+      'Saved filters restored',
+      name: 'filterMemoryRestored',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No saved filters for this section`
+  String get filterMemoryEmpty {
+    return Intl.message(
+      'No saved filters for this section',
+      name: 'filterMemoryEmpty',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

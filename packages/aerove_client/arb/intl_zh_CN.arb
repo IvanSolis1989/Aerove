@@ -1033,6 +1033,41 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "connectionRoute": "连接路线",
+  "timeline": "时间线",
+  "timelineDns": "DNS查询",
+  "timelineRule": "规则",
+  "timelineProxy": "代理链",
+  "timelineConnection": "连接建立",
+  "timelineStatus": "状态",
+  "connectionActive": "活动中",
+  "connectionRecorded": "已记录请求",
+  "connectionRuleNone": "未经规则",
+  "relatedConnections": "相关连接",
+  "relatedSameHost": "相同主机",
+  "relatedSameTarget": "相同目标",
+  "relatedSameRule": "相同规则",
+  "relatedSameExit": "相同出口",
+  "relatedSameDns": "相同DNS查询",
+  "dnsAssociation": "关联DNS查询",
+  "filterStatusAll": "全部",
+  "filterStatusProxied": "代理",
+  "filterStatusDirect": "直连",
+  "filterStatusFailed": "失败",
+  "filterStatusCached": "缓存",
+  "filterOrderSpeed": "速度",
+  "conditions": "条件",
+  "addCondition": "添加条件",
+  "conditionField": "字段",
+  "conditionValue": "值",
+  "conditionContains": "包含",
+  "conditionEquals": "等于",
+  "conditionExclude": "排除",
+  "conditionsEmpty": "暂无条件",
+  "restoreFilters": "恢复已保存筛选",
+  "clearFilterMemory": "清除筛选记忆",
+  "filterMemoryCleared": "已清除筛选记忆",
+  "filterMemoryRestored": "已恢复已保存筛选",
+  "filterMemoryEmpty": "此分段没有已保存的筛选"
 }

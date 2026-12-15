@@ -8,6 +8,7 @@ class CoreCapabilities {
     required this.androidHostTun,
     required this.globalTcpKeepAliveTuning,
     required this.geoDataLoaderSelection,
+    required this.httpCapture,
   });
 
   static const mihomo = CoreCapabilities._(
@@ -19,6 +20,7 @@ class CoreCapabilities {
     androidHostTun: false,
     globalTcpKeepAliveTuning: true,
     geoDataLoaderSelection: true,
+    httpCapture: false,
   );
   static const meow = CoreCapabilities._(
     coreId: 'meow-rs',
@@ -29,6 +31,7 @@ class CoreCapabilities {
     androidHostTun: true,
     globalTcpKeepAliveTuning: false,
     geoDataLoaderSelection: false,
+    httpCapture: false,
   );
 
   static CoreCapabilities forCore(String coreId) => switch (coreId) {
@@ -45,4 +48,8 @@ class CoreCapabilities {
   final bool androidHostTun;
   final bool globalTcpKeepAliveTuning;
   final bool geoDataLoaderSelection;
+
+  /// Whether the Core reports captured HTTP requests for a connection.
+  /// Neither shipped Core exposes HTTP capture fields yet.
+  final bool httpCapture;
 }

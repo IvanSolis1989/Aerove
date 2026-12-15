@@ -1033,6 +1033,41 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "connectionRoute": "Itinéraire de connexion",
+  "timeline": "Chronologie",
+  "timelineDns": "Requête DNS",
+  "timelineRule": "Règle",
+  "timelineProxy": "Chaîne de proxy",
+  "timelineConnection": "Connexion ouverte",
+  "timelineStatus": "Statut",
+  "connectionActive": "Actif",
+  "connectionRecorded": "Requête enregistrée",
+  "connectionRuleNone": "Aucune règle correspondante",
+  "relatedConnections": "Connexions associées",
+  "relatedSameHost": "Même hôte",
+  "relatedSameTarget": "Même cible",
+  "relatedSameRule": "Même règle",
+  "relatedSameExit": "Même sortie",
+  "relatedSameDns": "Même requête DNS",
+  "dnsAssociation": "Requêtes DNS associées",
+  "filterStatusAll": "Tout",
+  "filterStatusProxied": "Via proxy",
+  "filterStatusDirect": "Direct",
+  "filterStatusFailed": "Échec",
+  "filterStatusCached": "En cache",
+  "filterOrderSpeed": "Vitesse",
+  "conditions": "Conditions",
+  "addCondition": "Ajouter une condition",
+  "conditionField": "Champ",
+  "conditionValue": "Valeur",
+  "conditionContains": "Contient",
+  "conditionEquals": "Égal",
+  "conditionExclude": "Exclure",
+  "conditionsEmpty": "Aucune condition",
+  "restoreFilters": "Restaurer les filtres enregistrés",
+  "clearFilterMemory": "Effacer la mémoire des filtres",
+  "filterMemoryCleared": "Mémoire des filtres effacée",
+  "filterMemoryRestored": "Filtres enregistrés restaurés",
+  "filterMemoryEmpty": "Aucun filtre enregistré pour cette section"
 }

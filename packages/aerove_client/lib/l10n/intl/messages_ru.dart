@@ -301,6 +301,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "actionView": MessageLookupByLibrary.simpleMessage("Показать/Скрыть"),
     "add": MessageLookupByLibrary.simpleMessage("Добавить"),
+    "addCondition": MessageLookupByLibrary.simpleMessage("Добавить условие"),
     "addCustomProxy": MessageLookupByLibrary.simpleMessage("Добавить прокси"),
     "addFilters": MessageLookupByLibrary.simpleMessage("Добавить фильтры"),
     "addNodes": MessageLookupByLibrary.simpleMessage("Добавить узлы"),
@@ -515,6 +516,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "clearDnsCacheFailed": MessageLookupByLibrary.simpleMessage(
       "Не удалось очистить кэш DNS",
     ),
+    "clearFilterMemory": MessageLookupByLibrary.simpleMessage(
+      "Очистить память фильтров",
+    ),
     "clearSearch": MessageLookupByLibrary.simpleMessage("Очистить поиск"),
     "clientFingerprint": MessageLookupByLibrary.simpleMessage(
       "Отпечаток клиента",
@@ -537,6 +541,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "columns": MessageLookupByLibrary.simpleMessage("Столбцы"),
     "compact": MessageLookupByLibrary.simpleMessage("Компактный"),
     "compatible": MessageLookupByLibrary.simpleMessage("Режим совместимости"),
+    "conditionContains": MessageLookupByLibrary.simpleMessage("Содержит"),
+    "conditionEquals": MessageLookupByLibrary.simpleMessage("Равно"),
+    "conditionExclude": MessageLookupByLibrary.simpleMessage("Исключить"),
+    "conditionField": MessageLookupByLibrary.simpleMessage("Поле"),
+    "conditionValue": MessageLookupByLibrary.simpleMessage("Значение"),
+    "conditions": MessageLookupByLibrary.simpleMessage("Условия"),
+    "conditionsEmpty": MessageLookupByLibrary.simpleMessage("Нет условий"),
     "confirm": MessageLookupByLibrary.simpleMessage("Подтвердить"),
     "confirmClearAllData": MessageLookupByLibrary.simpleMessage(
       "Вы уверены, что хотите удалить все данные?",
@@ -562,6 +573,16 @@ class MessageLookup extends MessageLookupByLibrary {
     "connected": MessageLookupByLibrary.simpleMessage("Подключено"),
     "connecting": MessageLookupByLibrary.simpleMessage("Подключение…"),
     "connection": MessageLookupByLibrary.simpleMessage("Соединение"),
+    "connectionActive": MessageLookupByLibrary.simpleMessage("Активно"),
+    "connectionRecorded": MessageLookupByLibrary.simpleMessage(
+      "Запрос записан",
+    ),
+    "connectionRoute": MessageLookupByLibrary.simpleMessage(
+      "Маршрут соединения",
+    ),
+    "connectionRuleNone": MessageLookupByLibrary.simpleMessage(
+      "Правило не совпало",
+    ),
     "connectionStats": MessageLookupByLibrary.simpleMessage(
       "Статистика подключений",
     ),
@@ -796,6 +817,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "discoverNewVersion": MessageLookupByLibrary.simpleMessage(
       "Доступна новая версия",
     ),
+    "dnsAssociation": MessageLookupByLibrary.simpleMessage(
+      "Связанные DNS-запросы",
+    ),
     "dnsCacheCleared": MessageLookupByLibrary.simpleMessage("Кэш DNS очищен"),
     "dnsHijackDesc": MessageLookupByLibrary.simpleMessage(
       "Без этого параметра TUN перехватывает все DNS-запросы на порт 53 (any:53).",
@@ -921,6 +945,21 @@ class MessageLookup extends MessageLookupByLibrary {
       "Файл изменён. Сохранить изменения?",
     ),
     "filter": MessageLookupByLibrary.simpleMessage("Фильтр"),
+    "filterMemoryCleared": MessageLookupByLibrary.simpleMessage(
+      "Память фильтров очищена",
+    ),
+    "filterMemoryEmpty": MessageLookupByLibrary.simpleMessage(
+      "В этом разделе нет сохранённых фильтров",
+    ),
+    "filterMemoryRestored": MessageLookupByLibrary.simpleMessage(
+      "Сохранённые фильтры восстановлены",
+    ),
+    "filterOrderSpeed": MessageLookupByLibrary.simpleMessage("Скорость"),
+    "filterStatusAll": MessageLookupByLibrary.simpleMessage("Все"),
+    "filterStatusCached": MessageLookupByLibrary.simpleMessage("Из кэша"),
+    "filterStatusDirect": MessageLookupByLibrary.simpleMessage("Напрямую"),
+    "filterStatusFailed": MessageLookupByLibrary.simpleMessage("Ошибка"),
+    "filterStatusProxied": MessageLookupByLibrary.simpleMessage("Через прокси"),
     "filters": MessageLookupByLibrary.simpleMessage("Фильтры"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage("Поиск процесса"),
     "floating": MessageLookupByLibrary.simpleMessage("Плавающая"),
@@ -1571,6 +1610,14 @@ class MessageLookup extends MessageLookupByLibrary {
     "redirPort": MessageLookupByLibrary.simpleMessage("Порт Redir"),
     "redo": MessageLookupByLibrary.simpleMessage("Повторить"),
     "regex": MessageLookupByLibrary.simpleMessage("Регулярное выражение"),
+    "relatedConnections": MessageLookupByLibrary.simpleMessage(
+      "Связанные соединения",
+    ),
+    "relatedSameDns": MessageLookupByLibrary.simpleMessage("Тот же DNS-запрос"),
+    "relatedSameExit": MessageLookupByLibrary.simpleMessage("Тот же выход"),
+    "relatedSameHost": MessageLookupByLibrary.simpleMessage("Тот же хост"),
+    "relatedSameRule": MessageLookupByLibrary.simpleMessage("То же правило"),
+    "relatedSameTarget": MessageLookupByLibrary.simpleMessage("Та же цель"),
     "releaseMemory": MessageLookupByLibrary.simpleMessage("Освободить память"),
     "releaseMemoryFailed": MessageLookupByLibrary.simpleMessage(
       "Не удалось освободить память",
@@ -1619,6 +1666,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "restore": MessageLookupByLibrary.simpleMessage("Восстановить"),
     "restoreAllData": MessageLookupByLibrary.simpleMessage(
       "Восстановить все данные",
+    ),
+    "restoreFilters": MessageLookupByLibrary.simpleMessage(
+      "Восстановить сохранённые фильтры",
     ),
     "restoreOnlyConfig": MessageLookupByLibrary.simpleMessage(
       "Восстановить только профили",
@@ -2032,6 +2082,14 @@ class MessageLookup extends MessageLookupByLibrary {
     "themeMode": MessageLookupByLibrary.simpleMessage("Режим темы"),
     "tight": MessageLookupByLibrary.simpleMessage("Плотный"),
     "time": MessageLookupByLibrary.simpleMessage("Время"),
+    "timeline": MessageLookupByLibrary.simpleMessage("Хронология"),
+    "timelineConnection": MessageLookupByLibrary.simpleMessage(
+      "Соединение открыто",
+    ),
+    "timelineDns": MessageLookupByLibrary.simpleMessage("DNS-запрос"),
+    "timelineProxy": MessageLookupByLibrary.simpleMessage("Цепочка прокси"),
+    "timelineRule": MessageLookupByLibrary.simpleMessage("Правило"),
+    "timelineStatus": MessageLookupByLibrary.simpleMessage("Статус"),
     "timeout": MessageLookupByLibrary.simpleMessage("Тайм-аут"),
     "tintedStyle": MessageLookupByLibrary.simpleMessage("Тонированный"),
     "tip": MessageLookupByLibrary.simpleMessage("Подсказка"),

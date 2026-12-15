@@ -1033,6 +1033,41 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "connectionRoute": "연결 경로",
+  "timeline": "타임라인",
+  "timelineDns": "DNS 쿼리",
+  "timelineRule": "규칙",
+  "timelineProxy": "프록시 체인",
+  "timelineConnection": "연결 시작됨",
+  "timelineStatus": "상태",
+  "connectionActive": "활성",
+  "connectionRecorded": "요청 기록됨",
+  "connectionRuleNone": "일치한 규칙 없음",
+  "relatedConnections": "관련 연결",
+  "relatedSameHost": "같은 호스트",
+  "relatedSameTarget": "같은 대상",
+  "relatedSameRule": "같은 규칙",
+  "relatedSameExit": "같은 출구",
+  "relatedSameDns": "같은 DNS 쿼리",
+  "dnsAssociation": "연관 DNS 쿼리",
+  "filterStatusAll": "모두",
+  "filterStatusProxied": "프록시",
+  "filterStatusDirect": "직접",
+  "filterStatusFailed": "실패",
+  "filterStatusCached": "캐시됨",
+  "filterOrderSpeed": "속도",
+  "conditions": "조건",
+  "addCondition": "조건 추가",
+  "conditionField": "필드",
+  "conditionValue": "값",
+  "conditionContains": "포함",
+  "conditionEquals": "같음",
+  "conditionExclude": "제외",
+  "conditionsEmpty": "조건 없음",
+  "restoreFilters": "저장된 필터 복원",
+  "clearFilterMemory": "필터 기억 지우기",
+  "filterMemoryCleared": "필터 기억을 지웠습니다",
+  "filterMemoryRestored": "저장된 필터를 복원했습니다",
+  "filterMemoryEmpty": "이 섹션에 저장된 필터가 없습니다"
 }

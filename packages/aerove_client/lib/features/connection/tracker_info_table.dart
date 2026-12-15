@@ -176,6 +176,7 @@ class TrackerInfoTableRow extends StatelessWidget {
   final TrackerInfo trackerInfo;
   final RecordTable<TrackerInfo> table;
   final bool striped;
+  final bool isLive;
   final String detailTitle;
 
   const TrackerInfoTableRow({
@@ -183,6 +184,7 @@ class TrackerInfoTableRow extends StatelessWidget {
     required this.trackerInfo,
     required this.table,
     required this.striped,
+    this.isLive = false,
     required this.detailTitle,
   });
 
@@ -191,7 +193,12 @@ class TrackerInfoTableRow extends StatelessWidget {
     return RecordTableRow(
       table: table,
       striped: striped,
-      onTap: () => showTrackerInfoDetail(context, trackerInfo, detailTitle),
+      onTap: () => showTrackerInfoDetail(
+        context,
+        trackerInfo,
+        detailTitle,
+        isLive: isLive,
+      ),
       cells: table.cellsOf(context, trackerInfo),
     );
   }

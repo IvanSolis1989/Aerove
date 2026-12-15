@@ -1033,6 +1033,41 @@
         "type": "String"
       }
     }
-  }
-
+  },
+  "connectionRoute": "Ruta de conexión",
+  "timeline": "Cronología",
+  "timelineDns": "Consulta DNS",
+  "timelineRule": "Regla",
+  "timelineProxy": "Cadena de proxy",
+  "timelineConnection": "Conexión abierta",
+  "timelineStatus": "Estado",
+  "connectionActive": "Activo",
+  "connectionRecorded": "Solicitud registrada",
+  "connectionRuleNone": "Ninguna regla coincide",
+  "relatedConnections": "Conexiones relacionadas",
+  "relatedSameHost": "Mismo host",
+  "relatedSameTarget": "Mismo destino",
+  "relatedSameRule": "Misma regla",
+  "relatedSameExit": "Misma salida",
+  "relatedSameDns": "Misma consulta DNS",
+  "dnsAssociation": "Consultas DNS vinculadas",
+  "filterStatusAll": "Todo",
+  "filterStatusProxied": "Por proxy",
+  "filterStatusDirect": "Directo",
+  "filterStatusFailed": "Fallido",
+  "filterStatusCached": "En caché",
+  "filterOrderSpeed": "Velocidad",
+  "conditions": "Condiciones",
+  "addCondition": "Añadir condición",
+  "conditionField": "Campo",
+  "conditionValue": "Valor",
+  "conditionContains": "Contiene",
+  "conditionEquals": "Igual",
+  "conditionExclude": "Excluir",
+  "conditionsEmpty": "Sin condiciones",
+  "restoreFilters": "Restaurar filtros guardados",
+  "clearFilterMemory": "Borrar memoria de filtros",
+  "filterMemoryCleared": "Memoria de filtros borrada",
+  "filterMemoryRestored": "Filtros guardados restaurados",
+  "filterMemoryEmpty": "No hay filtros guardados para esta sección"
 }

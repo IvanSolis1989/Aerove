@@ -35,6 +35,8 @@ class _ConnectionsViewState extends ConsumerState<ConnectionsView>
 
   final _listController = TrackerInfoListController();
   final _speedRanker = TrackerSpeedRanker();
+  late final ConnectionFilterController _filters;
+  var _restoringFilters = false;
   late final ScrollController _scrollController;
   var _loaded = false;
 
@@ -43,6 +45,72 @@ class _ConnectionsViewState extends ConsumerState<ConnectionsView>
     super.initState();
     _scrollController =
         widget.scrollController ?? sheetScrollController(context);
+    _filters = connectionFilters(ConnectionFilterSegment.active)
+      ..restore(ref.savedConnectionFilters(ConnectionFilterSegment.active))
+      ..addListener(_onFiltersChanged);
+    ref.listenManual(
+      appSettingProvider.select((state) => state.connectionFilters),
+      (_, _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    _filters
+      ..removeListener(_onFiltersChanged)
+      ..dispose();
+    _listController.dispose();
+    if (widget.scrollController == null) {
+      _scrollController.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onFiltersChanged() {
+    if (_restoringFilters) {
+      return;
+    }
+    ref.saveConnectionFilters(ConnectionFilterSegment.active, _filters.props);
+  }
+
+  Future<void> _showFilters() {
+    return showConnectionFilterSheet<TrackerInfo, ConnectionStatus>(
+      context,
+      controller: _filters,
+      itemsOf: () => _listController.value.list,
+      orders: ConnectionOrder.values,
+      onRestoreSaved: _restoreSavedFilters,
+      onClearMemory: _clearFilterMemory,
+    );
+  }
+
+  void _restoreSavedFilters() {
+    final saved = ref.savedConnectionFilters(ConnectionFilterSegment.active);
+    _restoringFilters = true;
+    _filters.restore(saved);
+    _restoringFilters = false;
+    if (!mounted) {
+      return;
+    }
+    context.showNotifier(
+      saved == null
+          ? context.appLocalizations.filterMemoryEmpty
+          : context.appLocalizations.filterMemoryRestored,
+    );
+  }
+
+  void _clearFilterMemory() {
+    _restoringFilters = true;
+    _filters.reset();
+    _restoringFilters = false;
+    ref.clearSavedConnectionFilters(ConnectionFilterSegment.active);
+    if (!mounted) {
+      return;
+    }
+    context.showNotifier(
+      context.appLocalizations.filterMemoryCleared,
+      level: MessageLevel.success,
+    );
   }
 
   @override
@@ -50,6 +118,12 @@ class _ConnectionsViewState extends ConsumerState<ConnectionsView>
 
   List<IconButtonData> _buildActions() {
     return [
+      IconButtonData(
+        glyph: AppGlyphs.filter,
+        tooltip: context.appLocalizations.filter,
+        isSelected: _filters.isFiltering,
+        onPressed: _showFilters,
+      ),
       IconButtonData(
         glyph: AppGlyphs.clearAll,
         tooltip: context.appLocalizations.closeConnections,
@@ -116,68 +190,68 @@ class _ConnectionsViewState extends ConsumerState<ConnectionsView>
   }
 
   @override
-  void dispose() {
-    _listController.dispose();
-    if (widget.scrollController == null) {
-      _scrollController.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
-    return CommonScaffold(
-      title: PageLabel.connections.label,
-      onKeywordsUpdate: _listController.updateKeywords,
-      searchState: AppBarSearchState(onSearch: _listController.search),
-      iconActions: _buildActions(),
-      body: ValueListenableBuilder<TrackerInfosState>(
-        valueListenable: _listController,
-        builder: (context, state, _) {
-          final connections = state.list;
-          Widget buildAction(TrackerInfo trackerInfo) {
-            return _BlockConnectionButton(
-              onPressed: () {
-                _handleBlockConnection(trackerInfo.id);
-              },
-            );
-          }
+    return ListenableBuilder(
+      listenable: _filters,
+      builder: (context, _) {
+        final appLocalizations = context.appLocalizations;
+        return CommonScaffold(
+          title: PageLabel.connections.label,
+          onKeywordsUpdate: _listController.updateKeywords,
+          searchState: AppBarSearchState(onSearch: _listController.search),
+          iconActions: _buildActions(),
+          body: ValueListenableBuilder<TrackerInfosState>(
+            valueListenable: _listController,
+            builder: (context, state, _) {
+              final connections = orderLiveTrackerInfos(
+                _filters.apply(state.list),
+                _filters.order,
+              );
+              Widget buildAction(TrackerInfo trackerInfo) {
+                return _BlockConnectionButton(
+                  onPressed: () {
+                    _handleBlockConnection(trackerInfo.id);
+                  },
+                );
+              }
 
-          return NullStatusSwitcher(
-            isLoading: !_loaded,
-            isEmpty: connections.isEmpty,
-            isSearching: state.isSearching,
-            nullStatus: NullStatus(
-              label: appLocalizations.nullTip(appLocalizations.connections),
-              illustration: NullStatusIllustration.connections,
-            ),
-            child: RecordTableFrame<TrackerInfo>(
-              tableId: 'connections',
-              items: connections,
-              columnsOf: (width) => trackerInfoColumns(
-                context,
-                width: width,
-                isLive: true,
-                actionBuilder: buildAction,
-              ),
-              builder: (context, table, connections) => TrackerInfoAnimatedList(
-                controller: _scrollController,
-                padding: EdgeInsets.only(
-                  top: context.contentTopPadding,
-                  bottom: 16 + context.bottomInset,
+              return NullStatusSwitcher(
+                isLoading: !_loaded,
+                isEmpty: connections.isEmpty,
+                isSearching: state.isSearching || _filters.narrowsPastStatus,
+                nullStatus: NullStatus(
+                  label: appLocalizations.nullTip(appLocalizations.connections),
+                  illustration: NullStatusIllustration.connections,
                 ),
-                trackerInfos: connections,
-                table: table,
-                detailTitle: appLocalizations.details(
-                  appLocalizations.connection,
+                child: RecordTableFrame<TrackerInfo>(
+                  tableId: 'connections',
+                  items: connections,
+                  columnsOf: (width) => trackerInfoColumns(
+                    context,
+                    width: width,
+                    isLive: true,
+                    actionBuilder: buildAction,
+                  ),
+                  builder: (context, table, connections) =>
+                      TrackerInfoAnimatedList(
+                        controller: _scrollController,
+                        padding: EdgeInsets.only(
+                          top: context.contentTopPadding,
+                          bottom: 16 + context.bottomInset,
+                        ),
+                        trackerInfos: connections,
+                        table: table,
+                        detailTitle: appLocalizations.details(
+                          appLocalizations.connection,
+                        ),
+                        actionBuilder: buildAction,
+                      ),
                 ),
-                actionBuilder: buildAction,
-              ),
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }

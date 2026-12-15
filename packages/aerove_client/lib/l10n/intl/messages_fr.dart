@@ -311,6 +311,9 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "actionView": MessageLookupByLibrary.simpleMessage("Afficher/Masquer"),
     "add": MessageLookupByLibrary.simpleMessage("Ajouter"),
+    "addCondition": MessageLookupByLibrary.simpleMessage(
+      "Ajouter une condition",
+    ),
     "addCustomProxy": MessageLookupByLibrary.simpleMessage("Ajouter un proxy"),
     "addFilters": MessageLookupByLibrary.simpleMessage("Ajouter des filtres"),
     "addNodes": MessageLookupByLibrary.simpleMessage("Ajouter des nœuds"),
@@ -537,6 +540,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "clearDnsCacheFailed": MessageLookupByLibrary.simpleMessage(
       "Échec du vidage du cache DNS",
     ),
+    "clearFilterMemory": MessageLookupByLibrary.simpleMessage(
+      "Effacer la mémoire des filtres",
+    ),
     "clearSearch": MessageLookupByLibrary.simpleMessage("Effacer la recherche"),
     "clientFingerprint": MessageLookupByLibrary.simpleMessage(
       "Empreinte client",
@@ -559,6 +565,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "columns": MessageLookupByLibrary.simpleMessage("Colonnes"),
     "compact": MessageLookupByLibrary.simpleMessage("Compact"),
     "compatible": MessageLookupByLibrary.simpleMessage("Mode de compatibilité"),
+    "conditionContains": MessageLookupByLibrary.simpleMessage("Contient"),
+    "conditionEquals": MessageLookupByLibrary.simpleMessage("Égal"),
+    "conditionExclude": MessageLookupByLibrary.simpleMessage("Exclure"),
+    "conditionField": MessageLookupByLibrary.simpleMessage("Champ"),
+    "conditionValue": MessageLookupByLibrary.simpleMessage("Valeur"),
+    "conditions": MessageLookupByLibrary.simpleMessage("Conditions"),
+    "conditionsEmpty": MessageLookupByLibrary.simpleMessage("Aucune condition"),
     "confirm": MessageLookupByLibrary.simpleMessage("Confirmer"),
     "confirmClearAllData": MessageLookupByLibrary.simpleMessage(
       "Voulez-vous vraiment effacer toutes les données ?",
@@ -584,6 +597,16 @@ class MessageLookup extends MessageLookupByLibrary {
     "connected": MessageLookupByLibrary.simpleMessage("Connecté"),
     "connecting": MessageLookupByLibrary.simpleMessage("Connexion…"),
     "connection": MessageLookupByLibrary.simpleMessage("Connexion"),
+    "connectionActive": MessageLookupByLibrary.simpleMessage("Actif"),
+    "connectionRecorded": MessageLookupByLibrary.simpleMessage(
+      "Requête enregistrée",
+    ),
+    "connectionRoute": MessageLookupByLibrary.simpleMessage(
+      "Itinéraire de connexion",
+    ),
+    "connectionRuleNone": MessageLookupByLibrary.simpleMessage(
+      "Aucune règle correspondante",
+    ),
     "connectionStats": MessageLookupByLibrary.simpleMessage(
       "Statistiques de connexion",
     ),
@@ -816,6 +839,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "discoverNewVersion": MessageLookupByLibrary.simpleMessage(
       "Nouvelle version disponible",
     ),
+    "dnsAssociation": MessageLookupByLibrary.simpleMessage(
+      "Requêtes DNS associées",
+    ),
     "dnsCacheCleared": MessageLookupByLibrary.simpleMessage("Cache DNS vidé"),
     "dnsHijackDesc": MessageLookupByLibrary.simpleMessage(
       "Sans cette entrée, TUN détourne toutes les requêtes DNS vers le port 53 (any:53).",
@@ -943,6 +969,21 @@ class MessageLookup extends MessageLookupByLibrary {
       "Le fichier a été modifié. Enregistrer les modifications ?",
     ),
     "filter": MessageLookupByLibrary.simpleMessage("Filtrer"),
+    "filterMemoryCleared": MessageLookupByLibrary.simpleMessage(
+      "Mémoire des filtres effacée",
+    ),
+    "filterMemoryEmpty": MessageLookupByLibrary.simpleMessage(
+      "Aucun filtre enregistré pour cette section",
+    ),
+    "filterMemoryRestored": MessageLookupByLibrary.simpleMessage(
+      "Filtres enregistrés restaurés",
+    ),
+    "filterOrderSpeed": MessageLookupByLibrary.simpleMessage("Vitesse"),
+    "filterStatusAll": MessageLookupByLibrary.simpleMessage("Tout"),
+    "filterStatusCached": MessageLookupByLibrary.simpleMessage("En cache"),
+    "filterStatusDirect": MessageLookupByLibrary.simpleMessage("Direct"),
+    "filterStatusFailed": MessageLookupByLibrary.simpleMessage("Échec"),
+    "filterStatusProxied": MessageLookupByLibrary.simpleMessage("Via proxy"),
     "filters": MessageLookupByLibrary.simpleMessage("Filtres"),
     "findProcessMode": MessageLookupByLibrary.simpleMessage(
       "Recherche de processus",
@@ -1625,6 +1666,14 @@ class MessageLookup extends MessageLookupByLibrary {
     "redirPort": MessageLookupByLibrary.simpleMessage("Port Redir"),
     "redo": MessageLookupByLibrary.simpleMessage("Rétablir"),
     "regex": MessageLookupByLibrary.simpleMessage("Regex"),
+    "relatedConnections": MessageLookupByLibrary.simpleMessage(
+      "Connexions associées",
+    ),
+    "relatedSameDns": MessageLookupByLibrary.simpleMessage("Même requête DNS"),
+    "relatedSameExit": MessageLookupByLibrary.simpleMessage("Même sortie"),
+    "relatedSameHost": MessageLookupByLibrary.simpleMessage("Même hôte"),
+    "relatedSameRule": MessageLookupByLibrary.simpleMessage("Même règle"),
+    "relatedSameTarget": MessageLookupByLibrary.simpleMessage("Même cible"),
     "releaseMemory": MessageLookupByLibrary.simpleMessage("Libérer la mémoire"),
     "releaseMemoryFailed": MessageLookupByLibrary.simpleMessage(
       "Échec de la libération de la mémoire",
@@ -1677,6 +1726,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "restore": MessageLookupByLibrary.simpleMessage("Restaurer"),
     "restoreAllData": MessageLookupByLibrary.simpleMessage(
       "Restaurer toutes les données",
+    ),
+    "restoreFilters": MessageLookupByLibrary.simpleMessage(
+      "Restaurer les filtres enregistrés",
     ),
     "restoreOnlyConfig": MessageLookupByLibrary.simpleMessage(
       "Restaurer uniquement les profils",
@@ -2094,6 +2146,14 @@ class MessageLookup extends MessageLookupByLibrary {
     "themeMode": MessageLookupByLibrary.simpleMessage("Mode du thème"),
     "tight": MessageLookupByLibrary.simpleMessage("Serrée"),
     "time": MessageLookupByLibrary.simpleMessage("Heure"),
+    "timeline": MessageLookupByLibrary.simpleMessage("Chronologie"),
+    "timelineConnection": MessageLookupByLibrary.simpleMessage(
+      "Connexion ouverte",
+    ),
+    "timelineDns": MessageLookupByLibrary.simpleMessage("Requête DNS"),
+    "timelineProxy": MessageLookupByLibrary.simpleMessage("Chaîne de proxy"),
+    "timelineRule": MessageLookupByLibrary.simpleMessage("Règle"),
+    "timelineStatus": MessageLookupByLibrary.simpleMessage("Statut"),
     "timeout": MessageLookupByLibrary.simpleMessage("Expiré"),
     "tintedStyle": MessageLookupByLibrary.simpleMessage("Teinté"),
     "tip": MessageLookupByLibrary.simpleMessage("Astuce"),
