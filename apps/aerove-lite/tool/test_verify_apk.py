@@ -855,6 +855,9 @@ class ApkInspectionTests(unittest.TestCase):
             normalized=tuple(row if len(row)==6 else row+(False,) for row in approved)
             authored=tuple((row['package'],row['filter'],row['expectedPass'],row['target'],tuple(row['requiredFeatures']),row.get('exact',False)) for row in producer.entries(mode))
             with self.subTest(mode=mode):self.assertEqual(authored,normalized)
+        current = producer.entries(producer.MODE_COUNTER_EPOCH, '2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a')
+        authored = tuple((row['package'], row['filter'], row['expectedPass'], row['target'], tuple(row['requiredFeatures']), row['exact']) for row in current)
+        self.assertEqual(authored, module.CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313)
         specs=tables[producer.MODE_PROVIDER_READER]
         self.assertEqual((32,179),(len(specs),sum(row[2] for row in specs)))
 
@@ -862,7 +865,12 @@ class ApkInspectionTests(unittest.TestCase):
         root=module.MEOW_ROOT
         policy=json.loads((root/'build-policy.json').read_text())
         self.assertIn(policy['coreTests'],('policy-runtime-selection-owner-v1','policy-runtime-geo-owned-v1','policy-runtime-geo-empty-v1','policy-runtime-selection-stale-v1','policy-runtime-counter-epoch-v1'))
-        cases=module.CORE_POLICY_TEST_CASES_SELECTION_STALE if policy["coreTests"] in (module.SELECTION_STALE_MODE,module.COUNTER_EPOCH_MODE) else module.CORE_POLICY_TEST_CASES_SELECTION_OWNER
+        if policy["coreTests"] == module.COUNTER_EPOCH_MODE:
+            cases = module.CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313
+        elif policy["coreTests"] == module.SELECTION_STALE_MODE:
+            cases = module.CORE_POLICY_TEST_CASES_SELECTION_STALE
+        else:
+            cases = module.CORE_POLICY_TEST_CASES_SELECTION_OWNER
         packages=tuple(sorted(set(module.CORE_PROVIDER_GENERAL_PACKAGES)|{'meow-rules'}))
         features={p:sorted({f for package,_,_,_,required,_ in cases if package==p for f in required}) for p in packages}
         commands=[]
@@ -903,7 +911,9 @@ class ApkInspectionTests(unittest.TestCase):
     def test_selection_owner_requires_35_core_commands_and_all55_native_passes(self):
         import copy
         policy,state,receipt=self._selection_owner_proof();root=module.MEOW_ROOT
-        if policy['coreTests'] in (module.SELECTION_STALE_MODE,module.COUNTER_EPOCH_MODE):
+        if policy['coreTests'] == module.COUNTER_EPOCH_MODE:
+            self.assertEqual((36, 215), (len(state['commands']), sum(c['passed'] for c in state['commands'])))
+        elif policy['coreTests'] == module.SELECTION_STALE_MODE:
             self.assertEqual((36,183),(len(state['commands']),sum(c['passed'] for c in state['commands'])))
             self.assertEqual((35,182),(len(state['commands'][:35]),sum(c['passed'] for c in state['commands'][:35])))
         else:
@@ -912,7 +922,10 @@ class ApkInspectionTests(unittest.TestCase):
         self.assertEqual(55,sum(map(len,module.SELECTION_OWNER_CASES.values())))
         self.assertEqual({'policy-runtime-selection-owner-v1':55,'policy-runtime-geo-owned-v1':74,'policy-runtime-geo-empty-v1':77,'policy-runtime-selection-stale-v1':78,'policy-runtime-counter-epoch-v1':81}[policy['coreTests']],sum(map(len,receipt['addedNativeTests'].values())))
         # Historical selection still parses the full unchanged 35/182 table independently of current source admission.
-        historical_state=copy.deepcopy(state);historical_state['mode']='policy-runtime-selection-owner-v1';historical_state['commands']=historical_state['commands'][:35]
+        historical_state = copy.deepcopy(state)
+        historical_state['mode'] = 'policy-runtime-selection-owner-v1'
+        historical_state['commands'] = [dict(command, expectedPass=spec[2], passed=spec[2])
+            for command, spec in zip(state['commands'], module.CORE_POLICY_TEST_CASES_SELECTION_OWNER)]
         module.validate_core_test_receipt(historical_state,dict(policy,coreTests='policy-runtime-selection-owner-v1'),root)
         module.validate_native_receipt(receipt,root=root)
         for index in range(32,len(state["commands"])):
@@ -1330,8 +1343,18 @@ class ApkInspectionTests(unittest.TestCase):
         self.assertEqual(module.COUNTER_EPOCH_OVERLAY_SHA256 if policy['coreTests']==module.COUNTER_EPOCH_MODE else module.SELECTION_STALE_OVERLAY_SHA256,module.native_identity(root)['meow_overlay_sha256'])
         self.assertEqual(module.GEO_EMPTY_CASES,{target:cases[:len(module.GEO_EMPTY_CASES[target])] for target,cases in module.SELECTION_STALE_CASES.items()})
         self.assertEqual(module.CORE_POLICY_TEST_CASES_SELECTION_OWNER,module.CORE_POLICY_TEST_CASES_SELECTION_STALE[:35])
-        self.assertEqual((81 if policy['coreTests']==module.COUNTER_EPOCH_MODE else 78,42,36,183),(sum(map(len,receipt['addedNativeTests'].values())),len(policy['targets']),len(state['commands']),sum(row['passed'] for row in state['commands'])))
+        counter_epoch = policy['coreTests'] == module.COUNTER_EPOCH_MODE
+        self.assertEqual((81 if counter_epoch else 78, 42, 36, 215 if counter_epoch else 183),
+            (sum(map(len, receipt['addedNativeTests'].values())), len(policy['targets']), len(state['commands']), sum(row['passed'] for row in state['commands'])))
         module.validate_native_receipt(receipt,root=root)
+        if counter_epoch:
+            for name, old, current in [('mrs_parser::tests::', 30, 40), ('rule_set::tests::', 15, 25), ('rule_provider::tests::', 41, 53)]:
+                for count in (old, current - 1, current + 1):
+                    bad = copy.deepcopy(receipt)
+                    command = next(row for row in bad['coreTests']['commands'] if row['filter'] == name)
+                    command.update(expectedPass=count, passed=count)
+                    with self.subTest(name=name, count=count), self.assertRaisesRegex(ValueError, 'Core unit proof'):
+                        module.validate_native_receipt(bad, root=root)
         for proof in [module.GEO_EMPTY_CASES,module.GEO_OWNER_CASES,module.SELECTION_OWNER_CASES]:
             bad=copy.deepcopy(receipt);bad['addedNativeTests']=proof
             with self.subTest(old_native=sum(map(len,proof.values()))),self.assertRaisesRegex(ValueError,'Native test proof'):module.validate_native_receipt(bad,root=root)

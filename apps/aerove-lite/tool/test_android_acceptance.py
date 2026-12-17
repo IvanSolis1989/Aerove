@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import threading
@@ -513,18 +514,26 @@ class FixedSelectionTest(unittest.TestCase):
         self.assertIn("independent-UID TUN", gaps)
 
     def test_shared_reuse_checks_exact_four_blob_bytes_and_rejects_a_changed_file(self):
-        contract=v.load(Path(seal.__file__).with_name("android_shared_ui_reuse.json"))
-        source=Path(os.environ.get("AEROVE_REPOSITORY_FOR_TEST", str(Path(__file__).resolve().parents[3])))
-        for relative, expected in contract["files"].items():
-            path=self.root/relative;path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes((source/relative).read_bytes().replace(b"\r\n",b"\n"))
-        reused=seal.shared_reuse(self.root)
-        self.assertEqual(len(reused["files"]),4)
+        contract = v.load(Path(seal.__file__).with_name("android_shared_ui_reuse.json"))
+        repository = os.environ.get("AEROVE_REPOSITORY_FOR_TEST", str(Path(__file__).resolve().parents[3]))
+        for relative in contract["files"]:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            blob = f"{contract['standardSource']}:{relative}"
+            path.write_bytes(subprocess.check_output(["git", "-C", repository, "cat-file", "blob", blob]))
+
+        reused = seal.shared_reuse(self.root)
+        self.assertEqual(reused["files"], contract["files"])
+        self.assertEqual(len(reused["files"]), 4)
         self.assertFalse(reused["liteAndroidAccepted"])
-        path=self.root/next(iter(contract["files"]))
-        path.write_bytes(path.read_bytes()+b"changed")
-        with self.assertRaisesRegex(ValueError,"canonical shared file changed"):
-            seal.shared_reuse(self.root)
+
+        for relative in contract["files"]:
+            path = self.root / relative
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "canonical shared file changed"):
+                seal.shared_reuse(self.root)
+            path.write_bytes(original)
 
     def test_same_target_sealer_rejects_wrong_signer_duplicate_app_graph_and_production_classes(self):
         app=self.root/"app.apk";app.write_bytes(b"unit parser fixture, not an APK")

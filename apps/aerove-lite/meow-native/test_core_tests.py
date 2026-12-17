@@ -149,7 +149,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 with self.subTest(package=spec['package'],filter=spec['filter']):
                     with self.assertRaisesRegex(ValueError,'authored Core test feature'):core_tests.entry_command(spec,[])
 
-    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None):
+    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None,source_commit=None):
+        specs = core_tests.entries(contract, source_commit)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);up=root/'.upstream/meow-rs';up.mkdir(parents=True);(root/'build').mkdir()
             original=b'actual-upstream-lock';bridge=b'accepted-bridge-lock';resolved=b'actual-cargo-core-lock'
@@ -164,7 +165,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
             for name in core_tests.packages_for_mode(contract):
                 p=up/'crates'/name/'Cargo.toml';p.parent.mkdir(parents=True);p.write_text('')
                 packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(p)))
-                features=sorted({feature for spec in core_tests.entries(contract) if spec['package']==name for feature in spec['requiredFeatures']})
+                features=sorted({feature for spec in specs if spec['package']==name for feature in spec['requiredFeatures']})
                 if name=='meow-common':features=sorted(set(features+['aerove-android-runtime']))
                 nodes.append(dict(id=name,features=features,deps=[]))
             if provider:
@@ -174,6 +175,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
                         'crates/meow-config/src/rule_extra.rs':'fn extra() {}\n'})
             metadata=dict(packages=packages,resolve=dict(nodes=nodes),workspace_members=[p['id'] for p in packages])
             receipt=dict(addedNativeTests={'lib':['fixture_native_proof']}) if provider else {};commands=[]
+            if source_commit is not None:
+                receipt['source'] = {'commit': source_commit}
             def fake(args,**kwargs):
                 commands.append(args)
                 if args[1]=='metadata':
@@ -189,7 +192,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
                     if mode=='compile-mutate':(up/'Cargo.lock').write_bytes(b'compile changed lock')
                     return subprocess.CompletedProcess(args,101 if mode=='compile-fail' else 0,b'fixture check output',b'')
                 package=args[args.index('--package')+1]
-                spec=next(row for row in core_tests.entries(contract) if row['package']==package and core_tests.entry_command(row,next(node['features'] for node in nodes if node['id']==package))==args)
+                spec=next(row for row in specs if row['package']==package and core_tests.entry_command(row,next(node['features'] for node in nodes if node['id']==package))==args)
                 if mode=='nonzero':return subprocess.CompletedProcess(args,101,b'',b'actual command failure')
                 if mode=='raise':raise KeyboardInterrupt()
                 if mode=='timeout':raise subprocess.TimeoutExpired(args,900,output=b'partial core output',stderr=b'partial core error')
@@ -236,8 +239,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 self.assertEqual(commands[2:2+len(formats)],formats)
             if mode in ['success','locked']:
                 self.assertIsNone(error);self.assertTrue(receipt['coreTests']['accepted'])
-                self.assertEqual(len(receipt['coreTests']['commands']),len(core_tests.entries(contract)))
-                self.assertEqual(sum(row['passed'] for row in receipt['coreTests']['commands']),sum(row['expectedPass'] for row in core_tests.entries(contract)))
+                self.assertEqual(len(receipt['coreTests']['commands']),len(specs))
+                self.assertEqual(sum(row['passed'] for row in receipt['coreTests']['commands']),sum(row['expectedPass'] for row in specs))
                 self.assertEqual((root/'build/core-tests/core-tests.lock').read_bytes(),resolved)
                 if provider:
                     self.assertEqual(2,len(formats))
@@ -738,6 +741,20 @@ class CounterEpochProofTests(unittest.TestCase):
         for other in [core_tests.MODE_SELECTION_STALE,core_tests.MODE_GEO_EMPTY]:
             with self.assertRaisesRegex(ValueError,'exact approved proof mode/overlay'):
                 build_policy.validate_selection_owner_source(dict(policy,coreTests=other))
+
+    def test_fixed_meow_0313_updates_only_the_three_grown_module_filters(self):
+        source = '2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
+        mode = core_tests.MODE_COUNTER_EPOCH
+        old = core_tests.entries(mode, '727ddcd06f592e2f12c5222c4de6cce328df808c')
+        current = core_tests.entries(mode, source)
+        self.assertEqual((36, 183), (len(old), sum(row['expectedPass'] for row in old)))
+        self.assertEqual((36, 215), (len(current), sum(row['expectedPass'] for row in current)))
+        self.assertEqual(old, core_tests.entries(core_tests.MODE_SELECTION_STALE, source))
+        self.assertEqual(old, [dict(row, expectedPass=previous['expectedPass']) for previous, row in zip(old, current)])
+        self.assertEqual([('mrs_parser::tests::', 30, 40), ('rule_set::tests::', 15, 25), ('rule_provider::tests::', 41, 53)],
+            [(row['filter'], previous['expectedPass'], row['expectedPass']) for previous, row in zip(old, current) if previous != row])
+        proof = CoreTestAdmissionTests().run_fixture('locked', mode, source_commit=source)['coreTests']
+        self.assertEqual(215, sum(row['passed'] for row in proof['commands']))
 
     def test_counter_mode_reuses_all_failure_and_lock_format_fixtures(self):
         fixture=CoreTestAdmissionTests()

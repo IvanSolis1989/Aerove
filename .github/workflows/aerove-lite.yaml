@@ -1031,7 +1031,19 @@ jobs:
       with:
         submodules: recursive
         persist-credentials: false
+    - name: Checkout the Standard source pinned by the shared UI receipt
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 89c5bf5f2bc4ca08c719446045d25ad9cffb3cbd
+        path: .ci-fixture-sources/standard-shared-ui
+        persist-credentials: false
+        fetch-depth: 1
+        sparse-checkout: |
+          packages/aerove_client/lib/ui
+          packages/aerove_client/lib/views
     - name: Source preparation and APK inspector regression tests
+      env:
+        AEROVE_REPOSITORY_FOR_TEST: ${{ github.workspace }}/.ci-fixture-sources/standard-shared-ui
       run: |-
         python3 apps/aerove-lite/android/sync_product.py
         python3 apps/aerove-lite/meow-native/test_build.py

@@ -16,7 +16,8 @@ import zlib
 HELPER_LIBRARIES = ("libaerove_filter_helper.so", "libaerove_filter_jni.so")
 HELPER_LICENSE_PREFIX = "assets/licenses/client-helper/"
 ANDROID_MAX_PAGE_SIZE = 16 * 1024
-MEOW_SOURCE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
+CORE_TEST_MEOW_0313_SOURCE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
+MEOW_SOURCE = CORE_TEST_MEOW_0313_SOURCE
 CORE_LIBRARY = "libaerove_meow_core.so"
 MEOW_ROOT = Path(__file__).resolve().parents[1] / "meow-native"
 _ORIGINAL19_CORE_JNI_SYMBOLS = tuple("Java_dev_aerove_lite_core_MeowNativeCore_" + name for name in
@@ -242,6 +243,15 @@ CORE_POLICY_TEST_CASES_SELECTION_STALE = CORE_POLICY_TEST_CASES_SELECTION_OWNER 
 GEO_EMPTY_MODE = "policy-runtime-geo-empty-v1"
 SELECTION_STALE_MODE = "policy-runtime-selection-stale-v1"
 COUNTER_EPOCH_MODE = "policy-runtime-counter-epoch-v1"
+CORE_TEST_MEOW_0313_COUNTS = {
+    ('meow-rules', 'mrs_parser::tests::'): 40,
+    ('meow-rules', 'rule_set::tests::'): 25,
+    ('meow-config', 'rule_provider::tests::'): 53,
+}
+CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313 = tuple(
+    (package, name, CORE_TEST_MEOW_0313_COUNTS.get((package, name), count), target, features, exact)
+    for package, name, count, target, features, exact in CORE_POLICY_TEST_CASES_SELECTION_STALE
+)
 COUNTER_EPOCH_OVERLAY_SHA256 = "dcaba42aee42e3c87832b58ad1ff17928baaa76b93cfd6f2451d1e977dbcd0f9"
 SELECTION_STALE_OVERLAY_SHA256 = "e50a4506fe54197b97e14a34b038fed7663697cc1ef72924061377f219082dac"
 GEO_EMPTY_OVERLAY_SHA256 = "9ccf9c84fa296b7ea837251837d66ebbb327894929931f001cacb6ee9af63a8f"
@@ -406,6 +416,8 @@ def _validate_core_test_proof(state, policy, root):
     if mode in ("policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") :cases = CORE_POLICY_TEST_CASES_SELECTION_OWNER
     cases = tuple(r if len(r)==6 else r+(False,) for r in cases)
     if mode in (SELECTION_STALE_MODE, COUNTER_EPOCH_MODE):cases = CORE_POLICY_TEST_CASES_SELECTION_STALE
+    if mode == COUNTER_EPOCH_MODE and json.loads((root / 'source.json').read_text()).get('commit') == CORE_TEST_MEOW_0313_SOURCE:
+        cases = CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313
     packages = CORE_PROVIDER_GENERAL_PACKAGES if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") else CORE_OBSERVABILITY_PACKAGES if mode == "policy-runtime-observability-v1" else CORE_POLICY_TEST_PACKAGES
     if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):packages = tuple(sorted(set(CORE_PROVIDER_GENERAL_PACKAGES)|{"meow-rules"}))
     if (state.get("mode") != mode or state.get("accepted") is not True

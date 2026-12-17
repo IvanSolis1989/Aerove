@@ -168,6 +168,7 @@ MODE_GEO_OWNER='policy-runtime-geo-owned-v1'
 MODE_GEO_EMPTY='policy-runtime-geo-empty-v1'
 MODE_SELECTION_STALE='policy-runtime-selection-stale-v1'
 MODE_COUNTER_EPOCH='policy-runtime-counter-epoch-v1'
+MEOW_0313_CORE_SOURCE='2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
 CASES=[
     ('meow-common',name) for name in [
         'cli_without_scope_keeps_output_and_real_join_error','observer_does_not_consume_protocol_output_or_panic',
@@ -238,6 +239,17 @@ MRS_FORMAT_COMMAND=['rustfmt','--check','--edition','2021',
 CASES_SELECTION_OWNER = CASES_PROVIDER_READER + [{'package': 'meow-proxy', 'filter': 'group::fallback::tests::startup_stale_raw_cache_selects_the_real_dead_first_for_nested_tcp_and_udp', 'expectedPass': 1, 'target': 'lib', 'requiredFeatures': [], 'exact': True}, {'package': 'meow-proxy', 'filter': 'group::fallback::tests::startup_owner_consumes_dead_middle_once_then_business_reads_and_dials_use_auto', 'expectedPass': 1, 'target': 'lib', 'requiredFeatures': [], 'exact': True}, {'package': 'meow-proxy', 'filter': 'group::fallback::tests::startup_compatibility_does_not_change_native_unpinned_auto_or_explicit_unfix', 'expectedPass': 1, 'target': 'lib', 'requiredFeatures': [], 'exact': True}]
 
 CASES_SELECTION_STALE = CASES_SELECTION_OWNER + [dict(package='meow-proxy',filter='group::urltest::tests::startup_stale_raw_fixed_uses_auto_without_flush_then_provider_reappearance_restores_pin',expectedPass=1,target='lib',requiredFeatures=[],exact=True)]
+
+# The fixed v0.31.3 Core added tests within these existing module filters.
+MEOW_0313_CORE_COUNTS = {
+    ('meow-rules', 'mrs_parser::tests::'): 40,
+    ('meow-rules', 'rule_set::tests::'): 25,
+    ('meow-config', 'rule_provider::tests::'): 53,
+}
+CASES_COUNTER_EPOCH_MEOW_0313 = [
+    dict(entry, expectedPass=MEOW_0313_CORE_COUNTS.get((entry['package'], entry['filter']), entry['expectedPass']))
+    for entry in CASES_SELECTION_STALE
+]
 
 # rustfmt also checks every out-of-line module a listed file declares, so each #[path] child is listed too.
 PROVIDER_READER_FORMAT_COMMAND=['rustfmt','--check','--edition','2021',
@@ -316,7 +328,9 @@ def command(package,name,features):
     if features:result+=['--features',','.join(package+'/'+f for f in features)]
     return result+[name,'--','--test-threads=1','--nocapture']
 
-def entries(mode):
+def entries(mode, source_commit=None):
+    if mode == MODE_COUNTER_EPOCH and source_commit == MEOW_0313_CORE_SOURCE:
+        return CASES_COUNTER_EPOCH_MEOW_0313
     if mode in (MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return CASES_SELECTION_STALE
     if mode==MODE:return [dict(package=p,filter=f,expectedPass=COUNTS.get((p,f),1),target='lib',requiredFeatures=[]) for p,f in CASES]
     if mode in (MODE_V2,MODE_TRAFFIC):return CASES_V2
@@ -394,7 +408,8 @@ def execute(root,policy,environment,receipt):
                     ('providerFormatCheck',PROVIDER_READER_FORMAT_COMMAND,'provider-reader-format')]:
                 exit_code=format_check(key,command_args,stem,locked)
                 if exit_code:format_failures.append((exit_code,command_args))
-        for index,spec in enumerate(entries(policy['coreTests'])):
+        source_commit = receipt.get('source', {}).get('commit')
+        for index,spec in enumerate(entries(policy['coreTests'], source_commit)):
             package=spec['package'];name=spec['filter'];args=entry_command(spec,matrix[package]);entry=dict(package=package,filter=name,command=args,exit=None,expectedPass=spec['expectedPass']);state['commands'].append(entry)
             if policy['coreTests'] in (MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):entry['target']=spec['target']
             if policy['coreTests'] in (MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):entry['exact']=spec['exact']
