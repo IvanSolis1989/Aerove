@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "285595a230c1317f28cfc79fdfa0e39d2da4f6ed767fdf1b05b610933c431406",
+  "patchSha256": "d185c777b9e205e85b87108d65fec3e38278df08d34d45e19022480df83e1178",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "1b7d34246e45fd90c0f75bae2b132a855b18a273509d9f55fe8d70806ed0dfb0",
+  "adaptedFileManifestSha256": "8d81d98861c4132f6d078bcca7b657f0cd85c6cd52fa404cfc06eedb288732c0",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -183,7 +183,7 @@
     },
     "crates/meow-config/src/rule_provider.rs": {
       "beforeSha256": "f1859d75739fcc6733fc99b657cde59b5ce0bf7bdef647c4e21571a374da4aec",
-      "afterSha256": "2d198c1786f32519c157a1e0d567ad4e85b61e4c03c74c62fb7ab1cbba93ade3"
+      "afterSha256": "3555036559d7819f4c4c77b3227228575ef676657f2f513ed046a053ade1f12f"
     },
     "crates/meow-config/src/rule_provider_reader.rs": {
       "beforeSha256": null,
@@ -191,7 +191,7 @@
     },
     "crates/meow-config/src/rule_provider_reader_tests.rs": {
       "beforeSha256": null,
-      "afterSha256": "82d7e3019203980e1e0514d574396366f08cf5e792807d78473fd05726f5be25"
+      "afterSha256": "4e7939b76b15b279be29fa9177e0ce512a9d310745d0a9e04ac099dce63b8375"
     },
     "crates/meow-config/src/rule_provider_refresh.rs": {
       "beforeSha256": "842dbe8dec7b598fef80271cf474e9fdeda711067087607276ddfda9dcbb45aa",
@@ -467,7 +467,7 @@
     },
     "crates/meow-rules/src/mrs_parser.rs": {
       "beforeSha256": "9c68dc0fbf5b33647747a111d2bf6f9acc76675ed0851599ba497d0a707997d8",
-      "afterSha256": "4b4b8855696fad592945b6dc0c57758be11a2fac0532bd253237024887f431ed"
+      "afterSha256": "0618799a68e9e4ccd6ac1214a9b7810d58924951bb829190377e7a43dda0082c"
     },
     "crates/meow-rules/src/parser.rs": {
       "beforeSha256": "851122cab91e9f7c52e90443cb495dcb65c8a33371def2bba529eb87d8fc92f4",
@@ -483,7 +483,7 @@
     },
     "crates/meow-rules/src/rule_set.rs": {
       "beforeSha256": "a96cbfd25bfeaf6feaad292cb936fe67ec4f471f71bcd01a344f98636b485b67",
-      "afterSha256": "1cbdf7897c63c89a12f92ca0883734a09d5b28bb6666b9246e774a55358345f1"
+      "afterSha256": "492d74722b09bd4106b9ebb2dff0910f25c298b5a8f343be4b3676567c911770"
     },
     "crates/meow-rules/src/uid.rs": {
       "beforeSha256": "f6091433f3a9f1d22de6870ba8356eed71e57e68e663ce48b1c0b9e7ad2e924f",
@@ -964,9 +964,9 @@
     "crates/meow-config/src/raw.rs": "63b78cc7a4da782948e39836fba991a4975265fafb4413ae22c842a12d8836c1",
     "crates/meow-config/src/rule_pages.rs": "86dae09d3606077cc47bf113358a2a5ae87a83337e8f64014c18869ba88d3fe6",
     "crates/meow-config/src/rule_parser.rs": "2699514c749e1d4461cd96253f81b32f3d8a584350c994b1f8659f093752b084",
-    "crates/meow-config/src/rule_provider.rs": "2d198c1786f32519c157a1e0d567ad4e85b61e4c03c74c62fb7ab1cbba93ade3",
+    "crates/meow-config/src/rule_provider.rs": "3555036559d7819f4c4c77b3227228575ef676657f2f513ed046a053ade1f12f",
     "crates/meow-config/src/rule_provider_reader.rs": "247abba4f6852f67b59b836dfa69c4d1ee9b678f77e4ff45d60b063b6ef40ce8",
-    "crates/meow-config/src/rule_provider_reader_tests.rs": "82d7e3019203980e1e0514d574396366f08cf5e792807d78473fd05726f5be25",
+    "crates/meow-config/src/rule_provider_reader_tests.rs": "4e7939b76b15b279be29fa9177e0ce512a9d310745d0a9e04ac099dce63b8375",
     "crates/meow-config/src/rule_provider_refresh.rs": "f3ec6a044d7ba6db0dfb15f363ffebff18b0a8193003b772db345eb43cff3909",
     "crates/meow-config/src/safe_path.rs": "762c50897fa45248445fd97259355b8ee2e3abea01613b102442011ccbeb7778",
     "crates/meow-config/src/source_admission.rs": "88d36441cd6a2245f96f5ace4cd2891bf9c292c0805d6461bfeebc5fa9161224",
@@ -1519,7 +1519,7 @@
     "crates/meow-rules/src/ip_suffix.rs": "1e9f0473a5be9c0e608a54dfd172d78e6d482f40b5876b7a343055574a49e74f",
     "crates/meow-rules/src/lib.rs": "58cf647410231f8618cb77797cba1055a4f6364752c1cba8663bfef2e29f6f91",
     "crates/meow-rules/src/logic.rs": "0ed492b9fc3b29b57b4adf696b073d333295140c5a95bea42053e5eb0073982b",
-    "crates/meow-rules/src/mrs_parser.rs": "4b4b8855696fad592945b6dc0c57758be11a2fac0532bd253237024887f431ed",
+    "crates/meow-rules/src/mrs_parser.rs": "0618799a68e9e4ccd6ac1214a9b7810d58924951bb829190377e7a43dda0082c",
     "crates/meow-rules/src/network.rs": "454bda3084ae0806472ce7564d0b9f9974dd163d177597965b13c910e4d19277",
     "crates/meow-rules/src/parser.rs": "afb8821503202714e7c5489a3d248b4d2a6ed5350ad186bcadab86214532f94d",
     "crates/meow-rules/src/port.rs": "5972e18c91a869d0f2489ba4d2106006f1bc16fe102b597cda23a2c30f45e1a6",
@@ -1527,7 +1527,7 @@
     "crates/meow-rules/src/process_path.rs": "1a1b348e6a702d371bd72fe9d322620b43cfbc63e5cc6d379fd68518d86b6cf0",
     "crates/meow-rules/src/process_pattern.rs": "029b225b45e3de18cd0ebd7d9a20384b0e1c5989636bbe3f9e884abcdb932d66",
     "crates/meow-rules/src/rematch_name.rs": "3d0a643985437af57771952bee3f8e7a1e52fcb64d6f5eeeed31260100eb11fa",
-    "crates/meow-rules/src/rule_set.rs": "1cbdf7897c63c89a12f92ca0883734a09d5b28bb6666b9246e774a55358345f1",
+    "crates/meow-rules/src/rule_set.rs": "492d74722b09bd4106b9ebb2dff0910f25c298b5a8f343be4b3676567c911770",
     "crates/meow-rules/src/rule_set_rule.rs": "113fdcb0ba82a8a3b6d1cfe8a1964a708671953410908d5a744af352e8429293",
     "crates/meow-rules/src/src_geoip.rs": "d7bb5f35a64d98bccf27774f9b6985f69bf04a46a7029f0d568b8b329f69e9ac",
     "crates/meow-rules/src/sub_rule.rs": "9d3378c2334cde8f80e1ec57705d68a6ce2f29557a33c4a10fc6f6af711b5eb6",

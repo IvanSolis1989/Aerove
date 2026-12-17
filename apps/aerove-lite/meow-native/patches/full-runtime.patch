@@ -7554,7 +7554,7 @@
          let format = self.format;
          let cache_write = self.cache_write_target(gen);
          // A file provider's refresh re-reads user-authored bytes, so the
-@@ -564,69 +682,60 @@
+@@ -564,69 +682,61 @@
          let local = self.provider_type == ProviderType::File;
          let provider_name = self.name.clone();
          let vehicle = self.vehicle.clone();
@@ -7605,7 +7605,8 @@
              // I/O on the async worker can stall the executor (issue #621).
 -            if let Some((path, state, generation)) = cache_write {
 -                state.write_if_newest(&path, &bytes, generation);
-+            if let (Some((path, state, generation)), Some(bytes)) = (cache_write, source.as_bytes()) {
++            if let (Some((path, state, generation)), Some(bytes)) = (cache_write, source.as_bytes())
++            {
 +                state.write_if_newest(&path, bytes, generation);
              }
              Ok::<_, anyhow::Error>(parsed)
@@ -7663,7 +7664,7 @@
          self.logbook_updated(previous, count);
          Ok(())
      }
-@@ -691,7 +800,10 @@
+@@ -691,7 +801,10 @@
          if matches!(owed, InitialFetch::Settled) {
              return None;
          }
@@ -7675,7 +7676,7 @@
      }
  
      /// Persist the load-time download now that the provider is committed.
-@@ -734,6 +846,7 @@
+@@ -734,6 +847,7 @@
      /// Atomically install a freshly-parsed rule set (initial fill after an
      /// acquisition-then-parse load, or a refresh), with the format its
      /// payload parsed as.
@@ -7683,7 +7684,7 @@
      fn swap_rules(&self, (rules, format): (Box<dyn RuleSet>, RuleSetFormat)) {
          *self.rules.write() = Arc::from(rules);
          *self.payload_format.lock() = format;
-@@ -742,9 +855,49 @@
+@@ -742,9 +856,49 @@
      }
  
      /// [`Self::swap_rules`] with a payload fetched or read for this load.
@@ -7735,7 +7736,7 @@
      }
  }
  
-@@ -869,7 +1022,7 @@
+@@ -869,7 +1023,7 @@
          self.entries.insert(name, Prefetched::Fresh(bytes));
      }
  
@@ -7744,7 +7745,7 @@
      pub fn iter(&self) -> impl Iterator<Item = (&str, &[u8])> {
          self.entries
              .iter()
-@@ -883,18 +1036,20 @@
+@@ -883,18 +1037,20 @@
  
  /// How [`prefetch_payloads`] acquired one provider's payload.
  enum Prefetched {
@@ -7771,7 +7772,7 @@
      /// The download failed; the load pass reports it.
      Failed(String),
      /// Still downloading at the fetch deadline.
-@@ -904,9 +1059,8 @@
+@@ -904,9 +1060,8 @@
  impl Prefetched {
      fn bytes(&self) -> Option<&[u8]> {
          match self {
@@ -7783,7 +7784,7 @@
              Self::Failed(_) | Self::Pending(_) => None,
          }
      }
-@@ -1001,9 +1155,10 @@
+@@ -1001,9 +1156,10 @@
      let deadline_at = deadline.and_then(|d| std::time::Instant::now().checked_add(d));
      let worker_board = Arc::clone(&board);
      let dispatch = tracing::dispatcher::get_default(Clone::clone);
@@ -7797,7 +7798,7 @@
              tracing::dispatcher::with_default(&dispatch, || {
                  let _abandon = AbandonRemaining(Arc::clone(&worker_board), count);
                  let runtime = match tokio::runtime::Builder::new_current_thread()
-@@ -1016,19 +1171,34 @@
+@@ -1016,19 +1172,34 @@
                          return;
                      }
                  };
@@ -7836,7 +7837,7 @@
                              break;
                          };
                          let (id, result) = match joined {
-@@ -1038,9 +1208,10 @@
+@@ -1038,9 +1209,10 @@
                          let index = indexes.remove(&id).expect("each download has a board slot");
                          worker_board.complete(index, result);
                      }
@@ -7849,7 +7850,7 @@
      if let Err(e) = spawned {
          let error = format!("cannot spawn the download thread: {e}");
          return names
-@@ -1181,7 +1352,7 @@
+@@ -1181,7 +1353,7 @@
      let mut downloads = Vec::new();
      for (name, cfg) in raw_providers {
          let entry = match cfg.provider_type.as_str() {
@@ -7858,7 +7859,7 @@
              "http" => {
                  let proxy = match effective_download_proxy(cfg, default_proxy, lookup) {
                      Ok(p) => p,
-@@ -1196,21 +1367,23 @@
+@@ -1196,21 +1368,23 @@
                  };
                  match http_source(name, cfg, cache_dir) {
                      Err(e) => Err(e),
@@ -7896,7 +7897,7 @@
                  }
              }
              _ => continue,
-@@ -1238,10 +1411,10 @@
+@@ -1238,10 +1412,10 @@
      name: &str,
      cfg: &RawRuleProvider,
      cache_dir: Option<&Path>,
@@ -7909,7 +7910,7 @@
  }
  
  /// An http provider's `url:` and resolved cache location.
-@@ -1260,11 +1433,11 @@
+@@ -1260,11 +1434,11 @@
  /// The on-disk cache of an http provider, if it has a readable one.
  fn read_cache(cache_path: Option<&Path>) -> Option<Prefetched> {
      let path = cache_path?;
@@ -7925,7 +7926,7 @@
          }
          Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
          Err(e) => {
-@@ -1686,6 +1859,7 @@
+@@ -1686,6 +1860,7 @@
      entries: &[PayloadEntry],
      ctx: &ParserContext,
      source: &str,
@@ -7933,7 +7934,7 @@
  ) -> Result<Box<dyn RuleSet>, String> {
      macro_rules! build {
          ($builder:expr) => {{
-@@ -1700,35 +1874,38 @@
+@@ -1700,35 +1875,38 @@
      }
      match behavior {
          RuleSetBehavior::Domain => Ok(Box::new(build!(
@@ -7981,7 +7982,7 @@
      }
  }
  
-@@ -1751,7 +1928,6 @@
+@@ -1751,7 +1929,6 @@
          ))
      })?;
      let source = provider_payload_source(name, "inline", None);
@@ -7989,7 +7990,7 @@
      // `format:` does not apply to a payload written in the config itself,
      // but a declared one is still what the provider reports.
      let declared = parse_explicit_format(cfg)
-@@ -1769,8 +1945,25 @@
+@@ -1769,8 +1946,25 @@
          ctx.clone(),
          None,
          None,
@@ -8017,7 +8018,7 @@
      Ok(provider)
  }
  
-@@ -1817,9 +2010,9 @@
+@@ -1817,9 +2011,9 @@
          // A file provider's path *is* the payload source — `refresh()`
          // re-reads it; there is no separate cache to write.
          None,
@@ -8030,7 +8031,7 @@
          Some(Prefetched::Failed(e)) => {
              return Err(LoadError::Acquisition(
                  Box::new(provider),
-@@ -1832,44 +2025,37 @@
+@@ -1832,44 +2026,37 @@
                  anyhow!("file payload prefetch finished without bytes"),
              ));
          }
@@ -8091,7 +8092,7 @@
      Ok(provider)
  }
  
-@@ -1923,12 +2109,12 @@
+@@ -1923,12 +2110,12 @@
          ctx.clone(),
          explicit_format,
          cache_path.clone(),
@@ -8106,7 +8107,7 @@
                  Some(cached) => Ok(cached),
                  None if crate::is_offline_validate() => Err(anyhow!(offline_miss(url))),
                  // Same UA the prefetch's downloads ran under — a
-@@ -1957,12 +2143,13 @@
+@@ -1957,12 +2144,13 @@
          }
      };
      let parse = |bytes: &[u8]| {
@@ -8121,7 +8122,7 @@
              false,
              &provider_payload_source(name, "http", None),
          )
-@@ -1972,7 +2159,7 @@
+@@ -1972,7 +2160,7 @@
          // content — degrade a parse defect like a fetched one (registered
          // empty + retry), never a config verdict on third-party bytes.
          Prefetched::Fresh(bytes) => match parse(bytes) {
@@ -8130,7 +8131,7 @@
              Err(e) => {
                  provider.owe(InitialFetch::Retry);
                  return Err(LoadError::Acquisition(
-@@ -1981,12 +2168,22 @@
+@@ -1981,12 +2169,22 @@
                  ));
              }
          },
@@ -8153,7 +8154,7 @@
                  Err(e) => {
                      provider.owe(InitialFetch::Retry);
                      return Err(LoadError::Acquisition(
-@@ -1994,7 +2191,6 @@
+@@ -1994,7 +2192,6 @@
                          e.context("ignoring the payload, which does not parse"),
                      ));
                  }
@@ -8161,7 +8162,7 @@
              }
              // Rejected bytes never reach the cache — only a payload that
              // parsed is persisted, and only once the provider commits:
-@@ -2006,9 +2202,27 @@
+@@ -2006,9 +2203,27 @@
                  *provider.pending_cache_write.lock() = Some(bytes.clone());
              }
          }
@@ -8191,7 +8192,7 @@
                  // Report the cache's age, not the load time.
                  if let Some(modified) = modified {
                      provider.set_updated_at(*modified);
-@@ -2060,7 +2274,12 @@
+@@ -2060,7 +2275,12 @@
      ctx: ParserContext,
      format: Option<RuleSetFormat>,
      cache_path: Option<PathBuf>,
@@ -8205,7 +8206,7 @@
      let now = SystemTime::now()
          .duration_since(UNIX_EPOCH)
          .unwrap_or(Duration::ZERO)
-@@ -2068,7 +2287,11 @@
+@@ -2068,7 +2288,11 @@
      // Empty until a payload lands (`swap_rules`).
      let rules_arc: Arc<dyn RuleSet> = Arc::from(empty_rule_set(behavior, &ctx));
      let cache_write_state = cache_path.as_deref().map(cache_path_write_state);
@@ -8218,7 +8219,7 @@
          name: name.to_string(),
          provider_type,
          behavior,
-@@ -2092,7 +2315,7 @@
+@@ -2092,7 +2316,7 @@
          load_note: parking_lot::Mutex::new(None),
          pending_cache_write: parking_lot::Mutex::new(None),
          filled: AtomicBool::new(false),
@@ -8227,7 +8228,7 @@
  }
  
  /// Minimal provider for supervisor/refresh tests — an empty domain ruleset
-@@ -2126,7 +2349,8 @@
+@@ -2126,7 +2350,8 @@
          ParserContext::empty(),
          None,
          None,
@@ -8237,12 +8238,21 @@
      provider.swap_rules((
          meow_rules::build_rule_set(RuleSetBehavior::Domain, &[], &ParserContext::empty()),
          RuleSetFormat::Yaml,
-@@ -2187,12 +2411,31 @@
+@@ -2187,12 +2412,40 @@
      strict: bool,
      local: bool,
      source: &str,
 +) -> Result<(Box<dyn RuleSet>, RuleSetFormat)> {
-+    parse_bytes_with_sink(bytes, behavior, explicit_format, ctx, strict, local, source, None)
++    parse_bytes_with_sink(
++        bytes,
++        behavior,
++        explicit_format,
++        ctx,
++        strict,
++        local,
++        source,
++        None,
++    )
 +}
 +
 +fn parse_bytes_with_sink(
@@ -8272,7 +8282,7 @@
      }
      let text =
          std::str::from_utf8(bytes).map_err(|_| anyhow!("{source}: payload is not valid UTF-8"))?;
-@@ -2203,7 +2446,7 @@
+@@ -2203,7 +2456,7 @@
          RuleSetFormat::Mrs => unreachable!("handled above"),
      };
      if strict {
@@ -8281,7 +8291,7 @@
              .map(|rules| (rules, format))
              .map_err(|e| anyhow!("{e}"));
      }
-@@ -2211,7 +2454,10 @@
+@@ -2211,7 +2464,10 @@
      if local {
          entries = filter_malformed_rematch_entries(&entries, behavior, ctx);
      }
@@ -8293,7 +8303,7 @@
  }
  
  fn parse_yaml_payload(raw: &str, strict: bool, source: &str) -> Result<Vec<PayloadEntry>> {
-@@ -2326,6 +2572,26 @@
+@@ -2326,6 +2582,26 @@
      name: &str,
      emit_warnings: bool,
  ) -> Result<Option<PathBuf>> {
@@ -8320,7 +8330,7 @@
      // Only file (payload location) and http (on-disk cache) providers ever
      // read the resolved path; other types must not fail on a stray `path:`.
      if !matches!(cfg.provider_type.as_str(), "file" | "http") {
-@@ -4518,8 +4784,8 @@
+@@ -4518,8 +4794,8 @@
          let mut prefetched = PrefetchedPayloads::default();
          prefetched.entries.insert(
              "p".to_string(),
@@ -8331,7 +8341,7 @@
                  modified: Some(SystemTime::now()),
              },
          );
-@@ -4691,3 +4957,170 @@
+@@ -4691,3 +4967,169 @@
          assert!(err.to_string().contains("REMATCH-NAME"), "{err}");
      }
  }
@@ -8432,9 +8442,8 @@
 +    let sink = capture
 +        .as_ref()
 +        .map(|capture| capture.clone() as Arc<dyn meow_rules::rule_set::AcceptedEntrySink>);
-+    let (rules, format) = parse_bytes_with_sink(
-+        bytes, behavior, format, ctx, strict, local, source, sink,
-+    )?;
++    let (rules, format) =
++        parse_bytes_with_sink(bytes, behavior, format, ctx, strict, local, source, sink)?;
 +    let pages = capture
 +        .map(|capture| capture.finish(rules.len()))
 +        .transpose()
@@ -8792,7 +8801,7 @@
 +mod tests;
 --- /dev/null
 +++ b/crates/meow-config/src/rule_provider_reader_tests.rs
-@@ -0,0 +1,748 @@
+@@ -0,0 +1,750 @@
 +use super::*;
 +use crate::rule_provider as provider;
 +use crate::{
@@ -9453,7 +9462,9 @@
 +            .await;
 +        let text = format!("{error:#}");
 +        assert!(
-+            text.starts_with("rule-provider 'reader15' failed to load: rule-provider 'reader15' file '"),
++            text.starts_with(
++                "rule-provider 'reader15' failed to load: rule-provider 'reader15' file '"
++            ),
 +            "{text}"
 +        );
 +        assert!(text.contains("payload: mrs parse error: mrs: "), "{text}");
@@ -16905,11 +16916,11 @@
 +                checkpoint(control)?;
              }
 +            ones += bits.word(index).unwrap_or(0).count_ones() as usize;
-+        }
-+        if bit > 0 {
-+            ones += (bits.word(word).unwrap_or(0) & ((1u64 << bit) - 1)).count_ones() as usize;
          }
 -        upto - ones
++        if bit > 0 {
++            ones += (bits.word(word).unwrap_or(0) & ((1u64 << bit) - 1)).count_ones() as usize;
++        }
 +        Ok(upto - ones)
      }
  
@@ -17006,25 +17017,29 @@
 +    if to_u < v4_start || from_u > v4_end {
 +        push_v6_range(from, to, out);
 +        return;
-+    }
+     }
 +    if from_u < v4_start {
 +        push_v6_range(from, Ipv6Addr::from(v4_start - 1), out);
 +    }
 +    if to_u > v4_end {
 +        push_v6_range(Ipv6Addr::from(v4_end + 1), to, out);
-     }
++    }
 +    let start = (from_u.max(v4_start) - v4_start) as u32;
 +    let end = (to_u.min(v4_end) - v4_start) as u32;
 +    push_v4_range(Ipv4Addr::from(start), Ipv4Addr::from(end), out);
  }
  
  fn push_v4_range(from: Ipv4Addr, to: Ipv4Addr, out: &mut dyn FnMut(ipnet::IpNet)) {
-@@ -1513,12 +2028,13 @@
+@@ -1513,12 +2028,17 @@
              .collect();
          let index = DomainSetIndex::new(&bits);
          for (nth, &want) in ones.iter().enumerate() {
 -            assert_eq!(index.select_one(&bits, nth), Some(want), "nth {nth}");
-+            assert_eq!(index.select_one(&bits, nth, None).unwrap(), Some(want), "nth {nth}");
++            assert_eq!(
++                index.select_one(&bits, nth, None).unwrap(),
++                Some(want),
++                "nth {nth}"
++            );
          }
 -        assert_eq!(index.select_one(&bits, ones.len()), None);
 -        assert_eq!(index.select_one(&bits, usize::MAX), None);
@@ -17037,7 +17052,7 @@
      }
  
      /// A mostly-ones bitmap once made `DomainSetIndex` allocate one `usize`
-@@ -1759,9 +2275,9 @@
+@@ -1759,9 +2279,9 @@
          // A bitmap whose 63rd bit is 1 gives `prev_terminator + 1 == 64`,
          // which is out-of-bounds of the 1-word (64-bit) bitmap. Traversal
          // must stop cleanly rather than treating OOB `false` as a child edge.
@@ -17049,11 +17064,10 @@
          let traversal = DomainSetTraversal {
              labels: &labels,
              label_bitmap: &label_bitmap,
-@@ -1783,4 +2299,868 @@
+@@ -1783,4 +2303,867 @@
              .expect("OOB bitmap index must terminate cleanly without error");
          assert!(emitted.is_empty());
      }
-+
 +
 +    #[test]
 +    fn owned_upstream_reader_preserves_checked_matcher_and_sink_after_input_drop() {
@@ -18519,8 +18533,8 @@
 +fn validate_classical_source_shape(entry: &str) -> Result<(), String> {
 +    let mut fields = entry.splitn(3, ',');
 +    let first_field = fields.next().map_or("", str::trim);
-+    let first_field = meow_common::RuleType::from_mihomo_name(first_field)
-+        .map_or(first_field, |t| t.as_str());
++    let first_field =
++        meow_common::RuleType::from_mihomo_name(first_field).map_or(first_field, |t| t.as_str());
 +    if first_field == "MATCH" {
 +        return Err(format!(
 +            "'{entry}': MATCH is not allowed in a classical rule-set"
