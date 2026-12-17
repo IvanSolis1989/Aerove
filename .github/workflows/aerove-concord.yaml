@@ -2,7 +2,7 @@ name: AEROVE Concord verification
 
 on:
   push:
-    branches: [codex/three-edition-20261215]
+    branches: [codex/three-edition-20261215, codex/apk-concord-pr7]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +21,7 @@ defaults:
 
 jobs:
   dart:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/apk-concord-pr7'
     name: Concord Dart analyze and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -99,9 +100,13 @@ jobs:
     name: Concord Android Rust/JNI unit build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      BUILD_CANDIDATE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/codex/apk-concord-pr7' }}
+      CANDIDATE_SOURCE: 1c2df30a02c8edb21467d05fc9a0d0d573c9795d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ env.BUILD_CANDIDATE == 'true' && env.CANDIDATE_SOURCE || '' }}
           persist-credentials: false
           submodules: false
 
@@ -110,6 +115,20 @@ jobs:
           git submodule update --init --recursive \
             apps/aerove-concord/concord \
             apps/aerove-concord/plugins/prism_ui
+
+      - name: Verify candidate source and native dependencies
+        if: env.BUILD_CANDIDATE == 'true'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git -C apps/aerove-concord/concord rev-parse HEAD)" = e101dffb2720249b6a16b13cc63cc4629a67289f
+          test "$(git -C apps/aerove-concord/plugins/prism_ui rev-parse HEAD)" = be311026e8951345a39a9152559aa924fd9dc021
+          submodules=$(git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui)
+          printf '%s\n' "$submodules"
+          if grep -E '^[+U-]' <<< "$submodules"; then
+            exit 1
+          fi
+          git diff --exit-code --ignore-submodules=untracked HEAD -- apps/aerove-concord
 
       - name: Ensure the CA bundle expected by Concord assets
         working-directory: apps/aerove-concord
@@ -133,7 +152,11 @@ jobs:
           components: rustfmt
 
       - name: Install the Rust toolchain pinned by rust_api
-        run: rustup toolchain install 1.99.0 --profile minimal
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          if [ "$BUILD_CANDIDATE" = true ]; then
+            rustup target add --toolchain 1.99.0 aarch64-linux-android
+          fi
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
@@ -147,7 +170,7 @@ jobs:
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: platform-tools
+          packages: ${{ env.BUILD_CANDIDATE == 'true' && 'platform-tools platforms;android-37 build-tools;37.0.0' || 'platform-tools' }}
           log-accepted-android-sdk-licenses: false
           cmdline-tools-version: '16111833'
 
@@ -166,6 +189,7 @@ jobs:
         run: flutter pub get
 
       - name: Run Android unit tests (builds the arm64 Rust core)
+        if: env.BUILD_CANDIDATE != 'true'
         working-directory: apps/aerove-concord/android
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -204,3 +228,102 @@ jobs:
           ./gradlew :common:testDebugUnitTest :service:testDebugUnitTest :app:testDebugUnitTest :core:testDebugUnitTest \
             -Ptarget-platform=android-arm64 \
             -x :app:compileFlutterBuildDebug -x :app:copyFlutterAssetsDebug
+
+      - uses: ./.github/actions/maven-central-mirror
+        if: env.BUILD_CANDIDATE == 'true'
+
+      - name: Build the ARM64 candidate APK
+        if: env.BUILD_CANDIDATE == 'true'
+        working-directory: apps/aerove-concord
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          flutter build apk --no-pub --release --target-platform android-arm64
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          git diff --exit-code --ignore-submodules=untracked HEAD -- .
+          git submodule foreach --recursive 'git diff --exit-code --ignore-submodules=untracked HEAD --'
+
+      - name: Verify and encrypt the APK for private delivery
+        if: env.BUILD_CANDIDATE == 'true'
+        working-directory: apps/aerove-concord
+        run: |
+          set -euo pipefail
+          umask 077
+          bundle_dir=$(mktemp -d "$RUNNER_TEMP/concord-candidate.XXXXXX")
+          trap 'rm -rf "$bundle_dir"' EXIT
+
+          app_id=dev.aerove.concord.dev
+          version_name=0.1.0-alpha.1
+          version_code=2026121501
+          abi=arm64-v8a
+          apk="AEROVE-Concord-Android-$abi.apk"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          cp build/app/outputs/flutter-apk/app-release.apk "$bundle_dir/$apk"
+          "$build_tools/aapt" dump badging "$bundle_dir/$apk" > "$bundle_dir/apk-badging.txt"
+          grep -F "package: name='$app_id' versionCode='$version_code' versionName='$version_name'" "$bundle_dir/apk-badging.txt"
+          grep -E "^native-code: '$abi'[[:space:]]*$" "$bundle_dir/apk-badging.txt"
+          unzip -Z1 "$bundle_dir/$apk" | grep -Fx "lib/$abi/libcore_jni.so"
+
+          "$build_tools/apksigner" verify --verbose --print-certs "$bundle_dir/$apk" > "$bundle_dir/apk-signature.txt"
+          signer_sha=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$bundle_dir/apk-signature.txt")
+          debug_signer_sha=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)
+          test "${signer_sha,,}" = "$debug_signer_sha"
+
+          jq -n \
+            --arg source "$CANDIDATE_SOURCE" --arg tree "$(git rev-parse HEAD^{tree})" \
+            --arg workflowCommit "$GITHUB_SHA" --arg workflowRun "$GITHUB_RUN_ID" \
+            --arg core "$(git -C concord rev-parse HEAD)" --arg prism "$(git -C plugins/prism_ui rev-parse HEAD)" \
+            --arg appId "$app_id" --arg versionName "$version_name" --argjson versionCode "$version_code" \
+            --arg abi "$abi" --arg signerSha256 "$debug_signer_sha" \
+            '{source: $source, tree: $tree, workflowCommit: $workflowCommit, workflowRun: $workflowRun,
+              submodules: {concord: $core, prismUi: $prism}, applicationId: $appId, versionName: $versionName,
+              versionCode: $versionCode, abi: $abi, buildMode: "release", signing: "runner Android debug key",
+              signerSha256: $signerSha256}' > "$bundle_dir/BUILD_INFO.json"
+
+          transport_cert="$bundle_dir/transport-cert.pem"
+          cat > "$transport_cert" <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIERzCCAq+gAwIBAgIUDXlJAll1VnHkhc8TY5+23kKYbzQwDQYJKoZIhvcNAQEL
+          BQAwMzExMC8GA1UEAwwoQUVST1ZFIENvbmNvcmQgUFI3IHByaXZhdGUgQVBLIHRy
+          YW5zcG9ydDAeFw0yNjEyMTcwNTE2NDRaFw0yNzAxMTYwNTE2NDRaMDMxMTAvBgNV
+          BAMMKEFFUk9WRSBDb25jb3JkIFBSNyBwcml2YXRlIEFQSyB0cmFuc3BvcnQwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCloc56xMkJMe1rj1dy+4Phf4zg
+          fVGwpvG/I20E8qjmVou1Nwnl3Z3MfJNXhD1pW0Sb5txzAmnZS7zXNE/NKddGu2AC
+          XU/jvje4cQ55KrcaeA8oFnte1al+/aMkc9sl3NY/r67tyvwSuGGjTzCi/N2a6ENk
+          8G1zaRKphtPWnle8VmdHuik5Y3uhIlpcgsBeZ+Asv9KxYEPxvuW9IAsvw1nyf9E9
+          JDhBCIY02oxz/+VOcqdeU6TdEg77/cNpQWtDr8unyr89QpA/NR+hYH1SnCYIW+bQ
+          UVGn0oITJHt03NKOm4Prt27R3K6IZZVTJFt0Yu0PiXZl6LZinECXDGxKnkk3Hx99
+          o4C5ycx3DPnI+Tua3/k5mttDdcWEZ1cyPuePbbvyxSS/umvb1B8WkezbZcLpIlkD
+          x2YdZHFd46PO10St6MhNdOf8h9oW/l7jF3iuCkPZmrC0mxaam+Lk+4xKyPfLZTZZ
+          f4mazOvCUR/t9KqgkyTKM0MI/SJQMBkjXZzPNGsCAwEAAaNTMFEwHQYDVR0OBBYE
+          FHtRJ6+njA4BOObAiVxElgBSm9c3MB8GA1UdIwQYMBaAFHtRJ6+njA4BOObAiVxE
+          lgBSm9c3MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHYbr2Az
+          PRkQ9OFoIWWtsdW1ecvbBbAAC5f5Ds8tm5ahDjmxgC2YEE5MxAKYgAN25pdSWYwn
+          xSQxmvLBqC1ji3lRHFn4Hpzq5g5B/N855m5jlnCg0YRTwEo24oE39L7EL5l9DQgB
+          Sc24A3hTFOkovy0qF19LyrUPPYvjqL6cOBoTx2+5Ku0y1u6Z0NgAm8cNDLRwU4nk
+          TadTu/d4WO09X41/NhcSttXlAyKYUO7sPPjthwqikiE8EVrTGKfhSK+AQEOSwn+U
+          5rafgOGL+G5k6yE7QLroWqttLboqCoaxo61bk+Gk5qrzO9ApUvRT+XPk75eCGUf9
+          3iQzFZ9hqtvdfvOr+NG8h8XP77/gUXVv6MfeSbNNF4ACh0MiDCuUDnhXz85ahyrL
+          Q/dCkf6eks8ILfnfnDpCnNIFTuHSn1olwtO+IqzS69efKL3HA8R5xj+D1hFymU69
+          6n+IUGoF7SU8Ecb2o8HdWO32umHMAN7kHs7VPQxtDIqnEwm+IKBjc8t0ow==
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          transport_cert_sha=$(openssl x509 -in "$transport_cert" -outform DER | sha256sum | cut -d ' ' -f 1)
+          test "$transport_cert_sha" = d540a63d3ca6261db6a3c58fd7b6ddafb324782d60fc4b5d962132d462d65354
+          (
+            cd "$bundle_dir"
+            sha256sum "$apk" BUILD_INFO.json apk-badging.txt apk-signature.txt > SHA256SUMS
+            tar -cf bundle.tar "$apk" BUILD_INFO.json apk-badging.txt apk-signature.txt SHA256SUMS
+          )
+          openssl cms -encrypt -aes-256-gcm -binary -outform DER -in "$bundle_dir/bundle.tar" \
+            -out "$RUNNER_TEMP/AEROVE-Concord-Android-arm64-v8a.tar.cms" "$transport_cert"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.BUILD_CANDIDATE == 'true'
+        with:
+          name: AEROVE-Concord-Android-arm64-v8a-encrypted
+          path: ${{ runner.temp }}/AEROVE-Concord-Android-arm64-v8a.tar.cms
+          if-no-files-found: error
+          retention-days: 7
