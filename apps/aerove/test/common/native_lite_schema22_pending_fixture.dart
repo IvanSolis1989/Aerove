@@ -98,7 +98,7 @@ void main() {
     'NATIVE_LITE_SCHEMA22_PENDING_FIXTURE',
   );
   test(
-    'actual old schema22 pending producer resumes through23 and rejects third business values',
+    'schema22 pending migration resumes through schema24 and rejects changed business data',
     () async {
       if (descriptorPath.isEmpty)
         throw StateError('Root old22 producer artifact has not been supplied');
@@ -142,7 +142,12 @@ void main() {
         'databaseCommittedBeforeComplete',
       });
       for (final entry in cases) {
-        for (final mutate in [false, true]) {
+        for (final changedField in [
+          null,
+          'profile',
+          if (entry['phase'] == 'databaseCommittedBeforeComplete')
+            'trust_inbounds',
+        ]) {
           final home = await Directory.systemTemp.createTemp(
             'actual-old22-pending-',
           );
@@ -226,7 +231,12 @@ void main() {
             );
             await db.ruleSqlInfrastructureProof(resolved: true);
             final identity = await db.ruleSqlIncarnation();
-            if (mutate)
+            final profiles = await db.profilesDao.query().get();
+            expect(profiles.every((profile) => !profile.trustInbounds), isTrue);
+            final editedProfileId = changedField == 'trust_inbounds'
+                ? profiles.first.id
+                : null;
+            if (changedField == 'profile') {
               await db.profiles.put(
                 const Profile(
                   id: 987654,
@@ -234,6 +244,12 @@ void main() {
                   autoUpdateDuration: Duration.zero,
                 ).toCompanion(),
               );
+            } else if (editedProfileId != null) {
+              await db.customStatement(
+                'UPDATE profiles SET trust_inbounds = 1 WHERE id = ?',
+                [editedProfileId],
+              );
+            }
             final authority = FixtureAuthority(source, home);
             final importer = NativeLiteMigration(
               home: home,
@@ -250,22 +266,63 @@ void main() {
               createId: () =>
                   throw StateError('durable old ID map must be reused'),
             );
-            if (mutate) {
+            if (changedField != null) {
               await expectLater(
                 importer.run(source),
-                throwsA(isA<NativeLiteMigrationException>()),
+                throwsA(
+                  isA<NativeLiteMigrationException>().having(
+                    (error) => error.field,
+                    'field',
+                    'target.database',
+                  ),
+                ),
               );
-              expect(
-                (await db.profilesDao.get(987654))!.label,
-                'third independent value',
-              );
+              if (editedProfileId != null) {
+                expect(
+                  (await db.profilesDao.get(editedProfileId))!.trustInbounds,
+                  isTrue,
+                );
+              } else {
+                expect(
+                  (await db.profilesDao.get(987654))!.label,
+                  'third independent value',
+                );
+              }
               expect(authority.commits, isEmpty);
             } else {
+              if (entry['phase'] == 'beforeDatabaseCommit') {
+                authority.failCommit = true;
+                await expectLater(
+                  importer.run(source),
+                  throwsA(
+                    isA<StateError>().having(
+                      (error) => error.message,
+                      'message',
+                      'fixture authority interrupted before transfer',
+                    ),
+                  ),
+                );
+                expect(authority.commits, isEmpty);
+                authority.failCommit = false;
+              }
               await importer.run(source);
               final actual = await nativeLiteDatabaseProof(db);
+              final legacy = await nativeLiteDatabaseProof(
+                db,
+                omittedColumns: const {
+                  'profiles': {'trust_inbounds'},
+                },
+              );
               expect({
-                for (final name in ruleSqlBusinessTables) name: actual[name],
+                for (final name in ruleSqlBusinessTables) name: legacy[name],
               }, expected);
+              expect(actual['profiles'], isNot(legacy['profiles']));
+              expect(
+                (await db.profilesDao.query().get()).every(
+                  (profile) => !profile.trustInbounds,
+                ),
+                isTrue,
+              );
               expect(actual.keys.toSet(), {
                 ...ruleSqlBusinessTables,
                 ...ruleSqlInfrastructureTables,

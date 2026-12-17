@@ -271,35 +271,9 @@ class NativeLiteMigration {
     state['phase'] = 'filesInstalled';
     await _save(state);
     await authority.validateSource(source.digest);
-    final currentProof = await nativeLiteDatabaseProof(database);
-    final legacy22Allowed =
-        !state.containsKey('databaseSchema') || state['databaseSchema'] == 22;
-    if (state.containsKey('databaseSchema') &&
-        state['databaseSchema'] != 22 &&
-        state['databaseSchema'] != 23 &&
-        state['databaseSchema'] != 24)
-      legacyFailure(
-        'migration.databaseSchema',
-        'unsupported persistent database proof version',
-      );
-    final matchesBefore = _nativeMigrationDatabaseProofMatches(
-      currentProof,
-      state['beforeDatabase'],
-      legacy22Allowed: legacy22Allowed,
-    );
-    final matchesExpected = _nativeMigrationDatabaseProofMatches(
-      currentProof,
-      state['expectedDatabase'],
-      legacy22Allowed: legacy22Allowed,
-    );
-    if (!matchesBefore && !matchesExpected) {
-      legacyFailure(
-        'target.database',
-        'shared data changed during an incomplete transfer',
-      );
-    }
-    if (!matchesExpected) {
-      await database.transaction(() async {
+    // Prove the target and restore it within the same SQLite snapshot.
+    await database.transaction(() async {
+      if (!await _pendingTargetAlreadyCommitted(state)) {
         await database.restore(
           plan.data.profiles,
           plan.data.scripts,
@@ -379,8 +353,8 @@ class NativeLiteMigration {
         // the durable database must match either the original or this exact state.
         state['expectedDatabase'] = await nativeLiteDatabaseProof(database);
         await _save(state);
-      });
-    }
+      }
+    });
     state['phase'] = 'databaseCommitted';
     await _save(state);
     // DAV serialization deliberately uses a fresh nonce. Reuse the durable
@@ -465,6 +439,58 @@ class NativeLiteMigration {
     await _verifyCommitted(state);
   }
 
+  Future<bool> _pendingTargetAlreadyCommitted(
+    Map<String, dynamic> state,
+  ) async {
+    final journalSchema = state.containsKey('databaseSchema')
+        ? state['databaseSchema']
+        : 22;
+    if (!const {22, 23, 24}.contains(journalSchema)) {
+      legacyFailure(
+        'migration.databaseSchema',
+        'unsupported persistent database proof version',
+      );
+    }
+    ({bool before, bool expected}) matchProof(Map<String, dynamic> actual) => (
+      before: _nativeMigrationDatabaseProofMatches(
+        actual,
+        state['beforeDatabase'],
+        legacy22Allowed: journalSchema == 22,
+      ),
+      expected: _nativeMigrationDatabaseProofMatches(
+        actual,
+        state['expectedDatabase'],
+        legacy22Allowed: journalSchema == 22,
+      ),
+    );
+
+    var matches = matchProof(await nativeLiteDatabaseProof(database));
+    if (!matches.before &&
+        !matches.expected &&
+        (journalSchema == 22 || journalSchema == 23) &&
+        database.schemaVersion == 24 &&
+        (await database
+                .customSelect(
+                  'SELECT 1 FROM profiles WHERE trust_inbounds IS NOT 0 LIMIT 1',
+                )
+                .get())
+            .isEmpty) {
+      matches = matchProof(
+        await nativeLiteDatabaseProof(
+          database,
+          omittedColumns: _preTrustInboundsOmittedColumns,
+        ),
+      );
+    }
+    if (!matches.before && !matches.expected) {
+      legacyFailure(
+        'target.database',
+        'shared data changed during an incomplete transfer',
+      );
+    }
+    return matches.expected;
+  }
+
   Future<void> _verifyCommitted(
     Map<String, dynamic> state, {
     bool verifyTarget = true,
@@ -491,6 +517,10 @@ class NativeLiteMigration {
     }
   }
 }
+
+const _preTrustInboundsOmittedColumns = {
+  'profiles': {'trust_inbounds'},
+};
 
 Future<Map<String, dynamic>> nativeLiteDatabaseProof(
   Database database, {
@@ -1039,9 +1069,7 @@ Future<bool> _nativeReceiptTablesMatch(
       (database.schemaVersion == 23 || database.schemaVersion == 24)) {
     final actual = await nativeLiteDatabaseProof(
       database,
-      omittedColumns: const {
-        'profiles': {'trust_inbounds'},
-      },
+      omittedColumns: _preTrustInboundsOmittedColumns,
     );
     if (!const SetEquality<String>().equals(
       expected.keys.toSet(),
@@ -1056,9 +1084,7 @@ Future<bool> _nativeReceiptTablesMatch(
   if (receiptSchema == 23 && database.schemaVersion == 24) {
     final legacy = await nativeLiteDatabaseProof(
       database,
-      omittedColumns: const {
-        'profiles': {'trust_inbounds'},
-      },
+      omittedColumns: _preTrustInboundsOmittedColumns,
     );
     return nativeLiteJsonHash(legacy) == nativeLiteJsonHash(expected);
   }
