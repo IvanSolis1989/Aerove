@@ -398,6 +398,12 @@ void main() {
       _profiles(container).replace([]);
       expect(
         container.read(navigationStateProvider).pageLabel,
+        PageLabel.proxies,
+      );
+
+      container.read(groupsReadFailedProvider.notifier).value = false;
+      expect(
+        container.read(navigationStateProvider).pageLabel,
         PageLabel.dashboard,
       );
     });

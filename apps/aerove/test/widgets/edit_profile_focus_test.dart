@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:fl_clash/database/database.dart' as db;
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -267,8 +268,14 @@ void main() {
           widget.controller?.text == '${profile.autoUpdateDuration.inMinutes}',
     );
 
+    final autoUpdateSwitch = find.descendant(
+      of: find.widgetWithText(FormRow, currentAppLocalizations.autoUpdate),
+      matching: find.byType(CommonSwitch),
+    );
+
     await tester.enterText(interval, '');
-    await tester.tap(find.byType(CommonSwitch));
+    expect(autoUpdateSwitch, findsOneWidget);
+    await tester.tap(autoUpdateSwitch);
     await tester.pump();
     await tester.runAsync(() async {
       await tester.tap(find.byTooltip('Save'));
