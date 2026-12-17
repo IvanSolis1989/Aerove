@@ -24,9 +24,11 @@ The imported baseline retains the pre.4 Rust/Concord capabilities in this standa
 | Android application id | `dev.aerove.concord`; launcher label `AEROVE Concord` |
 | Internal Android namespace | Retained upstream `com.follow.clash` for Kotlin/Java/JNI/ProGuard compatibility |
 
-Standard, Lite and Concord maintain separate source roots, versions, packages, signing identities and update channels. The shared UI contract applies to Standard and Lite; AEROVE Concord keeps its own standalone Flutter tree and Prism UI integration. Internal helper/core names (`FlClash`, `FlClashCore`, `FlClashHelperService`), helper protocol identifiers and external `clash`/`clashmeta`/`flclash` schemes remain upstream-compatible.
+Standard, Lite and Concord maintain separate source roots, versions, packages, signing identities and update channels. Standard and Lite share the UI contract. Concord uses its own Flutter tree and Prism UI integration.
 
-Release assets use the independent `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>` naming, release tags use the `concord-v<version>+<build>` prefix, and the updater filters to `IvanSolis1989/Aerove` releases with matching `AEROVE-Concord-` checksum manifests. Android signing uses `AEROVE_CONCORD_KEYSTORE`, `AEROVE_CONCORD_STORE_PASSWORD`, `AEROVE_CONCORD_KEY_ALIAS` and `AEROVE_CONCORD_KEY_PASSWORD` (or `aeroveConcord*` `local.properties` properties with `aerove-concord-release.jks`). No production keystore is provisioned yet; desktop executable/bundle and helper compatibility names remain upstream-compatible and signing/device/release acceptance remains a release blocker.
+Concord uses `AEROVE Concord.app` and the `dev.aerove.concord` bundle ID on macOS, the `aerove-concord` executable and install paths on Linux, and the `AEROVEConcordHelperService` helper identity on Windows and Linux. The private `FlClashCore` executable and external `clash`/`clashmeta`/`flclash` URL schemes retain their upstream names.
+
+Release assets use the independent `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>` naming, release tags use the `concord-v<version>+<build>` prefix, and the updater filters to `IvanSolis1989/Aerove` releases with matching `AEROVE-Concord-` checksum manifests. Android signing uses `AEROVE_CONCORD_KEYSTORE`, `AEROVE_CONCORD_STORE_PASSWORD`, `AEROVE_CONCORD_KEY_ALIAS` and `AEROVE_CONCORD_KEY_PASSWORD` (or `aeroveConcord*` `local.properties` properties with `aerove-concord-release.jks`). Production signing, device verification and release acceptance are pending.
 
 ## Build and verification status
 
@@ -73,7 +75,11 @@ Recorded for this baseline:
 | Android 应用 ID | `dev.aerove.concord`；启动器标签 `AEROVE Concord` |
 | Android 内部 namespace | 保留上游 `com.follow.clash`，兼容 Kotlin/Java/JNI/ProGuard 类名 |
 
-标准版、Lite 与 Concord 分别维护独立源码根、版本、包名、签名与更新通道。双向共享界面契约适用于标准版与 Lite；AEROVE Concord 保留独立 Flutter 源码树与 Prism UI 集成。内部助手/核心名称（`FlClash`、`FlClashCore`、`FlClashHelperService`）、助手协议标识及 `clash`/`clashmeta`/`flclash` 外部协议 scheme 保持上游兼容。发行资产命名已改为 `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>`，发行 tag 使用 `concord-v<version>+<build>` 前缀，更新器只选取 `IvanSolis1989/Aerove` 仓库中带匹配 `AEROVE-Concord-` 校验清单的版本；Android 签名使用独立环境变量 `AEROVE_CONCORD_KEYSTORE`、`AEROVE_CONCORD_STORE_PASSWORD`、`AEROVE_CONCORD_KEY_ALIAS`、`AEROVE_CONCORD_KEY_PASSWORD`（或 `aeroveConcord*` `local.properties` 与 `aerove-concord-release.jks`）。生产签名密钥尚未配置；桌面内部可执行/助手名称保留上游兼容标识，签名、真机与发行验收完成前仍不得公开发行。
+标准版、Lite 与 Concord 分别维护独立源码根、版本、包名、签名与更新通道。标准版与 Lite 共享界面契约。Concord 使用独立 Flutter 源码树与 Prism UI。
+
+Concord 在 macOS 使用 `AEROVE Concord.app` 和 `dev.aerove.concord` bundle ID，在 Linux 使用 `aerove-concord` 可执行文件及安装路径，在 Windows 和 Linux 使用 `AEROVEConcordHelperService` 助手标识。内部核心 `FlClashCore` 和外部 `clash`/`clashmeta`/`flclash` URL 协议沿用上游名称。
+
+发行资产采用 `AEROVE-Concord-<version>-<os>-<arch>[-<form>].<ext>` 命名，发行标签采用 `concord-v<version>+<build>`。更新器只选取 `IvanSolis1989/Aerove` 仓库中带匹配 `AEROVE-Concord-` 校验清单的版本。Android 签名使用 `AEROVE_CONCORD_KEYSTORE`、`AEROVE_CONCORD_STORE_PASSWORD`、`AEROVE_CONCORD_KEY_ALIAS`、`AEROVE_CONCORD_KEY_PASSWORD`（或 `aeroveConcord*` `local.properties` 与 `aerove-concord-release.jks`）。生产签名、真机验证和发行验收仍待完成。
 
 ## 构建与验证状态
 

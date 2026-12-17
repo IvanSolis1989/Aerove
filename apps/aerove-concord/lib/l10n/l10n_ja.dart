@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -431,7 +432,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sendFromPhoneConfirmTitle => 'スマートフォンから届いたリンクをインポートしますか？';
 
   @override
-  String get shareQrcodeTip => '別のデバイスの AEROVE Concord でスキャンすると、このプロファイルをインポートできます。';
+  String get shareQrcodeTip =>
+      '別のデバイスの AEROVE Concord でスキャンすると、このプロファイルをインポートできます。';
 
   @override
   String get qrcodeTooLongTip => 'このリンクは長すぎて QR コードにできません。「リンクをコピー」を使ってください。';
@@ -2428,7 +2430,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get helperInsecureDirTip =>
-      'Helper のコピー先ディレクトリ（Program Files 内の FlClashHelperService）が他のアカウントから変更可能なため、Helper サービスを登録できません。このディレクトリの権限を確認してからやり直してください。';
+      'Helper のコピー先ディレクトリ（Program Files 内の AEROVEConcordHelperService）が他のアカウントから変更可能なため、Helper サービスを登録できません。このディレクトリの権限を確認してからやり直してください。';
 
   @override
   String get tunAuthorizationFailed => 'TUN を承認できなかったため、今回の実行では TUN を使用しません。';
@@ -4358,13 +4360,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mitmSkipFinalRule => 'モジュールのルールは先頭に入るため、最終ルールは以降のすべてのルールを隠してしまいます';
 
   @override
-  String get mitmSkipDeviceRule => 'このルールには AEROVE Concord が読み取れないデバイスやネットワークの情報が必要です';
+  String get mitmSkipDeviceRule =>
+      'このルールには AEROVE Concord が読み取れないデバイスやネットワークの情報が必要です';
 
   @override
   String get mitmSkipRequirement => 'この行の使用条件をこのデバイスは満たしていません';
 
   @override
-  String get mitmSkipManagedCa => 'CA 証明書は AEROVE Concord が管理しており、モジュールからは変更できません';
+  String get mitmSkipManagedCa =>
+      'CA 証明書は AEROVE Concord が管理しており、モジュールからは変更できません';
 
   @override
   String get mitmSkipProxies => 'モジュールはプロキシやプロキシグループを変更できません';
@@ -4575,7 +4579,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get updateNotVerified => 'ダウンロードした更新を検証できませんでした。';
 
   @override
-  String get updateRestartTip => '更新をインストールするため AEROVE Concord を終了し、完了後に再び起動します。';
+  String get updateRestartTip =>
+      '更新をインストールするため AEROVE Concord を終了し、完了後に再び起動します。';
 
   @override
   String get updateDownloadFailed => '更新をダウンロードできませんでした。';
@@ -4840,7 +4845,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tailnetNewLink => '新しいリンクを取得';
 
   @override
-  String get tailnetStartHint => 'AEROVE Concord サービスの起動後に Tailscale が自動的に接続します。';
+  String get tailnetStartHint =>
+      'AEROVE Concord サービスの起動後に Tailscale が自動的に接続します。';
 
   @override
   String get tailnetRetryHint => '再試行すると、再接続せずに Tailscale の状態を再取得します。';

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -2483,7 +2484,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get helperInsecureDirTip =>
-      'Helper가 복사되는 폴더(Program Files의 FlClashHelperService)를 다른 계정에서 수정할 수 있어 헬퍼 서비스를 등록할 수 없습니다. 해당 폴더의 권한을 확인한 뒤 다시 시도하세요.';
+      'Helper가 복사되는 폴더(Program Files의 AEROVEConcordHelperService)를 다른 계정에서 수정할 수 있어 헬퍼 서비스를 등록할 수 없습니다. 해당 폴더의 권한을 확인한 뒤 다시 시도하세요.';
 
   @override
   String get tunAuthorizationFailed => 'TUN 권한을 받지 못해 이번 실행에서는 TUN을 사용하지 않습니다.';
@@ -4453,7 +4454,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get mitmSkipProxies => '모듈은 프록시와 프록시 그룹을 변경할 수 없습니다';
 
   @override
-  String get mitmSkipAppOnly => '원래 앱에만 있는 기능으로, AEROVE Concord에는 대응하는 항목이 없습니다';
+  String get mitmSkipAppOnly =>
+      '원래 앱에만 있는 기능으로, AEROVE Concord에는 대응하는 항목이 없습니다';
 
   @override
   String get mitmSkipReflect => 'AEROVE Concord는 패킷을 보낸 쪽으로 되돌려 보낼 수 없습니다';
@@ -4659,7 +4661,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get updateNotVerified => '다운로드한 업데이트를 확인할 수 없습니다.';
 
   @override
-  String get updateRestartTip => '업데이트를 설치하기 위해 AEROVE Concord가 종료되며, 완료되면 다시 열립니다.';
+  String get updateRestartTip =>
+      '업데이트를 설치하기 위해 AEROVE Concord가 종료되며, 완료되면 다시 열립니다.';
 
   @override
   String get updateDownloadFailed => '업데이트를 다운로드할 수 없습니다.';
@@ -4924,7 +4927,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tailnetNewLink => '새 링크 받기';
 
   @override
-  String get tailnetStartHint => 'AEROVE Concord 서비스가 시작되면 Tailscale이 자동으로 연결됩니다.';
+  String get tailnetStartHint =>
+      'AEROVE Concord 서비스가 시작되면 Tailscale이 자동으로 연결됩니다.';
 
   @override
   String get tailnetRetryHint => '다시 시도하면 재연결 없이 Tailscale 상태만 다시 확인합니다.';

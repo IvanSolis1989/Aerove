@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -776,8 +777,7 @@ class AppLocalizationsFr extends AppLocalizations {
       locale: localeName,
       other:
           'Fermer les $count connexions actives ? Les applications qui les utilisent se reconnectent d\'elles-mêmes, mais les téléchargements et appels en cours peuvent être coupés.',
-      one:
-          'Fermer la connexion active ? L\'application qui l\'utilise se reconnecte d\'elle-même, mais un téléchargement ou un appel en cours peut être coupé.',
+      one: 'Fermer la connexion active ? L\'application qui l\'utilise se reconnecte d\'elle-même, mais un téléchargement ou un appel en cours peut être coupé.',
     );
     return '$_temp0';
   }
@@ -2560,7 +2560,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get helperInsecureDirTip =>
-      'Le dossier où le Helper est copié (FlClashHelperService dans Program Files) peut être modifié par d\'autres comptes, le service Helper ne peut donc pas être enregistré. Vérifiez les autorisations de ce dossier puis réessayez.';
+      'Le dossier où le Helper est copié (AEROVEConcordHelperService dans Program Files) peut être modifié par d\'autres comptes, le service Helper ne peut donc pas être enregistré. Vérifiez les autorisations de ce dossier puis réessayez.';
 
   @override
   String get tunAuthorizationFailed =>
@@ -5388,8 +5388,7 @@ class AppLocalizationsFr extends AppLocalizations {
       locale: localeName,
       other:
           '$count entrées de cet abonnement ont été ignorées. Vous pouvez l’approuver dans ses réglages.',
-      one:
-          '1 entrée de cet abonnement a été ignorée. Vous pouvez l’approuver dans ses réglages.',
+      one: '1 entrée de cet abonnement a été ignorée. Vous pouvez l’approuver dans ses réglages.',
     );
     return '$_temp0';
   }

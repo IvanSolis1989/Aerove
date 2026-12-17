@@ -760,7 +760,7 @@
   "tolerance": "Допуск",
   "inputProxyGroupName": "Введите название группы прокси",
   "helperCorruptTip": "Служба Helper недоступна, поэтому TUN-режим включить нельзя. Переустановите AEROVE Concord.",
-  "helperInsecureDirTip": "Каталог, в который копируется Helper (FlClashHelperService в Program Files), доступен для изменения другим учётным записям, поэтому службу Helper нельзя зарегистрировать. Проверьте права доступа к этому каталогу и повторите попытку.",
+  "helperInsecureDirTip": "Каталог, в который копируется Helper (AEROVEConcordHelperService в Program Files), доступен для изменения другим учётным записям, поэтому службу Helper нельзя зарегистрировать. Проверьте права доступа к этому каталогу и повторите попытку.",
   "tunAuthorizationFailed": "Не удалось авторизовать TUN, в этом запуске он не используется.",
   "sudoPasswordTitle": "Введите пароль для sudo",
   "coreBlockedByPolicyTip": "Windows отказалась запускать FlClashCore.exe (ошибка {code}). Политики контроля приложений, такие как Smart App Control или AppLocker, блокируют неподписанные программы; разрешите AEROVE Concord в этой политике или отключите её и повторите попытку.",

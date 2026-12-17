@@ -22,22 +22,21 @@ const _coreSocketDirectory = 'FlClash';
 /// something that needs root again.
 const suAccessGlowShown = false;
 
-const appHelperService = 'FlClashHelperService';
+const appHelperService = 'AEROVEConcordHelperService';
 const coreManifestName = 'manifest.json';
 const browserUa =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const packageName = 'dev.aerove.concord';
 final unixSocketPath = _privateSocketPath();
 final windowsPipeName = '\\\\.\\pipe\\FlClashCore_${_randomId()}';
-const helperPort = 47890;
 const helperServiceKey =
     'SYSTEM\\CurrentControlSet\\Services\\$appHelperService';
 const helperPortKey = '$helperServiceKey\\Runtime';
 const helperPortValue = 'Port';
-const helperSocketPath = '/run/flclash/helper.sock';
-const helperUnitName = 'flclash-helper.service';
+const helperSocketPath = '/run/aerove-concord/helper.sock';
+const helperUnitName = 'aerove-concord-helper.service';
 const helperUnitPath = '/etc/systemd/system/$helperUnitName';
-const linuxUrlHandlerDesktopId = 'flclash-url-handler.desktop';
+const linuxUrlHandlerDesktopId = 'aerove-concord-url-handler.desktop';
 const helperProtocolVersionHeader = 'x-flclash-helper-protocol';
 final helperProtocolVersion = Platform.isWindows ? '10' : '7';
 const maxTextScale = 1.4;

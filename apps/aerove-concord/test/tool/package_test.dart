@@ -374,7 +374,7 @@ hooks:
 
   test('the deb postrm removes the launcher link even when it is gone', () {
     final context = _context(ReleaseOs.linux);
-    final binary = context.linuxBinaryName;
+    const binary = 'aerove-concord';
     final files = debFiles(context, context.makeConfig('deb'));
 
     expect(
@@ -385,6 +385,37 @@ hooks:
     expect(postrm, contains('\nrm -f /usr/bin/$binary\n'));
     expect(postrm, isNot(contains('\nrm /usr/bin/')));
     expect(postrm, endsWith('\nexit 0'));
+    expect(
+      files['usr/share/applications/$binary.desktop'],
+      allOf(contains('Exec=$binary %U'), contains('Icon=$binary')),
+    );
+  });
+
+  test('DMG staging selects the built Concord bundle', () {
+    final root = Directory.systemTemp.createTempSync('concord_dmg_test');
+    addTearDown(() => root.deleteSync(recursive: true));
+    const config = 'macos/packaging/dmg/make_config.yaml';
+    final fixtureConfig = File(p.join(root.path, config));
+    fixtureConfig.parent.createSync(recursive: true);
+    File(config).copySync(fixtureConfig.path);
+    final context = PackageContext(
+      root: root.path,
+      os: ReleaseOs.macos,
+      arch: ReleaseArch.amd64,
+      version: '0.1.0',
+      channel: 'stable',
+      commit: 'c' * 40,
+      pubspecVersion: '0.1.0+1',
+      description: 'A proxy client.',
+      outputDirectory: p.join(root.path, 'dist'),
+    );
+    Directory(context.path('$macosProductsPath/FlClash.app'))
+        .createSync(recursive: true);
+    expect(() => macosAppPath(context), throwsA(isA<PackageError>()));
+    final concord = Directory(
+      context.path('$macosProductsPath/AEROVE Concord.app'),
+    )..createSync(recursive: true);
+    expect(p.normalize(macosAppPath(context)), p.normalize(concord.path));
   });
 
   test('desktop entries name the GTK application id as their window class', () {

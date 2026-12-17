@@ -344,9 +344,8 @@ void main() {
       );
 
       await expectLater(
-        HelperLauncher(
-          client,
-        ).start(sessionId: _sessionId, address: 'test-address'),
+        HelperLauncher(client)
+            .start(sessionId: _sessionId, address: 'test-address'),
         throwsA(
           isA<HelperException>().having(
             (error) => error.message,
@@ -383,9 +382,8 @@ void main() {
       );
 
       await expectLater(
-        HelperLauncher(
-          client,
-        ).start(sessionId: _sessionId, address: 'test-address'),
+        HelperLauncher(client)
+            .start(sessionId: _sessionId, address: 'test-address'),
         throwsA(
           isA<HelperException>().having(
             (error) => error.message,
@@ -397,11 +395,13 @@ void main() {
     },
   );
 
-  test('ping requires protocol 6 and the expected Helper path', () async {
+  test('ping requires the current protocol and Concord Helper path', () async {
+    const installedHelper =
+        r'C:\Program Files\AEROVEConcordHelperService\AEROVEConcordHelperService.exe';
     final adapter = _ResponseAdapter((options) {
       expect(options.queryParameters, {'coreSha256': _coreSha256});
       return ResponseBody.fromString(
-        r'C:\Program Files\FlClash\FlClashHelperService.exe',
+        installedHelper,
         200,
         headers: {
           helperProtocolVersionHeader: [helperProtocolVersion],
@@ -409,11 +409,7 @@ void main() {
         },
       );
     });
-    final client = _client(
-      adapter,
-      expectedHelperPath: () =>
-          r'C:\Program Files\FlClash\FlClashHelperService.exe',
-    );
+    final client = _client(adapter, expectedHelperPath: () => installedHelper);
 
     expect(await client.readiness(), HelperReadiness.ready);
   });

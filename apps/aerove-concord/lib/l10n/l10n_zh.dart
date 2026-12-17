@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -513,7 +514,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tabAnimation => '选项卡动画';
 
   @override
-  String get desc => 'AEROVE Concord 是 AEROVE 基于 Concord 内核的独立版本，基线对齐 FlClash v0.9.6-pre.4，简单易用、开源无广告。';
+  String get desc =>
+      'AEROVE Concord 是 AEROVE 基于 Concord 内核的独立版本，基线对齐 FlClash v0.9.6-pre.4，简单易用、开源无广告。';
 
   @override
   String get startVpn => '正在启动VPN…';
@@ -2410,11 +2412,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputProxyGroupName => '输入策略组名称';
 
   @override
-  String get helperCorruptTip => 'Helper 服务不可用，无法启用 TUN 模式，请重新安装 AEROVE Concord。';
+  String get helperCorruptTip =>
+      'Helper 服务不可用，无法启用 TUN 模式，请重新安装 AEROVE Concord。';
 
   @override
   String get helperInsecureDirTip =>
-      'Helper 的副本目录（Program Files 下的 FlClashHelperService）可被其他账号修改，无法注册 Helper 服务。请检查该目录的权限后重试。';
+      'Helper 的副本目录（Program Files 下的 AEROVEConcordHelperService）可被其他账号修改，无法注册 Helper 服务。请检查该目录的权限后重试。';
 
   @override
   String get tunAuthorizationFailed => '虚拟网卡授权失败，本次运行不使用虚拟网卡。';

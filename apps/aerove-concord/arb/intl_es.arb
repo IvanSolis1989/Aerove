@@ -760,7 +760,7 @@
   "tolerance": "Tolerancia",
   "inputProxyGroupName": "Introduce el nombre del grupo de proxies",
   "helperCorruptTip": "El servicio auxiliar (Helper) no está disponible; no se puede activar el modo TUN. Reinstala AEROVE Concord para restaurarlo.",
-  "helperInsecureDirTip": "La carpeta a la que se copia el Helper (FlClashHelperService en Program Files) puede ser modificada por otras cuentas, por lo que no se puede registrar el servicio Helper. Revisa los permisos de esa carpeta e inténtalo de nuevo.",
+  "helperInsecureDirTip": "La carpeta a la que se copia el Helper (AEROVEConcordHelperService en Program Files) puede ser modificada por otras cuentas, por lo que no se puede registrar el servicio Helper. Revisa los permisos de esa carpeta e inténtalo de nuevo.",
   "tunAuthorizationFailed": "No se pudo autorizar TUN, así que no se usa en esta ejecución.",
   "sudoPasswordTitle": "Introduce tu contraseña para sudo",
   "coreBlockedByPolicyTip": "Windows se negó a ejecutar FlClashCore.exe (error {code}). Una directiva de control de aplicaciones, como Smart App Control o AppLocker, bloquea los programas sin firmar; permite AEROVE Concord en esa directiva o desactívala e inténtalo de nuevo.",

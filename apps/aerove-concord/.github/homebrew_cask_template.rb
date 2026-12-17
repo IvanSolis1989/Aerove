@@ -21,21 +21,21 @@ cask "aerove-concord" do
 
   depends_on :macos
 
-  app "FlClash.app"
+  app "AEROVE Concord.app"
 
   postflight_steps do
     run "/usr/bin/xattr",
-        args:           ["-rd", "com.apple.quarantine", "{{appdir}}/FlClash.app"],
-        writable_paths: ["FlClash.app"],
+        args:           ["-rd", "com.apple.quarantine", "{{appdir}}/AEROVE Concord.app"],
+        writable_paths: ["AEROVE Concord.app"],
         writable_base:  :appdir
   end
 
-  uninstall quit: "com.follow.clash"
+  uninstall quit: "dev.aerove.concord"
 
   zap trash: [
-    "~/Library/Application Support/com.follow.clash",
-    "~/Library/Caches/com.follow.clash",
-    "~/Library/Preferences/com.follow.clash.plist",
-    "~/Library/Saved Application State/com.follow.clash.savedState",
+    "~/Library/Application Support/dev.aerove.concord",
+    "~/Library/Caches/dev.aerove.concord",
+    "~/Library/Preferences/dev.aerove.concord.plist",
+    "~/Library/Saved Application State/dev.aerove.concord.savedState",
   ]
 end

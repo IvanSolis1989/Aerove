@@ -10,15 +10,22 @@ import 'steps.dart';
 const macosProductsPath = 'build/macos/Build/Products/Release';
 
 String macosAppPath(PackageContext context) {
-  final apps = Directory(
-    context.path(macosProductsPath),
-  ).listSync().where((entity) => entity.path.endsWith('.app')).toList();
-  if (apps.length != 1) {
+  final entries = context.makeConfig('dmg')['contents'] as List;
+  final bundles = [
+    for (final entry in entries)
+      if (entry['type'] == 'file' && (entry['path'] as String).endsWith('.app'))
+        entry['path'] as String,
+  ];
+  if (bundles.length != 1) {
     throw PackageError(
-      '$macosProductsPath holds ${apps.length} .app bundles, expected 1',
+      'DMG configuration names ${bundles.length} .app bundles, expected 1',
     );
   }
-  return apps.single.path;
+  final bundle = context.path(p.join(macosProductsPath, bundles.single));
+  if (!Directory(bundle).existsSync()) {
+    throw PackageError('Build product $bundle is missing');
+  }
+  return bundle;
 }
 
 String macosSlice(ReleaseArch arch) =>

@@ -12,6 +12,9 @@ YamlMap _yaml(String path) =>
 
 void main() {
   test('the app looks for the names the Helper is built with', () {
+    expect(appHelperService, 'AEROVEConcordHelperService');
+    expect(helperSocketPath, '/run/aerove-concord/helper.sock');
+    expect(helperUnitName, 'aerove-concord-helper.service');
     final names = {
       for (final line in File('services/helper/names.txt').readAsLinesSync())
         line.split('=').first: line.substring(line.indexOf('=') + 1),
@@ -34,9 +37,8 @@ void main() {
     final hook = {
       for (final match
           in RegExp(r"^const (\w+) = '([^']*)';$", multiLine: true).allMatches(
-            File(
-              'plugins/setup/setup_hooks/lib/src/artifact_set.dart',
-            ).readAsStringSync(),
+            File('plugins/setup/setup_hooks/lib/src/artifact_set.dart')
+                .readAsStringSync(),
           ))
         match[1]!: match[2]!,
     };
@@ -86,16 +88,15 @@ void main() {
 
     test('Xcode stages the set the hook publishes and copies what it '
         'staged', () {
-      final project = File(
-        'macos/Runner.xcodeproj/project.pbxproj',
-      ).readAsStringSync();
+      final project = File('macos/Runner.xcodeproj/project.pbxproj')
+          .readAsStringSync();
       String phase(String name) => RegExp(
         '/\\* $name \\*/ = \\{\\n(.*?)\\n\\t\\t\\};',
         dotAll: true,
       ).firstMatch(project)![1]!;
-      String field(String id, String key) => RegExp(
-        '\\t$id /\\* [^*]* \\*/ = \\{[^\\n]*?$key = ([^;\\s]+)',
-      ).firstMatch(project)![1]!;
+      String field(String id, String key) =>
+          RegExp('\\t$id /\\* [^*]* \\*/ = \\{[^\\n]*?$key = ([^;\\s]+)')
+              .firstMatch(project)![1]!;
 
       final copied = [
         for (final build in RegExp(

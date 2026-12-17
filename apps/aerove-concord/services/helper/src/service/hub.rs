@@ -684,7 +684,7 @@ mod tests {
 
     #[tokio::test]
     async fn ping_returns_running_helper_path_for_verified_core() {
-        let response = ping_response(Ok(PathBuf::from("FlClashHelperService.exe")));
+        let response = ping_response(Ok(PathBuf::from("AEROVEConcordHelperService.exe")));
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
@@ -693,7 +693,7 @@ mod tests {
         );
         assert_eq!(
             response_bytes(response).await,
-            Bytes::from_static(b"FlClashHelperService.exe")
+            Bytes::from_static(b"AEROVEConcordHelperService.exe")
         );
     }
 

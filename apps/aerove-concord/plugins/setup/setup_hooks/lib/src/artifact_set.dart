@@ -11,7 +11,7 @@ final _log = Logger('artifact_set');
 
 const artifactsDir = 'libclash';
 const coreName = 'FlClashCore';
-const helperName = 'FlClashHelperService';
+const helperName = 'AEROVEConcordHelperService';
 const currentName = 'current';
 const manifestName = 'manifest.json';
 const _partialName = '.partial';

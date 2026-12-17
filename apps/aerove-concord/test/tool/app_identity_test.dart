@@ -55,21 +55,56 @@ void main() {
     );
   });
 
-  test('macOS keeps its own bundle id and visible display name', () {
+  test('macOS build, DMG and cask use the same owned app bundle', () {
+    const bundle = '$appName.app';
     final appInfo = _read('macos/Runner/Configs/AppInfo.xcconfig');
+    expect(appInfo, contains('PRODUCT_NAME = $appName\n'));
     expect(appInfo, contains('PRODUCT_BUNDLE_IDENTIFIER = $packageName\n'));
+    final project = _read('macos/Runner.xcodeproj/project.pbxproj');
     expect(
-      'INFOPLIST_KEY_CFBundleDisplayName = $appName;'
-          .allMatches(_read('macos/Runner.xcodeproj/project.pbxproj'))
+      'INFOPLIST_KEY_CFBundleDisplayName = "$appName";'
+          .allMatches(project)
           .length,
       3,
     );
+    expect(project, contains('path = "$bundle";'));
+    expect(
+      '/$bundle/\$(BUNDLE_EXECUTABLE_FOLDER_PATH)/$appName'
+          .allMatches(project)
+          .length,
+      3,
+    );
+    final scheme = _read(
+      'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
+    );
+    expect('BuildableName = "$bundle"'.allMatches(scheme).length, 5);
     final dmg = _yaml('macos/packaging/dmg/make_config.yaml');
     expect(dmg['title'], appName);
     expect(
       (dmg['contents'] as YamlList).map((item) => item['path']),
-      contains('FlClash.app'),
-      reason: 'internal bundle/executable name remains aligned with upstream',
+      contains(bundle),
+    );
+    final cask = _read('.github/homebrew_cask_template.rb');
+    const caskToken = 'aerove-concord';
+    expect(cask, contains('cask "$caskToken"'));
+    expect(cask, contains('app "$bundle"'));
+    expect(cask, contains('"{{appdir}}/$bundle"'));
+    expect(cask, contains('writable_paths: ["$bundle"]'));
+    expect(cask, contains('uninstall quit: "$packageName"'));
+    expect(
+      RegExp(r'"(~/Library/[^"]+)"').allMatches(cask).map((match) => match[1]),
+      [
+        '~/Library/Application Support/$packageName',
+        '~/Library/Caches/$packageName',
+        '~/Library/Preferences/$packageName.plist',
+        '~/Library/Saved Application State/$packageName.savedState',
+      ],
+    );
+    expect(
+      _read('.github/workflows/build.yaml'),
+      contains(
+        '.github/homebrew_cask_template.rb > ./brew/Casks/$caskToken.rb',
+      ),
     );
   });
 
@@ -109,8 +144,9 @@ void main() {
 
   test('Linux uses its own application id and visible package names', () {
     final cmake = _read('linux/CMakeLists.txt');
-    expect(cmake, contains('set(BINARY_NAME "FlClash")'));
+    expect(cmake, contains('set(BINARY_NAME "aerove-concord")'));
     expect(cmake, contains('set(APPLICATION_ID "$packageName")'));
+    expect(linuxUrlHandlerDesktopId, 'aerove-concord-url-handler.desktop');
     expect(
       '"$appName"'.allMatches(_read('linux/runner/my_application.cc')).length,
       2,

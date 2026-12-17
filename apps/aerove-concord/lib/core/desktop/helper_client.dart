@@ -109,21 +109,22 @@ final class HelperClient {
   String get baseUrl => _baseUrl();
 
   static String _defaultBaseUrl() {
-    return Platform.isLinux
-        ? 'http://$appHelperService'
-        : 'http://$localhost:${_readHelperPort()}';
-  }
-
-  /// Helpers installed before the port was published listen on [helperPort].
-  static int _readHelperPort() {
-    if (!Platform.isWindows) {
-      return helperPort;
+    if (Platform.isLinux) {
+      return 'http://$appHelperService';
     }
-    return rust_api.readLocalMachineDword(
-          key: helperPortKey,
-          value: helperPortValue,
-        ) ??
-        helperPort;
+    final port = Platform.isWindows
+        ? rust_api.readLocalMachineDword(
+            key: helperPortKey,
+            value: helperPortValue,
+          )
+        : null;
+    if (port == null || port < 1 || port > 65535) {
+      throw const HelperException(
+        code: 'transportError',
+        message: 'Concord Helper has no registered listener',
+      );
+    }
+    return 'http://$localhost:$port';
   }
 
   static Future<String> _readBundledCoreSha256() async {

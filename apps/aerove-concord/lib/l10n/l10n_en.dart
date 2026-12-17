@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -2536,7 +2537,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helperInsecureDirTip =>
-      'The folder the Helper is copied to (FlClashHelperService under Program Files) can be modified by other accounts, so the Helper service cannot be registered. Check that folder\'s permissions and try again.';
+      'The folder the Helper is copied to (AEROVEConcordHelperService under Program Files) can be modified by other accounts, so the Helper service cannot be registered. Check that folder\'s permissions and try again.';
 
   @override
   String get tunAuthorizationFailed =>
@@ -5332,8 +5333,7 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other:
           '$count inbounds of this subscription were ignored. You can trust the subscription in its settings.',
-      one:
-          '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
+      one: '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
     );
     return '$_temp0';
   }
