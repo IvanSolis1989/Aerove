@@ -1,4 +1,5 @@
 {
+  "aboutUsageNotice": "Для законного использования в сетях, к которым у вас есть разрешение на доступ. AEROVE — клиентское ПО, а не поставщик прокси-серверов или подписок. Доступность, производительность и безопасность не гарантируются.",
   "rule": "Правило",
   "rules": "Правила",
   "global": "Глобальный",
@@ -385,6 +386,7 @@
   "interfaceNameDesc": "Имя интерфейса задаёт сетевой интерфейс для исходящих соединений.",
   "copyEnvVar": "Копировать переменные окружения",
   "memoryInfo": "Память",
+  "memoryHistory": "История памяти",
   "total": "Всего",
   "releaseMemory": "Освободить память",
   "memoryCoreHeapInuse": "Используемая куча",
@@ -591,6 +593,7 @@
   "restoreAllData": "Восстановить все данные",
   "addProfile": "Добавить профиль",
   "delayTest": "Тест задержки",
+  "proxyGroupsUnavailable": "Не удалось загрузить группы прокси",
   "proxyGroupEmpty": "Группа прокси пуста",
   "confirmExitWindow": "Вы уверены, что хотите закрыть текущее окно?",
   "optional": "Необязательно",
@@ -977,6 +980,8 @@
   "delayTestTimeout": "Тайм-аут теста задержки",
   "sidebar": "Боковая панель",
   "backgroundBlur": "Размытие фона",
+  "listIcons": "Значки списков",
+  "filledIcons": "Заполненные значки",
   "monochromeIcon": "Монохромный значок",
   "pluginPath": "Путь плагина",
   "pluginUsername": "Имя пользователя плагина",
@@ -1000,5 +1005,140 @@
   "outboundModeCurrent": "Режим исходящего трафика: {mode}",
   "outboundModeNext": "Переключить на «{mode}»",
   "trafficUploadSpeed": "Скорость отправки: {speed}",
-  "trafficDownloadSpeed": "Скорость загрузки: {speed}"
+  "trafficDownloadSpeed": "Скорость загрузки: {speed}",
+  "subscriptionCompatibilitySummary": "Пропущено узлов, не поддерживаемых этим ядром: {removed} ({protocols}). {adjustments}",
+  "@subscriptionCompatibilitySummary": {
+    "description": "Compatibility summary shown only after a subscription commit succeeds.",
+    "placeholders": {
+      "protocols": {
+        "type": "String"
+      },
+      "removed": {
+        "type": "int"
+      },
+      "adjustments": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionCompatibilityTunStack": "Применён поддерживаемый текущим ядром стек TUN lwIP.",
+  "quotaLastReported": "Предыдущий отчёт: {time}",
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "quotaLegacyUnverified": "Старые данные; источник не подтверждён",
+  "quotaCheckedAt": "Ответ проверен: {time}",
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceSavedApplyUnconfirmed": "Источник сохранён, но применение не подтверждено. Примените его ещё раз; может потребоваться перезапуск.",
+  "sourceSavedApplyFailed": "Источник сохранён, но применить его не удалось: {detail}",
+  "@sourceSavedApplyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustSubscription": "Доверять этой подписке",
+  "trustSubscriptionDesc": "У доверенной подписки сохраняются входящие подключения, которые могут быть открыты в локальной сети без аутентификации. Доверяйте только своей конфигурации или надёжному источнику.",
+  "ignoredInbounds": "{count, plural, one{Пропущено {count} входящее подключение из этой подписки. Её можно сделать доверенной в настройках подписки.} few{Пропущено {count} входящих подключения из этой подписки. Её можно сделать доверенной в настройках подписки.} many{Пропущено {count} входящих подключений из этой подписки. Её можно сделать доверенной в настройках подписки.} other{Пропущено {count} входящих подключений из этой подписки. Её можно сделать доверенной в настройках подписки.}}",
+  "customImportSkipped": "{count, plural, one{Пропущена {count} настройка, которую не поддерживает редактор} few{Пропущены {count} настройки, которые не поддерживает редактор} many{Пропущено {count} настроек, которые не поддерживает редактор} other{Пропущено {count} настроек, которые не поддерживает редактор}}",
+  "importEntryInvalid": "Элемент недействителен или содержит неподдерживаемые поля",
+  "connectionRoute": "Маршрут соединения",
+  "timeline": "Хронология",
+  "timelineDns": "DNS-запрос",
+  "timelineRule": "Правило",
+  "timelineProxy": "Цепочка прокси",
+  "timelineConnection": "Соединение открыто",
+  "timelineStatus": "Статус",
+  "connectionActive": "Активно",
+  "connectionRecorded": "Запрос записан",
+  "connectionRuleNone": "Правило не совпало",
+  "relatedConnections": "Связанные соединения",
+  "relatedSameHost": "Тот же хост",
+  "relatedSameTarget": "Та же цель",
+  "relatedSameRule": "То же правило",
+  "relatedSameExit": "Тот же выход",
+  "relatedSameDns": "Тот же DNS-запрос",
+  "dnsAssociation": "Связанные DNS-запросы",
+  "filterStatusAll": "Все",
+  "filterStatusProxied": "Через прокси",
+  "filterStatusDirect": "Напрямую",
+  "filterStatusFailed": "Ошибка",
+  "filterStatusCached": "Из кэша",
+  "filterOrderSpeed": "Скорость",
+  "conditions": "Условия",
+  "addCondition": "Добавить условие",
+  "conditionField": "Поле",
+  "conditionValue": "Значение",
+  "conditionContains": "Содержит",
+  "conditionEquals": "Равно",
+  "conditionExclude": "Исключить",
+  "conditionsEmpty": "Нет условий",
+  "restoreFilters": "Восстановить сохранённые фильтры",
+  "clearFilterMemory": "Очистить память фильтров",
+  "filterMemoryCleared": "Память фильтров очищена",
+  "filterMemoryRestored": "Сохранённые фильтры восстановлены",
+  "filterMemoryEmpty": "В этом разделе нет сохранённых фильтров",
+  "usageDay": "День",
+  "usageWeek": "Неделя",
+  "usageMonth": "Месяц",
+  "usageToday": "Сегодня",
+  "usageYesterday": "Вчера",
+  "usageThisWeek": "Эта неделя",
+  "usageLastWeek": "Прошлая неделя",
+  "usageThisMonth": "Этот месяц",
+  "usageLastMonth": "Прошлый месяц",
+  "usageAllApps": "Все приложения",
+  "usageAllDomains": "Все домены",
+  "usageAllHosts": "Все хосты",
+  "usageAllNodes": "Все узлы",
+  "usageEmptyTitle": "Использование ещё не записано",
+  "usageEmptyDescription": "Пока AEROVE открыт на переднем плане и прокси работает, новый трафик суммируется по приложениям, доменам, хостам и узлам. Трафик до начала записи восстановить нельзя.",
+  "usagePrivacyNote": "Использование хранится только в локальной базе на этом устройстве. Оно не входит в резервную копию профилей и никогда не загружается.",
+  "usageUnknownApp": "Неизвестное приложение",
+  "usageUnknownDomain": "Неизвестный домен",
+  "usageUnknownHost": "Неизвестный хост",
+  "usageUnknownNode": "Неизвестный узел",
+  "usageNode": "Узел",
+  "usageProxy": "Прокси",
+  "usageProxyShare": "Прокси: {percent}%",
+  "usageShare": "{percent}% трафика",
+  "usageNoRangeData": "В этом периоде нет трафика",
+  "usageAllLimitNote": "Показаны только первые {count} названий.",
+  "usageRefresh": "Обновить",
+  "usageDetails": "Детали использования",
+  "usageClearHistory": "Очистить историю использования",
+  "usageClearConfirm": "Удалить все записи использования на этом устройстве? Это действие нельзя отменить.",
+  "usageCleared": "История использования очищена",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

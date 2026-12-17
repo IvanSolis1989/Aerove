@@ -99,7 +99,7 @@ class GuestAngleEvidenceTests(unittest.TestCase):
             self.assertEqual(route['guestRenderer'], [guest])
             self.assertEqual(route['hostVulkanDevice'], [selected])
             self.assertEqual((directory / 'guest-angle-surfaceflinger.out').read_text(), guest)
-            self.assertEqual((directory / 'guest-angle-host-vulkan.out').read_text(), selected + '\n')
+            self.assertEqual((directory / 'guest-angle-host-vulkan.out').read_text(), startup)
             # Formal/default callers still require the original SwiftShader evidence.
             with patch.object(current.subprocess, 'run', side_effect=self.outputs(guest=guest)), \
                     self.assertRaises(ValueError):
@@ -147,6 +147,83 @@ class GuestAngleEvidenceTests(unittest.TestCase):
                         patch.object(current.subprocess, 'run', side_effect=self.outputs(guest=changed)), \
                         self.assertRaises(ValueError):
                     current.guest_angle_evidence(directory, {}, host, vulkan_backend='lavapipe')
+
+    def test_lavapipe_admission_snapshot_replays_and_rejects_missing_modes_or_changed_devices(self):
+        import lite265_recheck as recheck
+        modes = 'INFO | emuglConfig_init: vulkan_mode_selected:lavapipe gles_mode_selected:swangle'
+        selected = 'Selecting Vulkan device: llvmpipe (LLVM 21.0.0, 256 bits), Version: 1.3.0'
+        startup = 'INFO | startup context\n' + modes + '\n' + selected + '\n'
+        guest = ('GLES: Google (Mesa), ANGLE (Mesa, Vulkan 1.3.0 '
+                 '(llvmpipe (LLVM 21.0.0 256 bits))), OpenGL ES 3.1.0')
+        runtime = dict(identity={'producer': 'original265'}, original265Recheck=True,
+                       harnessIdentity={'executor': 'current-run'})
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with patch.object(current.subprocess, 'run', side_effect=self.outputs(guest=guest)):
+                route = current.guest_angle_evidence(directory, {}, startup, vulkan_backend='lavapipe')
+            host_file = directory / 'guest-angle-host-vulkan.out'
+            self.assertEqual(host_file.read_text(), startup)
+            proof = dict(runtime, schema=1, owner='emulator_current.py', phase='flutter-ui',
+                         runtimeDirectory='original-runtime', deviceSerial='emulator-5554',
+                         gpuBackend='lavapipe', rendererBackend=recheck.BACKEND,
+                         rendererEvidence=route['guestRenderer'] + route['hostVulkanDevice'],
+                         guestGraphicsRoute=route,
+                         guestGraphicsEvidence=current.guest_angle_file_hashes(directory))
+            proof_file = directory / 'proof.json'
+            proof_file.write_text(json.dumps(proof))
+            with patch.dict(os.environ, {'AEROVE_GUEST_ANGLE': '1', 'ANDROID_SERIAL': 'emulator-5554'}, clear=True), \
+                    patch.object(recheck, 'enabled', return_value=True), \
+                    patch.object(current, 'verify_current_runtime', return_value=runtime):
+                self.assertEqual(current.validate_renderer_proof(proof_file), proof)
+                for name, changed, failure in (
+                        ('host-vulkan.out', startup.replace(modes + '\n', ''), 'modes were not selected'),
+                        ('host-vulkan.out', startup.replace('21.0.0', '20.0.0'), 'same host Mesa'),
+                        ('surfaceflinger.out', guest.replace('21.0.0', '20.0.0'), 'same host Mesa')):
+                    path = directory / ('guest-angle-' + name)
+                    original = path.read_text()
+                    path.write_text(changed)
+                    try:
+                        with self.subTest(raw=name, changed=changed), self.assertRaisesRegex(ValueError, 'raw evidence changed'):
+                            current.validate_renderer_proof(proof_file)
+                        resealed = dict(proof, guestGraphicsEvidence=current.guest_angle_file_hashes(directory))
+                        proof_file.write_text(json.dumps(resealed))
+                        with self.subTest(resealed=name, changed=changed), self.assertRaisesRegex(ValueError, failure):
+                            current.validate_renderer_proof(proof_file)
+                    finally:
+                        path.write_text(original)
+                        proof_file.write_text(json.dumps(proof))
+
+    def test_fixed290_lavapipe_proof_replays_only_with_explicit_current_comparison(self):
+        import lite290_surface_probe as probe290
+        startup = ('INFO | vulkan_mode_selected:lavapipe gles_mode_selected:swangle\n'
+                   'Selecting Vulkan device: llvmpipe (LLVM 21.0.0, 256 bits), Version: 1.4.318')
+        guest = ('GLES: Google (Mesa), ANGLE (Mesa, Vulkan 1.3.0 '
+                 '(llvmpipe (LLVM 21.0.0 256 bits))), OpenGL ES 3.1.0')
+        harness = {'sourceRevision': 'separate-harness'}
+        runtime = dict(identity=probe290.IDENTITY, original290Probe=True, harnessIdentity=harness,
+                       diagnosticOnly=True, accepted=False)
+        env = dict(AEROVE_LITE290_SURFACE_PROBE='1', AEROVE_LITE290_LAVAPIPE='1',
+            GITHUB_REPOSITORY='IvanSolis1989/Aerove', GITHUB_ACTOR='IvanSolis1989',
+            GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/codex/lite290-same-apk-probe',
+            AEROVE_GUEST_ANGLE='1', ANDROID_SERIAL='emulator-5554')
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with patch.object(current.subprocess, 'run', side_effect=self.outputs(guest=guest)):
+                route = current.guest_angle_evidence(directory, {}, startup, vulkan_backend='lavapipe')
+            proof = dict(runtime, schema=1, owner='emulator_current.py', phase='flutter-ui',
+                runtimeDirectory='original290-runtime', deviceSerial='emulator-5554',
+                gpuBackend='lavapipe', rendererBackend='Guest ANGLE (Vulkan + Lavapipe)',
+                rendererEvidence=route['guestRenderer'] + route['hostVulkanDevice'],
+                guestGraphicsRoute=route, guestGraphicsEvidence=current.guest_angle_file_hashes(directory))
+            path = directory / 'proof.json'
+            path.write_text(json.dumps(proof))
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(current, 'verify_current_runtime', return_value=runtime), \
+                    patch.object(current.artifacts, 'identity', return_value=harness):
+                self.assertEqual(proof, current.validate_renderer_proof(path))
+                del os.environ[probe290.LAVAPIPE_OPT_IN]
+                with self.assertRaises(ValueError):
+                    current.validate_renderer_proof(path)
 
     def test_missing_original_image_library_retains_failure_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -842,6 +919,32 @@ class OriginalSamplePhaseTests(unittest.TestCase):
             current.original_sample_phase_selector('matrix', 'glyph', runtime)
 
 class SigillCaptureBoundaryTests(unittest.TestCase):
+    def test_signal_extension_preserves_default_and_compiles_read_only_gdb_python(self):
+        default = current.sigill_gdb_script(123, Path('/ready'), Path('/fault'))
+        extended = current.sigill_gdb_script(123, Path('/ready'), Path('/fault'), None, ('SIGILL', 'SIGSEGV'))
+        startup = current.sigill_gdb_script(123, Path('/ready'), Path('/fault'), None, ('SIGILL', 'SIGSEGV'), True)
+        self.assertNotIn('handle SIGSEGV stop print pass', default)
+        self.assertIn('handle SIGSEGV stop print pass', extended)
+        self.assertIn('handle SIGTRAP stop print nopass', startup)
+        self.assertIn('resume_command = "signal SIGTRAP"', startup)
+        for text in (default, extended, startup):
+            compile(text.split('python\n', 1)[1].rsplit('\nend', 1)[0], 'gdb-embedded-python', 'exec')
+            self.assertIn('gdb.execute("attach " + str(pid)', text)
+            self.assertIn('gdb.execute("detach")', text)
+        with self.assertRaises(ValueError):
+            current.sigill_gdb_script(123, Path('/ready'), Path('/fault'), None, ('SIGINT',))
+
+    def test_bootstrap_capture_cannot_instrument_a_normal_current_owner(self):
+        import sys
+        with patch.dict(os.environ, AEROVE_LITE290_BOOT_CRASH='1'), \
+                patch.object(current.sys, 'platform', 'linux'), \
+                patch.object(sys, 'argv', ['owner', 'flutter-ui', '--runtime-directory', 'fixture']), \
+                patch.object(current, 'verify_current_runtime', return_value={'identity': {}}), \
+                patch.object(current.subprocess, 'Popen') as spawn:
+            with self.assertRaisesRegex(ValueError, 'fixed original290'):
+                current.main()
+            spawn.assert_not_called()
+
     def test_forensic_optin_cannot_enter_a_normal_current_or_full_owner(self):
         import sys
         for phase in ('matrix', 'flutter-full', 'flutter-ui'):
@@ -876,9 +979,10 @@ class SigillCaptureHostTests(unittest.TestCase):
         self.receipt = {'interruptSignals': [], 'unexpectedEmulatorExit': False,
                         'cleanupRequested': False}
         self.child = subprocess.Popen([sys.executable, '-u', '-c',
-                                       'import sys\nfor line in sys.stdin:\n'
+                                       'import os,sys\nfor line in sys.stdin:\n'
                                        ' if line.strip() == \"exit\": break\n'
-                                       ' print(\"alive\", flush=True)\n'],
+                                       ' if line.strip() == \"exec\": os.execv(sys.executable,[sys.executable,\"-u\",sys.argv[1]])\n'
+                                       ' print(\"alive\", flush=True)\n', str(self.root / 'exec-target.py')],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, start_new_session=True)
         # LIFO: debugger must detach before the existing owner stops its target.
@@ -915,6 +1019,18 @@ class SigillCaptureHostTests(unittest.TestCase):
     def logs(self):
         return '\n'.join(path.read_text(errors='replace') for path in self.root.glob('sigill-gdb.*.log'))
 
+    def test_restricted_sigill_passes_without_data_registers_or_argument_dump(self):
+        import signal
+        self.capture.restricted = True
+        self.capture.start()
+        self.child.send_signal(signal.SIGILL)
+        self.assertEqual(-signal.SIGILL, self.child.wait(timeout=15), self.logs())
+        self.capture.close()
+        self.assertTrue(json.loads(self.capture.fault.read_text())['readbackComplete'])
+        self.assertIn('AEROVE_GDB_COMMAND info registers rip', self.logs())
+        for forbidden in ('AEROVE_GDB_COMMAND p $_siginfo', 'rsp rbp', 'AEROVE_GDB_COMMAND x/', 'AEROVE_GDB_COMMAND bt full'):
+            self.assertNotIn(forbidden, self.logs())
+
     def test_normal_child_exit_keeps_original_status_and_is_not_owner_acceptance(self):
         self.capture.start()
         self.child.stdin.write(b'exit\n')
@@ -932,7 +1048,7 @@ class SigillCaptureHostTests(unittest.TestCase):
         release = self.root / 'allow-gdb-normal-exit'
         original = current.sigill_gdb_script
         marker = 'AEROVE_GDB_NORMAL_EXIT_PENDING'
-        def delayed_finalization(*args):
+        def delayed_finalization(*args, **kwargs):
             barrier = (
                 'finally:\n'
                 '    if not gdb.selected_inferior().pid:\n'
@@ -944,7 +1060,7 @@ class SigillCaptureHostTests(unittest.TestCase):
                 '            time.sleep(.01)\n'
                 '    if gdb.selected_inferior().pid:'
             )
-            return original(*args).replace('finally:\n    if gdb.selected_inferior().pid:', barrier)
+            return original(*args, **kwargs).replace('finally:\n    if gdb.selected_inferior().pid:', barrier)
         with patch.object(current, 'sigill_gdb_script', side_effect=delayed_finalization):
             self.capture.start()
         self.child.stdin.write(b'exit\n')
@@ -972,8 +1088,8 @@ class SigillCaptureHostTests(unittest.TestCase):
     def test_original_sigill_reaches_parent_even_if_one_diagnostic_read_fails(self):
         import signal
         original = current.sigill_gdb_script
-        with patch.object(current, 'sigill_gdb_script', side_effect=lambda *args:
-                          original(*args).replace('"info symbol $pc"', '"aerove-intentionally-unknown-read"')):
+        with patch.object(current, 'sigill_gdb_script', side_effect=lambda *args, **kwargs:
+                          original(*args, **kwargs).replace('"info symbol $pc"', '"aerove-intentionally-unknown-read"')):
             self.capture.start()
         self.child.send_signal(signal.SIGILL)
         self.assertEqual(-signal.SIGILL, self.child.wait(timeout=15), self.logs())
@@ -984,6 +1100,65 @@ class SigillCaptureHostTests(unittest.TestCase):
         self.assertFalse(self.receipt['sigillForensics']['performanceEvidence'])
         self.assertFalse(self.receipt['sigillForensics']['accepted'])
         self.assertEqual(self.child.pid, json.loads(self.capture.fault.read_text())['targetPid'])
+
+    def test_bootstrap_sigsegv_is_observed_and_passed_to_original_parent(self):
+        import signal
+        self.capture.fault_signals = ('SIGILL', 'SIGSEGV')
+        self.capture.state['faultSignals'] = list(self.capture.fault_signals)
+        self.capture.start()
+        self.child.send_signal(signal.SIGSEGV)
+        self.assertEqual(-signal.SIGSEGV, self.child.wait(timeout=15), self.logs())
+        self.capture.close()
+        observed = json.loads(self.capture.fault.read_text())
+        self.assertEqual('SIGSEGV', observed['signal'])
+        self.assertEqual(self.child.pid, observed['targetPid'])
+        self.assertTrue(observed['readbackComplete'])
+        self.assertEqual(0, self.capture.child.returncode, self.logs())
+        self.assertFalse(self.capture.state['accepted'])
+
+    def assert_startup_executes_second_image(self):
+        import selectors
+        (self.root / 'exec-target.py').write_text(
+            'import sys\nprint("exec-ready",flush=True)\nfor line in sys.stdin:\n'
+            ' if line.strip()=="exit": break\n print("alive",flush=True)\n')
+        self.capture.trace_exec = True
+        self.capture.start()
+        self.child.stdin.write(b'exec\n')
+        self.child.stdin.flush()
+        with selectors.DefaultSelector() as ready:
+            ready.register(self.child.stdout, selectors.EVENT_READ)
+            self.assertTrue(ready.select(timeout=10), self.logs())
+            self.assertEqual(b'exec-ready\n', self.child.stdout.readline(), self.logs())
+        observed = json.loads((self.root / 'startup-exec-events.json').read_text())
+        self.assertEqual(self.child.pid, observed['targetPid'])
+        self.assertEqual(1, len(observed['events']))
+        self.assertIsNone(self.child.poll())
+
+    def test_startup_exec_does_not_deliver_a_debugger_trap_and_detach_preserves_execution(self):
+        self.assert_startup_executes_second_image()
+        self.capture.close()
+        self.assertEqual(0, self.capture.child.returncode, self.logs())
+        self.assert_target_executes()
+        self.child.stdin.write(b'exit\n')
+        self.child.stdin.flush()
+        self.assertEqual(0, self.child.wait(timeout=5))
+
+    def test_startup_trace_records_and_delivers_genuine_external_sigtrap(self):
+        import signal
+        self.assert_startup_executes_second_image()
+        self.child.send_signal(signal.SIGTRAP)
+        self.assertEqual(-signal.SIGTRAP, self.child.wait(timeout=15), self.logs())
+        self.capture.close()
+        observed = json.loads(self.capture.fault.read_text())
+        self.assertEqual('SIGTRAP', observed['signal'])
+        self.assertEqual(self.child.pid, observed['targetPid'])
+        self.assertEqual('signal-event-forwarded', observed['classification'])
+        self.assertEqual('StopEvent', observed['eventClass'])
+        self.assertEqual(0, observed['signalCode'])
+        self.assertEqual(signal.SIGTRAP, observed['signalNumber'])
+        self.assertEqual(os.getpid(), observed['signalSenderPid'])
+        self.assertTrue(observed['readbackComplete'])
+        self.assertEqual(0, self.capture.child.returncode, self.logs())
 
     def test_owner_cancellation_detaches_then_original_cleanup_joins_only_owned_target(self):
         import signal

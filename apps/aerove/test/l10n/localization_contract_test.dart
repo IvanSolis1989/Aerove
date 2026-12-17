@@ -11,6 +11,24 @@ import 'package:fl_clash/l10n/intl/messages_ru.dart' as messages_ru;
 import 'package:fl_clash/l10n/intl/messages_zh_CN.dart' as messages_zh_cn;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/message_lookup_by_library.dart';
+import 'package:intl_utils/src/parser/icu_parser.dart';
+import 'package:intl_utils/src/parser/message_format.dart';
+
+Iterable<String> _placeholderNames(Iterable<BaseElement> elements) sync* {
+  for (final element in elements) {
+    if (element is LiteralElement) continue;
+    yield element.value;
+    final options = switch (element) {
+      PluralElement(:final options) ||
+      GenderElement(:final options) ||
+      SelectElement(:final options) => options,
+      _ => const <Option>[],
+    };
+    for (final option in options) {
+      yield* _placeholderNames(option.value);
+    }
+  }
+}
 
 void main() {
   final lookups = <String, MessageLookupByLibrary>{
@@ -23,6 +41,13 @@ void main() {
     'zh_CN': messages_zh_cn.messages,
   };
 
+  test('ICU branch text is distinct from nested placeholders', () {
+    final parsed = IcuParser().parse(
+      '{count, plural, =1{Skipped} other{Skipped {count} {label}}}',
+    );
+    expect(_placeholderNames(parsed!).toSet(), {'count', 'label'});
+  });
+
   test('every generated locale exposes and evaluates every source message', () {
     final arbByLocale = <String, Map<String, dynamic>>{
       for (final locale in lookups.keys)
@@ -32,9 +57,20 @@ void main() {
                 )
                 as Map<String, dynamic>,
     };
-    final expectedKeys = arbByLocale['en']!.keys
+    final english = arbByLocale['en']!;
+    final expectedKeys = english.keys
         .where((key) => !key.startsWith('@'))
         .toSet();
+    final parser = IcuParser();
+    final argumentsByKey = <String, List<dynamic>>{};
+    for (final key in expectedKeys) {
+      final parsed = parser.parse(english[key] as String);
+      if (parsed == null) fail('en.$key could not be parsed as ICU');
+      final metadata = english['@$key'] as Map<String, dynamic>?;
+      final placeholders = metadata?['placeholders'] as Map<String, dynamic>?;
+      final names = {...?placeholders?.keys, ..._placeholderNames(parsed)};
+      argumentsByKey[key] = List<dynamic>.filled(names.length, 2);
+    }
 
     for (final entry in lookups.entries) {
       final locale = entry.key;
@@ -47,15 +83,12 @@ void main() {
       );
 
       for (final key in expectedKeys) {
-        final template = arbByLocale['en']![key] as String;
-        final placeholderNames = RegExp(
-          r'\{([A-Za-z_][A-Za-z0-9_]*)\b',
-        ).allMatches(template).map((match) => match.group(1)).toSet();
-        final argumentCount = placeholderNames.length;
-        final arguments = List<dynamic>.filled(argumentCount, 2);
         late final dynamic translated;
         try {
-          translated = Function.apply(messages[key]! as Function, arguments);
+          translated = Function.apply(
+            messages[key]! as Function,
+            argumentsByKey[key],
+          );
         } on NoSuchMethodError catch (error) {
           fail('$locale.$key has mismatched placeholder metadata: $error');
         }

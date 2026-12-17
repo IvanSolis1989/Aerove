@@ -361,8 +361,8 @@ mod tests {
         let session_cancel = CancellationToken::new();
         let old_dns = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 53)), 53);
         let new_dns = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 53)), 53);
-        let old_resolver = Arc::new(meow_dns::Resolver::new(vec![old_dns], Vec::new(), meow_common::DnsMode::Normal, Default::default(), false, false));
-        let new_resolver = Arc::new(meow_dns::Resolver::new(vec![new_dns], Vec::new(), meow_common::DnsMode::Normal, Default::default(), false, false));
+        let old_resolver = Arc::new(meow_dns::Resolver::new(vec![old_dns], Vec::new(), meow_common::DnsMode::Normal, meow_trie::DomainTrie::new(), false, false));
+        let new_resolver = Arc::new(meow_dns::Resolver::new(vec![new_dns], Vec::new(), meow_common::DnsMode::Normal, meow_trie::DomainTrie::new(), false, false));
         let initial = NetworkContext::platform(session_cancel.clone()).with_physical_dns(vec![old_dns]).with_core_resolver(old_resolver.clone());
         let slot = NetworkContextSlot::new(&initial);
         let live = slot.view(&initial);
@@ -384,7 +384,7 @@ mod tests {
     }
     #[test]
     fn persistent_transport_capture_does_not_keep_live_registry_or_resolver_alive() {
-        let resolver = Arc::new(meow_dns::Resolver::new(vec!["127.0.0.1:53".parse().unwrap()], Vec::new(), meow_common::DnsMode::Normal, Default::default(), false, false));
+        let resolver = Arc::new(meow_dns::Resolver::new(vec!["127.0.0.1:53".parse().unwrap()], Vec::new(), meow_common::DnsMode::Normal, meow_trie::DomainTrie::new(), false, false));
         let weak_resolver = Arc::downgrade(&resolver);
         let base = NetworkContext::platform(CancellationToken::new()).with_core_resolver(resolver.clone());
         let slot = NetworkContextSlot::new(&base); let weak_slot = Arc::downgrade(&slot);
@@ -410,9 +410,9 @@ mod tests {
         let physical=crate::physical_dns::PhysicalResolver::from_servers(vec![main.local_addr().unwrap()],NetworkContext::platform(CancellationToken::new()),false).unwrap();
         let base=physical.network();let dns=base.dns_transport_scope().unwrap();
         let (old_pair,next_pair)=dns.scope(async {
-            let main=Arc::new(meow_dns::Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
-            let old=Arc::new(meow_dns::Resolver::new(vec![old_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
-            let next=Arc::new(meow_dns::Resolver::new(vec![next_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
+            let main=Arc::new(meow_dns::Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
+            let old=Arc::new(meow_dns::Resolver::new(vec![old_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
+            let next=Arc::new(meow_dns::Resolver::new(vec![next_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
             (ResolverPair{main:main.clone(),proxy:Some(old)},ResolverPair{main,proxy:Some(next)})
         }).await;
         let slot=NetworkContextSlot::new(&base.with_resolver_pair(old_pair));let tasks=crate::transport_tasks::TransportTasks::new();let scope_slot=Arc::new(OnceLock::new());
@@ -439,9 +439,9 @@ mod tests {
         let probes=crate::probe_policy::ProbePolicies::new(Default::default(),plane.clone(),cancel);
         let base=physical.network().with_control_plane(plane.clone()).with_probe_policies(probes.clone());let dns=base.dns_transport_scope().unwrap();
         let (old_pair,next_pair)=dns.scope(async {
-            let main=Arc::new(meow_dns::Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
-            let old=Arc::new(meow_dns::Resolver::new(vec![old_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
-            let next=Arc::new(meow_dns::Resolver::new(vec![next_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,Default::default(),false,false));
+            let main=Arc::new(meow_dns::Resolver::new(vec![main.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
+            let old=Arc::new(meow_dns::Resolver::new(vec![old_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
+            let next=Arc::new(meow_dns::Resolver::new(vec![next_proxy.local_addr().unwrap()],Vec::new(),meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false));
             (ResolverPair{main:main.clone(),proxy:Some(old)},ResolverPair{main,proxy:Some(next)})
         }).await;
         let slot=NetworkContextSlot::new(&base.with_resolver_pair(old_pair));let tasks=crate::transport_tasks::TransportTasks::new();let scope_slot=Arc::new(OnceLock::new());

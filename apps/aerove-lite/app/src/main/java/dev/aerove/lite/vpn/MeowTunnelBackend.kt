@@ -15,6 +15,11 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
     internal data class StartupFailure(val nativeGeneration: Long, val intentGeneration: Long?, val coreEpoch: String?,
         val failure: Throwable, val nativeBeforeStop: Result<MeowStatus>, val nativeAfterStop: Result<MeowStatus>)
     companion object {
+        private val qaFinalPlanSink = java.util.concurrent.atomic.AtomicReference<MeowFinalPlanQaSink?>(null)
+        internal fun captureFinalPlansForOwnedQa(sink: MeowFinalPlanQaSink): AutoCloseable {
+            check(qaFinalPlanSink.compareAndSet(null, sink)) { "QA final plan capture already registered" }
+            return AutoCloseable { qaFinalPlanSink.compareAndSet(sink, null) }
+        }
         private class StartupObserver(val receive: (StartupFailure) -> Unit)
         private val startupObserver = java.util.concurrent.atomic.AtomicReference<StartupObserver?>(null)
         internal fun observeStartupFailures(observer: (StartupFailure) -> Unit): AutoCloseable {
@@ -37,6 +42,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
     interface TunReceipt { val descriptor: Int }
     interface NetworkReceipt { val physical: MeowPhysicalNetwork }
     interface Lease {
+        fun finalPlanQaSources(): MeowFinalPlanQaSources = error("This lease has no shared QA source closure")
         val prepared: PreparedProfile
         val configuration: MeowRuntimeConfig
         val appliedConfiguration: AppliedConfigSnapshot
@@ -73,6 +79,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
     interface Commands {
         fun start(planJson: String, fd: Int, protector: SocketProtector?, owner: ConnectionOwnerLookup?): Long
         fun awaitReady(handle: Long)
+        fun startupDiagnostic(handle: Long): MeowStartupSnapshot? = null
         fun awaitExit(handle: Long)
         fun status(handle: Long): MeowStatus
         fun listeners(handle: Long): MeowListenerStatus
@@ -84,6 +91,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
         override fun start(planJson: String, fd: Int, protector: SocketProtector?, owner: ConnectionOwnerLookup?) =
             MeowNativeCore.startOwned(planJson, fd, protector, owner)
         override fun awaitReady(handle: Long) = MeowNativeCore.awaitReady(handle)
+        override fun startupDiagnostic(handle: Long) = MeowStartupCodec.decode(MeowNativeCore.startupDiagnostic(handle))
         override fun awaitExit(handle: Long) = MeowNativeCore.awaitExit(handle)
         override fun status(handle: Long) = MeowNativeCore.readStatus(handle)
         override fun listeners(handle: Long) = MeowNativeCore.readListenerStatus(handle)
@@ -133,7 +141,9 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 val fd = config.tun?.descriptor ?: -1
                 check(config.runtimeMode == if (plan.builderSettings().network.vpnEnabled) NativeCore.RuntimeMode.Tun else NativeCore.RuntimeMode.Proxy) { "Meow runtime mode differs from Builder" }
                 check(if (config.runtimeMode == NativeCore.RuntimeMode.Tun && !config.initiallyParked) fd >= 0 && owned.protector != null else fd == -1) { "Invalid Meow FD/protect plan" }
-                val handle = commands.start(config.planJson(), fd, owned.protector, owned.connectionOwner)
+                val finalPlan = config.planJson()
+                qaFinalPlanSink.get()?.capture(finalPlan, fd, owned)
+                val handle = commands.start(finalPlan, fd, owned.protector, owned.connectionOwner)
                 check(handle > 0) { "Meow returned an invalid handle" }
                 Session(handle, owned, plan.ownerIntentToken).also { session = it; synchronized(gate) { retained += it } }
             }
@@ -338,8 +348,12 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 }
             } catch (failure: Throwable) {
                 val observer = startupObserver.get()
+                val safeBefore = runCatching { commands.startupDiagnostic(handle) }
                 val before = observer?.let { runCatching { commands.status(handle) } }
-                try { stop() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                try { stop() } catch (cleanup: Throwable) { suppressMeowStartupCleanup(failure, cleanup) }
+                val safeAfter = runCatching { commands.startupDiagnostic(handle) }
+                MeowStartupFailureEvidence.attach(unrecoveredMeowStartupFailure(failure), handle, safeBefore, safeAfter)
+                runCatching { android.util.Log.w("MeowStartup", meowStartupFailureDiagnostic(handle, safeBefore, safeAfter)) }
                 if (observer != null && startupObserver.get() === observer) {
                     val after = runCatching { commands.status(handle) }
                     runCatching { observer.receive(StartupFailure(handle, intentGeneration, coreEpoch, failure, checkNotNull(before), after)) }
@@ -431,11 +445,13 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
             policy.invalidate { !stopping && lease.isCurrent() }
         }
 
-        override suspend fun awaitExit(): Unit = coroutineScope {
+        override suspend fun awaitExit(): Unit = awaitExit { invalidate -> invalidate() }
+
+        suspend fun awaitExit(identityChanged: suspend (suspend () -> Unit) -> Unit): Unit = coroutineScope {
             val terminal = async(Dispatchers.IO) { commands.awaitExit(handle) }
             val identityFailure = CompletableDeferred<Throwable>()
             val identityWorker = launch {
-                try { for (event in identityEvents) invalidateIdentity() }
+                try { for (event in identityEvents) identityChanged { invalidateIdentity() } }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Throwable) { identityFailure.complete(failure) }
             }
@@ -466,4 +482,25 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
             }
         }
     }
+}
+
+// Recovery-copy recognition: kotlinx.coroutines 1.10.2 unwrapImpl (Apache-2.0), https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/jvm/src/internal/StackTraceRecovery.kt
+// Copyright 2000-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
+private fun unrecoveredMeowStartupFailure(error: Throwable): Throwable {
+    val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+    var current = error
+    while (seen.add(current)) {
+        val cause = current.cause ?: return current
+        if (cause.javaClass != current.javaClass || cause in seen ||
+            current.stackTrace.none { it.className.startsWith("_COROUTINE.") }) return current
+        current = cause
+    }
+    return current
+}
+
+internal fun suppressMeowStartupCleanup(failure: Throwable, cleanup: Throwable) {
+    val primary = unrecoveredMeowStartupFailure(failure)
+    val secondary = unrecoveredMeowStartupFailure(cleanup)
+    if (primary === secondary || primary.suppressed.any { unrecoveredMeowStartupFailure(it) === secondary }) return
+    primary.addSuppressed(secondary)
 }

@@ -1,0 +1,32 @@
+name: Maven Central mirror
+description: Route every Gradle build in this job through the Google-hosted Maven Central mirror.
+runs:
+  using: composite
+  steps:
+    - name: Install the Gradle mirror init script
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.gradle/init.d"
+        if [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT/packages/flutter_tools/gradle" ]; then
+          find "$FLUTTER_ROOT/packages/flutter_tools/gradle" -name '*.gradle.kts' -print0 |
+            xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
+        fi
+        cat > "$HOME/.gradle/init.d/aerove-central-mirror.gradle" <<'GRADLE'
+        def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+        def rewrite = { repos ->
+            repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                def text = repo.url.toString()
+                if (central.any { text.startsWith(it) }) repo.url = URI.create(mirror)
+            }
+        }
+        gradle.beforeSettings { settings ->
+            rewrite(settings.pluginManagement.repositories)
+            rewrite(settings.buildscript.repositories)
+        }
+        gradle.allprojects { project ->
+            rewrite(project.buildscript.repositories)
+            rewrite(project.repositories)
+        }
+        GRADLE

@@ -8,6 +8,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MeowAppPluginTest {
+    @Test fun installedBuildIdentityIsReadOnlyAndBounded() {
+        val raw = "{\"schema\":1,\"identified\":false}"
+        assertEquals(raw, meowBuildIdentity(raw.byteInputStream()))
+        assertThrows(IllegalArgumentException::class.java) {
+            meowBuildIdentity(ByteArray(4097).inputStream())
+        }
+    }
+
     private val official = "https://github.com/IvanSolis1989/Aerove/releases/download/" +
         "lite-v0.1.0-beta.26%2B26/$LITE_APK_NAME"
 
@@ -28,6 +36,8 @@ class MeowAppPluginTest {
         val labels = mapOf("start" to "启动", "stop" to "停止", "toggle" to "切换")
         assertEquals(LauncherAction.entries.toSet(), meowShortcutLabels(labels).keys)
         assertEquals("启动", meowShortcutLabels(labels)[LauncherAction.START])
+        assertEquals("停止", meowShortcutLabels(labels)[LauncherAction.STOP])
+        assertEquals("切换", meowShortcutLabels(labels)[LauncherAction.TOGGLE])
         assertThrows(IllegalArgumentException::class.java) { meowShortcutLabels(labels - "stop") }
         assertThrows(IllegalArgumentException::class.java) { meowShortcutLabels(labels + ("stop" to false)) }
         assertThrows(IllegalArgumentException::class.java) { meowShortcutLabels(null) }

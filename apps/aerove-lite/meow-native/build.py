@@ -20,7 +20,7 @@ TARGETS={'aarch64-linux-android':('arm64-v8a',183),'x86_64-linux-android':('x86_
 # Strict descriptor tables: jni_abi checks Rust exports, Kotlin externals and verify_apk.py against them.
 SCRIPT_JNI_DESCRIPTORS = {'Java_dev_aerove_lite_overrides_NativeScriptEngine_nativeBegin': '()J', 'Java_dev_aerove_lite_overrides_NativeScriptEngine_nativeEvaluate': '(Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;', 'Java_dev_aerove_lite_overrides_NativeScriptEngine_nativeCancel': '(J)V', 'Java_dev_aerove_lite_overrides_NativeScriptEngine_nativeRelease': '(J)V'}
 SCRIPT_JNI_SYMBOLS = list(SCRIPT_JNI_DESCRIPTORS)
-RUNTIME_JNI_DESCRIPTORS = {'Java_dev_aerove_lite_core_MeowNativeCore_startOwned': '(Ljava/lang/String;ILdev/aerove/lite/core/SocketProtector;Ldev/aerove/lite/core/ConnectionOwnerLookup;)J', 'Java_dev_aerove_lite_core_MeowNativeCore_status': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_listenerStatus': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_awaitReady': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_stop': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_awaitExit': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_listenerCommand': '(JLjava/lang/String;I)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_configurePolicies': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_policyStatus': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_capabilities': '()Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_validate': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_inspectRuleSet': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_dumpRuleSet': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_validateResource': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_hostPolicyCommand': '(JLjava/lang/String;)Ljava/lang/String;'}
+RUNTIME_JNI_DESCRIPTORS = {'Java_dev_aerove_lite_core_MeowNativeCore_startOwned': '(Ljava/lang/String;ILdev/aerove/lite/core/SocketProtector;Ldev/aerove/lite/core/ConnectionOwnerLookup;)J', 'Java_dev_aerove_lite_core_MeowNativeCore_status': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_listenerStatus': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_awaitReady': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_stop': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_awaitExit': '(J)V', 'Java_dev_aerove_lite_core_MeowNativeCore_listenerCommand': '(JLjava/lang/String;I)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_configurePolicies': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_policyStatus': '(J)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_capabilities': '()Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_validate': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_validateSource': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_inspectRuleSet': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_dumpRuleSet': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_validateResource': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_MeowNativeCore_hostPolicyCommand': '(JLjava/lang/String;)Ljava/lang/String;'}
 RUNTIME_JNI_SYMBOLS = list(RUNTIME_JNI_DESCRIPTORS)
 
 RESOURCE_JNI_DESCRIPTORS = {'Java_dev_aerove_lite_core_JniResourceFetch_nativeCreate': '(Ljava/lang/String;)J', 'Java_dev_aerove_lite_core_JniResourceFetch_nativeLoad': '(JLjava/lang/String;)V', 'Java_dev_aerove_lite_core_JniResourceFetch_nativeDownload': '(JLjava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_JniResourceFetch_nativeCancel': '(J)V', 'Java_dev_aerove_lite_core_JniResourceFetch_nativeCloseJoin': '(J)V', 'Java_dev_aerove_lite_core_JniResourceFetch_nativeValidatePrepared': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;', 'Java_dev_aerove_lite_core_JniResourceFetch_nativePreflightRuleResource': '(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;'}
@@ -59,7 +59,15 @@ GEO_EMPTY_CASES['lib'].extend(['empty_geo_assets_commit_host_auto_off_metadata_w
 SELECTION_STALE_CASES = {target:list(cases) for target,cases in GEO_EMPTY_CASES.items()}
 SELECTION_STALE_CASES['general_groups'].append('startup_stale_urltest_raw_fixed_survives_auto_and_unknown_user_put_is_rejected')
 
+COUNTER_EPOCH_CASES = {target:list(cases) for target,cases in SELECTION_STALE_CASES.items()}
+COUNTER_EPOCH_CASES.setdefault('lib', []).extend([
+    'real_scopes_keep_counter_epoch_across_policy_and_observer_rebind',
+    'retired_or_invalid_counter_owner_is_unavailable_not_zero',
+    'native_process_nonce_does_not_restart_at_generation_one'])
+
+
 def native_test_cases(mode):
+    if mode == 'policy-runtime-counter-epoch-v1':return COUNTER_EPOCH_CASES
     if mode == 'policy-runtime-selection-stale-v1':return SELECTION_STALE_CASES
     if mode == 'policy-runtime-geo-empty-v1':return GEO_EMPTY_CASES
     if mode == "policy-runtime-geo-owned-v1":return GEO_OWNER_CASES
@@ -74,6 +82,11 @@ def added_native_test_proof(output, mode=None):
             if sum(actual.split('::')[-1]==name for actual in names)!=1:
                 raise ValueError('Missing or duplicate authored Native test pass: '+target+'::'+name)
     return {target: list(cases) for target, cases in native_test_cases(mode).items()}
+
+
+def validate_compile_aggregation(root, targets):
+    if {p.stem for p in (Path(root) / 'tests').glob('*.rs')} != set(targets) - {'lib'}:
+        raise ValueError('Compile aggregation must match every approved Native test target')
 
 
 def run(command, environment, capture=False):
@@ -221,8 +234,7 @@ def main():
             receipt['bindgenEnvironment']={key:environment[key] for key in ['LIBCLANG_PATH','CLANG_PATH','BINDGEN_EXTRA_CLANG_ARGS_'+args.target]}
             command=['cargo','build','--locked','--release','--target',args.target]
         if not args.target and full_native_suite(policy):
-            if {p.stem for p in (ROOT/'tests').glob('*.rs')} != set(targets)-{'lib'}:
-                raise ValueError('Compile aggregation must match every approved Native test target')
+            validate_compile_aggregation(ROOT, targets)
             receipt['compileAggregationCommand']=['cargo','build','--locked','--tests','--keep-going']
             receipt['compileAggregationExit']=None
             try:

@@ -5,8 +5,12 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import org.json.JSONObject
 
-internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<SharedInput> = emptyList()) {
-    class SharedInput(val key: String, val file: SealedFlutterResource, val receiptFile: SealedFlutterResource?, val metadata: JSONObject?)
+internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<SharedInput> = emptyList(),
+    val witnesses: List<SealedFlutterResource> = emptyList()) {
+    class SharedInput(val key: String, val file: SealedFlutterResource, val receiptFile: SealedFlutterResource?, val metadata: JSONObject?,
+        val manualOverride: ProviderManualOverride? = null)
+
+    fun fileOverride(key: String): SharedInput? = shared.singleOrNull { it.key == key && it.manualOverride != null }?.also(::checkedShared)
 
     fun cached(key: String, url: String, behavior: String, format: String, fetch: ProviderFetchPolicy?, policy: ProviderRequestPolicy?, now: Long): SharedInput? {
         val input=shared.singleOrNull {it.key==key} ?: return null
@@ -44,6 +48,7 @@ internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<
     fun verify() {
         origins.forEach { origin ->require(readFiles(origin.lease.directory)==origin.files) { "Sealed input changed during preparation" } }
         shared.forEach(::checkedShared)
+        witnesses.forEach { row -> checkedShared(SharedInput("witness", row, null, null)) }
     }
 
     fun close() {
@@ -56,7 +61,7 @@ internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<
         fun readFiles(directory: File): List<SealedFlutterResource> {
             val manifest = JSONObject(checkedResource(directory, "manifest.json").inputStream().use { it.readBounded(1024 * 1024).strictUtf8() })
             require(manifest.getInt("schema") == 1 &&
-                manifest.getString("coreVersion") == "meow-rs/0.26.1/727ddcd06f592e2f12c5222c4de6cce328df808c" &&
+                manifest.getString("coreVersion") == "meow-rs/0.31.3/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a" &&
                 manifest.getString("profileId") == directory.parentFile.name && manifest.getString("generation") == directory.name) { "Sealed generation lineage mismatch" }
             for ((name, key) in listOf("input.yaml" to "compiledInputSha256", "config.yaml" to "configSha256")) {
                 val file = checkedResource(directory, name)

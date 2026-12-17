@@ -1,4 +1,5 @@
 {
+  "aboutUsageNotice": "For lawful use on networks you are authorized to access. AEROVE is client software, not a provider of proxy servers or subscriptions. No guarantee of availability, performance, or security is made.",
   "rule": "Rule",
   "rules": "Rules",
   "global": "Global",
@@ -385,6 +386,7 @@
   "interfaceNameDesc": "Interface name is the network interface outbound connections use.",
   "copyEnvVar": "Copy environment variables",
   "memoryInfo": "Memory info",
+  "memoryHistory": "Memory history",
   "total": "Total",
   "releaseMemory": "Release memory",
   "memoryCoreHeapInuse": "Heap in use",
@@ -591,6 +593,7 @@
   "restoreAllData": "Restore all data",
   "addProfile": "Add profile",
   "delayTest": "Delay test",
+  "proxyGroupsUnavailable": "Could not load proxy groups",
   "proxyGroupEmpty": "Proxy group is empty",
   "confirmExitWindow": "Are you sure you want to exit the current window?",
   "optional": "Optional",
@@ -977,6 +980,8 @@
   "delayTestTimeout": "Delay test timeout",
   "sidebar": "Sidebar",
   "backgroundBlur": "Background blur",
+  "listIcons": "List icons",
+  "filledIcons": "Filled icons",
   "monochromeIcon": "Monochrome icon",
   "pluginPath": "Plugin path",
   "pluginUsername": "Plugin username",
@@ -1000,5 +1005,140 @@
   "outboundModeCurrent": "Outbound mode: {mode}",
   "outboundModeNext": "Switch to {mode}",
   "trafficUploadSpeed": "Upload speed: {speed}",
-  "trafficDownloadSpeed": "Download speed: {speed}"
+  "trafficDownloadSpeed": "Download speed: {speed}",
+  "subscriptionCompatibilitySummary": "Skipped {removed} nodes not supported by this core ({protocols}). {adjustments}",
+  "@subscriptionCompatibilitySummary": {
+    "description": "Compatibility summary shown only after a subscription commit succeeds.",
+    "placeholders": {
+      "protocols": {
+        "type": "String"
+      },
+      "removed": {
+        "type": "int"
+      },
+      "adjustments": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionCompatibilityTunStack": "Applied the current core's supported lwIP TUN stack.",
+  "quotaLastReported": "Previous report: {time}",
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "quotaLegacyUnverified": "Legacy figures; source unverified",
+  "quotaCheckedAt": "Response checked: {time}",
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceSavedApplyUnconfirmed": "Source saved, but application was not confirmed. Apply it again; a restart may be required.",
+  "sourceSavedApplyFailed": "Source saved, but it could not be applied: {detail}",
+  "@sourceSavedApplyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustSubscription": "Trust this subscription",
+  "trustSubscriptionDesc": "A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.",
+  "ignoredInbounds": "{count, plural, =1{1 inbound of this subscription was ignored. You can trust the subscription in its settings.} other{{count} inbounds of this subscription were ignored. You can trust the subscription in its settings.}}",
+  "customImportSkipped": "{count, plural, =1{Skipped 1 setting the editor does not support} other{Skipped {count} settings the editor does not support}}",
+  "importEntryInvalid": "The entry is invalid or contains unsupported fields",
+  "connectionRoute": "Connection route",
+  "timeline": "Timeline",
+  "timelineDns": "DNS query",
+  "timelineRule": "Rule",
+  "timelineProxy": "Proxy chain",
+  "timelineConnection": "Connection opened",
+  "timelineStatus": "Status",
+  "connectionActive": "Active",
+  "connectionRecorded": "Request recorded",
+  "connectionRuleNone": "No rule matched",
+  "relatedConnections": "Related connections",
+  "relatedSameHost": "Same host",
+  "relatedSameTarget": "Same target",
+  "relatedSameRule": "Same rule",
+  "relatedSameExit": "Same exit",
+  "relatedSameDns": "Same DNS query",
+  "dnsAssociation": "Linked DNS queries",
+  "filterStatusAll": "All",
+  "filterStatusProxied": "Proxied",
+  "filterStatusDirect": "Direct",
+  "filterStatusFailed": "Failed",
+  "filterStatusCached": "Cached",
+  "filterOrderSpeed": "Speed",
+  "conditions": "Conditions",
+  "addCondition": "Add condition",
+  "conditionField": "Field",
+  "conditionValue": "Value",
+  "conditionContains": "Contains",
+  "conditionEquals": "Equals",
+  "conditionExclude": "Exclude",
+  "conditionsEmpty": "No conditions",
+  "restoreFilters": "Restore saved filters",
+  "clearFilterMemory": "Clear filter memory",
+  "filterMemoryCleared": "Filter memory cleared",
+  "filterMemoryRestored": "Saved filters restored",
+  "filterMemoryEmpty": "No saved filters for this section",
+  "usageDay": "Day",
+  "usageWeek": "Week",
+  "usageMonth": "Month",
+  "usageToday": "Today",
+  "usageYesterday": "Yesterday",
+  "usageThisWeek": "This week",
+  "usageLastWeek": "Last week",
+  "usageThisMonth": "This month",
+  "usageLastMonth": "Last month",
+  "usageAllApps": "All apps",
+  "usageAllDomains": "All domains",
+  "usageAllHosts": "All hosts",
+  "usageAllNodes": "All nodes",
+  "usageEmptyTitle": "No usage recorded yet",
+  "usageEmptyDescription": "While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.",
+  "usagePrivacyNote": "Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.",
+  "usageUnknownApp": "Unknown app",
+  "usageUnknownDomain": "Unknown domain",
+  "usageUnknownHost": "Unknown host",
+  "usageUnknownNode": "Unknown node",
+  "usageNode": "Node",
+  "usageProxy": "Proxy",
+  "usageProxyShare": "{percent}% proxied",
+  "usageShare": "{percent}% of traffic",
+  "usageNoRangeData": "No traffic in this period",
+  "usageAllLimitNote": "Only the first {count} names are shown.",
+  "usageRefresh": "Refresh",
+  "usageDetails": "Usage details",
+  "usageClearHistory": "Clear usage history",
+  "usageClearConfirm": "Delete every usage row recorded on this device? This cannot be undone.",
+  "usageCleared": "Usage history cleared",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

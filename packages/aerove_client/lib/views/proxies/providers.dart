@@ -1,3 +1,4 @@
+import 'package:fl_clash/models/provider_compatibility.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +11,7 @@ import 'package:fl_clash/pages/editor.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/product.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -269,7 +271,7 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
             _handleUpdateProvider();
           },
         ),
-      if (subscriptionInfo != null && subscriptionInfo.total > 0)
+      if (subscriptionInfo != null)
         CommonPopupMenuItem(
           glyph: AppGlyphs.dataUsage,
           label: appLocalizations.subscriptionInfo,
@@ -313,6 +315,10 @@ class _ExternalProviderItem extends StatelessWidget {
     final updateAt = provider.updateAt;
     final subscriptionInfo = provider.subscriptionInfo;
     final usage = subscriptionInfo?.usage;
+    final countDescription = switch (provider.type) {
+      'Proxy' => appLocalizations.proxiesCount(count, count.compact),
+      _ => appLocalizations.rulesCount(count, count.compact),
+    };
     return DecorationListItem(
       onPressed: onPressed,
       title: ChipTitle(
@@ -320,13 +326,37 @@ class _ExternalProviderItem extends StatelessWidget {
         chip: usage == null ? null : count.compact,
         expire: subscriptionInfo?.expireDate,
       ),
-      subtitle: switch ((subscriptionInfo, usage)) {
-        (final info?, final usage?) => _TrafficMeter(info: info, usage: usage),
-        _ => GlassText(switch (provider.type) {
-          'Proxy' => appLocalizations.proxiesCount(count, count.compact),
-          _ => appLocalizations.rulesCount(count, count.compact),
-        }),
-      },
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          switch ((subscriptionInfo, usage)) {
+            (final info?, final usage?) => _TrafficMeter(
+              info: info,
+              usage: usage,
+            ),
+            (final info?, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GlassText(countDescription),
+                SubscriptionInfoView(subscriptionInfo: info),
+              ],
+            ),
+            _ => GlassText(countDescription),
+          },
+          if (provider.compatibility case final report?
+              when report.removedByType.values.any((n) => n > 0))
+            GlassText(
+              appLocalizations.subscriptionCompatibilitySummary(
+                providerCompatibilityDetails(
+                  report.removedByType,
+                  report.removedByReason,
+                ),
+                report.removedByType.values.fold(0, (sum, n) => sum + n),
+                '',
+              ),
+            ),
+        ],
+      ),
       trailing: AnimatedSwitcher(
         duration: context.motionDuration(commonDuration),
         layoutBuilder: (current, previous) => Stack(
@@ -356,12 +386,14 @@ class _TrafficMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final used = info.upload + info.download;
+    final used = info.used!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        GlassText('${trafficAmount(used)} / ${trafficAmount(info.total)}'),
+        GlassText(
+          '${trafficAmount(used)} / ${trafficAmount(info.knownTotal!)}',
+        ),
         LinearProgressIndicator(
           minHeight: 4,
           value: usage,
@@ -429,7 +461,9 @@ Future<void> _sideLoadProvider(
       .read(proxiesActionProvider.notifier)
       .sideLoadExternalProvider(provider, data, showLoading: true);
   if (message.isNotEmpty) throw MessageException(message);
-  await File(path).safeWriteAsBytes(bytes);
+  if (ClientProduct.current.expectedCoreId != 'meow-rs') {
+    await File(path).safeWriteAsBytes(bytes);
+  }
 }
 
 class _EditProviderView extends ConsumerStatefulWidget {

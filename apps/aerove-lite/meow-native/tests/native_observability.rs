@@ -19,7 +19,7 @@ impl Fixture{
         let private=TcpListener::bind("127.0.0.1:0").await.unwrap();let private_address=private.local_addr().unwrap();
         let user=TcpListener::bind("127.0.0.1:0").await.unwrap();let user_address=user.local_addr().unwrap();
         let api=Arc::new(CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),PRIVATE,Some(USER),Router::new(),501,CancellationToken::new()).unwrap());
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
         let cancel=CancellationToken::new();let mut tasks=Vec::new();
         let owner=api.clone();let token=cancel.clone();tasks.push(tokio::spawn(async move{owner.serve_private(private,token).await.unwrap();}));
         let owner=api.clone();let token=cancel.clone();tasks.push(tokio::spawn(async move{owner.serve_user(user,token).await.unwrap();}));
@@ -50,7 +50,7 @@ async fn real_plain_http(tunnel:Tunnel){
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nresp").await.unwrap();stream.shutdown().await.unwrap();
     });
     let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();
-    let relay=tokio::spawn(async move{let(stream,source)=listener.accept().await.unwrap();meow_listener::http_proxy::handle_http(&tunnel,stream,source,None,None,"telemetry-test",address.port()).await;});
+    let relay=tokio::spawn(async move{let(stream,source)=listener.accept().await.unwrap();meow_listener::http_proxy::handle_http(&tunnel,stream,source,None,None,"telemetry-test",address.port(), None).await;});
     let mut client=TcpStream::connect(address).await.unwrap();client.write_all(format!("POST http://{destination}/traffic-proof HTTP/1.1\r\nHost: {destination}\r\nContent-Length: 3\r\nConnection: close\r\n\r\nreq").as_bytes()).await.unwrap();
     let mut response=Vec::new();tokio::time::timeout(Duration::from_secs(5),client.read_to_end(&mut response)).await.unwrap().unwrap();assert!(response.starts_with(b"HTTP/1.1 200"));assert!(response.ends_with(b"resp"));
     tokio::time::timeout(Duration::from_secs(5),peer).await.unwrap().unwrap();tokio::time::timeout(Duration::from_secs(5),relay).await.unwrap().unwrap();
@@ -129,12 +129,12 @@ async fn observation_socket_delivers_real_udp_dns_then_cache_and_joins_query_own
         udp.send_to(&reply.to_bytes().unwrap(),peer).await.unwrap();
     });
     let owner=Arc::new(DnsTasks::default());
-    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,Default::default(),false,false)
+    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false)
         .with_transport_scope(meow_common::transport_tasks::TransportScope::new(owner.clone())));
     // Publish under the existing plane CAS while retaining the retired resolver
     // outside its gate. The observation delivery remains the same runtime lease.
     let before=f.api.control.plane.stamp();let retired=f.tunnel.resolver();
-    let (after,installed)=f.api.control.plane.commit_policy(before.0,true,||f.tunnel.set_resolver(resolver.clone())).unwrap();
+    let (after,installed)=f.api.control.plane.commit_policy(before.0,true,||f.tunnel.set_resolver(resolver.clone(), true)).unwrap();
     assert!(after.0>before.0);assert!(installed.is_some());drop(retired);
     assert_eq!(f.api.control.plane.commit_policy(before.0,true,|| -> () { panic!("stale resolver installed") }).unwrap_err(),"staleCoreEpoch");
     let actual=meow_common::observations::DnsInitiator::App.scope(resolver.resolve_ips("observability.test")).await.unwrap().unwrap();assert!(actual.contains(&std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)));
@@ -190,9 +190,9 @@ async fn continuous_real_dns_observations_do_not_starve_traffic_group_change_or_
         reply.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(std::net::Ipv4Addr::LOCALHOST))));udp.send_to(&reply.to_bytes().unwrap(),peer).await.unwrap();
     });
     let query_owner=Arc::new(DnsTasks::default());
-    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,Default::default(),false,false)
+    let resolver=Arc::new(meow_dns::Resolver::new(vec![address],vec![],meow_common::DnsMode::Normal,meow_trie::DomainTrie::new(),false,false)
         .with_transport_scope(meow_common::transport_tasks::TransportScope::new(query_owner.clone())));
-    f.tunnel.set_resolver(resolver.clone());assert!(resolver.resolve_ips("flood.test").await.unwrap().is_some());
+    f.tunnel.set_resolver(resolver.clone(), true);assert!(resolver.resolve_ips("flood.test").await.unwrap().is_some());
     tokio::time::timeout(Duration::from_secs(5),server).await.unwrap().unwrap();
     let(mut socket,ack)=activate(&f).await;
     // Consume the baseline before starting the sustained source: the traffic

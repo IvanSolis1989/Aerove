@@ -150,7 +150,7 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
     }
     await _import(() async {
       final response = await request.getFileResponseForUrl(url);
-      return decompressUnlabeled(response.data ?? Uint8List(0));
+      return decompressUnlabeledTask(response.data ?? Uint8List(0));
     });
   }
 
@@ -189,19 +189,31 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
           return;
         }
       }
-      await _profilesAction.importCustomProfile(widget.profileId, config);
-      final dropped = [
+      final imported = await globalState.safeRun<bool>(
+        () async {
+          await _profilesAction.importCustomProfile(widget.profileId, config);
+          return true;
+        },
+        silence: false,
+        title: appLocalizations.import,
+      );
+      if (imported != true || !mounted) {
+        return;
+      }
+      final notices = [
         if (config.droppedSubRules > 0)
           appLocalizations.customImportDroppedSubRules(
             config.droppedSubRules,
             config.droppedSubRules.compact,
           ),
+        if (config.skipped > 0)
+          appLocalizations.customImportSkipped(config.skipped),
       ];
-      if (dropped.isNotEmpty && mounted) {
+      if (notices.isNotEmpty) {
         unawaited(
           dialogs.showMessage(
             title: appLocalizations.import,
-            message: TextSpan(text: dropped.join('\n\n')),
+            message: TextSpan(text: notices.join('\n\n')),
             cancelable: false,
           ),
         );

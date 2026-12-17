@@ -3,7 +3,7 @@ use std::io;
 
 static VERIFIED: tokio::sync::OnceCell<Capabilities> = tokio::sync::OnceCell::const_new();
 
-const COMMIT: &str = "727ddcd06f592e2f12c5222c4de6cce328df808c";
+const COMMIT: &str = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a";
 const PROVENANCE: &str = include_str!("../.upstream/meow-rs/AEROVE_SOURCE_PROVENANCE.json");
 const FEATURES: &[(&str, bool)] = &[
     ("ss", cfg!(feature = "ss")), ("trojan", cfg!(feature = "trojan")), ("vless", cfg!(feature = "vless")),
@@ -38,11 +38,11 @@ fn source_identity() -> io::Result<SourceIdentity> {
         if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) { return Err(invalid()); } Ok(value) };
     let source = SourceIdentity { repository: text("repository")?, commit: text("commit")?, tag: text("tag")?,
         raw_file_manifest_sha256: hash("rawFileManifestSha256")?, adapted_file_manifest_sha256: hash("fileManifestSha256")?, overlay_sha256: hash("overlaySha256")? };
-    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "v0.26.1"
-        || source.raw_file_manifest_sha256 != "a1948157edb77700f6f9152f3467907fb6a050c66cd153edfe98295bbf56e550"
-        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a")
+    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "v0.31.3"
+        || source.raw_file_manifest_sha256 != "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6"
+        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052")
         || value.get("licenseSha256").and_then(serde_json::Value::as_str) != Some("b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5")
-        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("1a2daa4bca6871fdde99aeed6ec3e20dc2e9a9d357957ba02ae6ae6135bd7c4e")
+        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("0f5c0bcc2b947dd60495513eb66e818b252864a6808a4c62062de62a37b49061")
         || value.get("archiveHashBootstrapped").and_then(serde_json::Value::as_bool) != Some(false) { return Err(invalid()); }
     Ok(source)
 }
@@ -63,7 +63,7 @@ fn node(feature: &str) -> Option<String> {
         "trusttunnel" | "trusttunnel-h3" => format!("type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: {}",feature == "trusttunnel-h3"),
         "mux" => format!("{SS}\nsmux: {{enabled: true}}"),
         "kcptun" => format!("{SS}\nplugin: kcptun\nplugin-opts: {{crypt: salsa20, mode: fast3, conn: 2, nocomp: true, datashard: 6, parityshard: 3}}"),
-        "ech-tls-tunnel" => format!("{SS}\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEX+DQBBRwAgACBs1mZ0bOlNXgMxOAxJgD/h+pSyM6F7nGhmGyR0R0p3agAEAAEAAQAOcHVibGljLmV4YW1wbGUAAA=="),
+        "ech-tls-tunnel" => format!("{SS}\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEn+DQBF/gAgACCQeNQYP6XhS1bAPcT1x0nWjCNDLiaAg83tJwDi3QhDDwAIAAEAAQABAAMAEnd3dy5jbG91ZGZsYXJlLmNvbQAA"),
         "direct" => "type: direct".into(),
         "http" => "type: http\nserver: 127.0.0.1\nport: 443".into(),
         "socks5" => "type: socks5\nserver: 127.0.0.1\nport: 443".into(),

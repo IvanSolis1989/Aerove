@@ -53,8 +53,8 @@ class MeowAndroidHost(private val service: LiteVpnService?, private val applicat
             if (plan.profileId.startsWith("flutter:")) {
                 val snapshot = checkNotNull(application.runtimeHandoffs.readCurrent()) { "runtime_snapshot_missing" }
                 check(snapshot.profileId == plan.profileId) { "runtime_start_superseded" }
-                resources.runtimeSnapshot = if (graphOnly) application.runtimeHandoffs.admitGraph(snapshot.revision, snapshot.intentEpoch)
-                    else application.runtimeHandoffs.admit(snapshot.revision, snapshot.intentEpoch)
+                resources.runtimeSnapshot = if (graphOnly) application.runtimeHandoffs.admitGraph(snapshot.revision, snapshot.intentEpoch, plan.providerSourcePermit)
+                    else application.runtimeHandoffs.admit(snapshot.revision, snapshot.intentEpoch, plan.providerSourcePermit)
                 val relocated = FlutterRuntimeResources.create(application.filesDir, snapshot, resources::isCurrent)
                 resources.flutterResources = relocated
                 val projected = dev.aerove.lite.flutter.meowProjectGroupTestUrl(ConfigYaml.parse(relocated.yaml),
@@ -197,6 +197,20 @@ class MeowAndroidHost(private val service: LiteVpnService?, private val applicat
         var markedUsable = false
         lateinit var preparedValue: PreparedProfile
         lateinit var configValue: MeowRuntimeConfig
+        override fun finalPlanQaSources(): MeowFinalPlanQaSources {
+            check(graphOnly && transferred && isCurrent()) { "QA capture requires a current shared parked graph" }
+            val snapshot = checkNotNull(runtimeSnapshot) { "QA shared snapshot is missing" }
+            val relocated = checkNotNull(flutterResources) { "QA relocated lease is missing" }
+            check(relocated.verifyReadLease(prepared) == configuration.resourceReadRoot)
+            val settings = snapshot.handoff.runtimeSettingsJson
+            val proof = JSONObject(settings).getJSONObject("flutterSetup").getJSONObject("data-source-proof")
+            val config = dev.aerove.lite.flutter.verifyNativeLiteBusinessSource(application, proof)
+            check(config.has("currentProfileId") && config.isNull("currentProfileId")) { "QA fresh input has no verified null selection" }
+            return MeowFinalPlanQaSources(snapshot.revision, snapshot.intentEpoch, snapshot.profileId,
+                snapshot.handoff.json().toString(), settings, snapshot.resourceDirectory,
+                relocated.readRoot, relocated.geoReadRootAuthority, MeowNativeCore.capabilities(), checkNotNull(file), snapshot.userRequested,
+                snapshot.handoff.setupRecordJson, snapshot.handoff.vpnOptionsJson, snapshot.handoff.notificationJson, snapshot.handoff.compiledYaml)
+        }
         override val prepared get() = ruleResources?.prepared ?: preparedValue
         override val configuration get() = ruleResources?.configuration ?: configValue
         override val appliedConfiguration get() = AppliedConfigSnapshot(prepared.profileId, checkNotNull(file))
@@ -311,8 +325,8 @@ class MeowAndroidHost(private val service: LiteVpnService?, private val applicat
         override suspend fun reloadRules(next: PreparedProfile, endpoint: CoreEndpoint, current: () -> Boolean): Boolean =
             ruleResources?.reload(next, endpoint, current) ?: false
         override fun isCurrent() = admission.current() && (runtimeSnapshot?.let {
-            if (graphOnly) application.runtimeHandoffs.isGraphCandidate(it.revision, it.intentEpoch)
-                else application.runtimeHandoffs.isCurrent(it.revision, it.intentEpoch)
+            (if (graphOnly) application.runtimeHandoffs.isGraphCandidate(it.revision, it.intentEpoch)
+                else application.runtimeHandoffs.isCurrent(it.revision, it.intentEpoch)) && application.runtimeHandoffs.providerSourceLeaseAllows(it, it.sourcePermit)
         } ?: true)
         override suspend fun verifyControl(endpoint: CoreEndpoint) = verifyMeowControl(endpoint)
         override suspend fun release() = withContext(NonCancellable + Dispatchers.IO) { cleanup.withLock {

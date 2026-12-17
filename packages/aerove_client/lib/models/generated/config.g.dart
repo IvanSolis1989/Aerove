@@ -92,6 +92,14 @@ _AppSettingProps _$AppSettingPropsFromJson(
         ),
       ) ??
       const {},
+  connectionFilters:
+      (json['connectionFilters'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(
+          $enumDecode(_$ConnectionFilterSegmentEnumMap, k),
+          RecordFilterProps.fromJson(e as Map<String, dynamic>),
+        ),
+      ) ??
+      const {},
 );
 
 Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
@@ -129,6 +137,9 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
       'serviceOrder': instance.serviceOrder,
       'disabledServices': instance.disabledServices,
       'tableColumnWidths': instance.tableColumnWidths,
+      'connectionFilters': instance.connectionFilters.map(
+        (k, e) => MapEntry(_$ConnectionFilterSegmentEnumMap[k]!, e),
+      ),
     };
 
 const _$TabAnimationEnumMap = {
@@ -147,6 +158,12 @@ const _$EditorFontSizeEnumMap = {
   EditorFontSize.extraLarge: 'extraLarge',
 };
 
+const _$ConnectionFilterSegmentEnumMap = {
+  ConnectionFilterSegment.active: 'active',
+  ConnectionFilterSegment.recent: 'recent',
+  ConnectionFilterSegment.dns: 'dns',
+};
+
 const _$DashboardWidgetEnumMap = {
   DashboardWidget.currentOutbound: 'currentOutbound',
   DashboardWidget.outboundMode: 'outboundMode',
@@ -158,6 +175,82 @@ const _$DashboardWidgetEnumMap = {
   DashboardWidget.connectionStats: 'connectionStats',
   DashboardWidget.intranetIp: 'intranetIp',
   DashboardWidget.memoryInfo: 'memoryInfo',
+};
+
+_RecordFilterProps _$RecordFilterPropsFromJson(Map<String, dynamic> json) =>
+    _RecordFilterProps(
+      status: json['status'] as String?,
+      order:
+          $enumDecodeNullable(_$ConnectionOrderEnumMap, json['order']) ??
+          ConnectionOrder.time,
+      conditions:
+          (json['conditions'] as List<dynamic>?)
+              ?.map((e) => ConditionProps.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      facets:
+          (json['facets'] as List<dynamic>?)
+              ?.map((e) => FacetProps.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+    );
+
+Map<String, dynamic> _$RecordFilterPropsToJson(_RecordFilterProps instance) =>
+    <String, dynamic>{
+      'status': instance.status,
+      'order': _$ConnectionOrderEnumMap[instance.order]!,
+      'conditions': instance.conditions,
+      'facets': instance.facets,
+    };
+
+const _$ConnectionOrderEnumMap = {
+  ConnectionOrder.time: 'time',
+  ConnectionOrder.total: 'total',
+  ConnectionOrder.speed: 'speed',
+};
+
+_ConditionProps _$ConditionPropsFromJson(Map<String, dynamic> json) =>
+    _ConditionProps(
+      field: json['field'] as String,
+      value: json['value'] as String,
+      excludes: json['excludes'] as bool? ?? false,
+      match:
+          $enumDecodeNullable(_$ConditionMatchEnumMap, json['match']) ??
+          ConditionMatch.contains,
+    );
+
+Map<String, dynamic> _$ConditionPropsToJson(_ConditionProps instance) =>
+    <String, dynamic>{
+      'field': instance.field,
+      'value': instance.value,
+      'excludes': instance.excludes,
+      'match': _$ConditionMatchEnumMap[instance.match]!,
+    };
+
+const _$ConditionMatchEnumMap = {
+  ConditionMatch.contains: 'contains',
+  ConditionMatch.equals: 'equals',
+};
+
+_FacetProps _$FacetPropsFromJson(Map<String, dynamic> json) => _FacetProps(
+  kind: $enumDecode(_$RecordFacetKindEnumMap, json['kind']),
+  value: json['value'] as String,
+);
+
+Map<String, dynamic> _$FacetPropsToJson(_FacetProps instance) =>
+    <String, dynamic>{
+      'kind': _$RecordFacetKindEnumMap[instance.kind]!,
+      'value': instance.value,
+    };
+
+const _$RecordFacetKindEnumMap = {
+  RecordFacetKind.network: 'network',
+  RecordFacetKind.rule: 'rule',
+  RecordFacetKind.app: 'app',
+  RecordFacetKind.proxy: 'proxy',
+  RecordFacetKind.type: 'type',
+  RecordFacetKind.initiator: 'initiator',
+  RecordFacetKind.rcode: 'rcode',
 };
 
 _AccessControlProps _$AccessControlPropsFromJson(Map<String, dynamic> json) =>
@@ -369,6 +462,7 @@ _ThemeProps _$ThemePropsFromJson(Map<String, dynamic> json) => _ThemeProps(
       ColorStyle.vivid,
   pureBlack: json['pureBlack'] as bool? ?? false,
   sidebarBlur: json['sidebarBlur'] as bool? ?? true,
+  filledPrefixIcons: json['filledPrefixIcons'] as bool? ?? false,
   liquidGlass:
       $enumDecodeNullable(
         _$LiquidGlassModeEnumMap,
@@ -395,6 +489,7 @@ Map<String, dynamic> _$ThemePropsToJson(_ThemeProps instance) =>
       'colorStyle': _$ColorStyleEnumMap[instance.colorStyle]!,
       'pureBlack': instance.pureBlack,
       'sidebarBlur': instance.sidebarBlur,
+      'filledPrefixIcons': instance.filledPrefixIcons,
       'liquidGlass': _$LiquidGlassModeEnumMap[instance.liquidGlass]!,
       'auroraEnabled': instance.auroraEnabled,
       'auroraColors': instance.auroraColors,

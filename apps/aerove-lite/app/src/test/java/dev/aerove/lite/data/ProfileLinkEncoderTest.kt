@@ -54,6 +54,24 @@ class ProfileLinkEncoderTest {
         }
     }
 
+    @Test fun nativeVlessHttpUpgradeRoundTripsWithoutDroppingFields() = runBlocking {
+        val options = mapOf("path" to "/upgrade?q=a%2Fb", "host" to "cdn.example")
+        val node = mapOf("name" to "upgrade", "type" to "vless", "server" to "a.example", "port" to 443,
+            "uuid" to "b831381d-6324-4d53-ad4f-8cda48b30811", "network" to "httpupgrade",
+            "http-upgrade-opts" to options)
+        val encoder = ProfileLinkEncoder()
+        val link = encoder.encode(listOf(node)).single()
+        val batch = ProfileLinkDecoder().decode(link)
+        assertTrue(batch.errors.isEmpty())
+        val config = ConfigYaml.parse((batch.entries.single() as ProfileLinkEntry.Inline).config)
+        val proxy = (config["proxies"] as List<*>).single() as Map<*, *>
+        assertEquals("httpupgrade", proxy["network"])
+        assertEquals(options, proxy["http-upgrade-opts"])
+
+        assertEquals(listOf(""), encoder.encode(listOf(node +
+            ("http-upgrade-opts" to (options + ("headers" to mapOf("X-Test" to "value")))))))
+    }
+
     @Test fun adapterRequiresNativeValidationAndKeepsDecoderErrors() = runBlocking {
         var calls = 0
         val codec = DefaultGlobalProxyLinkCodec(validator = { yaml ->

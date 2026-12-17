@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:collection/collection.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/migration.dart';
 import 'package:fl_clash/common/xclash_defaults.dart';
@@ -12,6 +13,8 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'native_lite_mapping.dart';
+import 'file_provider_source.dart';
+import 'rule_sql_journal.dart';
 import 'task.dart' show meowGlobalGeoDownloadUrls;
 
 abstract interface class NativeLiteAuthority {
@@ -94,6 +97,14 @@ class NativeLiteMigration {
   );
 
   Future<void> run(NativeLiteExport incoming) async {
+    final owner = RuleSqlJournalOwner(database, home);
+    return owner.exclusive(() async {
+      await owner.recover();
+      await owner.externalJournal(() => _runSource(incoming));
+    });
+  }
+
+  Future<void> _runSource(NativeLiteExport incoming) async {
     await nativeLitePrivateDestination(_journal, home);
     Map<String, dynamic> state;
     NativeLiteExport source;
@@ -121,7 +132,7 @@ class NativeLiteMigration {
         return;
       }
     } else {
-      for (final table in database.allTables) {
+      for (final table in database.businessTables) {
         final rows = await database
             .customSelect('SELECT 1 FROM "${table.actualTableName}" LIMIT 1')
             .get();
@@ -184,6 +195,7 @@ class NativeLiteMigration {
         'sourceDigest': incoming.digest,
         'phase': 'prepared',
         'ids': <String, int>{},
+        'databaseSchema': database.schemaVersion,
         'beforeDatabase': await nativeLiteDatabaseProof(database),
         'beforePreferences': {
           for (final key in [configKey, 'version', 'upgradeVersion'])
@@ -259,16 +271,9 @@ class NativeLiteMigration {
     state['phase'] = 'filesInstalled';
     await _save(state);
     await authority.validateSource(source.digest);
-    final currentProof = jsonEncode(await nativeLiteDatabaseProof(database));
-    if (currentProof != jsonEncode(state['beforeDatabase']) &&
-        currentProof != jsonEncode(state['expectedDatabase'])) {
-      legacyFailure(
-        'target.database',
-        'shared data changed during an incomplete transfer',
-      );
-    }
-    if (currentProof != jsonEncode(state['expectedDatabase'])) {
-      await database.transaction(() async {
+    // Prove the target and restore it within the same SQLite snapshot.
+    await database.transaction(() async {
+      if (!await _pendingTargetAlreadyCommitted(state)) {
         await database.restore(
           plan.data.profiles,
           plan.data.scripts,
@@ -348,8 +353,8 @@ class NativeLiteMigration {
         // the durable database must match either the original or this exact state.
         state['expectedDatabase'] = await nativeLiteDatabaseProof(database);
         await _save(state);
-      });
-    }
+      }
+    });
     state['phase'] = 'databaseCommitted';
     await _save(state);
     // DAV serialization deliberately uses a fresh nonce. Reuse the durable
@@ -434,6 +439,58 @@ class NativeLiteMigration {
     await _verifyCommitted(state);
   }
 
+  Future<bool> _pendingTargetAlreadyCommitted(
+    Map<String, dynamic> state,
+  ) async {
+    final journalSchema = state.containsKey('databaseSchema')
+        ? state['databaseSchema']
+        : 22;
+    if (!const {22, 23, 24}.contains(journalSchema)) {
+      legacyFailure(
+        'migration.databaseSchema',
+        'unsupported persistent database proof version',
+      );
+    }
+    ({bool before, bool expected}) matchProof(Map<String, dynamic> actual) => (
+      before: _nativeMigrationDatabaseProofMatches(
+        actual,
+        state['beforeDatabase'],
+        legacy22Allowed: journalSchema == 22,
+      ),
+      expected: _nativeMigrationDatabaseProofMatches(
+        actual,
+        state['expectedDatabase'],
+        legacy22Allowed: journalSchema == 22,
+      ),
+    );
+
+    var matches = matchProof(await nativeLiteDatabaseProof(database));
+    if (!matches.before &&
+        !matches.expected &&
+        (journalSchema == 22 || journalSchema == 23) &&
+        database.schemaVersion == 24 &&
+        (await database
+                .customSelect(
+                  'SELECT 1 FROM profiles WHERE trust_inbounds IS NOT 0 LIMIT 1',
+                )
+                .get())
+            .isEmpty) {
+      matches = matchProof(
+        await nativeLiteDatabaseProof(
+          database,
+          omittedColumns: _preTrustInboundsOmittedColumns,
+        ),
+      );
+    }
+    if (!matches.before && !matches.expected) {
+      legacyFailure(
+        'target.database',
+        'shared data changed during an incomplete transfer',
+      );
+    }
+    return matches.expected;
+  }
+
   Future<void> _verifyCommitted(
     Map<String, dynamic> state, {
     bool verifyTarget = true,
@@ -452,8 +509,7 @@ class NativeLiteMigration {
                 .convert(utf8.encode(preferences.getString(configKey) ?? ''))
                 .toString() !=
             receipt['configSha256'] ||
-        jsonEncode(await nativeLiteDatabaseProof(database)) !=
-            jsonEncode(receipt['tables'])) {
+        !await _nativeReceiptTablesMatch(database, receipt)) {
       legacyFailure(
         'migration.receipt',
         'target no longer matches the prepared transfer',
@@ -462,14 +518,24 @@ class NativeLiteMigration {
   }
 }
 
-Future<Map<String, dynamic>> nativeLiteDatabaseProof(Database database) async {
+const _preTrustInboundsOmittedColumns = {
+  'profiles': {'trust_inbounds'},
+};
+
+Future<Map<String, dynamic>> nativeLiteDatabaseProof(
+  Database database, {
+  Map<String, Set<String>> omittedColumns = const {},
+}) async {
+  await database.ruleSqlInfrastructureProof(resolved: true);
   final result = <String, dynamic>{};
   final names =
       database.allTables.map((table) => table.actualTableName).toList()..sort();
   for (final name in names) {
+    final omitted = omittedColumns[name] ?? const <String>{};
     final columns =
         (await database.customSelect('PRAGMA table_info("$name")').get())
             .map((row) => row.data['name'] as String)
+            .where((column) => !omitted.contains(column))
             .toList();
     final rows = await database
         .customSelect('SELECT * FROM "$name" ORDER BY rowid')
@@ -595,8 +661,11 @@ Map<String, dynamic> nativeLiteSetupConfig(Map<String, dynamic> runtime) {
 /// The verifier rebuilds this same closure from SQLite, never caller-selected IDs.
 Map<String, List<Map<String, dynamic>>> nativeLiteSelectedRows(
   Map<String, List<Map<String, dynamic>>> all,
-  int? id,
-) {
+  int? id, {
+  int proofSchema = 4,
+}) {
+  if (proofSchema < 2 || proofSchema > 4)
+    legacyFailure('runtime.schema', 'unsupported source proof schema');
   if (id == null) {
     return {for (final table in all.keys) table: <Map<String, dynamic>>[]};
   }
@@ -715,8 +784,16 @@ Map<String, List<Map<String, dynamic>>> nativeLiteSelectedRows(
       ? profile['script_id']
       : null;
   return {
+    // Schema 4 omits presentation state; older proofs retain their full rows.
     'profiles': all['profiles']!
         .where((row) => profileIds.contains(row['id']))
+        .map(
+          (row) => proofSchema == 4
+              ? (Map<String, dynamic>.from(row)
+                  ..remove('current_group_name')
+                  ..remove('unfold_set'))
+              : row,
+        )
         .toList(),
     'scripts': all['scripts']!.where((row) => row['id'] == scriptId).toList(),
     'rules': rules,
@@ -744,7 +821,7 @@ Map<String, List<Map<String, dynamic>>> nativeLiteSelectedRows(
   };
 }
 
-Future<Map<String, dynamic>> nativeLiteBusinessSource(
+Future<Map<String, dynamic>> _nativeLiteBusinessSource(
   Database db,
   Directory home,
   SharedPreferences storage,
@@ -818,6 +895,12 @@ Future<Map<String, dynamic>> nativeLiteBusinessSource(
               if ((input as Map)[key] case final String path) paths.add(path);
             }
           }
+        } else if (entry.key == 'localProviderSources') {
+          // Only the owned source is active. originalDefinition is historical
+          // lineage and may refer to an intentionally detached old resource.
+          for (final binding in (entry.value as Map).values) {
+            paths.add((binding as Map)['relativePath'] as String);
+          }
         } else if ([
               'path',
               'tls-cert',
@@ -850,6 +933,12 @@ Future<Map<String, dynamic>> nativeLiteBusinessSource(
   for (final row in rows['profiles']!) {
     resources(jsonDecode(row['overrides'] as String? ?? '{}'));
   }
+  paths.addAll(
+    await fileProviderSourceBackupEntriesTask(
+      home.path,
+      rows['profiles']!.map((row) => row['id'] as int),
+    ),
+  );
   resources(config['patchClashConfig']);
   for (final row in rows['custom_proxies']!) {
     resources(jsonDecode(row['definition'] as String));
@@ -883,7 +972,8 @@ Future<Map<String, dynamic>> nativeLiteBusinessSource(
       .copyWith(geoXUrl: meowGlobalGeoDownloadUrls(model.patchClashConfig))
       .toJson();
   return {
-    'schema': 2,
+    'schema': 4,
+    'ruleSql': await db.ruleSqlInfrastructureProof(resolved: true),
     'setupSha256': nativeLiteJsonHash(nativeLiteSetupConfig(runtime)),
     'liveSha256': nativeLiteJsonHash(live),
     'databaseSchema': db.schemaVersion,
@@ -967,4 +1057,87 @@ Future<MeowGeoSource> nativeLiteWriteGeoSource(
     await file.delete();
     rethrow;
   }
+}
+
+Future<bool> _nativeReceiptTablesMatch(
+  Database database,
+  Map<String, dynamic> receipt,
+) async {
+  final expected = Map<String, dynamic>.from(receipt['tables'] as Map);
+  final receiptSchema = receipt['databaseSchema'];
+  if (receiptSchema == 22 &&
+      (database.schemaVersion == 23 || database.schemaVersion == 24)) {
+    final actual = await nativeLiteDatabaseProof(
+      database,
+      omittedColumns: _preTrustInboundsOmittedColumns,
+    );
+    if (!const SetEquality<String>().equals(
+      expected.keys.toSet(),
+      ruleSqlBusinessTables,
+    ))
+      return false;
+    return nativeLiteJsonHash({
+          for (final name in ruleSqlBusinessTables) name: actual[name],
+        }) ==
+        nativeLiteJsonHash(expected);
+  }
+  if (receiptSchema == 23 && database.schemaVersion == 24) {
+    final legacy = await nativeLiteDatabaseProof(
+      database,
+      omittedColumns: _preTrustInboundsOmittedColumns,
+    );
+    return nativeLiteJsonHash(legacy) == nativeLiteJsonHash(expected);
+  }
+  final actual = await nativeLiteDatabaseProof(database);
+  return receiptSchema == database.schemaVersion &&
+      nativeLiteJsonHash(actual) == nativeLiteJsonHash(expected);
+}
+
+Future<Map<String, dynamic>> nativeLiteBusinessSource(
+  Database db,
+  Directory home,
+  SharedPreferences storage,
+  Config? expected,
+) async {
+  final owner = RuleSqlJournalOwner(db, home);
+  return owner.exclusive(() async {
+    if (!owner.inExternalJournal)
+      await owner.recover();
+    else
+      await db.ruleSqlInfrastructureProof(resolved: true);
+    return _nativeLiteBusinessSource(db, home, storage, expected);
+  });
+}
+
+// Old schema1 migration journals predate databaseSchema. Their exact eleven-table
+// proof identifies schema22; schema23 infrastructure is independently checked by
+// nativeLiteDatabaseProof before this bounded projection is permitted.
+bool _nativeMigrationDatabaseProofMatches(
+  Map<String, dynamic> actual,
+  Object? value, {
+  required bool legacy22Allowed,
+}) {
+  if (value is! Map) return false;
+  final expected = Map<String, dynamic>.from(value);
+  final keys = expected.keys.toSet();
+  final old = const SetEquality<String>().equals(keys, ruleSqlBusinessTables);
+  final current = const SetEquality<String>().equals(keys, {
+    ...ruleSqlBusinessTables,
+    ...ruleSqlInfrastructureTables,
+  });
+  if (!current && !(legacy22Allowed && old)) return false;
+  for (final proof in expected.values) {
+    if (proof is! Map ||
+        !const SetEquality<String>().equals(proof.keys.cast<String>().toSet(), {
+          'rows',
+          'sha256',
+        }) ||
+        proof['rows'] is! int ||
+        (proof['rows'] as int) < 0 ||
+        proof['sha256'] is! String ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(proof['sha256'] as String))
+      return false;
+  }
+  return nativeLiteJsonHash(expected) ==
+      nativeLiteJsonHash({for (final name in keys) name: actual[name]});
 }

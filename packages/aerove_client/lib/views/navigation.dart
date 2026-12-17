@@ -1,6 +1,7 @@
 import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/product.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/views/views.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +44,13 @@ class Navigation implements NavigationPort {
         modes: [NavigationItemMode.moreFull],
       ),
       NavigationItem(
+        glyph: AppGlyphs.resources,
+        label: PageLabel.resources,
+        builder: (_) =>
+            const ResourcesView(key: GlobalObjectKey(PageLabel.resources)),
+        modes: [NavigationItemMode.more],
+      ),
+      NavigationItem(
         glyph: AppGlyphs.connections,
         label: PageLabel.connections,
         builder: (_) =>
@@ -56,13 +64,14 @@ class Navigation implements NavigationPort {
             const DnsQueriesView(key: GlobalObjectKey(PageLabel.dns)),
         modes: [NavigationItemMode.moreFull],
       ),
-      NavigationItem(
-        glyph: AppGlyphs.resources,
-        label: PageLabel.resources,
-        builder: (_) =>
-            const ResourcesView(key: GlobalObjectKey(PageLabel.resources)),
-        modes: [NavigationItemMode.more],
-      ),
+      if (usageLedgerSupported())
+        NavigationItem(
+          glyph: AppGlyphs.usage,
+          label: PageLabel.usage,
+          builder: (_) =>
+              const UsageView(key: GlobalObjectKey(PageLabel.usage)),
+          modes: [NavigationItemMode.moreFull],
+        ),
       NavigationItem(
         glyph: AppGlyphs.logs,
         label: PageLabel.logs,

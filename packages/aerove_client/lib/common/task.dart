@@ -1,8 +1,13 @@
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:fl_clash/common/core_capabilities.dart';
+import 'package:fl_clash/common/subscription_compatibility.dart';
+import 'package:fl_clash/common/file_provider_source.dart';
+import 'package:fl_clash/common/source_plan.dart';
 import 'package:fl_clash/common/tun_policy.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:fl_clash/common/common.dart';
@@ -11,6 +16,9 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
+
+export 'rule_runtime_cache.dart'
+    show SqlRuleRuntimePlan, SqlRuleRuntimeSeed, withSqlRuleRuntimeCaches;
 
 bool _hasNativeProxyProviderEdits(ProxyProviderOptions value) =>
     value.sourceDefinition != null &&
@@ -38,7 +46,10 @@ void _applyNativeProxyProviderEdits(Map config, ProfileOverrides overrides) {
   if (providers is! Map)
     throw const FormatException('proxy-providers: expected mapping');
   for (final entry in overrides.proxyProviders.entries) {
-    if (!_hasNativeProxyProviderEdits(entry.value) ||
+    if (overrides.localProviderSources.containsKey(
+          'proxy-providers/${entry.key}',
+        ) ||
+        !_hasNativeProxyProviderEdits(entry.value) ||
         !providers.containsKey(entry.key))
       continue;
     final current = providers[entry.key];
@@ -54,7 +65,6 @@ const _meowUnsupportedDnsPaths = {
   'listen-routing-mark',
   'prefer-h3',
   'respect-rules',
-  'ipv6',
   'ipv6-timeout',
   'cache-algorithm',
   'cache-max-size',
@@ -72,6 +82,9 @@ void _validateMeowSourceDns(Map config) {
   if (dns == null) return;
   if (dns is! Map)
     throw const FormatException('\$.dns: expected source DNS mapping');
+  if (dns.containsKey('ipv6') && dns['ipv6'] is! bool) {
+    throw const FormatException('\$.dns.ipv6: expected boolean');
+  }
   if (dns.containsKey(Dns.generatedDefaultsJsonKey))
     throw const FormatException(
       '\$.dns.__aerove_dns_defaults: reserved stored constructor provenance',
@@ -103,6 +116,11 @@ String meowDnsScriptInput(String configJson, {ProfileOverrides? overrides}) {
 Set<DnsOverrideKey> _meowDnsOverrideKeys(Dns dns, Set<DnsOverrideKey> keys) {
   final result = <DnsOverrideKey>{};
   for (final key in keys) {
+    if (key == DnsOverrideKey.ipv6 &&
+        dns.generatedDefaultKeys.contains(key) &&
+        dns.ipv6 == xclashDefaultDns.ipv6) {
+      continue;
+    }
     if (!_meowUnsupportedDnsPaths.contains(key.path)) {
       result.add(key);
       continue;
@@ -110,7 +128,6 @@ Set<DnsOverrideKey> _meowDnsOverrideKeys(Dns dns, Set<DnsOverrideKey> keys) {
     final generated =
         dns.generatedDefaultKeys.contains(key) &&
         switch (key) {
-          DnsOverrideKey.ipv6 => dns.ipv6 == xclashDefaultDns.ipv6,
           DnsOverrideKey.fakeIpRange6 =>
             dns.fakeIpRange6 == xclashDefaultDns.fakeIpRange6,
           _ => false,
@@ -266,6 +283,16 @@ Future<String> encodeYamlTask<T>(T data) async {
   return compute<T, String>(_encodeYaml, data);
 }
 
+Future<String> writeMeowProviderInputTask(
+  String path, {
+  String? text,
+  Uint8List? bytes,
+}) => compute((payload) {
+  final content = payload.bytes ?? utf8.encode(payload.text!);
+  File(payload.path).writeAsBytesSync(content, flush: true);
+  return sha256.convert(content).toString();
+}, (path: path, text: text, bytes: bytes));
+
 Future<String> _encodeYaml<T>(T content) async {
   return yaml.encode(content);
 }
@@ -365,7 +392,11 @@ class ProfileSelectionPolicy {
     if (actual == null ||
         actual.profileId != profileId ||
         proof == null ||
-        proof['schema'] != 2 ||
+        !(proof['schema'] == 2 && proof['databaseSchema'] == 22 ||
+            (proof['schema'] == 3 || proof['schema'] == 4) &&
+                (proof['databaseSchema'] == 23 ||
+                    proof['databaseSchema'] == 24) &&
+                proof['ruleSql'] is Map) ||
         proof['tables'] is! Map ||
         (proof['tables'] as Map)['profiles'] is! Map) {
       throw StateError(
@@ -408,7 +439,195 @@ typedef RealProfile = ({
   String md5,
   ConfigCounts counts,
   ProfileSelectionPolicy selectionPolicy,
+  List<String> providerSourceWitness,
+  Map<String, SqlRuleRuntimeSeed> sqlRuleRuntimeBindings,
+  List<SqlRuleRuntimeSeed> sqlRuleRuntimeSeeds,
+  int ignoredInbounds,
 });
+
+Map<String, String> sqlRuleRuntimePathsFromYaml(
+  String content, {
+  String? appliedYamlMd5,
+}) {
+  if (appliedYamlMd5 != null && content.toMd5() != appliedYamlMd5) {
+    return const {};
+  }
+  try {
+    final root = loadPlainYaml(content);
+    if (root is! Map) return const {};
+    final providers = root['rule-providers'];
+    if (providers is! Map) return const {};
+    final paths = <String, String>{};
+    for (final entry in providers.entries) {
+      final name = entry.key;
+      final provider = entry.value;
+      if (name is! String || provider is! Map) continue;
+      final path = provider['path'];
+      if (path is String && path.isNotEmpty) paths[name] = path;
+    }
+    return paths;
+  } catch (_) {
+    return const {};
+  }
+}
+
+void _turnOff(Map config, String key, Object value) {
+  if (config.containsKey(key)) {
+    config[key] = value;
+  }
+}
+
+int _inboundEntries(Object? value) => switch (value) {
+  List() => value.length,
+  Map() => value.length,
+  _ => 0,
+};
+
+int _inboundLinkCount(Object? value) =>
+    value is String && value.isNotEmpty ? 1 : 0;
+
+int _tuicServerCount(Object? value) =>
+    value is Map && value['enable'] == true ? 1 : 0;
+
+int _disableInbounds(Map config, {bool stripLegacyKeys = false}) {
+  final count =
+      _inboundEntries(config['listeners']) +
+      _inboundEntries(config['tunnels']) +
+      _inboundLinkCount(config['ss-config']) +
+      _inboundLinkCount(config['vmess-config']) +
+      _tuicServerCount(config['tuic-server']) +
+      _inboundEntries(config['inbounds']) +
+      _inboundEntries(config['inbound-providers']);
+  _turnOff(config, 'listeners', <Object>[]);
+  if (stripLegacyKeys) {
+    for (final key in const [
+      'tunnels',
+      'ss-config',
+      'vmess-config',
+      'tuic-server',
+    ]) {
+      config.remove(key);
+    }
+  } else {
+    for (final key in const ['tunnels', 'ss-config', 'vmess-config']) {
+      _turnOff(config, key, switch (key) {
+        'ss-config' || 'vmess-config' => '',
+        _ => <Object>[],
+      });
+    }
+    _turnOff(config, 'tuic-server', {'enable': false});
+  }
+  config.remove('inbounds');
+  config.remove('inbound-providers');
+  return count;
+}
+
+int _gateTrustedInbounds(Map<String, dynamic> config, CoreCapabilities core) {
+  var ignored = 0;
+  if (config.containsKey('listeners')) {
+    final raw = config['listeners'];
+    if (!core.supportsInboundListeners) {
+      ignored += _inboundEntries(raw);
+      config['listeners'] = <Object>[];
+    } else if (core.androidHostTun) {
+      if (raw is! List) {
+        if (raw != null) ignored += 1;
+        config['listeners'] = <Object>[];
+      } else {
+        final kept = <Object?>[];
+        final names = <String>{};
+        for (final item in raw) {
+          if (item is Map) {
+            final listener = Map<String, Object?>.from(item);
+            if (core.acceptsInboundListener(listener, names: names)) {
+              kept.add(listener);
+            } else {
+              ignored++;
+            }
+          } else {
+            ignored++;
+          }
+        }
+        config['listeners'] = kept;
+      }
+    }
+  }
+  if (!core.supportsLegacyInboundKeys) {
+    ignored +=
+        _inboundEntries(config['tunnels']) +
+        _inboundLinkCount(config['ss-config']) +
+        _inboundLinkCount(config['vmess-config']) +
+        _tuicServerCount(config['tuic-server']);
+    if (core.androidHostTun) {
+      for (final key in const [
+        'tunnels',
+        'ss-config',
+        'vmess-config',
+        'tuic-server',
+      ]) {
+        config.remove(key);
+      }
+    } else {
+      _turnOff(config, 'tunnels', <Object>[]);
+      _turnOff(config, 'ss-config', '');
+      _turnOff(config, 'vmess-config', '');
+      _turnOff(config, 'tuic-server', {'enable': false});
+    }
+  }
+  ignored +=
+      _inboundEntries(config['inbounds']) +
+      _inboundEntries(config['inbound-providers']);
+  config.remove('inbounds');
+  config.remove('inbound-providers');
+  return ignored;
+}
+
+void _disableSystemEffects(Map<String, dynamic> config) {
+  _turnOff(config, 'iptables', {'enable': false});
+  final ntp = config['ntp'];
+  final writeToSystem = NtpOverrideKey.writeToSystem.path;
+  if (ntp is Map && ntp.containsKey(writeToSystem)) {
+    config['ntp'] = {...Map<String, dynamic>.from(ntp), writeToSystem: false};
+  }
+}
+
+/// Turns off what a subscription can do to the host beyond routing.
+///
+/// Untrusted subscriptions lose every inbound entry and the count is returned
+/// so the UI can report what was ignored. Trusted subscriptions keep only the
+/// inbound fields the active core actually consumes; `tls` custom certificates
+/// and system effects are always stripped.
+({Map<String, dynamic> config, int ignoredInbounds}) sanitizeSubscriptionConfig(
+  Map<String, dynamic> rawConfig, {
+  required bool trustInbounds,
+  String? coreId,
+  CoreCapabilities? capabilities,
+}) {
+  final core = capabilities ?? CoreCapabilities.forCore(coreId ?? 'mihomo');
+  final sanitized = Map<String, dynamic>.from(rawConfig);
+  final ignoredInbounds = trustInbounds
+      ? _gateTrustedInbounds(sanitized, core)
+      : _disableInbounds(sanitized, stripLegacyKeys: core.androidHostTun);
+  _disableSystemEffects(sanitized);
+  final tls = sanitized['tls'];
+  if (tls is Map) {
+    final nextTls = Map<String, dynamic>.from(tls)
+      ..remove('custom-certificates')
+      ..remove('custom-certifactes');
+    if (nextTls.isEmpty) {
+      sanitized.remove('tls');
+    } else {
+      sanitized['tls'] = nextTls;
+    }
+  }
+  if (core.androidHostTun) {
+    // The fixed Meow core has no top-level schema for these host effects.
+    sanitized.remove('iptables');
+    sanitized.remove('ntp');
+    sanitized.remove('tls');
+  }
+  return (config: sanitized, ignoredInbounds: ignoredInbounds);
+}
 
 /// Counts what the Core was handed, not what the profile file declares.
 ConfigCounts configCountsOf(Map<Object?, Object?> config) {
@@ -460,6 +679,7 @@ String setupInputsDigest(SetupInputsState state, {String coreId = 'mihomo'}) {
     'profile-id': setupState.profileId,
     'profile-last-update-date': setupState.profileLastUpdateDate,
     'profile-type': setupState.profileType.name,
+    'trust-inbounds': setupState.trustInbounds,
     'extend-type': setupState.extendType.name,
     'rules': setupState.rules,
     'proxy-groups': setupState.proxyGroups,
@@ -498,17 +718,46 @@ Future<RealProfile> makeRealProfileTask(
   MakeRealProfileState data, {
   String coreId = 'mihomo',
   ProfileSelectionBinding? selectionBinding,
+  Map<String, ({int providerId, String sha256})> ruleSourceRevisions = const {},
+  Map<String, dynamic> ruleSourceDefinitions = const {},
+  Map<String, String> sqlRuleRuntimePaths = const {},
+  SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   ({Map<String, String> proxies, Map<String, String> rules})
   providerFileReferences = const (
     proxies: {},
     rules: {},
   ),
-}) => compute(_makeRealProfileTask, (
-  data: data,
-  coreId: coreId,
-  selectionBinding: selectionBinding,
-  providerFileReferences: providerFileReferences,
-));
+}) async {
+  final result = await compute(_makeRealProfileTask, (
+    data: data,
+    coreId: coreId,
+    selectionBinding: selectionBinding,
+    providerFileReferences: providerFileReferences,
+    ruleSourceRevisions: ruleSourceRevisions,
+    sqlRuleRuntimePaths: Map<String, String>.from(sqlRuleRuntimePaths),
+    reusableSqlRuleCaches: sqlRuleRuntimePlan?.reusable ?? const {},
+    ruleSourceDefinitions: Map<String, dynamic>.from(
+      jsonDecode(
+            jsonEncode({
+              ...data.injectedRuleProviders,
+              ...ruleSourceDefinitions,
+            }),
+          )
+          as Map,
+    ),
+  ));
+  if (sqlRuleRuntimePlan != null) {
+    sqlRuleRuntimePlan.bindings = result.sqlRuleRuntimeBindings;
+    sqlRuleRuntimePlan.pending = result.sqlRuleRuntimeSeeds;
+  } else if (result.sqlRuleRuntimeSeeds.isNotEmpty) {
+    await withSqlRuleRuntimeCaches(
+      home: Directory(dirname(data.profilesPath)),
+      seeds: result.sqlRuleRuntimeSeeds,
+      use: (handoff) async => handoff(),
+    );
+  }
+  return result;
+}
 
 Future<RealProfile> _makeRealProfileTask(
   ({
@@ -517,15 +766,37 @@ Future<RealProfile> _makeRealProfileTask(
     ProfileSelectionBinding? selectionBinding,
     ({Map<String, String> proxies, Map<String, String> rules})
     providerFileReferences,
+    Map<String, ({int providerId, String sha256})> ruleSourceRevisions,
+    Map<String, String> sqlRuleRuntimePaths,
+    Map<String, SqlRuleRuntimeSeed> reusableSqlRuleCaches,
+    Map<String, dynamic> ruleSourceDefinitions,
   })
   payload,
 ) async {
   final data = payload.data;
+  final providerSourceWitness = <String>[];
+  final sqlRuleRuntimeBindings = <String, SqlRuleRuntimeSeed>{};
+  final sqlRuleRuntimeSeeds = <SqlRuleRuntimeSeed>[];
   final capabilities = CoreCapabilities.forCore(payload.coreId);
-  final rawConfig = switch (data.rawConfigJson) {
+  final inputConfig = switch (data.rawConfigJson) {
     final text? => decodeScriptResult(text),
     null => Map.from(data.rawConfig),
   };
+  var input = Map<String, dynamic>.from(inputConfig);
+  var ignoredInbounds = 0;
+  if (data.subscriptionProfile) {
+    final sanitized = sanitizeSubscriptionConfig(
+      input,
+      trustInbounds: data.trustInbounds,
+      coreId: payload.coreId,
+    );
+    input = sanitized.config;
+    ignoredInbounds = sanitized.ignoredInbounds;
+  }
+  final rawConfig = projectSubscriptionCompatibility(
+    input,
+    coreId: payload.coreId,
+  ).config;
   final sourceStoreSelected = _sourceStoreSelected(
     data.rawConfig,
     meow: capabilities.androidHostTun,
@@ -634,20 +905,31 @@ Future<RealProfile> _makeRealProfileTask(
     );
   }
 
-  void confineProviders(
+  final runtimeGeneration = uuidV4;
+
+  Future<void> confineProviders(
     String section,
     String type,
     Map<String, String> fileReferences,
-  ) {
-    final providers = rawConfig[section];
-    if (providers is! Map) {
+  ) async {
+    final supplied = rawConfig[section];
+    if (supplied is! Map) {
       return;
     }
+    final providers = Map<String, dynamic>.from(supplied);
+    rawConfig[section] = providers;
     final sourceProviders = data.rawConfig[section];
     for (final name in providers.keys) {
-      final provider = providers[name];
+      final suppliedProvider = providers[name];
       final source = sourceProviders is Map ? sourceProviders[name] : null;
-      if (provider is! Map || provider['type'] == 'inline') {
+      if (suppliedProvider is! Map || suppliedProvider['type'] == 'inline') {
+        continue;
+      }
+      final provider = Map<String, dynamic>.from(suppliedProvider);
+      providers[name] = provider;
+      if (overrides.localProviderSources.containsKey('$section/$name')) {
+        // The verified detached binding was applied below. Its distinct owner
+        // path must not be confined back onto the original migration input.
         continue;
       }
       if (provider['type'] == 'file' &&
@@ -661,17 +943,92 @@ Future<RealProfile> _makeRealProfileTask(
       // Two providers may share a URL and differ only by header.
       final url = provider['url'];
       final hasUrl = url is String && url.isNotEmpty;
-      final path = getProvidersFilePathInner(
-        type,
-        hasUrl ? '$name@$url' : '$section/$name',
-      );
-      if (hasUrl) {
+      final isFile = provider['type'] == 'file';
+      var cacheKey = !isFile && hasUrl ? '$name@$url' : '$section/$name';
+      final sqlDefinition = payload.ruleSourceDefinitions[name];
+      final sqlLibrary =
+          section == 'rule-providers' &&
+          provider['type'] == 'http' &&
+          payload.ruleSourceRevisions.containsKey(name) &&
+          sqlDefinition is Map &&
+          const DeepCollectionEquality().equals(provider, sqlDefinition);
+      String? sqlSource;
+      String? sourceDigest;
+      String? appliedSqlPath;
+      if (sqlLibrary) {
+        final witness = payload.ruleSourceRevisions[name];
+        sqlSource = fileReferences[name];
+        if (witness == null ||
+            sqlSource == null ||
+            basename(sqlSource) != '${witness.providerId}@$url'.toMd5() ||
+            !RegExp(r'^providers/rules/[0-9a-f]{32}$').hasMatch(
+              relative(
+                sqlSource,
+                from: dirname(profilesPath),
+              ).replaceAll('\\', '/'),
+            )) {
+          throw StateError(
+            'Cold HTTP rule cache lacks its SQL source identity',
+          );
+        }
+        sourceDigest = witness.sha256;
+        cacheKey =
+            'sql-rule/${witness.providerId}/$sourceDigest/$runtimeGeneration/$name@$url';
+        final reusable = payload.reusableSqlRuleCaches[name];
+        final candidate =
+            reusable?.source == sqlSource && reusable?.digest == sourceDigest
+            ? reusable?.path
+            : payload.sqlRuleRuntimePaths[name];
+        if (candidate != null &&
+            RegExp(r'^[0-9a-f]{32}$').hasMatch(basename(candidate)) &&
+            equals(
+              dirname(getProvidersFilePathInner(type, 'probe')),
+              dirname(candidate),
+            ) &&
+            FileSystemEntity.typeSync(candidate, followLinks: false) ==
+                FileSystemEntityType.file) {
+          appliedSqlPath = candidate;
+        }
+      }
+      final path = appliedSqlPath ?? getProvidersFilePathInner(type, cacheKey);
+      if (sqlLibrary) {
+        final seed = (source: sqlSource!, path: path, digest: sourceDigest!);
+        sqlRuleRuntimeBindings[name] = seed;
+        if (appliedSqlPath == null) sqlRuleRuntimeSeeds.add(seed);
+      } else if (isFile && hasUrl) {
+        final legacy = getProvidersFilePathInner(type, '$name@$url');
+        if (File(legacy).existsSync() || File(path).existsSync()) {
+          final home = dirname(profilesPath);
+          checkFileProviderSourceRestorePaths(home, [
+            relative(legacy, from: home).replaceAll('\\', '/'),
+            relative(path, from: home).replaceAll('\\', '/'),
+          ]);
+        }
+        _migrateLegacyProviderFile(legacyPath: legacy, newPath: path);
+      } else if (hasUrl) {
         _migrateLegacyProviderFile(
           legacyPath: getProvidersFilePathInner(type, url),
           newPath: path,
         );
       }
       provider['path'] = path;
+      if (isFile) {
+        providerSourceWitness.addAll(
+          registerFileProviderSource(
+            homeDirPath: dirname(profilesPath),
+            profileId: profileId!,
+            section: section,
+            name: name,
+            sourcePath: path,
+          ),
+        );
+        if (capabilities.androidHostTun) {
+          for (final key in ['url', 'proxy', 'header']) {
+            provider.remove(key);
+          }
+          provider['interval'] = 0;
+        }
+      }
     }
   }
 
@@ -820,6 +1177,15 @@ Future<RealProfile> _makeRealProfileTask(
   if (data.rawConfigJson == null) {
     _applyNativeProxyProviderEdits(rawConfig, overrides);
   }
+  rawConfig.addAll(
+    applyLocalProviderSources(
+      rawConfig,
+      profileId: profileId,
+      homeDirPath: dirname(profilesPath),
+      bindings: overrides.localProviderSources,
+      coreId: payload.coreId,
+    ),
+  );
   String resourcePath(Map<String, dynamic> item) {
     final relative = item['file'];
     if (relative is! String ||
@@ -885,18 +1251,32 @@ Future<RealProfile> _makeRealProfileTask(
     rawConfig[field] = resourcePath(item);
   }
 
-  confineProviders(
+  final lateRuleProviders = <String, dynamic>{...data.injectedRuleProviders};
+  if (!capabilities.androidHostTun) {
+    final existing = rawConfig['rule-providers'];
+    final early = <String, dynamic>{};
+    for (final entry in data.injectedRuleProviders.entries) {
+      if (entry.value is Map &&
+          entry.value['type'] == 'http' &&
+          (existing is! Map || !existing.containsKey(entry.key))) {
+        early[entry.key] = entry.value;
+        lateRuleProviders.remove(entry.key);
+      }
+    }
+    rawConfig['rule-providers'] = {...early, if (existing is Map) ...existing};
+  }
+  await confineProviders(
     'proxy-providers',
     proxiesProviderDirectoryName,
     payload.providerFileReferences.proxies,
   );
-  confineProviders(
+  await confineProviders(
     'rule-providers',
     rulesProviderDirectoryName,
     payload.providerFileReferences.rules,
   );
   injectUnconfinedProviders('proxy-providers', data.injectedProxyProviders);
-  injectUnconfinedProviders('rule-providers', data.injectedRuleProviders);
+  injectUnconfinedProviders('rule-providers', lateRuleProviders);
   if (!capabilities.androidHostTun)
     rawConfig['profile']['store-selected'] = false;
   if (!capabilities.androidHostTun)
@@ -1014,12 +1394,20 @@ Future<RealProfile> _makeRealProfileTask(
         .toList();
   }
   rawConfig['rules'] = rules;
-  final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
+  final projected = projectSubscriptionCompatibility(
+    Map<String, dynamic>.from(rawConfig),
+    coreId: payload.coreId,
+  ).config;
+  final yaml = await _encodeYaml(projected);
   return (
     yaml: yaml,
     md5: yaml.toMd5(),
-    counts: configCountsOf(rawConfig),
+    counts: configCountsOf(projected),
     selectionPolicy: selectionPolicy,
+    providerSourceWitness: providerSourceWitness,
+    sqlRuleRuntimeBindings: sqlRuleRuntimeBindings,
+    sqlRuleRuntimeSeeds: sqlRuleRuntimeSeeds,
+    ignoredInbounds: ignoredInbounds,
   );
 }
 
@@ -1076,6 +1464,9 @@ List<String> shakeOrphanFiles({
       if (!selected) {
         continue;
       }
+      final name = basename(entity.path);
+      if (RegExp(r'^[0-9a-f]{32}(\.[0-9]+)?\.new(\.mrs)?$').hasMatch(name))
+        continue;
       if (!isLive(basenameWithoutExtension(entity.path))) {
         targets.add(entity.path);
       }
@@ -1086,11 +1477,7 @@ List<String> shakeOrphanFiles({
       (baseName) => ids.contains(int.tryParse(baseName));
 
   scanDirectory(Directory(profilesDirPath), isLiveId(profileIds));
-  scanDirectory(
-    Directory(providersDirPath),
-    isLiveId(profileIds),
-    includeDirectories: true,
-  );
+  // Core-owned profile cache generations are retired by their Core owner.
   scanDirectory(
     Directory(join(providerCacheDirPath, rulesProviderDirectoryName)),
     providerFileNames.toSet().contains,
@@ -1253,6 +1640,17 @@ Future<MigrationData> migrateLegacyConfig({
       BackupEntries.profile(profileId),
     );
     await sourceFile.safeCopy(targetFilePath);
+    final originalInput = File(
+      BackupEntries.resolve(sourcePath, BackupEntries.profileInput(rawId)),
+    );
+    if (await originalInput.exists()) {
+      await originalInput.safeCopy(
+        BackupEntries.resolve(
+          targetPath,
+          BackupEntries.profileInput(profileId),
+        ),
+      );
+    }
     profiles.add(Profile.fromJson(rawProfile));
   }
   final currentProfileId = configMap['currentProfileId'];

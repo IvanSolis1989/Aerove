@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:fl_clash/models/common.dart';
+import 'package:fl_clash/models/profile.dart';
 
 class ProfileUpdateIntent {
   ProfileUpdateIntent({required this.isSourceCurrent, required this.automatic});
@@ -10,6 +11,8 @@ class ProfileUpdateIntent {
   final bool automatic;
   final cancelToken = CancelToken();
   final _done = Completer<void>();
+  // Set only from publishUpdate after its SQL transaction returns successfully.
+  Profile? committedProfile;
   bool _committing = false;
   bool _cancelled = false;
 
@@ -23,7 +26,7 @@ class ProfileUpdateIntent {
     if (!cancelToken.isCancelled) cancelToken.cancel();
   }
 
-  // After synchronous rename admission, cancellation joins the committed item.
+  // After file publication admission, cancellation joins the committed item.
   void beginCommit() {
     checkUpdateCurrent(() => isCurrent);
     _committing = true;

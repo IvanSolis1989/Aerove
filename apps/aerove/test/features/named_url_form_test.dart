@@ -66,6 +66,14 @@ void main() {
     expect(find.text('Optional'), findsOneWidget);
     expect(find.byTooltip('Batch import'), findsNothing);
     expect(_focused(tester, _field('URL')), isTrue);
+    for (final title in ['Name', 'URL']) {
+      final editable = tester.widget<EditableText>(
+        find.descendant(of: _field(title), matching: find.byType(EditableText)),
+      );
+      expect(editable.autocorrect, isFalse, reason: title);
+      expect(editable.enableSuggestions, isFalse, reason: title);
+      expect(editable.enableIMEPersonalizedLearning, isFalse, reason: title);
+    }
 
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
@@ -112,6 +120,17 @@ void main() {
       'https://example.com/a\nnot-a-url',
     );
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byType(TextField),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .enableIMEPersonalizedLearning,
+      isFalse,
+    );
     expect(find.text('Line 2: URL must be a URL'), findsOneWidget);
     await tester.tap(submit);
     await tester.pumpAndSettle();

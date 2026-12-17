@@ -142,10 +142,21 @@ pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_listenerStatus<'
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64) -> JString<'local> {
+    env.with_env(|env| -> Result<JString<'local>, BridgeError> {
+        let session = session(handle)?;
+        let state = session.snapshot();
+        let safe = serde_json::json!({"schema":1,"generation":session.generation().to_string(),
+            "phase":state.phase,"coreReady":state.api_ready,"tunReady":state.tun_ready,
+            "userListenersReady":state.user_listeners_ready,"startup":session.startup_diagnostic()});
+        Ok(env.new_string(safe.to_string())?)
+    }).resolve::<ThrowRuntimeExAndDefault>()
+}
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_awaitReady<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64) {
     env.with_env(|_| -> Result<(), BridgeError> {
         let session = session(handle)?;
-        executor()?.block_on(session.ready()).map_err(|error| failure(&session, error.code))?;
+        executor()?.block_on(session.ready()).map_err(|error| { session.record_ready_failure(error.code); failure(&session, error.code) })?;
         Ok(())
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -232,7 +243,13 @@ pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_hostPolicyComman
 pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_capabilities<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>) -> JString<'local> {
     env.with_env(|env| -> Result<JString<'local>, BridgeError> {
         let json = executor()?.block_on(crate::capabilities::json())?;
-        Ok(env.new_string(json)?)
+        if !json.is_ascii() {
+            return Ok(env.new_string(json)?);
+        }
+        let invalid = || BridgeError("invalid capability JNI text".into());
+        let bytes = std::ffi::CString::new(json.as_bytes()).map_err(|_| invalid())?;
+        let checked = jni::strings::JNIStr::from_cstr(bytes.as_c_str()).ok_or_else(invalid)?;
+        Ok(JString::from_jni_str(env, checked)?)
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
@@ -240,6 +257,18 @@ async fn validation_future<T>(work: impl std::future::Future<Output = Result<T, 
     use futures::FutureExt;
     std::panic::AssertUnwindSafe(work).catch_unwind().await
         .unwrap_or_else(|_| Err("native_validation_panicked".into()))
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_validateSource<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64, source: JString<'local>) -> JString<'local> {
+    env.with_env(|env| -> Result<JString<'local>, BridgeError> {
+        let source = source.try_to_string(env)?;
+        let owner = resource_fetch(handle)?;
+        let work = owner.reader.read(move |cancel| Ok(crate::config_validation::validate_source_config(&source, cancel)));
+        match resource_result(env, work)? {
+            Ok(()) => Ok(JString::null()),
+            Err(error) => Ok(env.new_string(error)?),
+        }
+    }).resolve::<ThrowRuntimeExAndDefault>()
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_validate<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64, source: JString<'local>) -> JString<'local> {
@@ -376,6 +405,9 @@ fn resource_result<T>(env: &mut jni::Env<'_>, work:impl std::future::Future<Outp
     result.map_err(|cause| {
         if let Some(ended) = cause.get_ref().and_then(|inner| inner.downcast_ref::<crate::resource_fetch::ResourceRequestOwnerEnded>()) {
             resource_owner_ended_exception(env, ended.exit);
+        }
+        if let Some(http) = cause.get_ref().and_then(|inner| inner.downcast_ref::<crate::resource_fetch::ResourceHttpFailure>()) {
+            if !env.exception_check() { let _ = env.throw_new(jni_str!("java/io/IOException"), jni::strings::JNIString::from(http.to_string())); }
         }
         BridgeError(cause.to_string())
     })

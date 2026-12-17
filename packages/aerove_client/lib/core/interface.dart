@@ -4,9 +4,29 @@ import 'dart:convert';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'desktop/model.dart';
 import 'method.dart';
+
+/// The listener consumes a validated staged snapshot and cannot preload while
+/// setup owns resource acquisition. Existing parallel backends do not opt in.
+abstract interface class StagedCoreSetup {}
+
+abstract interface class CancellableCoreRequest {
+  Future<T?> invokeCancellableMethod<T>({
+    required CoreMethod method,
+    Object? arguments,
+    Duration? timeout,
+    required ValueListenable<bool> cancellation,
+    void Function(CoreRequestQuiescence state)? observeQuiescence,
+  });
+}
+
+abstract interface class CoreRequestQuiescence {
+  bool get isQuiescent;
+  Future<void> get whenQuiescent;
+}
 
 mixin CoreInterface {
   Future<CoreLifecycleResult> start();
@@ -112,6 +132,8 @@ mixin CoreInterface {
   FutureOr<Traffic> getTraffic(bool onlyStatisticsProxy);
 
   FutureOr<Traffic> getTotalTraffic(bool onlyStatisticsProxy);
+
+  Future<NativeUsageSnapshot> getNativeUsageSnapshot();
 
   FutureOr<CoreMemoryStats?> getMemoryStats();
 
@@ -493,9 +515,13 @@ abstract class CoreHandlerInterface with CoreInterface {
     final data = await _invokeMethod<Map<String, dynamic>>(
       method: CoreMethod.getProxies,
     );
-    return data != null
-        ? ProxiesData.fromJson(data)
-        : const ProxiesData(proxies: {}, all: []);
+    if (data == null) {
+      throw const CoreMethodException(
+        code: 'no_response',
+        message: 'Core did not answer getProxies',
+      );
+    }
+    return ProxiesData.fromJson(data);
   }
 
   @override
@@ -672,6 +698,20 @@ abstract class CoreHandlerInterface with CoreInterface {
       arguments: onlyStatisticsProxy,
     );
     return data == null ? const Traffic() : Traffic.fromJson(data);
+  }
+
+  @override
+  Future<NativeUsageSnapshot> getNativeUsageSnapshot() async {
+    final data = await _invokeMethod<Map<String, dynamic>>(
+      method: CoreMethod.getNativeUsageSnapshot,
+    );
+    if (data == null) {
+      throw const CoreMethodException(
+        code: 'sample_unavailable',
+        message: 'Native cumulative counter snapshot is unavailable',
+      );
+    }
+    return NativeUsageSnapshot.fromJson(data);
   }
 
   @override

@@ -3,6 +3,133 @@ part of '../action.dart';
 @Riverpod(keepAlive: true)
 class ProfilesAction extends _$ProfilesAction {
   CoreController get _core => ref.read(coreHandlerProvider);
+
+  void _showCompatibility(SubscriptionCompatibilityReport? report) {
+    if (!ref.mounted || report == null || !report.changed) return;
+    final l10n = currentAppLocalizations;
+    final adjustments = report.tunStackProjected
+        ? l10n.subscriptionCompatibilityTunStack
+        : '';
+    final message = report.removed == 0
+        ? adjustments
+        : l10n.subscriptionCompatibilitySummary(
+            providerCompatibilityDetails(
+              report.removedByType,
+              report.removedByReason,
+            ),
+            report.removed,
+            adjustments,
+          );
+    dialogs.showNotifier(message, level: MessageLevel.info);
+  }
+
+  Future<Profile> _commitPreparedImport(
+    Profile profile,
+    PreparedProfileFile prepared,
+    SubscriptionCompatibilityReport? report, {
+    bool associateDefault = true,
+  }) => ref
+      .read(setupActionProvider.notifier)
+      .withProviderSourceWrite(
+        () => _commitPreparedImportSource(
+          profile,
+          prepared,
+          report,
+          associateDefault: associateDefault,
+        ),
+      );
+
+  Future<Profile> _commitPreparedImportSource(
+    Profile profile,
+    PreparedProfileFile prepared,
+    SubscriptionCompatibilityReport? report, {
+    bool associateDefault = true,
+  }) async {
+    try {
+      final selected = associateDefault
+          ? await xclashDefaults?.associateNewProfile(profile) ?? profile
+          : profile;
+      await ref
+          .read(profilesProvider.notifier)
+          .putCommitted(
+            selected,
+            preparedFile: prepared,
+            publishFile: () => checkUpdateCurrent(() => ref.mounted),
+          );
+      if (ref.mounted && ref.read(currentProfileIdProvider) == null) {
+        ref.read(currentProfileIdProvider.notifier).value = selected.id;
+      }
+      _showCompatibility(report);
+      return selected;
+    } finally {
+      await prepared.dispose();
+    }
+  }
+
+  Future<Profile> _saveImportedBytes(
+    Profile profile,
+    Uint8List bytes, {
+    Uint8List? originalInputBytes,
+    bool associateDefault = true,
+  }) async {
+    SubscriptionCompatibilityReport? report;
+    final prepared = await profile.prepareFile(
+      bytes,
+      originalInputBytes: originalInputBytes,
+      validate: (path, key) => _core.validateProfile(
+        path,
+        key,
+        (value) => report = value,
+        profile.type == ProfileType.url ? profile.trustInbounds : null,
+      ),
+      isCurrent: () => ref.mounted,
+    );
+    return _commitPreparedImport(
+      profile.copyWith(lastUpdateDate: DateTime.now()),
+      prepared,
+      report,
+      associateDefault: associateDefault,
+    );
+  }
+
+  Future<Profile?> restoreMissingProfile(
+    Profile? profile, {
+    bool Function()? isCurrent,
+  }) async {
+    if (profile == null || profile.type != ProfileType.url) return null;
+    final target = File(await appPath.getProfilePath(profile.id.toString()));
+    if (await target.exists()) return null;
+    bool sourceCurrent() {
+      if (!ref.mounted || !(isCurrent?.call() ?? true)) return false;
+      final current = ref.read(profilesProvider).getProfile(profile.id);
+      return current != null &&
+          current.type == profile.type &&
+          current.url == profile.url &&
+          current.ageSecretKey == profile.ageSecretKey &&
+          current.lastUpdateDate == profile.lastUpdateDate;
+    }
+
+    final prepared = await profile.prepareUpdate(
+      validate: (path, key) =>
+          _core.validateProfile(path, key, null, profile.trustInbounds),
+      isCurrent: sourceCurrent,
+    );
+    try {
+      return await ref
+          .read(profilesProvider.notifier)
+          .publishUpdate(
+            prepared.profile,
+            original: profile,
+            isCurrent: sourceCurrent,
+            preparedFile: prepared.file,
+            publishFile: () => checkUpdateCurrent(sourceCurrent),
+            rollbackFile: () {},
+          );
+    } finally {
+      await prepared.file.dispose();
+    }
+  }
+
   bool _autoUpdating = false;
   final _automaticBackoff = AutomaticUpdateBackoff();
 
@@ -44,20 +171,41 @@ class ProfilesAction extends _$ProfilesAction {
     await Future.wait(intents.map((intent) => intent.done));
   }
 
-  void updateCurrentSelectedMap(String groupName, String proxyName) {
-    final currentProfile = ref.read(currentProfileProvider);
-    if (currentProfile != null &&
-        currentProfile.selectedMap[groupName] != proxyName) {
-      final selectedMap = Map<String, String>.from(currentProfile.selectedMap)
-        ..[groupName] = proxyName;
-      ref
+  Future<bool> updateCurrentSelectedMap(
+    String groupName,
+    String proxyName, {
+    required int? profileId,
+    bool Function()? isCurrent,
+  }) {
+    if (profileId == null || !ref.mounted) return Future.value(false);
+    final lite = ClientProduct.current.expectedCoreId == 'meow-rs';
+    Future<bool> write() {
+      if (!ref.mounted || (isCurrent != null && !isCurrent()))
+        return Future.value(false);
+      return ref
           .read(profilesProvider.notifier)
-          .put(currentProfile.copyWith(selectedMap: selectedMap));
+          .setSelectedProxy(
+            profileId,
+            groupName,
+            proxyName,
+            isCurrent: isCurrent,
+            optimistic: !lite,
+          );
     }
+
+    return lite
+        ? ref.read(setupActionProvider.notifier).withProviderSourceWrite(write)
+        : write();
   }
 
   Future<void> deleteProfile(int id) async {
     await cancelProfileUpdate(id);
+    await ref
+        .read(setupActionProvider.notifier)
+        .withProviderSourceWrite(() => _deleteProfileSource(id));
+  }
+
+  Future<void> _deleteProfileSource(int id) async {
     await ref.read(profilesProvider.notifier).del(id);
     await clearEffect(id);
     final currentProfileId = ref.read(currentProfileIdProvider);
@@ -75,6 +223,30 @@ class ProfilesAction extends _$ProfilesAction {
 
   Future<String> validateConfigWithData(List<int> data) async {
     return _core.validateConfigWithData(data);
+  }
+
+  Future<Profile> saveProfileEdit(
+    Profile profile, {
+    Uint8List? fileData,
+  }) async {
+    return ref
+        .read(setupActionProvider.notifier)
+        .withProviderSourceWrite(
+          () => _saveProfileEditSource(profile, fileData: fileData),
+        );
+  }
+
+  Future<Profile> _saveProfileEditSource(
+    Profile profile, {
+    Uint8List? fileData,
+  }) async {
+    if (fileData != null)
+      return _saveImportedBytes(profile, fileData, associateDefault: false);
+    await ref.read(profilesProvider.notifier).putCommitted(profile);
+    if (ref.mounted && ref.read(currentProfileIdProvider) == null) {
+      ref.read(currentProfileIdProvider.notifier).value = profile.id;
+    }
+    return profile;
   }
 
   Future<void> autoUpdateProfiles({bool Function()? isCurrent}) async {
@@ -198,13 +370,24 @@ class ProfilesAction extends _$ProfilesAction {
     Profile profile, {
     bool showLoading = false,
     bool Function()? isCurrent,
+  }) => _updateProfileSource(
+    profile,
+    showLoading: showLoading,
+    isCurrent: isCurrent,
+  );
+
+  Future<void> _updateProfileSource(
+    Profile profile, {
+    bool showLoading = false,
+    bool Function()? isCurrent,
   }) async {
     checkUpdateCurrent(isCurrent);
     if (isCurrent == null) _automaticBackoff.reset(profile.id.toString());
     final previous = _profileUpdates[profile.id];
     previous?.cancel();
     final initial = ref.read(profilesProvider).getProfile(profile.id);
-    var admitted = false;
+    var baselineReady = false;
+    Profile? baseline = initial;
     var source = profile;
     late final ProfileUpdateIntent intent;
     bool sourceCurrent() {
@@ -214,19 +397,16 @@ class ProfilesAction extends _$ProfilesAction {
         return false;
       }
       final latest = ref.read(profilesProvider).getProfile(profile.id);
-      if (!admitted) {
-        return initial == null
-            ? latest == null
-            : latest != null &&
-                  latest.type == initial.type &&
-                  latest.url == initial.url &&
-                  latest.ageSecretKey == initial.ageSecretKey;
-      }
-      return latest != null &&
-          latest.type == source.type &&
-          latest.url == source.url &&
-          latest.ageSecretKey == source.ageSecretKey &&
-          latest.lastUpdateDate == source.lastUpdateDate;
+      if (!baselineReady)
+        return true; // The predecessor is joined below before binding a baseline.
+      final expected = intent.committedProfile ?? baseline;
+      return expected == null
+          ? latest == null
+          : latest != null &&
+                latest.type == expected.type &&
+                latest.url == expected.url &&
+                latest.ageSecretKey == expected.ageSecretKey &&
+                latest.lastUpdateDate == expected.lastUpdateDate;
     }
 
     intent = ProfileUpdateIntent(
@@ -238,10 +418,25 @@ class ProfilesAction extends _$ProfilesAction {
         ? ref.read(updatingKeysProvider.notifier).start(profile.updatingKey)
         : null;
     PreparedProfileUpdate? prepared;
+    SubscriptionCompatibilityReport? compatibility;
     try {
       await previous?.done;
       checkUpdateCurrent(() => intent.isCurrent);
       final latest = ref.read(profilesProvider).getProfile(profile.id);
+      bool sameIdentity(Profile? a, Profile? b) => a == null
+          ? b == null
+          : b != null &&
+                a.type == b.type &&
+                a.url == b.url &&
+                a.ageSecretKey == b.ageSecretKey;
+      final predecessor = previous?.committedProfile;
+      if (!sameIdentity(initial, latest) &&
+          !(predecessor != null &&
+              sameIdentity(predecessor, latest) &&
+              predecessor.lastUpdateDate == latest?.lastUpdateDate))
+        throw const UpdateCancelledException();
+      baseline = latest;
+      baselineReady = true;
       if (latest != null && initial != null) {
         T merge<T>(T requested, T before, T after) =>
             const DeepCollectionEquality().equals(before, after)
@@ -263,6 +458,11 @@ class ProfilesAction extends _$ProfilesAction {
             profile.autoUpdate,
             initial.autoUpdate,
             latest.autoUpdate,
+          ),
+          trustInbounds: merge(
+            profile.trustInbounds,
+            initial.trustInbounds,
+            latest.trustInbounds,
           ),
           selectedMap: merge(
             profile.selectedMap,
@@ -295,36 +495,52 @@ class ProfilesAction extends _$ProfilesAction {
           subscriptionInfo: latest.subscriptionInfo,
         );
       }
-      admitted = true;
-      ref.read(profilesProvider.notifier).put(source);
-      prepared = await source.prepareUpdate(
-        validate: (path, key) => _core.validateProfile(path, key),
+      // Preparing metadata must not erase a newer source before the source CAS.
+      final original = baseline;
+      if (!sameIdentity(original, source))
+        source = source.copyWith(subscriptionInfo: null);
+      final update = await source.prepareUpdate(
+        validate: (path, key) => _core.validateProfile(
+          path,
+          key,
+          (value) => compatibility = value,
+          source.type == ProfileType.url ? source.trustInbounds : null,
+        ),
         isCurrent: () => intent.isCurrent,
         cancelToken: intent.cancelToken,
       );
+      prepared = update;
       checkUpdateCurrent(() => intent.isCurrent);
-      await ref
-          .read(profilesProvider.notifier)
-          .publishUpdate(
-            prepared.profile,
-            isCurrent: () => intent.isCurrent,
-            publishFile: () {
-              intent.beginCommit();
-              prepared!.file.publish();
-            },
-            rollbackFile: prepared.file.rollback,
+      final committed = await ref
+          .read(setupActionProvider.notifier)
+          .withProviderSourceWrite(
+            () => ref
+                .read(profilesProvider.notifier)
+                .publishUpdate(
+                  update.profile,
+                  original: original,
+                  isCurrent: () => intent.isCurrent,
+                  preparedFile: update.file,
+                  publishFile: intent.beginCommit,
+                  rollbackFile: () {},
+                ),
           );
+      intent.committedProfile = committed;
       _automaticBackoff.reset(profile.id.toString());
       if (!ref.mounted || !identical(_profileUpdates[profile.id], intent)) {
         return;
       }
+      _showCompatibility(compatibility);
       if (profile.id == ref.read(currentProfileIdProvider)) {
         final setup = ref.read(setupActionProvider.notifier);
-        if (isCurrent == null) {
-          setup.applyProfileDebounce(silence: true);
-        } else {
-          await setup.applyProfile(silence: true);
-        }
+        await requireSourceApplication(
+          () => setup.applyProfileConfirmed(
+            silence: true,
+            isCurrent: () =>
+                intent.isCurrent &&
+                ref.read(currentProfileIdProvider) == profile.id,
+          ),
+        );
       } else {
         final latest = ref.read(profilesProvider).getProfile(profile.id);
         if (latest == null) return;
@@ -334,8 +550,8 @@ class ProfilesAction extends _$ProfilesAction {
               ProviderKind.proxy,
               {latest.realLabel},
               force: true,
-              isCurrent: () =>
-                  ref.mounted && identical(_profileUpdates[profile.id], intent),
+              confirmApplication: true,
+              isCurrent: () => intent.isCurrent,
             );
       }
     } catch (_) {
@@ -366,20 +582,14 @@ class ProfilesAction extends _$ProfilesAction {
     final bytes = await platformFile.readBytes();
     globalState.navigatorKey.currentState?.popUntil((route) => route.isFirst);
     ref.read(currentPageLabelProvider.notifier).toProfiles();
-    final profile = await globalState.loadingRun(
+    await globalState.loadingRun(
       tag: LoadingTag.profiles,
       () => _withAgeSecretKey(
         Profile.normal(label: platformFile.name),
-        (profile) => profile.saveFile(
-          bytes,
-          validate: (path, key) => _core.validateProfile(path, key),
-        ),
+        (profile) => _saveImportedBytes(profile, bytes),
       ),
       title: currentAppLocalizations.addProfile,
     );
-    if (profile != null) {
-      putProfile(await xclashDefaults?.associateNewProfile(profile) ?? profile);
-    }
   }
 
   int addCustomProfile(String label) {
@@ -396,6 +606,9 @@ class ProfilesAction extends _$ProfilesAction {
         .put(profile.copyWith(lastUpdateDate: DateTime.now()));
   }
 
+  @visibleForTesting
+  Future<void> Function()? customImportWriteBarrier;
+
   Future<CustomProfileImport> readCustomImport(
     int profileId,
     Uint8List bytes,
@@ -406,6 +619,7 @@ class ProfilesAction extends _$ProfilesAction {
       database.customProxiesDao.query().get(),
       database.proxyGroupsDao.names(except: profileId).get(),
     ).wait;
+    final capabilities = ClientProduct.current.coreCapabilities;
     final CustomImportApp app = (
       profileLabels: {
         for (final profile in profiles) ...[profile.label, profile.realLabel],
@@ -427,10 +641,31 @@ class ProfilesAction extends _$ProfilesAction {
       proxies: [for (final proxy in proxies) proxy.definition],
       groupNames: groupNames.toSet(),
     );
+    final appLocalizations = currentAppLocalizations;
     try {
-      return await compute(readCustomProfileImport, (bytes: bytes, app: app));
+      final config = await compute(readCustomProfileImportTask, (
+        bytes: bytes,
+        app: app,
+        coreId: capabilities.coreId,
+        existingProviderNames: {
+          for (final profile in profiles)
+            if (profile.type != ProfileType.custom) profile.realLabel,
+        },
+      ));
+      if (config.proxyGroups.isEmpty &&
+          config.rules.isEmpty &&
+          config.proxies.isEmpty &&
+          config.proxyProviders.isEmpty &&
+          config.ruleProviders.isEmpty &&
+          config.overrides == const ProfileOverrides()) {
+        throw MessageException(
+          config.skipped == 0
+              ? appLocalizations.importConfigInvalid
+              : appLocalizations.customImportSkipped(config.skipped),
+        );
+      }
+      return config;
     } on CustomImportException catch (error) {
-      final appLocalizations = currentAppLocalizations;
       throw MessageException(switch (error.issue) {
         CustomImportIssue.unreadable => appLocalizations.importConfigInvalid,
         CustomImportIssue.ruleType => appLocalizations.failedItem(
@@ -439,82 +674,182 @@ class ProfilesAction extends _$ProfilesAction {
         ),
         CustomImportIssue.entry => appLocalizations.failedItem(
           error.item,
-          error.detail,
+          appLocalizations.importEntryInvalid,
+        ),
+        CustomImportIssue.proxy => appLocalizations.invalidProxy(error.item),
+        CustomImportIssue.provider => appLocalizations.invalidProxyProvider(
+          error.item,
         ),
       });
     }
   }
 
-  /// [config] replaces what [profileId] holds. The providers it adds are saved
-  /// before the groups and rules naming them, and loaded afterwards; the
-  /// future completes once they have loaded.
-  Future<void> importCustomProfile(int profileId, CustomProfileImport config) {
-    final profiles = ref.read(profilesProvider.notifier);
-    final clashProviders = ref.read(clashProvidersProvider.notifier);
-    final loads = <({String label, Future<void> Function() load})>[];
-    for (final (:label, :url, :ageSecretKey, :content)
-        in config.proxyProviders) {
-      final profile = Profile.normal(
-        label: label,
-        url: url,
-      ).copyWith(ageSecretKey: ageSecretKey);
-      profiles.put(profile);
-      loads.add((
-        label: label,
-        load: url.isNotEmpty
-            ? () => updateProfile(profile, showLoading: true)
-            : () async => profiles.put(
-                await profile.saveFile(
-                  utf8.encode(content),
-                  validate: (path, key) => _core.validateProfile(path, key),
-                ),
+  /// [config] replaces what [profileId] holds in one transaction. Providers
+  /// whose sources need downloading load after the transaction commits; the
+  /// future completes once those loads finish.
+  Future<void> importCustomProfile(int profileId, CustomProfileImport config) =>
+      ref
+          .read(setupActionProvider.notifier)
+          .withProviderSourceWrite(
+            () => _importCustomProfileSource(profileId, config),
+          );
+
+  Future<void> _importCustomProfileSource(
+    int profileId,
+    CustomProfileImport config,
+  ) async {
+    final preparedProxyProviders =
+        <({Profile profile, PreparedProfileFile? prepared})>[];
+    try {
+      for (final (:label, :url, :ageSecretKey, :content)
+          in config.proxyProviders) {
+        var profile = Profile.normal(
+          label: label,
+          url: url,
+        ).copyWith(ageSecretKey: ageSecretKey);
+        if (url.isEmpty) {
+          final prepared = await profile.prepareFile(
+            utf8.encode(content),
+            validate: (path, key) => _core.validateProfile(path, key),
+          );
+          profile = profile.copyWith(lastUpdateDate: DateTime.now());
+          preparedProxyProviders.add((profile: profile, prepared: prepared));
+        } else {
+          preparedProxyProviders.add((profile: profile, prepared: null));
+        }
+      }
+      final ruleProviders = [
+        for (final (:label, :url, ageSecretKey: _, :content)
+            in config.ruleProviders)
+          (
+            provider: ClashProvider.create(label: label, url: url),
+            content: content,
+          ),
+      ];
+      final published = <PreparedProfileFile>[];
+      try {
+        await database.transaction(() async {
+          final storedProfile = await database.profilesDao.get(profileId);
+          if (storedProfile == null ||
+              storedProfile.type != ProfileType.custom) {
+            throw StateError('custom import: custom profile is missing');
+          }
+          for (final entry in preparedProxyProviders) {
+            await database.profiles.put(entry.profile.toCompanion());
+          }
+          for (final entry in ruleProviders) {
+            await database.clashProviders.put(entry.provider.toCompanion());
+          }
+          final existingProxies = await database.customProxiesDao.query().get();
+          final lastOrder = existingProxies
+              .map((item) => item.order)
+              .nonNulls
+              .lastOrNull;
+          final customOrders = indexing.generateNKeysBetween(
+            lastOrder,
+            null,
+            config.proxies.length,
+          );
+          final addedProxies = [
+            for (final (index, definition) in config.proxies.indexed)
+              CustomProxy.fromDefinition(
+                definition,
+              ).copyWith(order: customOrders[index]),
+          ];
+          if (addedProxies.isNotEmpty) {
+            await database.batch((batch) {
+              database.customProxiesDao.putAllWithBatch(batch, addedProxies);
+            });
+          }
+          final proxyIds = {
+            for (final proxy in existingProxies) proxy.name: proxy.id,
+            for (final proxy in addedProxies) proxy.name: proxy.id,
+          };
+          final groupOrders = indexing.generateNKeys(config.proxyGroups.length);
+          final groups = [
+            for (final (index, group) in config.proxyGroups.indexed)
+              group.copyWith(
+                id: snowflake.id,
+                profileId: profileId,
+                order: groupOrders[index],
               ),
-      ));
+          ];
+          final rules = [
+            for (final rule in config.rules) rule.copyWith(id: snowflake.id),
+          ];
+          await database.batch((batch) async {
+            database.proxyGroupsDao.setProfileGroupsWithBatch(
+              profileId,
+              batch,
+              groups,
+            );
+            database.rulesDao.setProfileRulesWithBatch(profileId, batch, rules);
+            database.proxyDialersDao
+                .setProfileDialersWithBatch(profileId, batch, {
+                  for (final MapEntry(:key, :value) in config.dialers.entries)
+                    ?proxyIds[key]: value,
+                });
+          });
+          await database.profiles.put(
+            storedProfile.copyWith(overrides: config.overrides).toCompanion(),
+          );
+          for (final entry in preparedProxyProviders) {
+            if (entry.prepared case final prepared?) {
+              prepared.publish();
+              published.add(prepared);
+            }
+          }
+          await customImportWriteBarrier?.call();
+        });
+      } catch (error, stack) {
+        for (final prepared in published.reversed) {
+          try {
+            prepared.rollback();
+          } catch (_) {}
+        }
+        Error.throwWithStackTrace(error, stack);
+      }
+      final profiles = ref.read(profilesProvider.notifier);
+      final clashProviders = ref.read(clashProvidersProvider.notifier);
+      final loads = <({String label, Future<void> Function() load})>[];
+      for (final (:profile, :prepared) in preparedProxyProviders) {
+        profiles.put(profile);
+        if (prepared == null) {
+          loads.add((
+            label: profile.label,
+            load: () => updateProfile(profile, showLoading: true),
+          ));
+        }
+      }
+      for (final (:provider, :content) in ruleProviders) {
+        clashProviders.put(provider);
+        loads.add((
+          label: provider.label,
+          load: provider.isRemote
+              ? () => ref
+                    .read(resourcesActionProvider.notifier)
+                    .updateRuleProvider(provider)
+              : () => ref
+                    .read(clashProvidersActionProvider.notifier)
+                    .putProvider(provider, content: utf8.encode(content)),
+        ));
+      }
+      profiles.updateProfile(
+        profileId,
+        (profile) => profile.copyWith(overrides: config.overrides),
+      );
+      await globalState.batchRun(
+        loads,
+        (item) => item.load(),
+        label: (item) => item.label,
+        concurrency: maxConcurrentImports,
+        tag: null,
+      );
+    } finally {
+      for (final entry in preparedProxyProviders) {
+        await entry.prepared?.dispose();
+      }
     }
-    for (final (:label, :url, ageSecretKey: _, :content)
-        in config.ruleProviders) {
-      final provider = ClashProvider.create(label: label, url: url);
-      clashProviders.put(provider);
-      loads.add((
-        label: label,
-        load: url.isNotEmpty
-            ? () => ref
-                  .read(resourcesActionProvider.notifier)
-                  .updateRuleProvider(provider)
-            : () => ref
-                  .read(clashProvidersActionProvider.notifier)
-                  .putProvider(provider, content: utf8.encode(content)),
-      ));
-    }
-    final customProxies = ref.read(customProxiesProvider.notifier);
-    customProxies.putAll([
-      for (final definition in config.proxies)
-        CustomProxy.fromDefinition(definition),
-    ]);
-    final proxyIds = {
-      for (final proxy in customProxies.value) proxy.name: proxy.id,
-    };
-    ref.read(proxyGroupsProvider(profileId).notifier).setAll([
-      for (final group in config.proxyGroups) group.copyWith(id: snowflake.id),
-    ]);
-    ref.read(profileRulesProvider(profileId).notifier).setAll([
-      for (final rule in config.rules) rule.copyWith(id: snowflake.id),
-    ]);
-    ref.read(proxyDialersProvider(profileId).notifier).setAll({
-      for (final MapEntry(:key, :value) in config.dialers.entries)
-        ?proxyIds[key]: value,
-    });
-    profiles.updateProfile(
-      profileId,
-      (profile) => profile.copyWith(overrides: config.overrides),
-    );
-    return globalState.batchRun(
-      loads,
-      (item) => item.load(),
-      label: (item) => item.label,
-      concurrency: maxConcurrentImports,
-      tag: null,
-    );
   }
 
   void _showProfiles() {
@@ -530,7 +865,7 @@ class ProfilesAction extends _$ProfilesAction {
     String ageSecretKey = '',
   }) async {
     _showProfiles();
-    final profile = await globalState.loadingRun(
+    await globalState.loadingRun(
       tag: LoadingTag.profiles,
       () => link.isShareLink
           ? _fromShareLinks(Profile.normal(label: label), [link])
@@ -543,9 +878,6 @@ class ProfilesAction extends _$ProfilesAction {
             ),
       title: currentAppLocalizations.addProfile,
     );
-    if (profile != null) {
-      putProfile(await xclashDefaults?.associateNewProfile(profile) ?? profile);
-    }
   }
 
   /// Ids are taken up front so the list keeps the order of [links]; the share
@@ -565,12 +897,9 @@ class ProfilesAction extends _$ProfilesAction {
             (profile: Profile.normal(), shareLinks: shareLinks),
       ],
       (item) async {
-        final profile = await (item.shareLinks.isEmpty
+        await (item.shareLinks.isEmpty
             ? _download(item.profile)
             : _fromShareLinks(item.profile, item.shareLinks));
-        putProfile(
-          await xclashDefaults?.associateNewProfile(profile) ?? profile,
-        );
       },
       label: (item) => item.shareLinks.firstOrNull ?? item.profile.url,
       concurrency: maxConcurrentImports,
@@ -578,10 +907,18 @@ class ProfilesAction extends _$ProfilesAction {
     );
   }
 
-  Future<Profile> _download(Profile profile) {
-    return profile.update(
-      validate: (path, key) => _core.validateProfile(path, key),
+  Future<Profile> _download(Profile profile) async {
+    SubscriptionCompatibilityReport? report;
+    final pending = await profile.prepareUpdate(
+      validate: (path, key) => _core.validateProfile(
+        path,
+        key,
+        (value) => report = value,
+        profile.trustInbounds,
+      ),
+      isCurrent: () => ref.mounted,
     );
+    return _commitPreparedImport(pending.profile, pending.file, report);
   }
 
   Future<Profile> _withAgeSecretKey(
@@ -622,12 +959,11 @@ class ProfilesAction extends _$ProfilesAction {
         ? first
         : appLocalizations.proxiesProfileLabel(first, proxies.length);
     final config = await encodeYamlTask({'proxies': proxies});
-    return profile
-        .copyWith(label: profile.label.takeFirstValid([label]))
-        .saveFile(
-          utf8.encode(config),
-          validate: (path, _) => _core.validateConfig(path),
-        );
+    return _saveImportedBytes(
+      profile.copyWith(label: profile.label.takeFirstValid([label])),
+      utf8.encode(config),
+      originalInputBytes: utf8.encode(links.join('\n')),
+    );
   }
 
   Future<void> addProfileFormQrCode() async {
@@ -637,6 +973,12 @@ class ProfilesAction extends _$ProfilesAction {
   }
 
   Future<void> clearEffect(int profileId) async {
+    await File(
+      BackupEntries.resolve(
+        await appPath.homeDirPath,
+        BackupEntries.profileInput(profileId),
+      ),
+    ).safeDelete();
     final profilePath = await appPath.getProfilePath(profileId.toString());
     final profileFile = File(profilePath);
     final isExists = await profileFile.exists();

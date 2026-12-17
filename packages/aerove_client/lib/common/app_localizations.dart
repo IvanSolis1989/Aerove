@@ -94,6 +94,12 @@ String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
   return networkErrorMessage(error, appLocalizations) ??
       coreLaunchBlockedMessage(error, appLocalizations) ??
       switch (error) {
+        SourceSavedNotAppliedException(:final cause) =>
+          cause == null
+              ? appLocalizations.sourceSavedApplyUnconfirmed
+              : appLocalizations.sourceSavedApplyFailed(
+                  userFacingErrorMessage(cause, appLocalizations),
+                ),
         AgeSecretKeyRequiredException() =>
           appLocalizations.ageSecretKeyRequiredTip,
         CoreMethodException(code: 'rule_set_empty') =>
@@ -111,6 +117,14 @@ String delayFailureText(int delay, AppLocalizations appLocalizations) {
   return delay == delayTimedOutValue
       ? appLocalizations.timeout
       : appLocalizations.delayFailed;
+}
+
+Locale? effectiveAppLocale(String? savedLocale) {
+  if (savedLocale == null || savedLocale.isEmpty) return null;
+  final locale = getLocaleForString(savedLocale);
+  return locale != null && AppLocalizations.delegate.isSupported(locale)
+      ? locale
+      : null;
 }
 
 Locale? getLocaleForString(String? localString) {

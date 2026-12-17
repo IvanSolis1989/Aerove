@@ -6,6 +6,7 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/proxies/list.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'tab.dart';
@@ -28,6 +29,9 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   // group or its delay test leaves the page alone.
   late final _tabView = ProxiesTabView(key: _proxiesTabKey);
   bool _isTab = false;
+  bool _retrying = false;
+  ValueNotifier<bool>? _retryCancellation;
+  ValueListenable<bool>? _pageActivity;
 
   void _updateStyle(
     ProxiesStyleProps Function(ProxiesStyleProps state) update,
@@ -114,7 +118,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   }
 
   IconButtonData? _buildPrimaryAction() {
-    if (!_isTab) {
+    if (!_isTab || ref.watch(groupsReadFailedProvider)) {
       return null;
     }
     final isDelayTesting = ref.watch(currentGroupDelayTestingProvider);
@@ -130,6 +134,43 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   void _onSearch(String value) {
     ref.read(queryProvider(QueryTag.proxies).notifier).value = value;
+  }
+
+  Future<void> _retryGroups() async {
+    if (_retrying || !(_pageActivity?.value ?? true)) return;
+    setState(() => _retrying = true);
+    final cancellation = _retryCancellation = ValueNotifier(false);
+    try {
+      await ref
+          .read(proxiesActionProvider.notifier)
+          .retryGroups(cancellation: cancellation);
+    } finally {
+      _retryCancellation = null;
+      cancellation.dispose();
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  void _cancelHiddenRetry() {
+    if (!(_pageActivity?.value ?? true)) _retryCancellation?.value = true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final activity = PageActivityScope.activityOf(context);
+    if (!identical(activity, _pageActivity)) {
+      _pageActivity?.removeListener(_cancelHiddenRetry);
+      _pageActivity = activity?..addListener(_cancelHiddenRetry);
+    }
+    _cancelHiddenRetry();
+  }
+
+  @override
+  void dispose() {
+    _pageActivity?.removeListener(_cancelHiddenRetry);
+    _retryCancellation?.value = true;
+    super.dispose();
   }
 
   @override
@@ -154,15 +195,16 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   Widget build(BuildContext context) {
     final style = ref.watch(proxiesStyleSettingProvider);
     final isLoading = ref.watch(loadingProvider(LoadingTag.proxies));
+    final readFailed = ref.watch(groupsReadFailedProvider);
     final picker = widget.picker;
     final primaryAction = _buildPrimaryAction();
     return CommonScaffold(
-      isLoading: isLoading,
+      isLoading: isLoading || _retrying,
       resizeToAvoidBottomInset: false,
       primaryAction: primaryAction,
       searchActions: [?primaryAction],
       iconActions: [
-        if (_isTab && !picker)
+        if (_isTab && !picker && !readFailed)
           IconButtonData(
             glyph: AppGlyphs.locate,
             onPressed: () {
@@ -174,10 +216,19 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
       menuItems: picker ? const [] : _buildMenuItems(context, style),
       title: context.appLocalizations.proxies,
       searchState: AppBarSearchState(onSearch: _onSearch),
-      body: switch (style.type) {
-        ProxiesType.tab => _tabView,
-        ProxiesType.list => const ProxiesListView(),
-      },
+      body: readFailed
+          ? NullStatus(
+              illustration: NullStatusIllustration.error,
+              label: context.appLocalizations.proxyGroupsUnavailable,
+              action: FilledButton(
+                onPressed: _retrying ? null : _retryGroups,
+                child: Text(context.appLocalizations.retry),
+              ),
+            )
+          : switch (style.type) {
+              ProxiesType.tab => _tabView,
+              ProxiesType.list => const ProxiesListView(),
+            },
     );
   }
 }

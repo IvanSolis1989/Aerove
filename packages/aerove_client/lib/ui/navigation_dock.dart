@@ -1588,7 +1588,11 @@ class _Lens extends StatelessWidget {
                     colorScheme,
                   ).next.colorOf(colorScheme),
                 ),
-          shape: AppShape.full,
+          shape: MediaQuery.maybeHighContrastOf(context) == true
+              ? AppShape.full.copyWith(
+                  side: BorderSide(color: colorScheme.onSurface, width: 1.5),
+                )
+              : AppShape.full,
         ),
       ),
     );
@@ -1791,6 +1795,10 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final color = colorScheme.onSurfaceVariant;
+    final iconColor =
+        MediaQuery.maybeHighContrastOf(context) == true && widget.selected
+        ? glyphToneColor(context, glyphToneOf(widget.destination.glyph))
+        : color;
     final glass = LiquidGlassScope.of(context);
     final ink =
         LiquidGlassScope.foregroundOf(context) &&
@@ -1837,7 +1845,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             IconTheme.merge(
-              data: IconThemeData(size: _iconSize, color: color),
+              data: IconThemeData(size: _iconSize, color: iconColor),
               child: ValueListenableBuilder(
                 valueListenable: widget.glyphMotionAllowed,
                 builder: (_, allowed, _) => allowed

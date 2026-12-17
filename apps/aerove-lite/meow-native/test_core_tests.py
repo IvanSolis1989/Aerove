@@ -127,7 +127,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             upstream=Path(directory);packages=[];nodes=[]
             for name in core_tests.PACKAGES:
-                packages.append(dict(id=name,name=name,version='0.26.1',manifest_path=str(upstream/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(upstream/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=['z','a']))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertTrue(all(features==['a','z'] for features in core_tests.feature_matrix(metadata,upstream).values()))
@@ -149,13 +149,14 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 with self.subTest(package=spec['package'],filter=spec['filter']):
                     with self.assertRaisesRegex(ValueError,'authored Core test feature'):core_tests.entry_command(spec,[])
 
-    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None):
+    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None,source_commit=None,rule_provider_child_output=b''):
+        specs = core_tests.entries(contract, source_commit)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);up=root/'.upstream/meow-rs';up.mkdir(parents=True);(root/'build').mkdir()
             original=b'actual-upstream-lock';bridge=b'accepted-bridge-lock';resolved=b'actual-cargo-core-lock'
             (up/'Cargo.lock').write_bytes(original);(root/'Cargo.lock').write_bytes(bridge)
             policy=dict(resolveLock=True,coreTests=contract)
-            provider=contract in (core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE)
+            provider=contract in (core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE,core_tests.MODE_COUNTER_EPOCH)
             if provider:policy['targets']=list(build_policy.RESOURCE_HEALTH_TARGETS)
             if mode in ['locked','bad-seed']:
                 (root/'core-tests.lock').write_bytes(resolved if mode=='locked' else b'wrong seed')
@@ -163,8 +164,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
             packages=[];nodes=[]
             for name in core_tests.packages_for_mode(contract):
                 p=up/'crates'/name/'Cargo.toml';p.parent.mkdir(parents=True);p.write_text('')
-                packages.append(dict(id=name,name=name,version='0.26.1',manifest_path=str(p)))
-                features=sorted({feature for spec in core_tests.entries(contract) if spec['package']==name for feature in spec['requiredFeatures']})
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(p)))
+                features=sorted({feature for spec in specs if spec['package']==name for feature in spec['requiredFeatures']})
                 if name=='meow-common':features=sorted(set(features+['aerove-android-runtime']))
                 nodes.append(dict(id=name,features=features,deps=[]))
             if provider:
@@ -174,6 +175,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
                         'crates/meow-config/src/rule_extra.rs':'fn extra() {}\n'})
             metadata=dict(packages=packages,resolve=dict(nodes=nodes),workspace_members=[p['id'] for p in packages])
             receipt=dict(addedNativeTests={'lib':['fixture_native_proof']}) if provider else {};commands=[]
+            if source_commit is not None:
+                receipt['source'] = {'commit': source_commit}
             def fake(args,**kwargs):
                 commands.append(args)
                 if args[1]=='metadata':
@@ -189,7 +192,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
                     if mode=='compile-mutate':(up/'Cargo.lock').write_bytes(b'compile changed lock')
                     return subprocess.CompletedProcess(args,101 if mode=='compile-fail' else 0,b'fixture check output',b'')
                 package=args[args.index('--package')+1]
-                spec=next(row for row in core_tests.entries(contract) if row['package']==package and core_tests.entry_command(row,next(node['features'] for node in nodes if node['id']==package))==args)
+                spec=next(row for row in specs if row['package']==package and core_tests.entry_command(row,next(node['features'] for node in nodes if node['id']==package))==args)
                 if mode=='nonzero':return subprocess.CompletedProcess(args,101,b'',b'actual command failure')
                 if mode=='raise':raise KeyboardInterrupt()
                 if mode=='timeout':raise subprocess.TimeoutExpired(args,900,output=b'partial core output',stderr=b'partial core error')
@@ -200,7 +203,10 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 count=0 if mode=='empty' else spec['expectedPass']
                 if host_admission and mode=='empty-host-admission':count=0
                 if host_admission and mode=='extra-host-admission':count=3
-                return subprocess.CompletedProcess(args,0,f'test result: ok. {count} passed; 0 failed;\n'.encode(),b'')
+                output = f'test result: ok. {count} passed; 0 failed;\n'.encode()
+                if spec['filter'] == 'rule_provider::tests::':
+                    output = rule_provider_child_output + output
+                return subprocess.CompletedProcess(args, 0, output, b'')
             error=None
             def logged(args,cwd,environment,out,err,*,entry=None,update=None,**kwargs):
                 active=json.loads((root/'build/core-tests/receipt.json').read_bytes())
@@ -236,8 +242,8 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 self.assertEqual(commands[2:2+len(formats)],formats)
             if mode in ['success','locked']:
                 self.assertIsNone(error);self.assertTrue(receipt['coreTests']['accepted'])
-                self.assertEqual(len(receipt['coreTests']['commands']),len(core_tests.entries(contract)))
-                self.assertEqual(sum(row['passed'] for row in receipt['coreTests']['commands']),sum(row['expectedPass'] for row in core_tests.entries(contract)))
+                self.assertEqual(len(receipt['coreTests']['commands']),len(specs))
+                self.assertEqual(sum(row['passed'] for row in receipt['coreTests']['commands']),sum(row['expectedPass'] for row in specs))
                 self.assertEqual((root/'build/core-tests/core-tests.lock').read_bytes(),resolved)
                 if provider:
                     self.assertEqual(2,len(formats))
@@ -365,7 +371,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             up=Path(directory);packages=[];nodes=[]
             for name in core_tests.packages_for_mode(core_tests.MODE_OBSERVABILITY):
-                packages.append(dict(id=name,name=name,version='0.26.1',manifest_path=str(up/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(up/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=[]))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertEqual(8,len(core_tests.feature_matrix(metadata,up,core_tests.MODE_OBSERVABILITY)))
@@ -389,7 +395,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             up=Path(directory);packages=[];nodes=[]
             for name in core_tests.packages_for_mode(core_tests.MODE_PROVIDER_GENERAL):
-                packages.append(dict(id=name,name=name,version='0.26.1',manifest_path=str(up/'crates'/name/'Cargo.toml')))
+                packages.append(dict(id=name,name=name,version='0.31.3',manifest_path=str(up/'crates'/name/'Cargo.toml')))
                 nodes.append(dict(id=name,features=[]))
             metadata=dict(packages=packages,resolve=dict(nodes=nodes))
             self.assertEqual(9,len(core_tests.feature_matrix(metadata,up,core_tests.MODE_PROVIDER_GENERAL)))
@@ -427,7 +433,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
         self.assertEqual(core_tests.packages_for_mode(core_tests.MODE_MRS_READER),core_tests.packages_for_mode(core_tests.MODE_PROVIDER_READER))
         self.assertEqual(['rustfmt','--check','--edition','2021','.upstream/meow-rs/crates/meow-rules/src/mrs_parser.rs','.upstream/meow-rs/crates/meow-rules/src/rule_set.rs'],core_tests.MRS_FORMAT_COMMAND)
         self.assertEqual(['rustfmt','--check','--edition','2021']+['.upstream/meow-rs/crates/meow-config/src/'+name for name in ['rule_provider.rs','rule_pages.rs','rule_provider_reader.rs','rule_provider_reader_tests.rs']],core_tests.PROVIDER_READER_FORMAT_COMMAND)
-        self.assertEqual((core_tests.MODE_RESOURCE_HEALTH,core_tests.MODE_MRS_READER,core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE),core_tests.FULL_NATIVE_SUITE_MODES)
+        self.assertEqual((core_tests.MODE_RESOURCE_HEALTH,core_tests.MODE_MRS_READER,core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE,core_tests.MODE_COUNTER_EPOCH),core_tests.FULL_NATIVE_SUITE_MODES)
         for mode in ['success','locked','empty','nonzero','mutate','compile-fail','compile-mutate','format-fail','format-fail-provider','format-mutate','format-undeclared','raise','empty-host-admission','extra-host-admission','duplicate-host-admission']:
             with self.subTest(mode=mode):self.run_fixture(mode,core_tests.MODE_PROVIDER_READER)
 
@@ -493,7 +499,7 @@ class BuildContractTests(unittest.TestCase):
             return build,root,full,calls,json.loads((root/'build/host-receipt.json').read_text())
 
     def test_each_full_suite_mode_runs_the_jni_source_gate_native_proof_and_all42_targets_before_core_tests(self):
-        self.assertEqual((core_tests.MODE_RESOURCE_HEALTH,core_tests.MODE_MRS_READER,core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE),core_tests.FULL_NATIVE_SUITE_MODES)
+        self.assertEqual((core_tests.MODE_RESOURCE_HEALTH,core_tests.MODE_MRS_READER,core_tests.MODE_PROVIDER_READER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_GEO_OWNER,core_tests.MODE_GEO_EMPTY,core_tests.MODE_SELECTION_STALE,core_tests.MODE_COUNTER_EPOCH),core_tests.FULL_NATIVE_SUITE_MODES)
         for mode in core_tests.FULL_NATIVE_SUITE_MODES+(core_tests.MODE_PROVIDER_GENERAL,):
             with self.subTest(mode=mode):
                 build,root,full,calls,receipt=self.drive(mode)
@@ -533,6 +539,9 @@ class BuildContractTests(unittest.TestCase):
                 elif mode == core_tests.MODE_GEO_EMPTY:
                     with patch.object(build_policy,'GEO_EMPTY_OVERLAY_SHA256',core_tests.digest(metadata)):
                         self.assertTrue(build_policy.full_native_suite(build_policy.load_policy(root)))
+                elif mode == core_tests.MODE_COUNTER_EPOCH:
+                    with patch.object(build_policy,'COUNTER_EPOCH_OVERLAY_SHA256',core_tests.digest(metadata)):
+                        self.assertTrue(build_policy.full_native_suite(build_policy.load_policy(root)))
                 elif mode == core_tests.MODE_SELECTION_STALE:
                     with patch.object(build_policy,'SELECTION_STALE_OVERLAY_SHA256',core_tests.digest(metadata)):
                         self.assertTrue(build_policy.full_native_suite(build_policy.load_policy(root)))
@@ -562,7 +571,6 @@ class BuildContractTests(unittest.TestCase):
                 self.assertTrue(receipt['coreTests']['upstreamLockRestored']);self.assertEqual(b'actual-upstream-lock',(up/'Cargo.lock').read_bytes())
                 self.assertEqual(json.loads((root/'build/core-tests/receipt.json').read_bytes()),receipt['coreTests'])
 
-if __name__=='__main__':unittest.main()
 
 
 class GeoOwnerProofTests(unittest.TestCase):
@@ -608,8 +616,9 @@ class GeoEmptyProofTests(unittest.TestCase):
         self.assertEqual((35,182),(len(specs),sum(row['expectedPass'] for row in specs)))
         self.assertEqual(core_tests.packages_for_mode(core_tests.MODE_GEO_OWNER),core_tests.packages_for_mode(core_tests.MODE_GEO_EMPTY))
         policy=build_policy.load_policy(build.ROOT)
-        if policy['coreTests']==core_tests.MODE_SELECTION_STALE:
-            self.assertEqual(build_policy.SELECTION_STALE_OVERLAY_SHA256,policy['overlaySha256'])
+        if policy['coreTests'] in (core_tests.MODE_SELECTION_STALE, core_tests.MODE_COUNTER_EPOCH):
+            expected=build_policy.COUNTER_EPOCH_OVERLAY_SHA256 if policy['coreTests']==core_tests.MODE_COUNTER_EPOCH else build_policy.SELECTION_STALE_OVERLAY_SHA256
+            self.assertEqual(expected,policy['overlaySha256'])
             policy=dict(policy,coreTests=core_tests.MODE_GEO_EMPTY,overlaySha256=build_policy.GEO_EMPTY_OVERLAY_SHA256)
         self.assertEqual(core_tests.MODE_GEO_EMPTY,policy['coreTests'])
         self.assertEqual('9ccf9c84fa296b7ea837251837d66ebbb327894929931f001cacb6ee9af63a8f',policy['overlaySha256'])
@@ -671,8 +680,9 @@ class SelectionStaleProofTests(unittest.TestCase):
         self.assertEqual((36,183),(len(new),sum(row['expectedPass'] for row in new)))
         self.assertTrue(new[-1]['exact']);self.assertEqual(1,new[-1]['expectedPass'])
         policy=build_policy.load_policy(build.ROOT)
-        self.assertEqual(core_tests.MODE_SELECTION_STALE,policy['coreTests'])
-        self.assertEqual(build_policy.SELECTION_STALE_OVERLAY_SHA256,policy['overlaySha256'])
+        self.assertIn(policy['coreTests'],(core_tests.MODE_SELECTION_STALE,core_tests.MODE_COUNTER_EPOCH))
+        expected=build_policy.COUNTER_EPOCH_OVERLAY_SHA256 if policy['coreTests']==core_tests.MODE_COUNTER_EPOCH else build_policy.SELECTION_STALE_OVERLAY_SHA256
+        self.assertEqual(expected,policy['overlaySha256'])
         for mode in [core_tests.MODE_GEO_EMPTY,core_tests.MODE_GEO_OWNER,core_tests.MODE_SELECTION_OWNER,core_tests.MODE_PROVIDER_READER]:
             with self.subTest(mode=mode),self.assertRaisesRegex(ValueError,'exact approved proof mode/overlay'):
                 build_policy.validate_selection_owner_source(dict(policy,coreTests=mode))
@@ -706,3 +716,91 @@ class SelectionStaleProofTests(unittest.TestCase):
                 'format-fail-provider','format-mutate','format-undeclared','empty-host-admission',
                 'extra-host-admission','duplicate-host-admission']:
             with self.subTest(outcome=outcome):fixture.run_fixture(outcome,core_tests.MODE_SELECTION_STALE)
+
+
+class CounterEpochProofTests(unittest.TestCase):
+    RULE_PROVIDER_CHILD_OUTPUT = (
+        b'running 1 test\n'
+        b'test rule_provider::tests::strict_corrupt_cache_degrades ... ok\n\n'
+        b'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 908 filtered out; finished in 0.00s\n\n'
+    )
+
+    def test_counter_mode_preserves_stale_commands_and_requires_three_new_real_owner_tests(self):
+        import build
+        mode=core_tests.MODE_COUNTER_EPOCH
+        self.assertEqual(core_tests.entries(core_tests.MODE_SELECTION_STALE),core_tests.entries(mode))
+        self.assertEqual(core_tests.packages_for_mode(core_tests.MODE_SELECTION_STALE),core_tests.packages_for_mode(mode))
+        old=build.native_test_cases(core_tests.MODE_SELECTION_STALE);new=build.native_test_cases(mode)
+        for target,cases in old.items():self.assertEqual(cases,new[target][:len(cases)])
+        added=['real_scopes_keep_counter_epoch_across_policy_and_observer_rebind',
+            'retired_or_invalid_counter_owner_is_unavailable_not_zero',
+            'native_process_nonce_does_not_restart_at_generation_one']
+        self.assertEqual(added,new['lib'][len(old['lib']):])
+        lines=['test fixture::'+name+' ... ok' for cases in new.values() for name in cases]
+        self.assertEqual(new,build.added_native_test_proof('\n'.join(lines),mode))
+        for name in added:
+            for output in ['\n'.join(row for row in lines if row!='test fixture::'+name+' ... ok'),
+                    '\n'.join(lines+['test duplicate::'+name+' ... ok']),
+                    '\n'.join(lines).replace(name+' ... ok',name+' ... ignored')]:
+                with self.subTest(name=name),self.assertRaisesRegex(ValueError,'Native test pass'):
+                    build.added_native_test_proof(output,mode)
+        policy=build_policy.load_policy(build.ROOT)
+        self.assertEqual(mode,policy['coreTests'])
+        self.assertEqual(build_policy.COUNTER_EPOCH_OVERLAY_SHA256,policy['overlaySha256'])
+        for other in [core_tests.MODE_SELECTION_STALE,core_tests.MODE_GEO_EMPTY]:
+            with self.assertRaisesRegex(ValueError,'exact approved proof mode/overlay'):
+                build_policy.validate_selection_owner_source(dict(policy,coreTests=other))
+
+    def test_fixed_meow_0313_updates_only_the_three_grown_module_filters(self):
+        source = '2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
+        mode = core_tests.MODE_COUNTER_EPOCH
+        old = core_tests.entries(mode, '727ddcd06f592e2f12c5222c4de6cce328df808c')
+        current = core_tests.entries(mode, source)
+        self.assertEqual((36, 183), (len(old), sum(row['expectedPass'] for row in old)))
+        self.assertEqual((36, 215), (len(current), sum(row['expectedPass'] for row in current)))
+        self.assertEqual(old, core_tests.entries(core_tests.MODE_SELECTION_STALE, source))
+        for previous, row in zip(old, current):
+            original = dict(row, expectedPass=previous['expectedPass'])
+            original.pop('childTest', None)
+            self.assertEqual(previous, original)
+        self.assertEqual([('mrs_parser::tests::', 30, 40), ('rule_set::tests::', 15, 25), ('rule_provider::tests::', 41, 53)],
+            [(row['filter'], previous['expectedPass'], row['expectedPass']) for previous, row in zip(old, current) if previous != row])
+        self.assertEqual([('rule_provider::tests::', 'rule_provider::tests::strict_corrupt_cache_degrades')],
+            [(row['filter'], row['childTest']) for row in current if 'childTest' in row])
+        proof = CoreTestAdmissionTests().run_fixture('locked', mode, source_commit=source,
+            rule_provider_child_output=self.RULE_PROVIDER_CHILD_OUTPUT)['coreTests']
+        provider = next(row for row in proof['commands'] if row['filter'] == 'rule_provider::tests::')
+        self.assertEqual((53, 53), (provider['expectedPass'], provider['passed']))
+        self.assertEqual(215, sum(row['passed'] for row in proof['commands']))
+
+    def test_rule_provider_rejects_missing_extra_reordered_and_wrong_child_summaries(self):
+        def provider_case(source):
+            return next(row for row in core_tests.entries(core_tests.MODE_COUNTER_EPOCH, source)
+                if row['filter'] == 'rule_provider::tests::')
+
+        child = self.RULE_PROVIDER_CHILD_OUTPUT
+        parent = b'test result: ok. 53 passed; 0 failed;\n'
+        current = provider_case('2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a')
+        historical = provider_case('727ddcd06f592e2f12c5222c4de6cce328df808c')
+        for bad_output in (parent, child, parent + child, child + child + parent,
+                child.replace(b'1 passed', b'2 passed') + parent,
+                child.replace(b'strict_corrupt_cache_degrades', b'wrong_child') + parent,
+                child + parent.replace(b'53 passed', b'52 passed'),
+                child + parent.replace(b'53 passed', b'54 passed')):
+            with self.subTest(output=bad_output), self.assertRaisesRegex(ValueError, 'authored (child test|test count)'):
+                core_tests.validate_test_count(bad_output, current)
+
+        historical_parent = parent.replace(b'53 passed', b'41 passed')
+        core_tests.validate_test_count(historical_parent, historical)
+        with self.assertRaisesRegex(ValueError, 'authored test count'):
+            core_tests.validate_test_count(child + historical_parent, historical)
+
+    def test_counter_mode_reuses_all_failure_and_lock_format_fixtures(self):
+        fixture=CoreTestAdmissionTests()
+        for outcome in ['locked','empty','nonzero','mutate','compile-fail','compile-mutate','format-fail',
+                'format-fail-provider','format-mutate','format-undeclared','empty-host-admission',
+                'extra-host-admission','duplicate-host-admission']:
+            with self.subTest(outcome=outcome):fixture.run_fixture(outcome,core_tests.MODE_COUNTER_EPOCH)
+
+
+if __name__=='__main__':unittest.main()

@@ -415,6 +415,9 @@ class CoreApiClient(
         return request(path)
     }
 
+    internal suspend fun protocolUsageSnapshot(): String =
+        request(listOf("aerove", "usage-snapshot"), budgetMillis = 10_000, maxBytes = 8192)
+
     suspend fun protocolDelayHistory(coreEpoch: ULong): String {
         require(coreEpoch > 0uL) { "Invalid expected core epoch" }
         return request(listOf("aerove", "delay-history"), query = mapOf("coreEpoch" to coreEpoch.toString()))
@@ -585,8 +588,9 @@ class CoreApiClient(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(code, "")
-                close(IOException("Core stream closed ($code)"))
+                closeCoreStreamBeforeReply(code, { failure -> close(failure) }) {
+                    webSocket.close(code, "")
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -666,4 +670,10 @@ class CoreApiClient(
             throw IOException("Malformed core telemetry frame", error)
         }
     }
+}
+
+// OkHttp's writer can invoke onClosed before the close reply returns.
+internal fun closeCoreStreamBeforeReply(code: Int, terminate: (IOException) -> Unit, reply: () -> Unit) {
+    terminate(IOException("Core stream closed ($code)"))
+    reply()
 }

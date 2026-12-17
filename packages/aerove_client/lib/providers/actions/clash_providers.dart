@@ -1,32 +1,12 @@
 part of '../action.dart';
 
-class _StagedRuleSet {
-  _StagedRuleSet(this.provider, this.source, this.target, this.compiledTarget);
-
-  final ClashProvider provider;
-  final String source;
-  final String target;
-  final String compiledTarget;
-
-  Future<void> commit() async {
-    // A format change must finish both files before its metadata is published.
-    if (provider.isCompiled) {
-      await File('$source.mrs').rename(compiledTarget);
-    } else {
-      await File(compiledTarget).safeDelete();
-    }
-    await File(source).rename(target);
-  }
-
-  Future<void> cleanup() async {
-    await File(source).safeDelete();
-    await File('$source.mrs').safeDelete();
-  }
-}
-
 @Riverpod(keepAlive: true)
 class ClashProvidersAction extends _$ClashProvidersAction {
   final _pendingAutomaticApplies = <String>{};
+  @visibleForTesting
+  Future<void> Function(String phase)? meowRulePublicationBarrier;
+  @visibleForTesting
+  void Function()? meowRuleCommitAdmitted;
 
   @override
   void build() {}
@@ -39,70 +19,428 @@ class ClashProvidersAction extends _$ClashProvidersAction {
     List<int>? content,
     bool refresh = false,
     bool Function()? isCurrent,
-  }) async {
-    checkUpdateCurrent(isCurrent);
-    final before = await _stored(provider.id);
-    checkUpdateCurrent(isCurrent);
-    final download =
-        provider.isRemote &&
-        (refresh || provider.fileName != previous?.fileName);
-    final staged = content == null && download && isCurrent != null
-        ? await _stageAutomatic(provider, isCurrent)
-        : null;
+  }) => _putLibraryProvider(
+    provider,
+    previous: previous,
+    content: content,
+    refresh: refresh,
+    isCurrent: isCurrent,
+  );
+
+  Future<
+    ({
+      DateTime changed,
+      DateTime modified,
+      int size,
+      int mode,
+      FileSystemEntityType type,
+    })
+  >
+  _meowRuleStamp(String path) async {
+    final stat = await File(path).stat();
+    return (
+      changed: stat.changed,
+      modified: stat.modified,
+      size: stat.size,
+      mode: stat.mode,
+      type: await FileSystemEntity.type(path, followLinks: false),
+    );
+  }
+
+  Future<String?> _meowRuleDigest(String path) async {
+    final file = File(path);
+    await nativeLitePrivateDestination(
+      file,
+      Directory(await appPath.homeDirPath),
+    );
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file)
+      throw StateError('Rule cache is not a regular file');
+    if (await file.length() > 64 * 1024 * 1024)
+      throw StateError('Rule cache exceeds its input budget');
+    final before = await _meowRuleStamp(path);
+    var bytes = 0;
+    final digest = await sha256
+        .bind(
+          file.openRead().map((chunk) {
+            bytes += chunk.length;
+            if (bytes > 64 * 1024 * 1024)
+              throw StateError('Rule cache exceeds its input budget');
+            return chunk;
+          }),
+        )
+        .first;
+    if (await _meowRuleStamp(path) != before)
+      throw StateError('Rule cache changed while hashing');
+    return digest.toString();
+  }
+
+  Future<({ClashProvider provider, String path, String digest})> _stageRule(
+    ClashProvider provider,
+    List<int>? content,
+    bool download,
+    bool Function()? isCurrent,
+  ) async {
+    final name = '${provider.fileName}.${snowflake.id}.new';
+    final path = await appPath.getProviderCachePath(name);
+    final file = File(path);
+    CoreRequestQuiescence? request;
+    var created = false;
+    var retained = false;
+    var compileEnded = false;
+    IOSink? output;
     try {
-      final compiled =
-          staged?.provider ??
-          switch (content) {
-            final content? => await _compileContent(provider, content),
-            null when download => await _compile(provider, download: true),
-            null => provider,
-          };
       checkUpdateCurrent(isCurrent);
-      final latest = before == null ? null : await _stored(provider.id);
-      checkUpdateCurrent(isCurrent);
-      if (before != null &&
-          (latest == null || latest.fileName != before.fileName)) {
-        if (latest?.fileName != compiled.fileName) {
-          await _clearCache(compiled);
+      await nativeLitePrivateDestination(
+        file,
+        Directory(await appPath.homeDirPath),
+      );
+      await file.parent.create(recursive: true);
+      await file.create(exclusive: true);
+      created = true;
+      if (!download) {
+        output = file.openWrite();
+        var bytes = 0;
+        final input = content == null
+            ? File(await provider.path).openRead()
+            : Stream<List<int>>.value(content);
+        await for (final chunk in input) {
+          checkUpdateCurrent(isCurrent);
+          bytes += chunk.length;
+          if (bytes > 64 * 1024 * 1024)
+            throw StateError('Rule candidate exceeds its input budget');
+          output.add(chunk);
+          await output.flush();
         }
-        return latest ?? compiled;
+        await output.close();
+        output = null;
       }
-      final next = switch ((before, latest)) {
-        (final before?, final latest?) => latest.copyWith(
-          label: compiled.label == before.label ? latest.label : compiled.label,
-          url: compiled.url,
-          behavior: compiled.behavior,
-          format: compiled.format,
-        ),
-        _ => compiled,
-      };
-      if (staged != null) {
-        await staged.commit();
-        _pendingAutomaticApplies.addAll({next.label, ?previous?.label});
+      String? inspected;
+      late RuleSetInfo info;
+      try {
+        info = await _core.compileRuleSet(
+          name,
+          url: download ? provider.url : '',
+          observeQuiescence: (owner) => request = owner,
+          inspectedDigest: (digest) => inspected = digest,
+        );
+        compileEnded = true;
+      } on CoreMethodException catch (error) {
+        if (ClientProduct.current.expectedCoreId == 'mihomo' &&
+            {
+              'rule_set_empty',
+              'rule_set_mixed',
+              'rule_set_invalid',
+            }.contains(error.code))
+          compileEnded = true;
+        rethrow;
       }
-      ref.read(clashProvidersProvider.notifier).put(next);
       checkUpdateCurrent(isCurrent);
-      if (previous != null && previous.fileName != next.fileName) {
-        await _clearCache(previous);
+      final actual = await _meowRuleDigest(path);
+      if (actual == null ||
+          ClientProduct.current.expectedCoreId == 'meow-rs' &&
+              (inspected == null || actual != inspected))
+        throw StateError('Inspected rule candidate changed');
+      retained = true;
+      return (provider: provider.withInfo(info), path: path, digest: actual);
+    } finally {
+      await output?.close();
+      if (created &&
+          !retained &&
+          (compileEnded ||
+              ClientProduct.current.expectedCoreId == 'meow-rs' &&
+                  (request == null || request!.isQuiescent))) {
+        await File('$path.mrs').safeDelete();
+        await file.safeDelete();
       }
-      final reread = content != null || download;
-      final apply = reread && next == before
-          ? _reloadIfReferenced(next, isCurrent: isCurrent)
-          : applyIfReferenced(
+    }
+  }
+
+  Future<ClashProvider?> _sqlMeowRule(int id) async {
+    final row = await (database.select(
+      database.clashProviders,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    if (row != null && row.kind != ProviderKind.rule)
+      throw StateError('SQL rule identity belongs to another resource kind');
+    return row?.toClashProvider();
+  }
+
+  Future<List<RuleSqlRowChange>> _ruleFootprint(
+    ClashProvider? before,
+    ClashProvider? after,
+  ) async {
+    final id = (after ?? before)!.id;
+    final raw = await database
+        .customSelect(
+          'SELECT * FROM clash_providers WHERE id = ?',
+          variables: [Variable(id)],
+        )
+        .get();
+    final next = after == null
+        ? null
+        : <String, dynamic>{
+            'id': id,
+            'kind': 'rule',
+            'label': after.label,
+            'source_definition': after.sourceDefinition == null
+                ? null
+                : const JsonMapConverter().toSql(after.sourceDefinition!),
+            'url': after.url,
+            'behavior': after.behavior.name,
+            'format': after.format.name,
+            'order': after.order,
+          };
+    final result = <RuleSqlRowChange>[
+      RuleSqlRowChange(
+        'clash_providers',
+        id,
+        raw.isEmpty ? null : Map<String, dynamic>.from(raw.single.data),
+        next,
+      ),
+    ];
+    if (before != null && after != null && before.label != after.label) {
+      final names = {before.label: after.label};
+      for (final profile in await database.profilesDao.query().get()) {
+        if (profile.type != ProfileType.custom) continue;
+        final updated = profile.overrides.renamedRuleSets(names);
+        if (updated != profile.overrides) {
+          final row =
+              (await database
+                      .customSelect(
+                        'SELECT overrides FROM profiles WHERE id = ?',
+                        variables: [Variable(profile.id)],
+                      )
+                      .get())
+                  .single;
+          result.add(
+            RuleSqlRowChange(
+              'profiles',
+              profile.id,
+              {'overrides': row.data['overrides']},
+              {'overrides': const ProfileOverridesConverter().toSql(updated)},
+            ),
+          );
+        }
+        for (final rule
+            in await database.rulesDao.queryProfileRules(profile.id).get()) {
+          final changed = rule.renamedRuleSets(names);
+          if (changed == rule) continue;
+          final row =
+              (await database
+                      .customSelect(
+                        'SELECT profile_id, rule_action, rule_provider, content FROM rules WHERE id = ?',
+                        variables: [Variable(rule.id)],
+                      )
+                      .get())
+                  .single;
+          result.add(
+            RuleSqlRowChange(
+              'rules',
+              rule.id,
+              Map<String, dynamic>.from(row.data),
+              {
+                ...row.data,
+                'rule_provider': changed.ruleProvider,
+                'content': changed.content,
+              },
+            ),
+          );
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<ClashProvider> _putLibraryProvider(
+    ClashProvider provider, {
+    ClashProvider? previous,
+    List<int>? content,
+    bool refresh = false,
+    bool inspectExisting = false,
+    bool reload = true,
+    void Function()? onDiscardedSource,
+    bool Function()? isCurrent,
+  }) async {
+    final setup = ref.read(setupActionProvider.notifier);
+    final baseline = await setup.withProviderSourceWrite(() async {
+      checkUpdateCurrent(isCurrent);
+      final before = await _sqlMeowRule(provider.id);
+      final paths = <String>{
+        await provider.path,
+        await provider.compiledPath,
+        if (before != null) await before.path,
+        if (before != null) await before.compiledPath,
+      };
+      final digests = <String, String?>{};
+      for (final path in paths) digests[path] = await _meowRuleDigest(path);
+      await meowRulePublicationBarrier?.call('after-baseline');
+      return (
+        before: before,
+        files: digests,
+        incarnation: await database.ruleSqlIncarnation(),
+      );
+    });
+    final download =
+        content == null &&
+        provider.isRemote &&
+        (refresh ||
+            baseline.files[await provider.path] == null ||
+            !inspectExisting && provider.fileName != previous?.fileName);
+    final staged = content != null || download || inspectExisting
+        ? await _stageRule(provider, content, download, isCurrent)
+        : null;
+    var next = staged?.provider ?? provider;
+    var committed = false;
+    var discarded = false;
+    try {
+      await setup.withProviderSourceWrite(() async {
+        final latest = await _sqlMeowRule(provider.id);
+        final before = baseline.before;
+        if (download &&
+            before != null &&
+            (latest == null ||
+                latest.url != before.url ||
+                !const DeepCollectionEquality().equals(
+                  latest.sourceDefinition,
+                  before.sourceDefinition,
+                ))) {
+          discarded = true;
+          next = latest ?? before;
+          final kept = (await database.clashProvidersDao.fileNames().get())
+              .toSet();
+          if (!kept.contains(before.fileName)) {
+            for (final old in [await before.path, await before.compiledPath]) {
+              final expected = baseline.files[old];
+              if (expected != null && await _meowRuleDigest(old) == expected)
+                await File(old).safeDelete();
+            }
+          }
+          return;
+        }
+        if (before == null
+            ? latest != null
+            : latest == null ||
+                  latest.copyWith(label: before.label, order: before.order) !=
+                      before)
+          throw StateError('Rule source changed during preparation');
+        if (latest != null && before != null)
+          next = latest.copyWith(
+            label: provider.label == before.label ? latest.label : next.label,
+            url: next.url,
+            sourceDefinition: next.sourceDefinition,
+            behavior: next.behavior,
+            format: next.format,
+          );
+        for (final entry in baseline.files.entries) {
+          if (await _meowRuleDigest(entry.key) != entry.value)
+            throw StateError('Rule raw cache changed during preparation');
+        }
+        final files = <RuleSqlFileChange>[];
+        if (staged != null) {
+          files.add(RuleSqlFileChange(await next.path, staged.path));
+          final compiled = next.isCompiled(
+            ClientProduct.current.expectedCoreId,
+          );
+          if (compiled && await _meowRuleDigest('${staged.path}.mrs') == null)
+            throw StateError('Core did not produce the required MRS');
+          files.add(
+            RuleSqlFileChange(
+              await next.compiledPath,
+              compiled ? '${staged.path}.mrs' : null,
+            ),
+          );
+        }
+        if (latest != null && latest.fileName != next.fileName) {
+          files.add(RuleSqlFileChange(await latest.path, null));
+          files.add(RuleSqlFileChange(await latest.compiledPath, null));
+        }
+        final owner = RuleSqlJournalOwner(
+          database,
+          Directory(await appPath.homeDirPath),
+        );
+        var unchanged = latest == next;
+        for (final file in files) {
+          if (await _meowRuleDigest(file.path) !=
+              (file.after == null ? null : await _meowRuleDigest(file.after!)))
+            unchanged = false;
+        }
+        if (unchanged) {
+          checkUpdateCurrent(isCurrent);
+          committed = true;
+          return;
+        }
+        final priorPhase = owner.onPhase;
+        owner.onPhase = (phase) async {
+          await priorPhase?.call(phase);
+          await meowRulePublicationBarrier?.call(
+            phase == 'sql-ended' ? 'before-commit-readback' : phase,
+          );
+        };
+        try {
+          Future<RuleSqlPublicationResult> publish() => owner.publish(
+            providerId: next.id,
+            expectedIncarnation: baseline.incarnation,
+            files: files,
+            captureRows: () => _ruleFootprint(latest, next),
+            transaction: (beforeFiles, finishSql) => ref
+                .read(clashProvidersProvider.notifier)
+                .put(
+                  next,
+                  previous: latest,
+                  beforePersist: beforeFiles,
+                  finishSql: finishSql,
+                  beforeCommit: () {
+                    checkUpdateCurrent(isCurrent);
+                    committed = true;
+                    meowRuleCommitAdmitted?.call();
+                  },
+                ),
+          );
+          final result = latest != null && latest.label != next.label
+              ? await ref
+                    .read(profilesProvider.notifier)
+                    .withRulePublicationSerial(publish)
+              : await publish();
+          if (result.completionError != null)
+            commonPrint.log(
+              'Rule SQL committed with recovered completion error: ${result.completionError}',
+              logLevel: LogLevel.warning,
+            );
+        } finally {
+          owner.onPhase = priorPhase;
+        }
+      });
+      if (discarded) {
+        onDiscardedSource?.call();
+        return next;
+      }
+      if (reload) {
+        final labels = {next.label, ?baseline.before?.label};
+        if (staged != null && isCurrent != null)
+          _pendingAutomaticApplies.addAll(labels);
+        if (committed && !(isCurrent?.call() ?? true))
+          throw const UpdateCancelledException();
+        try {
+          if (staged != null && next == baseline.before)
+            await _reloadIfReferenced(next, isCurrent: isCurrent);
+          else
+            await applyIfReferenced(
               ProviderKind.rule,
-              {next.label, ?previous?.label},
-              force: reread,
+              labels,
+              force: staged != null,
               isCurrent: isCurrent,
             );
-      if (isCurrent == null) {
-        unawaited(apply);
-      } else {
-        await apply;
-        _pendingAutomaticApplies.removeAll({next.label, ?previous?.label});
+        } on UpdateCancelledException {
+          rethrow;
+        }
+        _pendingAutomaticApplies.removeAll(labels);
       }
       return next;
     } finally {
-      await staged?.cleanup();
+      if (staged != null && await _meowRuleDigest(staged.path) == staged.digest)
+        await File(staged.path).safeDelete();
+      if (staged != null) await File('${staged.path}.mrs').safeDelete();
     }
   }
 
@@ -121,80 +459,6 @@ class ClashProvidersAction extends _$ClashProvidersAction {
     _pendingAutomaticApplies.removeAll(labels);
   }
 
-  /// Downloads outlast edits, so a result lands on the set as it is by then.
-  Future<ClashProvider?> _stored(int id) async {
-    final rows =
-        ref.read(clashProvidersProvider).value ??
-        await database.clashProvidersDao.query().get();
-    return rows.where((item) => item.id == id).firstOrNull;
-  }
-
-  Future<ClashProvider> _compile(
-    ClashProvider provider, {
-    bool download = false,
-  }) async {
-    // Made here, or a Core running as root would create it as its own.
-    await File(await provider.path).parent.create(recursive: true);
-    final info = await _core.compileRuleSet(
-      provider.fileName,
-      url: download ? provider.url : '',
-    );
-    final next = provider.withInfo(info);
-    if (!next.isCompiled) {
-      await File(await next.compiledPath).safeDelete();
-    }
-    return next;
-  }
-
-  Future<_StagedRuleSet> _stageAutomatic(
-    ClashProvider provider,
-    bool Function() isCurrent,
-  ) async {
-    checkUpdateCurrent(isCurrent);
-    final name = '${provider.fileName}.${snowflake.id}.new';
-    final path = await appPath.getProviderCachePath(name);
-    final staged = File(path);
-    try {
-      checkUpdateCurrent(isCurrent);
-      await staged.parent.create(recursive: true);
-      checkUpdateCurrent(isCurrent);
-      final info = await _core.compileRuleSet(name, url: provider.url);
-      checkUpdateCurrent(isCurrent);
-      final next = provider.withInfo(info);
-      final compiledPath = await next.compiledPath;
-      checkUpdateCurrent(isCurrent);
-      final targetPath = await next.path;
-      checkUpdateCurrent(isCurrent);
-      return _StagedRuleSet(next, path, targetPath, compiledPath);
-    } catch (_) {
-      await staged.safeDelete();
-      await File('$path.mrs').safeDelete();
-      rethrow;
-    }
-  }
-
-  Future<ClashProvider> _compileContent(
-    ClashProvider provider,
-    List<int> content,
-  ) async {
-    final stagedName = '${provider.fileName}.new';
-    final staged = await appPath.getProviderCachePath(stagedName);
-    try {
-      await File(staged).safeWriteAsBytes(content);
-      final next = provider.withInfo(await _core.compileRuleSet(stagedName));
-      if (next.isCompiled) {
-        await File('$staged.mrs').rename(await next.compiledPath);
-      } else {
-        await File(await next.compiledPath).safeDelete();
-      }
-      await File(staged).rename(await next.path);
-      return next;
-    } finally {
-      await File(staged).safeDelete();
-      await File('$staged.mrs').safeDelete();
-    }
-  }
-
   /// A subscription's set can share the name, so match by path.
   Future<ClashProvider?> remoteProviderOf(ExternalProvider external) async {
     final path = external.path;
@@ -204,52 +468,104 @@ class ClashProvidersAction extends _$ClashProvidersAction {
       return null;
     }
     for (final provider in await database.clashProvidersDao.query().get()) {
-      if (provider.isRemote && await provider.corePath == path) {
+      if (provider.isRemote &&
+          await provider.corePath(ClientProduct.current.expectedCoreId) ==
+              path) {
         return provider;
       }
     }
     return null;
   }
 
-  /// Returns false when the set changed shape, which only a reapply loads.
+  /// False suppresses the caller's in-place reload after shape change or discard.
   Future<bool> syncRemote(ClashProvider provider) async {
-    final next = await _compile(provider, download: true);
-    if (next == provider) {
-      return true;
-    }
-    await database.clashProviders.put(next.toCompanion());
+    var discarded = false;
+    final next = await _putLibraryProvider(
+      provider,
+      previous: provider,
+      refresh: true,
+      reload: false,
+      onDiscardedSource: () => discarded = true,
+    );
+    if (discarded) return false;
+    if (next == provider) return true;
     unawaited(applyIfReferenced(ProviderKind.rule, {next.label}, force: true));
     return false;
   }
 
-  /// Backups leave remote sets out and older sets have no mrs yet.
-  Future<ClashProvider> prepare(ClashProvider provider) async {
-    if (await File(await provider.corePath).exists()) {
-      return provider;
-    }
-    try {
-      final next = await _compile(
-        provider,
-        download:
-            provider.isRemote && !await File(await provider.path).exists(),
-      );
-      if (next != provider) {
-        await database.clashProviders.put(next.toCompanion());
-      }
-      return next;
-    } catch (e) {
-      commonPrint.log(
-        'prepare rule set ${provider.label}: $e',
-        logLevel: LogLevel.warning,
-      );
-      return provider;
-    }
+  Future<ClashProvider> prepare(ClashProvider provider) =>
+      ref.read(setupActionProvider.notifier).withProviderSourceWrite(() async {
+        final actual = await _sqlMeowRule(provider.id);
+        if (actual == null)
+          throw StateError('SQL rule source no longer exists');
+        if (ClientProduct.current.expectedCoreId == 'mihomo' &&
+            await _meowRuleDigest(await actual.path) != null &&
+            await _meowRuleDigest(await actual.corePath('mihomo')) != null)
+          return actual;
+        try {
+          return await _putLibraryProvider(
+            actual,
+            previous: actual,
+            inspectExisting: true,
+            reload: false,
+          );
+        } on CoreMethodException {
+          // Preserve Mihomo's existing core-side validation/fetch fallback.
+          // This branch publishes neither files nor SQL nor a compile receipt.
+          if (ClientProduct.current.expectedCoreId == 'mihomo') return actual;
+          rethrow;
+        }
+      });
+
+  Future<void> delProvider(ClashProvider provider) {
+    return ref.read(setupActionProvider.notifier).withProviderSourceWrite(
+      () async {
+        final before = await _sqlMeowRule(provider.id);
+        if (before == null) return;
+        if (before != provider)
+          throw StateError('Rule deletion source changed');
+        final owner = RuleSqlJournalOwner(
+          database,
+          Directory(await appPath.homeDirPath),
+        );
+        await owner.publish(
+          providerId: provider.id,
+          expectedIncarnation: await database.ruleSqlIncarnation(),
+          files: [
+            RuleSqlFileChange(await provider.path, null),
+            RuleSqlFileChange(await provider.compiledPath, null),
+          ],
+          captureRows: () => _ruleFootprint(before, null),
+          transaction: (publishFiles, finishSql) async {
+            await database.transaction(() async {
+              await publishFiles();
+              await database.clashProviders.remove(
+                (table) => table.id.equals(provider.id),
+              );
+              await finishSql();
+            });
+          },
+        );
+      },
+    );
   }
 
-  void delProvider(ClashProvider provider) {
-    ref.read(clashProvidersProvider.notifier).del(provider.id);
-    unawaited(_clearCache(provider));
+  Future<FileInfo?> sourceFileInfo(ClashProvider provider) async {
+    final owner = RuleSqlJournalOwner(
+      database,
+      Directory(await appPath.homeDirPath),
+    );
+    return owner.inspect(
+      () async => (await _sqlMeowRule(provider.id))?.fileInfo,
+    );
   }
+
+  Future<T> withPreparedSource<T>(
+    ClashProvider provider,
+    Future<T> Function(ClashProvider) read,
+  ) => ref
+      .read(setupActionProvider.notifier)
+      .withProviderSourceWrite(() async => read(await prepare(provider)));
 
   Future<List<Profile>> profilesUsing(ClashProvider provider) {
     return profilesReferencing(ProviderKind.rule, provider.label);
@@ -273,11 +589,6 @@ class ClashProvidersAction extends _$ClashProvidersAction {
                 profile.overrides.ruleSets.contains(name))
           profile,
     ];
-  }
-
-  Future<void> _clearCache(ClashProvider provider) async {
-    await File(await provider.path).safeDelete();
-    await File(await provider.compiledPath).safeDelete();
   }
 
   Future<bool> _isReferenced(
@@ -310,10 +621,12 @@ class ClashProvidersAction extends _$ClashProvidersAction {
     ProviderKind kind,
     Set<String> labels, {
     bool force = false,
+    bool confirmApplication = false,
     bool Function()? isCurrent,
   }) => _applyIf(
     (profileId) => _isReferenced(profileId, kind, labels),
     force: force,
+    confirmApplication: confirmApplication,
     isCurrent: isCurrent,
   );
 
@@ -325,13 +638,18 @@ class ClashProvidersAction extends _$ClashProvidersAction {
   Future<void> _applyIf(
     Future<bool> Function(int profileId) isReferenced, {
     bool force = false,
+    bool confirmApplication = false,
     bool Function()? isCurrent,
   }) async {
     checkUpdateCurrent(isCurrent);
     if (!await _currentUses(isReferenced)) {
       return;
     }
-    await _applyCurrent(force: force, isCurrent: isCurrent);
+    await _applyCurrent(
+      force: force,
+      confirmApplication: confirmApplication,
+      isCurrent: isCurrent,
+    );
   }
 
   /// A reapply would close every connection and reset the route, while the
@@ -339,6 +657,7 @@ class ClashProvidersAction extends _$ClashProvidersAction {
   Future<void> _reloadIfReferenced(
     ClashProvider provider, {
     bool Function()? isCurrent,
+    String? expectedRuntimeRevision,
   }) async {
     checkUpdateCurrent(isCurrent);
     if (!await _currentUses(
@@ -348,6 +667,20 @@ class ClashProvidersAction extends _$ClashProvidersAction {
       return;
     }
     checkUpdateCurrent(isCurrent);
+    if (ClientProduct.current.expectedCoreId == 'meow-rs') {
+      final bytes = await File(await provider.path).readAsBytes();
+      checkUpdateCurrent(isCurrent);
+      await ref
+          .read(setupActionProvider.notifier)
+          .updateMeowProvider(
+            namespace: 'rule-providers',
+            name: provider.label,
+            replacementBytes: bytes,
+            isCurrent: isCurrent,
+            expectedRuntimeRevision: expectedRuntimeRevision,
+          );
+      return;
+    }
     try {
       final message = await _core.updateExternalProvider(
         providerName: provider.label,
@@ -375,14 +708,25 @@ class ClashProvidersAction extends _$ClashProvidersAction {
 
   Future<void> _applyCurrent({
     required bool force,
+    bool confirmApplication = false,
     bool Function()? isCurrent,
   }) async {
     checkUpdateCurrent(isCurrent);
     final setup = ref.read(setupActionProvider.notifier);
-    if (isCurrent == null) {
+    if (isCurrent == null && !confirmApplication) {
       setup.applyProfileDebounce(silence: true, force: force);
     } else {
-      await setup.applyProfile(silence: true, force: force);
+      final profileId = ref.read(currentProfileIdProvider);
+      await requireSourceApplication(
+        () => setup.applyProfileConfirmed(
+          silence: true,
+          force: force,
+          isCurrent: () =>
+              ref.mounted &&
+              (isCurrent?.call() ?? true) &&
+              ref.read(currentProfileIdProvider) == profileId,
+        ),
+      );
     }
   }
 }

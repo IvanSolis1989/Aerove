@@ -1,5 +1,12 @@
 part of '../action.dart';
 
+String _meowProviderNamespace(ExternalProvider provider) =>
+    switch (provider.type) {
+      'Proxy' => 'proxy-providers',
+      'Rule' => 'rule-providers',
+      _ => throw const FormatException('provider: invalid type'),
+    };
+
 class _DelayTestTarget {
   const _DelayTestTarget({
     required this.proxyName,
@@ -46,8 +53,14 @@ class ProxiesAction extends _$ProxiesAction {
 
   _DelaySync? _delaySync;
 
-  final Map<String, String> _pendingSelectedRollback = {};
+  final Map<(int?, String), String> _pendingSelectedRollback = {};
+  final Map<(int?, String), Object> _selectionIntents = {};
+  final Map<(int?, String), (Object, int)> _pendingSelections = {};
+  final Set<(int, int)> _dirtySelectionMetadata = {};
+  final Map<(int, int), int> _selectionMetadataRefreshes = {};
   int _groupsRevision = 0;
+  int _groupsReadRevision = 0;
+  int _groupsRetryRevision = 0;
   int _selectionMetadataRevision = 0;
 
   @override
@@ -59,6 +72,14 @@ class ProxiesAction extends _$ProxiesAction {
         debouncer.cancel(FunctionTag.updateGroups);
         cancelDelayTests();
       }
+    });
+    ref.listen(currentProfileIdProvider, (previous, next) {
+      if (previous == next) return;
+      _groupsRevision++;
+      debouncer.cancel(FunctionTag.updateGroups);
+      cancelDelayTests();
+      ref.read(groupsProvider.notifier).value = [];
+      ref.read(groupsReadFailedProvider.notifier).value = false;
     });
     ref.listen(coreStatusProvider, (_, next) {
       if (next != CoreStatus.connected) {
@@ -113,16 +134,27 @@ class ProxiesAction extends _$ProxiesAction {
 
   void changeProxyDebounce(String groupName, String proxyName) {
     final lite = ClientProduct.current.expectedCoreId == 'meow-rs';
-    final revision = lite ? ++_selectionMetadataRevision : null;
     final profileId = ref.read(currentProfileProvider)?.id;
     final groupsRevision = _groupsRevision;
+    final key = (profileId, groupName);
+    final intent = _selectionIntents[key] = Object();
+    if (lite) {
+      _selectionMetadataRevision++;
+      _pendingSelections[key] = (intent, groupsRevision);
+    }
     _pendingSelectedRollback.putIfAbsent(
-      groupName,
+      key,
       () => _currentSelectedName(groupName),
     );
-    ref
-        .read(profilesActionProvider.notifier)
-        .updateCurrentSelectedMap(groupName, proxyName);
+    final selection = lite
+        ? null
+        : _saveSelection(
+            profileId: profileId,
+            groupName: groupName,
+            proxyName: proxyName,
+            isCurrent: () =>
+                ref.mounted && identical(_selectionIntents[key], intent),
+          );
     debouncer.call((FunctionTag.changeProxy, groupName), (
       String groupName,
       String proxyName,
@@ -130,9 +162,10 @@ class ProxiesAction extends _$ProxiesAction {
       await _changeProxy(
         groupName: groupName,
         proxyName: proxyName,
-        selectionRevision: revision,
         profileId: profileId,
         groupsRevision: groupsRevision,
+        intent: intent,
+        selection: selection,
       );
       updateGroupsDebounce();
     }, args: [groupName, proxyName]);
@@ -142,19 +175,51 @@ class ProxiesAction extends _$ProxiesAction {
     return ref.read(currentProfileProvider)?.selectedMap[groupName] ?? '';
   }
 
-  Future<bool> updateGroups() async {
-    if (!ref.read(appVisibleProvider)) return false;
+  Future<bool> updateGroups() async => (await _readGroups()).succeeded;
+
+  Future<bool> retryGroups({ValueListenable<bool>? cancellation}) async {
+    final retryRevision = ++_groupsRetryRevision;
     final revision = _groupsRevision;
-    bool readSucceeded = false;
+    final owner = _core;
+    bool current() =>
+        ref.mounted &&
+        cancellation?.value != true &&
+        ref.read(appVisibleProvider) &&
+        identical(owner, _core) &&
+        retryRevision == _groupsRetryRevision &&
+        revision == _groupsRevision;
+    if (!current()) return false;
+    final result = await _readGroups(isCurrent: current);
+    if (result.succeeded) return true;
+    if (!current() ||
+        !result.runtimeUnavailable ||
+        ClientProduct.current.expectedCoreId != 'meow-rs')
+      return false;
+    final recovered = await ref
+        .read(setupActionProvider.notifier)
+        .recoverProxyGroups(cancellation: cancellation, isCurrent: current);
+    if (!recovered || !current()) return false;
+    return (await _readGroups(isCurrent: current)).succeeded;
+  }
+
+  Future<({bool succeeded, bool runtimeUnavailable})> _readGroups({
+    bool Function()? isCurrent,
+  }) async {
+    const failed = (succeeded: false, runtimeUnavailable: false);
+    if (!ref.read(appVisibleProvider)) return failed;
+    final revision = _groupsRevision;
+    final readRevision = ++_groupsReadRevision;
+    bool current() =>
+        ref.mounted &&
+        ref.read(appVisibleProvider) &&
+        revision == _groupsRevision &&
+        readRevision == _groupsReadRevision &&
+        (isCurrent?.call() ?? true);
+    Object? lastFailure;
     try {
-      final groups = await retry<List<Group>>(
+      final groups = await retry<List<Group>?>(
         task: () async {
-          readSucceeded = false;
-          if (!ref.mounted ||
-              !ref.read(appVisibleProvider) ||
-              revision != _groupsRevision) {
-            return <Group>[];
-          }
+          if (!current()) return null;
           final sortType = ref.read(
             proxiesStyleSettingProvider.select((state) => state.sortType),
           );
@@ -166,44 +231,46 @@ class ProxiesAction extends _$ProxiesAction {
             currentProfileProvider.select((state) => state?.selectedMap ?? {}),
           );
           try {
-            final groups = await _core.getProxiesGroups(
+            return await _core.getProxiesGroups(
               selectedMap: selectedMap,
               sortType: sortType,
               delayMap: delayMap,
               defaultTestUrl: testUrl,
             );
-            readSucceeded = true;
-            return groups;
           } catch (e) {
+            lastFailure = e;
             commonPrint.log(
               'updateGroups error: $e',
               logLevel: coreFailureLogLevel(e),
             );
-            return [];
+            return null;
           }
         },
-        retryIf: (res) =>
-            res.isEmpty &&
-            ref.mounted &&
-            ref.read(appVisibleProvider) &&
-            revision == _groupsRevision,
+        retryIf: (res) => res == null && current(),
       );
-      if (ref.mounted &&
-          ref.read(appVisibleProvider) &&
-          revision == _groupsRevision) {
-        ref.read(groupsProvider.notifier).value = groups;
-        return readSucceeded;
+      if (current()) {
+        if (groups == null) {
+          ref.read(groupsReadFailedProvider.notifier).value = true;
+          ref.read(groupsProvider.notifier).value = [];
+        } else {
+          ref.read(groupsProvider.notifier).value = groups;
+          ref.read(groupsReadFailedProvider.notifier).value = false;
+        }
+        return (
+          succeeded: groups != null,
+          runtimeUnavailable:
+              groups == null &&
+              lastFailure is CoreMethodException &&
+              (lastFailure as CoreMethodException).code == 'not_running',
+        );
       }
     } catch (e) {
-      // The Core failure path already runs inside the retry task above; a
-      // throw here only means ref.read hit a disposed container or the
-      // groupsProvider write itself failed.
       commonPrint.log(
         'updateGroups failed: $e',
         logLevel: coreFailureLogLevel(e),
       );
     }
-    return false;
+    return failed;
   }
 
   void updateCurrentGroupName(String groupName) {
@@ -263,66 +330,183 @@ class ProxiesAction extends _$ProxiesAction {
   Future<void> changeProxy({
     required String groupName,
     required String proxyName,
-  }) => _changeProxy(
-    groupName: groupName,
-    proxyName: proxyName,
-    selectionRevision: ClientProduct.current.expectedCoreId == 'meow-rs'
-        ? ++_selectionMetadataRevision
-        : null,
-    profileId: ref.read(currentProfileProvider)?.id,
-    groupsRevision: _groupsRevision,
-  );
+  }) {
+    final profileId = ref.read(currentProfileProvider)?.id;
+    final intent = _selectionIntents[(profileId, groupName)] = Object();
+    if (ClientProduct.current.expectedCoreId == 'meow-rs') {
+      _selectionMetadataRevision++;
+      _pendingSelections[(profileId, groupName)] = (intent, _groupsRevision);
+    }
+    return _changeProxy(
+      groupName: groupName,
+      proxyName: proxyName,
+      profileId: profileId,
+      groupsRevision: _groupsRevision,
+      intent: intent,
+    );
+  }
+
+  Future<bool> _saveSelection({
+    required int? profileId,
+    required String groupName,
+    required String proxyName,
+    required bool Function() isCurrent,
+  }) async {
+    try {
+      return await ref
+          .read(profilesActionProvider.notifier)
+          .updateCurrentSelectedMap(
+            groupName,
+            proxyName,
+            profileId: profileId,
+            isCurrent: isCurrent,
+          );
+    } catch (error) {
+      commonPrint.log(
+        'Saving proxy selection failed: $error',
+        logLevel: coreFailureLogLevel(error),
+      );
+      if (ref.mounted && isCurrent()) {
+        dialogs.showNotifier(
+          currentAppLocalizations.databaseWriteFailedTip,
+          level: MessageLevel.error,
+        );
+      }
+      return false;
+    }
+  }
 
   Future<void> _changeProxy({
     required String groupName,
     required String proxyName,
-    required int? selectionRevision,
     required int? profileId,
     required int groupsRevision,
+    required Object intent,
+    Future<bool>? selection,
   }) async {
     final lite = ClientProduct.current.expectedCoreId == 'meow-rs';
+    final key = (profileId, groupName);
+    bool intentCurrent() =>
+        ref.mounted &&
+        identical(_selectionIntents[key], intent) &&
+        ref.read(currentProfileProvider)?.id == profileId &&
+        (!lite ||
+            groupsRevision == _groupsRevision &&
+                ref.read(coreStatusProvider) == CoreStatus.connected);
+    bool current() =>
+        intentCurrent() &&
+        ((!lite && profileId == null) ||
+            ref.read(currentProfileProvider)?.selectedMap[groupName] ==
+                proxyName);
+    try {
+      if (!intentCurrent()) return;
+      final rollbackName =
+          _pendingSelectedRollback.remove(key) ??
+          _currentSelectedName(groupName);
+      final persisted =
+          !lite && profileId == null ||
+          await (selection ??
+              _saveSelection(
+                profileId: profileId,
+                groupName: groupName,
+                proxyName: proxyName,
+                isCurrent: intentCurrent,
+              ));
+      if (!persisted || !current()) return;
+      final ChangeProxyResult result;
+      try {
+        result = await _core.changeProxy(
+          ChangeProxyParams(groupName: groupName, proxyName: proxyName),
+        );
+        if (result.message.isNotEmpty) {
+          throw MessageException(result.message);
+        }
+      } catch (error) {
+        commonPrint.log(
+          'changeProxy($groupName -> $proxyName) failed: $error',
+          logLevel: coreFailureLogLevel(error),
+        );
+        if (!current()) return;
+        await _saveSelection(
+          profileId: profileId,
+          groupName: groupName,
+          proxyName: rollbackName,
+          isCurrent: intentCurrent,
+        );
+        if (!intentCurrent()) return;
+        dialogs.showNotifier(
+          currentAppLocalizations.changeProxyFailedTip,
+          level: MessageLevel.error,
+        );
+        return;
+      }
+      if (lite) {
+        if (profileId == null ||
+            !ref.mounted ||
+            ref.read(currentProfileProvider)?.id != profileId ||
+            groupsRevision != _groupsRevision ||
+            ref.read(coreStatusProvider) != CoreStatus.connected) {
+          return;
+        }
+        _dirtySelectionMetadata.add((profileId, groupsRevision));
+        if (!current()) return;
+      }
+      if (!result.changed) {
+        return;
+      }
+      try {
+        if (ref.read(appSettingProvider).closeConnections) {
+          await _core.closeConnections();
+        } else {
+          await _core.resetConnections();
+        }
+      } catch (error) {
+        commonPrint.log(
+          'changeProxy($groupName -> $proxyName) connection reset failed: $error',
+          logLevel: coreFailureLogLevel(error),
+        );
+      }
+    } finally {
+      if (lite) {
+        if (identical(_pendingSelections[key]?.$1, intent)) {
+          _pendingSelections.remove(key);
+        }
+        if (profileId != null) {
+          await _convergeSelectionMetadata(
+            profileId,
+            groupsRevision,
+            groupName,
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _convergeSelectionMetadata(
+    int profileId,
+    int groupsRevision,
+    String groupName,
+  ) async {
+    final scope = (profileId, groupsRevision);
+    final revision = _selectionMetadataRevision;
     bool current() =>
         ref.mounted &&
-        selectionRevision == _selectionMetadataRevision &&
+        revision == _selectionMetadataRevision &&
         groupsRevision == _groupsRevision &&
         ref.read(coreStatusProvider) == CoreStatus.connected &&
         ref.read(currentProfileProvider)?.id == profileId &&
-        ref.read(currentProfileProvider)?.selectedMap[groupName] == proxyName;
-    if (lite &&
-        (!ref.mounted ||
-            selectionRevision != _selectionMetadataRevision ||
-            ref.read(currentProfileProvider)?.id != profileId ||
-            groupsRevision != _groupsRevision))
+        !_pendingSelections.entries.any(
+          (entry) =>
+              entry.key.$1 == profileId && entry.value.$2 == groupsRevision,
+        );
+    if (!_dirtySelectionMetadata.contains(scope) ||
+        !current() ||
+        _selectionMetadataRefreshes[scope] == revision)
       return;
-    final profilesAction = ref.read(profilesActionProvider.notifier);
-    final rollbackName =
-        _pendingSelectedRollback.remove(groupName) ??
-        _currentSelectedName(groupName);
-    profilesAction.updateCurrentSelectedMap(groupName, proxyName);
-    final ChangeProxyResult result;
+    _selectionMetadataRefreshes[scope] = revision;
+    final proxyName = _currentSelectedName(groupName);
     try {
-      result = await _core.changeProxy(
-        ChangeProxyParams(groupName: groupName, proxyName: proxyName),
-      );
-      if (result.message.isNotEmpty) {
-        throw MessageException(result.message);
-      }
-    } catch (error) {
-      commonPrint.log(
-        'changeProxy($groupName -> $proxyName) failed: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-      if (lite && !current()) return;
-      profilesAction.updateCurrentSelectedMap(groupName, rollbackName);
-      dialogs.showNotifier(
-        currentAppLocalizations.changeProxyFailedTip,
-        level: MessageLevel.error,
-      );
-      return;
-    }
-    if (lite) {
-      if (!current() || profileId == null) return;
-      await ref
+      final refreshed = await ref
           .read(setupActionProvider.notifier)
           .refreshSelectionMetadata(
             profileId: profileId,
@@ -330,22 +514,11 @@ class ProxiesAction extends _$ProxiesAction {
             proxyName: proxyName,
             isCurrent: current,
           );
-      if (!current()) return;
-    }
-    if (!result.changed) {
-      return;
-    }
-    try {
-      if (ref.read(appSettingProvider).closeConnections) {
-        await _core.closeConnections();
-      } else {
-        await _core.resetConnections();
+      if (refreshed && current()) _dirtySelectionMetadata.remove(scope);
+    } finally {
+      if (_selectionMetadataRefreshes[scope] == revision) {
+        _selectionMetadataRefreshes.remove(scope);
       }
-    } catch (error) {
-      commonPrint.log(
-        'changeProxy($groupName -> $proxyName) connection reset failed: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
     }
   }
 
@@ -359,6 +532,16 @@ class ProxiesAction extends _$ProxiesAction {
               .start(provider.updatingKey, scope: UpdatingScope.core)
         : null;
     try {
+      if (ClientProduct.current.expectedCoreId == 'meow-rs') {
+        await ref
+            .read(setupActionProvider.notifier)
+            .updateMeowProvider(
+              namespace: _meowProviderNamespace(provider),
+              name: provider.name,
+              expectedRuntimeRevision: provider.runtimeRevision,
+            );
+        return '';
+      }
       final clashProvidersAction = ref.read(
         clashProvidersActionProvider.notifier,
       );
@@ -394,6 +577,17 @@ class ProxiesAction extends _$ProxiesAction {
               .start(provider.updatingKey, scope: UpdatingScope.core)
         : null;
     try {
+      if (ClientProduct.current.expectedCoreId == 'meow-rs') {
+        await ref
+            .read(setupActionProvider.notifier)
+            .updateMeowProvider(
+              namespace: _meowProviderNamespace(provider),
+              name: provider.name,
+              replacementData: data,
+              expectedRuntimeRevision: provider.runtimeRevision,
+            );
+        return '';
+      }
       final message = await _core.sideLoadExternalProvider(
         providerName: provider.name,
         data: data,

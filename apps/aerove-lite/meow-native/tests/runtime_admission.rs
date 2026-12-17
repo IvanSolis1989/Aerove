@@ -50,7 +50,7 @@ fn samples()->Vec<(&'static str,bool,&'static str,&'static str)> {
         ("trusttunnel-h3",cfg!(feature="trusttunnel-h3"),"type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: true","TrustTunnel"),
         ("mux",cfg!(feature="mux"),"type: ss\nserver: 127.0.0.1\nport: 443\ncipher: aes-256-gcm\npassword: fixture\nsmux: {enabled: true}","Shadowsocks"),
         ("kcptun",cfg!(feature="kcptun"),"type: ss\nserver: 127.0.0.1\nport: 443\ncipher: aes-256-gcm\npassword: fixture\nplugin: kcptun\nplugin-opts: {crypt: salsa20, mode: fast3, conn: 2, nocomp: true, datashard: 6, parityshard: 3}","Shadowsocks"),
-        ("ech-tls-tunnel",cfg!(feature="ech-tls-tunnel"),"type: ss\nserver: 127.0.0.1\nport: 443\ncipher: aes-256-gcm\npassword: fixture\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEX+DQBBRwAgACBs1mZ0bOlNXgMxOAxJgD/h+pSyM6F7nGhmGyR0R0p3agAEAAEAAQAOcHVibGljLmV4YW1wbGUAAA==","Shadowsocks"),
+        ("ech-tls-tunnel",cfg!(feature="ech-tls-tunnel"),"type: ss\nserver: 127.0.0.1\nport: 443\ncipher: aes-256-gcm\npassword: fixture\nplugin: ech-tls-tunnel\nplugin-opts:\n  mode: client\n  sni: tunnel.example.com\n  path: /fixture\n  ech_config: AEn+DQBF/gAgACCQeNQYP6XhS1bAPcT1x0nWjCNDLiaAg83tJwDi3QhDDwAIAAEAAQABAAMAEnd3dy5jbG91ZGZsYXJlLmNvbQAA","Shadowsocks"),
     ]
 }
 #[tokio::test]

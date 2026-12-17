@@ -10,7 +10,7 @@ from instrumentation_shards import parse_log, load_version_contract
 from flutter_android_qa import validate_capture, renderer, Producer
 
 CONTRACT = Path(__file__).with_name("android_acceptance_contract.json")
-CORE = "727ddcd06f592e2f12c5222c4de6cce328df808c"
+CORE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
 
 
 def require(condition, message):
@@ -98,10 +98,10 @@ def platform_log(log, contract=None):
     contract = contract or load(CONTRACT)
     records = parse_log(log)
     actual = sorted(row["className"] + "#" + row["testName"] for row in records)
-    require(actual == sorted(contract["platformSelectors"]) and len(actual) == len(set(actual)) == 28,
-            "Platform execution must be exactly the fixed 28 cases, independent of discovery")
+    require(actual == sorted(contract["platformSelectors"]) and len(actual) == len(set(actual)) == 33,
+            "Platform execution must be exactly the fixed 33 cases, independent of discovery")
     require(all(row["status"] == "passed" for row in records), "Skipped/assumption platform case is not acceptance")
-    require(re.findall(r"OK \((\d+) tests?\)", Path(log).read_text()) == ["28"], "Exact JUnit 28 pass terminal required")
+    require(re.findall(r"OK \((\d+) tests?\)", Path(log).read_text()) == ["33"], "Exact JUnit 33 pass terminal required")
     return dict(logSha256=sha(log), selectors=actual, allPassed=True)
 
 

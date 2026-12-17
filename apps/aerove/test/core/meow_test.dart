@@ -1,14 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:fl_clash/common/request.dart';
 
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/meow.dart';
+import 'package:fl_clash/core/controller.dart';
+import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/app_paths.dart';
@@ -22,6 +27,11 @@ const _state = SharedState(
   onlyStatisticsProxy: false,
 );
 
+class _CancellationSignal extends ValueNotifier<bool> {
+  _CancellationSignal(super.value);
+  bool get isObserved => hasListeners;
+}
+
 class _Service implements Service {
   final calls = <String>[];
   final requests = <CoreMethodCall>[];
@@ -32,6 +42,7 @@ class _Service implements Service {
   Future<void> Function(String)? cancel;
   String syncError = '';
   bool stopResult = true;
+  Future<bool> Function()? stopping;
 
   @override
   Future<String> init() async {
@@ -60,7 +71,7 @@ class _Service implements Service {
   @override
   Future<bool> stop() async {
     calls.add('stop');
-    return stopResult;
+    return stopping == null ? stopResult : await stopping!();
   }
 
   @override
@@ -93,6 +104,52 @@ class _Service implements Service {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _IncompleteRuleDownload extends Request {
+  _IncompleteRuleDownload({this.failCancel = true});
+  final bool failCancel;
+  final entered = Completer<void>();
+  final joinEntered = Completer<void>();
+  final joinRelease = Completer<void>();
+  bool sinkClosed = false;
+  @override
+  Future<void> downloadRuleSetToOwnedFile(
+    String url,
+    File destination, {
+    required CancelToken cancellation,
+    required bool Function() isCurrent,
+    required RuleDownloadOwner owner,
+  }) async {
+    owner.begin();
+    entered.complete();
+    await cancellation.whenCancel;
+    await owner.closeAndJoin(
+      primary: const FormatException('body interrupted'),
+      primaryStack: StackTrace.current,
+      steps: [
+        (
+          name: 'reader-cancel',
+          close: () {
+            if (failCancel) throw StateError('cancel failed');
+          },
+        ),
+        (
+          name: 'http-join',
+          close: () {
+            joinEntered.complete();
+            return joinRelease.future;
+          },
+        ),
+        (
+          name: 'sink-close',
+          close: () {
+            sinkClosed = true;
+          },
+        ),
+      ],
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Service service;
@@ -102,6 +159,292 @@ void main() {
     service = _Service();
     core = MeowCoreHandler.scoped(service, readSharedState: () async => _state);
   });
+
+  for (final cancellable in [false, true]) {
+    test('atomic setup VPN state: cancellable=$cancellable', () async {
+      await core.start();
+      service.calls.clear();
+      final cancellation = ValueNotifier(false);
+      addTearDown(cancellation.dispose);
+      final desired = _state.copyWith(
+        setupParams: const SetupParams(
+          selectedMap: {'new-group': 'new-node'},
+          testUrl: 'https://example.com/new',
+        ),
+        vpnOptions: const VpnOptions(
+          enable: false,
+          port: 7890,
+          ipv6: false,
+          dnsHijacking: false,
+          accessControlProps: AccessControlProps(),
+          allowBypass: false,
+          systemProxy: false,
+          bypassDomain: [],
+          stack: 'lwip',
+          mtu: 1400,
+          bypassPrivateRoute: false,
+        ),
+      );
+      service.response = (call) async {
+        final payload = jsonDecode(jsonEncode(call.arguments)) as Map;
+        expect(payload['shared-state']['setupParams'], isNull);
+        final vpn = payload['shared-state']['vpnOptions'] as Map;
+        expect(vpn['enable'], isFalse);
+        expect(vpn['mtu'], 1400);
+        expect(vpn['bypassPrivateRoute'], isFalse);
+        expect(payload['selected-map'], {'new-group': 'new-node'});
+        return CoreMethodResponse(id: call.id, result: '');
+      };
+      expect(
+        await CoreController.scoped(core).setupConfig(
+          params: desired.setupParams!,
+          sharedState: desired,
+          cancellation: cancellable ? cancellation : null,
+        ),
+        '',
+      );
+      expect(service.calls, isNot(contains('syncState')));
+      expect(service.calls, isNot(contains('start')));
+      await core.close();
+    });
+  }
+
+  test('real Meow setup stages before listener invalidation', () async {
+    await core.start();
+    final staged = Completer<void>();
+    service.response = (call) async {
+      await staged.future;
+      return CoreMethodResponse(id: call.id, result: '');
+    };
+    final controller = CoreController.scoped(core);
+    final running = controller.setupConfig(
+      params: const SetupParams(
+        selectedMap: {},
+        testUrl: 'https://example.com',
+      ),
+      preloadInvoke: () async {
+        expect(await core.startListener(), isTrue);
+      },
+    );
+    final checked = expectLater(running, completion(''));
+    await Future<void>.delayed(Duration.zero);
+    expect(service.calls, isNot(contains('start')));
+    expect(service.cancelled, isEmpty);
+    staged.complete();
+    await checked;
+    expect(service.calls.where((call) => call == 'start'), hasLength(1));
+    await core.close();
+  });
+
+  test('Meow rejected setup never starts listener', () async {
+    await core.start();
+    service.response = (call) async =>
+        CoreMethodResponse(id: call.id, result: 'invalid setup');
+    expect(
+      await CoreController.scoped(core).setupConfig(
+        params: const SetupParams(
+          selectedMap: {},
+          testUrl: 'https://example.com',
+        ),
+        preloadInvoke: () async {
+          await core.startListener();
+        },
+      ),
+      'invalid setup',
+    );
+    expect(service.calls, isNot(contains('start')));
+    await core.close();
+  });
+
+  test('cancelled Meow staged setup never starts listener', () async {
+    await core.start();
+    final cancellation = ValueNotifier(false);
+    addTearDown(cancellation.dispose);
+    final staged = Completer<void>();
+    service.response = (call) async {
+      await staged.future;
+      return CoreMethodResponse(id: call.id, result: '');
+    };
+    final running = CoreController.scoped(core).setupConfig(
+      params: const SetupParams(
+        selectedMap: {},
+        testUrl: 'https://example.com',
+      ),
+      cancellation: cancellation,
+      preloadInvoke: () async {
+        await core.startListener();
+      },
+    );
+    final checked = expectLater(running, throwsA(isA<CoreMethodException>()));
+    await service.sent.future;
+    cancellation.value = true;
+    staged.complete();
+    await checked;
+    expect(service.calls, isNot(contains('start')));
+    await core.close();
+  });
+
+  test(
+    'failed HTTP cleanup never becomes quiescent or reaches native inspect',
+    () async {
+      final home = await Directory.systemTemp.createTemp('meow-rule-unjoined-');
+      addTearDown(() => home.delete(recursive: true));
+      await useAppPaths(home);
+      final download = _IncompleteRuleDownload();
+      core = MeowCoreHandler.scoped(
+        service,
+        readSharedState: () async => _state,
+        ruleSetRequest: download,
+      );
+      await core.start();
+      final signal = ValueNotifier(false);
+      addTearDown(signal.dispose);
+      CoreRequestQuiescence? state;
+      final name = List.filled(32, 'a').join() + '.1.new';
+      final file = File('${home.path}/providers/rules/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString('owned candidate');
+      final pending = core.invokeCancellableMethod<Map>(
+        method: CoreMethod.compileRuleSet,
+        arguments: {'name': name, 'url': 'https://example.invalid/rules'},
+        cancellation: signal,
+        observeQuiescence: (value) => state = value,
+      );
+      final failed = expectLater(
+        pending,
+        throwsA(isA<RuleDownloadCleanupFailure>()),
+      );
+      await download.entered.future;
+      signal.value = true;
+      await download.joinEntered.future;
+      expect(state!.isQuiescent, isFalse);
+      expect(await file.exists(), isTrue);
+      expect(service.requests, isEmpty);
+      download.joinRelease.complete();
+      await failed;
+      expect(download.sinkClosed, isTrue);
+      expect(state!.isQuiescent, isFalse);
+      expect(await file.exists(), isTrue);
+      await expectLater(core.stop(), throwsA(isA<StateError>()));
+    },
+  );
+
+  for (final operation in ['start', 'stop', 'park']) {
+    test(
+      '$operation listener rejects unjoined HTTP without skipping safe stop or park',
+      () async {
+        final home = await Directory.systemTemp.createTemp(
+          'meow-listener-unjoined-',
+        );
+        addTearDown(() => home.delete(recursive: true));
+        await useAppPaths(home);
+        final download = _IncompleteRuleDownload();
+        core = MeowCoreHandler.scoped(
+          service,
+          readSharedState: () async => _state,
+          ruleSetRequest: download,
+        );
+        final controller = CoreController.scoped(core);
+        await core.start();
+        final signal = ValueNotifier(false);
+        addTearDown(signal.dispose);
+        final name = List.filled(32, 'a').join() + '.1.new';
+        final file = File('${home.path}/providers/rules/$name');
+        await file.parent.create(recursive: true);
+        await file.writeAsString('owned listener candidate');
+        CoreRequestQuiescence? state;
+        final request = core.invokeCancellableMethod<Map>(
+          method: CoreMethod.compileRuleSet,
+          arguments: {'name': name, 'url': 'https://example.invalid/rules'},
+          cancellation: signal,
+          observeQuiescence: (value) => state = value,
+        );
+        final requestFailure = expectLater(
+          request,
+          throwsA(isA<RuleDownloadCleanupFailure>()),
+        );
+        await download.entered.future;
+        var returned = false;
+        final lifecycle = switch (operation) {
+          'start' => controller.startListener(),
+          'stop' => controller.stopListener(),
+          _ => controller.parkListener(),
+        };
+        final lifecycleFailure = expectLater(
+          lifecycle.whenComplete(() => returned = true),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'unconfirmed HTTP cleanup',
+              contains('Rule download cleanup is unconfirmed'),
+            ),
+          ),
+        );
+        await download.joinEntered.future;
+        if (operation == 'start') {
+          expect(service.calls, isNot(contains('start')));
+        } else {
+          expect(service.calls, contains(operation));
+        }
+        expect(returned, isFalse);
+        expect(state!.isQuiescent, isFalse);
+        expect(await file.exists(), isTrue);
+        expect(service.requests, isEmpty);
+        download.joinRelease.complete();
+        await requestFailure;
+        await lifecycleFailure;
+        expect(download.sinkClosed, isTrue);
+        expect(state!.isQuiescent, isFalse);
+        expect(await file.exists(), isTrue);
+        expect(service.requests, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a newer stop supersedes a start waiting for joined HTTP cleanup',
+    () async {
+      final home = await Directory.systemTemp.createTemp(
+        'meow-start-preflight-',
+      );
+      addTearDown(() => home.delete(recursive: true));
+      await useAppPaths(home);
+      final download = _IncompleteRuleDownload(failCancel: false);
+      core = MeowCoreHandler.scoped(
+        service,
+        readSharedState: () async => _state,
+        ruleSetRequest: download,
+      );
+      final controller = CoreController.scoped(core);
+      await core.start();
+      final signal = ValueNotifier(false);
+      addTearDown(signal.dispose);
+      final name = List.filled(32, 'a').join() + '.2.new';
+      final file = File('${home.path}/providers/rules/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString('owned preflight candidate');
+      final request = core.invokeCancellableMethod<Map>(
+        method: CoreMethod.compileRuleSet,
+        arguments: {'name': name, 'url': 'https://example.invalid/rules'},
+        cancellation: signal,
+      );
+      final requestFailure = expectLater(
+        request,
+        throwsA(isA<CoreMethodException>()),
+      );
+      await download.entered.future;
+      final starting = controller.startListener();
+      await download.joinEntered.future;
+      final stopping = controller.stopListener();
+      expect(service.calls, contains('stop'));
+      expect(service.calls, isNot(contains('start')));
+      download.joinRelease.complete();
+      await requestFailure;
+      expect(await starting, isFalse);
+      expect(await stopping, isTrue);
+      expect(service.calls, isNot(contains('start')));
+    },
+  );
 
   test('attach and restart never start or stop the VPN', () async {
     expect((await core.start()).outcome, CoreLifecycleOutcome.applied);
@@ -118,6 +461,129 @@ void main() {
   });
 
   test(
+    'one request cancellation waits for native join and leaves other calls attached',
+    () async {
+      await core.start();
+      final signal = _CancellationSignal(false);
+      addTearDown(signal.dispose);
+      final late = Completer<CoreMethodResponse?>();
+      final cancelled = Completer<String>();
+      final joined = Completer<void>();
+      service.response = (call) async => call.method == CoreMethod.setupConfig
+          ? await late.future
+          : CoreMethodResponse(id: call.id, result: true);
+      service.cancel = (id) async {
+        cancelled.complete(id);
+        await joined.future;
+      };
+      var finished = false;
+      final pending = core.invokeCancellableMethod<String>(
+        method: CoreMethod.setupConfig,
+        cancellation: signal,
+      );
+      final checked = expectLater(
+        pending.whenComplete(() => finished = true),
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'cancelled',
+          ),
+        ),
+      );
+      final request = await service.sent.future;
+      signal.value = true;
+      expect(await cancelled.future, request.id);
+      expect(finished, false);
+      expect(await core.invokeMethod<bool>(method: CoreMethod.getIsInit), true);
+      expect(service.calls, ['init', 'syncState']);
+      joined.complete();
+      await checked;
+      expect(service.cancelled, [request.id]);
+      late.complete(CoreMethodResponse(id: request.id, result: ''));
+      await pumpEventQueue();
+      expect(signal.isObserved, false);
+    },
+  );
+
+  test('a pre-cancelled scoped request never reaches native', () async {
+    await core.start();
+    final signal = _CancellationSignal(true);
+    try {
+      await expectLater(
+        core.invokeCancellableMethod<String>(
+          method: CoreMethod.setupConfig,
+          cancellation: signal,
+        ),
+        throwsA(isA<CoreMethodException>()),
+      );
+      expect(service.requests, isEmpty);
+      expect(service.cancelled, isEmpty);
+      expect(signal.isObserved, false);
+    } finally {
+      signal.dispose();
+    }
+  });
+
+  test(
+    'failed cancellation is not quiescence until the actual native request returns',
+    () async {
+      await core.start();
+      final signal = ValueNotifier(false);
+      final late = Completer<CoreMethodResponse?>();
+      service.response = (_) => late.future;
+      service.cancel = (_) async =>
+          throw PlatformException(code: 'termination_unconfirmed');
+      CoreRequestQuiescence? native;
+      final pending = core.invokeCancellableMethod<String>(
+        method: CoreMethod.setupConfig,
+        cancellation: signal,
+        observeQuiescence: (state) => native = state,
+      );
+      final checked = expectLater(pending, throwsA(isA<CoreMethodException>()));
+      final request = await service.sent.future;
+      signal.value = true;
+      await checked;
+      expect(native!.isQuiescent, false);
+      late.complete(CoreMethodResponse(id: request.id, result: ''));
+      await native!.whenQuiescent;
+      expect(native!.isQuiescent, true);
+      signal.dispose();
+    },
+  );
+
+  test(
+    'scoped cancellation discards a matching late spill after joined cancellation',
+    () async {
+      final root = await Directory.systemTemp.createTemp('scoped-meow-spill-');
+      addTearDown(() => root.delete(recursive: true));
+      await useAppPaths(root);
+      final directory = await Directory('${root.path}/responses').create();
+      final own = await File('${directory.path}/late.json').writeAsString('{}');
+      final foreign = await File(
+        '${directory.path}/foreign.json',
+      ).writeAsString('{}');
+      final late = Completer<CoreMethodResponse?>();
+      service.response = (_) => late.future;
+      await core.start();
+      final signal = ValueNotifier(false);
+      final pending = core.invokeCancellableMethod<String>(
+        method: CoreMethod.getConfig,
+        cancellation: signal,
+      );
+      final checked = expectLater(pending, throwsA(isA<CoreMethodException>()));
+      final request = await service.sent.future;
+      signal.value = true;
+      await checked;
+      late.complete(CoreMethodResponse(id: request.id, result: own.path));
+      await pumpEventQueue();
+      expect(await own.exists(), false);
+      expect(await foreign.exists(), true);
+      signal.dispose();
+    },
+  );
+
+  test(
     'each listener intent uses one native command and no core RPC',
     () async {
       await core.start();
@@ -131,12 +597,368 @@ void main() {
     },
   );
 
+  test(
+    'late successful stop cannot acknowledge a newer listener intent',
+    () async {
+      await core.start();
+      final reply = Completer<bool>();
+      service.stopping = () => reply.future;
+      final stopping = core.stopListener();
+      final checked = expectLater(
+        stopping,
+        throwsA(
+          isA<CoreStopException>().having(
+            (error) => error.code,
+            'code',
+            'stop_superseded',
+          ),
+        ),
+      );
+      expect(await core.startListener(), isTrue);
+      reply.complete(true);
+      await checked;
+      expect(service.calls.where((call) => call == 'stop'), hasLength(1));
+    },
+  );
+
+  test(
+    'false stop remains a failure but does not claim a missing Core reply',
+    () async {
+      service.stopResult = false;
+      await expectLater(
+        core.stopListener(),
+        throwsA(
+          isA<CoreStopException>().having(
+            (error) => error.code,
+            'code',
+            'termination_unconfirmed',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'real Service stop distinguishes a detached reply from a rejection',
+    () async {
+      const channel = MethodChannel('$packageName/service');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final revisions = <int>[];
+      PlatformException? stopError = PlatformException(
+        code: 'detached',
+        message: 'platform details',
+      );
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'stop');
+        revisions.add(call.arguments as int);
+        final failure = stopError;
+        if (failure != null) throw failure;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controller = CoreController.scoped(
+        MeowCoreHandler.scoped(Service(), readSharedState: () async => _state),
+      );
+
+      await expectLater(
+        controller.stopListener(),
+        throwsA(
+          isA<CoreMethodException>()
+              .having((error) => error.code, 'code', 'transport_disconnected')
+              .having(
+                (error) => error.isCoreUnavailable,
+                'unavailable',
+                isTrue,
+              ),
+        ),
+      );
+
+      stopError = PlatformException(code: 'core_error', message: 'rejected');
+      await expectLater(
+        controller.stopListener(),
+        throwsA(
+          isA<PlatformException>()
+              .having((error) => error.code, 'code', 'core_error')
+              .having((error) => error.message, 'message', 'rejected'),
+        ),
+      );
+
+      stopError = null;
+      expect(await controller.stopListener(), isTrue);
+      expect(revisions, [
+        revisions.first,
+        revisions.first + 1,
+        revisions.first + 2,
+      ]);
+    },
+  );
+
+  test('real stop wire retains only bounded native code locations', () async {
+    const channel = MethodChannel('$packageName/service');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const safe =
+        'service.stop: IllegalStateException@dev.aerove.lite.flutter.MeowParkedGraphOwner.applyStaged:91{graph_epoch_mismatch}';
+    Object? details = {
+      'stopRestoreLocation': safe,
+      'url': 'https://private.invalid/token',
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(
+        code: 'stop_graph_restore_failed',
+        message: 'private original',
+        details: details,
+      );
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = CoreController.scoped(
+      MeowCoreHandler.scoped(Service(), readSharedState: () async => _state),
+    );
+    await expectLater(
+      controller.stopListener(),
+      throwsA(
+        isA<CoreStopException>()
+            .having((e) => e.code, 'code', 'stop_graph_restore_failed')
+            .having((e) => e.message, 'location', contains(safe))
+            .having((e) => e.toString(), 'privacy', isNot(contains('private'))),
+      ),
+    );
+    for (final unsafe in [
+      'service.stop: https://private.invalid/token',
+      'service.stop: /private/path',
+      'service.stop: ' + 'x' * 1025,
+    ]) {
+      details = {'stopRestoreLocation': unsafe};
+      await expectLater(
+        controller.stopListener(),
+        throwsA(
+          isA<CoreStopException>().having(
+            (e) => e.message,
+            'fixed safe fallback',
+            'Service stopped; parked query graph restoration failed',
+          ),
+        ),
+      );
+    }
+  });
+
+  for (final reply in [true, false, null]) {
+    test(
+      'real Service channel stop reply $reply retains its outcome',
+      () async {
+        const channel = MethodChannel('$packageName/service');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'stop');
+          expect(call.arguments, isA<int>());
+          return reply;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final controller = CoreController.scoped(
+          MeowCoreHandler.scoped(
+            Service(),
+            readSharedState: () async => _state,
+          ),
+        );
+        if (reply == true) {
+          expect(await controller.stopListener(), isTrue);
+        } else {
+          await expectLater(
+            controller.stopListener(),
+            throwsA(
+              isA<CoreStopException>()
+                  .having(
+                    (error) => error.code,
+                    'code',
+                    'termination_unconfirmed',
+                  )
+                  .having(
+                    (error) => error.message.contains('did not answer'),
+                    'old error',
+                    isFalse,
+                  ),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  for (final code in [
+    'stop_superseded',
+    'termination_unconfirmed',
+    'stop_graph_restore_failed',
+    'stop_graph_restore_cancelled',
+  ]) {
+    test(
+      'native $code is preserved without private platform details',
+      () async {
+        service.stopping = () async => throw PlatformException(
+          code: code,
+          message: 'private example',
+          details: {'secret': 'private'},
+        );
+        await expectLater(
+          core.stopListener(),
+          throwsA(
+            isA<CoreStopException>()
+                .having((error) => error.code, 'code', code)
+                .having((error) => error.details, 'details', isNull)
+                .having(
+                  (error) => error.toString(),
+                  'safe message',
+                  isNot(contains('private')),
+                ),
+          ),
+        );
+      },
+    );
+  }
+
+  for (final failCleanup in [false, true]) {
+    test(
+      'native stop rejection joins cancellation; cleanup fails=$failCleanup',
+      () async {
+        final home = await Directory.systemTemp.createTemp(
+          'meow-stop-rejection-',
+        );
+        addTearDown(() => home.delete(recursive: true));
+        await useAppPaths(home);
+        final download = _IncompleteRuleDownload(failCancel: failCleanup);
+        core = MeowCoreHandler.scoped(
+          service,
+          readSharedState: () async => _state,
+          ruleSetRequest: download,
+        );
+        await core.start();
+        final signal = ValueNotifier(false);
+        addTearDown(signal.dispose);
+        final name = List.filled(32, 'a').join() + '.8.new';
+        final file = File('${home.path}/providers/rules/$name');
+        await file.parent.create(recursive: true);
+        await file.writeAsString('anonymous candidate');
+        CoreRequestQuiescence? state;
+        final request = core.invokeCancellableMethod<Map>(
+          method: CoreMethod.compileRuleSet,
+          arguments: {'name': name, 'url': 'https://example.invalid/rules'},
+          cancellation: signal,
+          observeQuiescence: (value) => state = value,
+        );
+        final failedRequest = expectLater(
+          request,
+          throwsA(
+            failCleanup
+                ? isA<RuleDownloadCleanupFailure>()
+                : isA<CoreMethodException>(),
+          ),
+        );
+        await download.entered.future;
+        service.stopping = () async =>
+            throw PlatformException(code: 'termination_unconfirmed');
+        var returned = false;
+        final failedStop = expectLater(
+          core.stopListener().whenComplete(() => returned = true),
+          throwsA(
+            failCleanup
+                ? isA<CoreStopCleanupException>()
+                      .having(
+                        (error) => error.stopFailure,
+                        'original stop',
+                        isA<PlatformException>(),
+                      )
+                      .having(
+                        (error) => error.cleanupFailure,
+                        'cleanup failure',
+                        isA<StateError>(),
+                      )
+                : isA<CoreStopException>().having(
+                    (error) => error.code,
+                    'code',
+                    'termination_unconfirmed',
+                  ),
+          ),
+        );
+        await download.joinEntered.future;
+        await pumpEventQueue();
+        expect(returned, isFalse);
+        expect(state!.isQuiescent, isFalse);
+        expect(await file.exists(), isTrue);
+        download.joinRelease.complete();
+        await failedRequest;
+        await failedStop;
+        expect(state!.isQuiescent, !failCleanup);
+        expect(download.sinkClosed, isTrue);
+      },
+    );
+  }
+
   test('failed sync detaches and can retry', () async {
     service.syncError = 'bad runtime projection';
     await expectLater(core.start(), throwsStateError);
     expect(service.calls, ['init', 'syncState', 'shutdown']);
     service.syncError = '';
     expect((await core.start()).outcome, CoreLifecycleOutcome.applied);
+  });
+
+  for (final failDuringSync in [false, true]) {
+    test('known attachment failure releases waiting requests '
+        '(sync: $failDuringSync) and permits retry', () async {
+      final nativeInit = Completer<String>();
+      service.initialize = () => nativeInit.future;
+      if (failDuringSync) service.syncError = 'invalid synthetic state';
+      final disconnected = throwsA(
+        isA<CoreMethodException>().having(
+          (error) => error.code,
+          'code',
+          'transport_disconnected',
+        ),
+      );
+      final pending = core.invokeMethod<bool>(method: CoreMethod.getIsInit);
+      final checked = expectLater(pending, disconnected);
+      final started = expectLater(core.start(), throwsStateError);
+      nativeInit.complete(failDuringSync ? '' : 'synthetic init failure');
+      await started;
+      await checked.timeout(const Duration(seconds: 1));
+      await expectLater(
+        core.invokeMethod<bool>(method: CoreMethod.getIsInit),
+        disconnected,
+      ).timeout(const Duration(seconds: 1));
+      expect(service.requests, isEmpty);
+      expect(service.cancelled, isEmpty);
+
+      service.initialize = null;
+      service.syncError = '';
+      final retry = core.start();
+      final firstAfterRetry = core.invokeMethod<bool>(
+        method: CoreMethod.getIsInit,
+      );
+      expect((await retry).outcome, CoreLifecycleOutcome.applied);
+      expect(await firstAfterRetry, isTrue);
+      expect(service.requests, hasLength(1));
+    });
+  }
+
+  test('superseded init failure does not poison the next attachment', () async {
+    final firstInit = Completer<String>();
+    service.initialize = () => firstInit.future;
+    final first = expectLater(core.start(), throwsStateError);
+    await Future<void>.delayed(Duration.zero);
+    expect(service.calls, ['init']);
+
+    final stopping = core.stop();
+    service.initialize = null;
+    final retry = core.start();
+    final pending = core.invokeMethod<bool>(method: CoreMethod.getIsInit);
+    firstInit.completeError(StateError('obsolete synthetic startup failure'));
+
+    await first;
+    await stopping;
+    expect((await retry).outcome, CoreLifecycleOutcome.applied);
+    expect(await pending, isTrue);
+    expect(service.calls, ['init', 'shutdown', 'init', 'syncState']);
+    expect(service.requests, hasLength(1));
   });
 
   test('close supersedes an attachment that has not finished', () async {

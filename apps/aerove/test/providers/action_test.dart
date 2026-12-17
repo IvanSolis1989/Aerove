@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:fl_clash/database/database.dart' as db;
+
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/interface.dart';
@@ -34,52 +38,93 @@ void main() {
   tearDownAll(() => pathsHome.delete(recursive: true));
 
   group('ProfilesAction', () {
-    test('keeps edited profile data when remote update fails', () async {
-      final original = Profile.normal(label: 'old label', url: 'bad-url');
-      final edited = original.copyWith(
-        label: 'new label',
-        url: 'still-bad-url',
-      );
-      final container = ProviderContainer(
-        overrides: [
-          currentProfileIdProvider.overrideWithBuild((_, _) => null),
-          profilesProvider.overrideWith(() => TestProfiles([original])),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'failed source edit preserves the committed source and raw profile',
+      () async {
+        final original = Profile.normal(label: 'old label', url: 'bad-url');
+        final edited = original.copyWith(
+          label: 'new label',
+          url: 'still-bad-url',
+        );
+        final previous = db.database;
+        final database = db.Database(NativeDatabase.memory());
+        db.database = database;
+        await database.profiles.put(original.toCompanion());
+        final raw = await original.file;
+        await raw.writeAsString('proxies: []\nrules: []\n');
+        final before = await raw.readAsBytes();
+        final container = ProviderContainer(
+          overrides: [
+            currentProfileIdProvider.overrideWithBuild((_, _) => null),
+          ],
+        );
+        addTearDown(() async {
+          await waitForDatabaseWrites();
+          container.dispose();
+          db.database = previous;
+          await database.close();
+        });
+        container.listen(profilesProvider, (_, _) {});
+        await container.read(profilesStreamProvider.future);
+        final committed = (await database.profilesDao.get(original.id))!;
+        expect(container.read(profilesProvider).single, committed);
 
-      expect(
-        container.read(profilesProvider).getProfile(original.id),
-        original,
-      );
+        await expectLater(
+          container.read(profilesActionProvider.notifier).updateProfile(edited),
+          throwsA(
+            isA<DioException>().having(
+              (error) => error.requestOptions.path,
+              'requested source',
+              edited.url,
+            ),
+          ),
+        );
 
-      await expectLater(
-        container.read(profilesActionProvider.notifier).updateProfile(edited),
-        throwsA(anything),
-      );
+        expect(container.read(profilesProvider).single, committed);
+        expect(await database.profilesDao.get(original.id), committed);
+        expect(await raw.readAsBytes(), before);
+      },
+    );
 
-      final profile = container.read(profilesProvider).getProfile(original.id);
-      expect(profile?.label, edited.label);
-      expect(profile?.url, edited.url);
-    });
-
-    test('updates selection and inserts the first profile', () {
+    test('updates selection and inserts the first profile', () async {
       final first = Profile.normal(label: 'First');
       final second = Profile.normal(label: 'Second');
+      final previous = db.database;
+      final database = db.Database(NativeDatabase.memory());
+      db.database = database;
+      await database.profiles.put(first.toCompanion());
       final container = ProviderContainer(
         overrides: [
           currentProfileIdProvider.overrideWithBuild((_, _) => first.id),
-          profilesProvider.overrideWith(() => TestProfiles([first])),
         ],
       );
-      addTearDown(container.dispose);
+      addTearDown(() async {
+        await waitForDatabaseWrites();
+        container.dispose();
+        db.database = previous;
+        await database.close();
+      });
+      container.listen(profilesProvider, (_, _) {});
+      await container.read(profilesStreamProvider.future);
       final action = container.read(profilesActionProvider.notifier);
 
-      action.updateCurrentSelectedMap('Group', 'Proxy');
+      await action.updateCurrentSelectedMap(
+        'Group',
+        'Proxy',
+        profileId: first.id,
+      );
       final updatedFirst = container.read(profilesProvider).single;
       expect(updatedFirst.selectedMap['Group'], 'Proxy');
+      expect(
+        (await database.profilesDao.get(first.id))!.selectedMap['Group'],
+        'Proxy',
+      );
 
-      action.updateCurrentSelectedMap('Group', 'Proxy');
+      await action.updateCurrentSelectedMap(
+        'Group',
+        'Proxy',
+        profileId: first.id,
+      );
       expect(container.read(profilesProvider), hasLength(1));
 
       container.read(currentProfileIdProvider.notifier).value = null;
@@ -170,6 +215,25 @@ void main() {
       expect(setupAction.applyCount, 1);
     });
 
+    test('a stale script source cannot replace newer metadata', () async {
+      final profile = Profile.normal();
+      final setupAction = _ApplyRecordingSetupAction();
+      final container = scriptsContainer(profile, setupAction);
+      final stale = script(1, url: 'bad-url');
+      final current = stale.copyWith(url: 'new-url');
+      await container.read(scriptsProvider.future);
+      container.read(scriptsProvider.notifier).put(current);
+
+      await expectLater(
+        container.read(scriptsActionProvider.notifier).updateScript(stale),
+        throwsA(isA<UpdateCancelledException>()),
+      );
+
+      expect(container.read(scriptsProvider).value, [current]);
+      expect(container.read(isUpdatingProvider(stale.updatingKey)), isFalse);
+      expect(setupAction.applyCount, 0);
+    });
+
     test(
       'updateScript releases the updating key when the download fails',
       () async {
@@ -180,6 +244,8 @@ void main() {
         final setupAction = _ApplyRecordingSetupAction();
         final container = scriptsContainer(profile, setupAction);
         final remote = script(1, url: 'bad-url');
+        await container.read(scriptsProvider.future);
+        container.read(scriptsProvider.notifier).put(remote);
 
         await expectLater(
           container.read(scriptsActionProvider.notifier).updateScript(remote),
@@ -187,7 +253,7 @@ void main() {
         );
 
         expect(container.read(isUpdatingProvider(remote.updatingKey)), isFalse);
-        expect(container.read(scriptsProvider).value, isEmpty);
+        expect(container.read(scriptsProvider).value, [remote]);
         expect(setupAction.applyCount, 0);
       },
     );
@@ -668,8 +734,10 @@ void main() {
             container.read(setupActionProvider.notifier) as _RaceSetupAction;
         action.startCompleter = startCompleter;
 
+        final entered = Completer<void>();
+        action.firstStartEntered = entered;
         final firstStart = action.setRunning(true);
-        await Future<void>.delayed(Duration.zero);
+        await entered.future;
         final stop = action.setRunning(false);
         final latestStart = action.setRunning(true);
 
@@ -1057,6 +1125,7 @@ class _RaceSetupAction extends SetupAction {
   int resetCoreTrafficCount = 0;
   int parkCalls = 0;
   final transitions = <bool>[];
+  Completer<void>? firstStartEntered;
   Completer<bool>? startCompleter;
   Completer<bool>? stopCompleter;
   Completer<bool>? parkCompleter;
@@ -1075,6 +1144,10 @@ class _RaceSetupAction extends SetupAction {
   @override
   Future<bool> setCoreRunning(bool running) async {
     transitions.add(running);
+    final entered = firstStartEntered;
+    if (running && entered != null && !entered.isCompleted) {
+      entered.complete();
+    }
     return running
         ? await startCompleter?.future ?? true
         : await stopCompleter?.future ?? true;

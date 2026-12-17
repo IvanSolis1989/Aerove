@@ -4,18 +4,20 @@
 
 仓库开发入口：产品规则、开发导航与交付边界。
 
-Read this entry point, then the applicable product instructions. The Standard edition and Lite are independent build roots:
+Read this entry point, then the applicable product instructions. The Standard edition, Lite and AEROVE Concord are independent build roots:
 
-Canonical Flutter client source is [packages/aerove_client](packages/aerove_client/). Standard's thin entry remains in `apps/aerove/`; Lite's Flutter host and Meow protocol integration remain in progress. Shared source extraction is not Android or release acceptance.
+Canonical Flutter client source is [packages/aerove_client](packages/aerove_client/). Standard's thin entry remains in `apps/aerove/`; Lite's Flutter host and Meow protocol integration remain in progress. Shared source extraction is not Android or release acceptance. AEROVE Concord is a standalone Rust/Concord edition with its own Flutter tree under `apps/aerove-concord/`, aligned with FlClash v0.9.6-pre.4.
 
 - [AEROVE 标准版](apps/aerove/AGENTS.md): Flutter and official Mihomo; run its commands in `apps/aerove/`.
 - [AEROVE Lite](apps/aerove-lite/AGENTS.md): shared Flutter client UI with native Android platform integration and meow-rs (migration in progress); run platform and core commands in `apps/aerove-lite/` and confirm the canonical shared Flutter source/build root before client work.
+- [AEROVE Concord](docs/aerove-concord/README.md): standalone Rust/Concord edition; run its commands in `apps/aerove-concord/` and preserve its separate license, source attribution and identity boundaries.
 - [Workspace and document policy](docs/development/REPOSITORY_LAYOUT.md): ownership, paths and archival rules.
 - [Project context](.agents/project.md), [commands](.agents/commands.md) and [engineering rules](.agents/rules.md).
 
-## 双版本开发硬契约（每次开发必读）
+## 三版本开发硬契约（每次开发必读）
 
-- 产品名称为 **AEROVE 标准版**（原完整版）和 **AEROVE Lite**。现阶段并行开发、独立安装和发行；两版 Android 共用同一份 Flutter 客户端 UI、交互与动效源码；Lite 保留原生 Android 平台接入与 meow-rs、最低 Android 13/API 33，标准版保留官方 Mihomo 与现有桌面支持。
+- 产品名称为 **AEROVE 标准版**（原完整版）、**AEROVE Lite** 和 **AEROVE Concord**。三版本现阶段并行开发、独立安装和发行；Standard 与 Lite 的 Android 共用同一份 Flutter 客户端 UI、交互与动效源码；Lite 保留原生 Android 平台接入与 meow-rs、最低 Android 13/API 33，标准版保留官方 Mihomo 与现有桌面支持。
+- **AEROVE Concord** 是独立第三版本：源码根为 `apps/aerove-concord/`，保留独立 Flutter/Prism UI 源码树并使用 Rust Concord 核心，对齐 FlClash `v0.9.6-pre.4`；不并入共享 `packages/aerove_client` 契约，不改变 Standard 的 Mihomo 与 Lite 的 meow-rs 固定核心。
 - 两版 Android 共用同一份界面、交互、动效和客户端刷新门禁实现，不复制两份 UI 分别维护。任一版的新增功能、修复或微调均须双向核对；
   另一版已正确实现时复用其证据，不制造无意义改动。不能把单端退化同步成新标准。
 - 只有固定 Rust 核心源码证明确实不支持的能力才可暂缓；必须记录核心 SHA、源码路径、行为证据和具体字段。
@@ -39,6 +41,10 @@ Canonical Flutter client source is [packages/aerove_client](packages/aerove_clie
 
 详细规格只有一份：[双向实现与功能契约](docs/shared/UI_CONTRACT.md)、[外观参数](docs/shared/appearance.md)、
 [验收边界](docs/shared/ACCEPTANCE.md)。调研、产品文档和子目录规则不得放宽本契约；未完成项如实记录，不能以改文档代替实现。
+
+## Public documentation language
+
+Public README, documentation entry points, repository About/Description and release presentation default to English. Chinese requires an explicit language choice or an initially closed section. The application follows the system language by default; preserve explicit application language choices; never hide required privacy or consent information. Translate technical statements faithfully, retain GPL/upstream notices and source obligations, and do not remove regional routing features merely to change promotional wording. Do not claim a file is fully translated when only its navigation or summary is English; track remaining work in `docs/development/LANGUAGE_COVERAGE.md`. Existing acceptance gates and original artifact identities remain unchanged.
 
 ## 提交说明语言
 

@@ -37,6 +37,7 @@ val androidComponents = extensions.getByType<com.android.build.api.variant.Appli
 val productRoot = if (rootProject.name == "AEROVE Lite Flutter") rootProject.projectDir.parentFile else rootProject.projectDir
 val flutterHost = rootProject.projectDir == productRoot.resolve("android")
 val platformAppRoot = productRoot.resolve("app")
+val sharedAndroidSourceRoot = productRoot.resolve("../../packages/aerove_client/android-shared/src/main/kotlin")
 
 // Scoped-artifact wiring adapted from android/gradle-recipes, getScopedArtifacts,
 // Copyright 2023 The Android Open Source Project, licensed under Apache-2.0.
@@ -185,12 +186,28 @@ val prepareClientHelperLicenses = tasks.register<Sync>("prepareClientHelperLicen
     into(clientHelperLicenseDirectory)
 }
 
+val candidateIdentityDirectory = layout.buildDirectory.dir("generated/candidateIdentity")
+val prepareCandidateIdentity = tasks.register<Exec>("prepareCandidateIdentity") {
+    val producer = productRoot.resolve("tool/candidate_identity.py")
+    inputs.file(producer)
+    val abi = providers.gradleProperty("liteAbi").getOrElse("arm64-v8a")
+    val source = providers.gradleProperty("sourceSha").getOrElse(providers.environmentVariable("GITHUB_SHA").getOrElse(""))
+    inputs.property("abi", abi)
+    inputs.property("source", source)
+    listOf("GITHUB_ACTIONS", "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_NUMBER", "GITHUB_RUN_ATTEMPT").forEach {
+        inputs.property(it, providers.environmentVariable(it).getOrElse(""))
+    }
+    outputs.dir(candidateIdentityDirectory)
+    commandLine("python3", producer.path, "--abi", abi, "--source", source,
+        "--output", candidateIdentityDirectory.get().file("aerove/candidate_identity.json").asFile.path)
+}
+
 val legacySourceTasks = if (flutterHost) {
     emptyMap<String, TaskProvider<Sync>>()
 } else {
     mapOf(
         "main" to tasks.register<Sync>("prepareLegacyMainSources") {
-            from(listOf(platformAppRoot.resolve("src/main/java"), platformAppRoot.resolve("src/main/kotlin"))) {
+            from(listOf(platformAppRoot.resolve("src/main/java"), platformAppRoot.resolve("src/main/kotlin"), sharedAndroidSourceRoot)) {
                 include("**/*.java", "**/*.kt")
                 exclude("**/FlutterMainActivity.kt", "**/MeowFlutterHost.kt", "**/MeowAppPlugin.kt")
             }
@@ -255,7 +272,9 @@ android.apply {
         sourceSets.getByName("androidTest").kotlin.srcDir(platformAppRoot.resolve("src/androidTest/java"))
     }
     sourceSets.getByName("main").assets.srcDir(platformAppRoot.resolve("src/main/java/dev/aerove/lite/editor/assets"))
+    if (flutterHost) sourceSets.getByName("main").java.srcDir(sharedAndroidSourceRoot)
     sourceSets.getByName("main").assets.srcDir(clientHelperLicenseDirectory.get().asFile)
+    sourceSets.getByName("main").assets.srcDir(candidateIdentityDirectory.get().asFile)
     testOptions { unitTests.isReturnDefaultValues = true }
     packaging {
         jniLibs.useLegacyPackaging = false
@@ -351,16 +370,16 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }
     dependsOn(verifyNativeCore, verifyClientHelper)
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
-    dependsOn(prepareClientHelperLicenses)
+    dependsOn(prepareClientHelperLicenses, prepareCandidateIdentity)
 }
 
 // Lint reads source assets directly, without passing through mergeAssets.
 tasks.withType<com.android.build.gradle.internal.lint.LintModelWriterTask>().configureEach {
-    dependsOn(prepareClientHelperLicenses)
+    dependsOn(prepareClientHelperLicenses, prepareCandidateIdentity)
     dependsOn(legacySourceTasks.values)
 }
 tasks.withType<com.android.build.gradle.internal.lint.AndroidLintAnalysisTask>().configureEach {
-    dependsOn(prepareClientHelperLicenses)
+    dependsOn(prepareClientHelperLicenses, prepareCandidateIdentity)
     dependsOn(legacySourceTasks.values)
 }
 
@@ -407,6 +426,22 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// Desktop org.json differs from Android libcore (notably '/' escaping).
+// Run the same production proof implementation with the Android JSON runtime
+// as well, so desktop-only green tests cannot hide on-device proof mismatches.
+val androidJsonProofRuntime = configurations.create("androidJsonProofRuntime")
+dependencies.add(androidJsonProofRuntime.name, "com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
+val androidJsonProofTest = tasks.register<Test>("testReleaseAndroidJsonProof") {
+    dependsOn("compileReleaseUnitTestKotlin", "processReleaseUnitTestJavaRes")
+    systemProperty("aerove.test.androidJson", "true")
+    filter { includeTestsMatching("dev.aerove.lite.flutter.SourceProof89Test") }
+    testClassesDirs = files(provider { tasks.named<Test>("testReleaseUnitTest").get().testClassesDirs })
+    classpath = files(androidJsonProofRuntime) + files(provider {
+        tasks.named<Test>("testReleaseUnitTest").get().classpath.filter { !it.name.startsWith("json-") }
+    })
+}
+tasks.matching { it.name == "testReleaseUnitTest" }.configureEach { dependsOn(androidJsonProofTest) }
+
 tasks.register<JavaExec>("prepareNativeMigrationFixture") {
     dependsOn("compileReleaseUnitTestKotlin")
     mainClass.set("org.junit.runner.JUnitCore")
@@ -417,6 +452,32 @@ tasks.register<JavaExec>("prepareNativeMigrationFixture") {
             ?: error("prepareNativeMigrationFixture requires -DnativeMigration.fixture")
         check(output.isNotBlank()) { "nativeMigration.fixture must not be blank" }
         systemProperty("nativeMigration.fixture", output)
+    }
+}
+
+
+tasks.register<JavaExec>("prepareFreshRuntimeReplayFixture") {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass.set("dev.aerove.lite.flutter.FreshRuntimeReplayFixtureKt")
+    classpath(providers.provider { tasks.named<Test>("testReleaseUnitTest").get().classpath })
+    doFirst {
+        val input = providers.systemProperty("freshRuntime.fixture").orNull
+            ?: error("prepareFreshRuntimeReplayFixture requires -DfreshRuntime.fixture")
+        check(input.isNotBlank()) { "freshRuntime.fixture must not be blank" }
+        systemProperty("freshRuntime.fixture", input)
+    }
+}
+
+tasks.register<JavaExec>("prepareNativeBuilderFixture") {
+    dependsOn("compileReleaseUnitTestKotlin")
+    mainClass.set("dev.aerove.lite.fixtures.NativeBuilderInteropFixtureKt")
+    classpath(providers.provider { tasks.named<Test>("testReleaseUnitTest").get().classpath })
+    doFirst {
+        val output = providers.systemProperty("nativeBuilder.fixture").orNull
+            ?: error("prepareNativeBuilderFixture requires -DnativeBuilder.fixture")
+        check(output.isNotBlank()) { "nativeBuilder.fixture must not be blank" }
+        check(!System.getenv("AEROVE_FILTER_HELPER").isNullOrBlank()) { "The real host filter helper is required" }
+        systemProperty("nativeBuilder.fixture", output)
     }
 }
 

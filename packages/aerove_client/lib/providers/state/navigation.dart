@@ -9,12 +9,12 @@ NavigationItemsState navigationItemsState(Ref ref) {
   final hasProxies = ref.watch(
     currentGroupsStateProvider.select((state) => state.value.isNotEmpty),
   );
-  final isInit = ref.watch(initProvider);
+  final groupsUnavailable = ref.watch(groupsReadFailedProvider);
   return NavigationItemsState(
     value:
         navigationPort?.getItems(
           openLogs: openLogs,
-          hasProxies: !isInit ? hasProfiles : hasProxies,
+          hasProxies: hasProfiles || hasProxies || groupsUnavailable,
         ) ??
         const [],
   );

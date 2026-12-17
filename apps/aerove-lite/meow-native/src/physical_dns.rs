@@ -103,7 +103,7 @@ impl PhysicalResolver {
         let network = network.dns_binding_context().with_physical_dns(Vec::new());
         let owner = PhysicalDnsOwner::new(&network);
         owner.unavailable_not_connected.store(true,Ordering::Release);
-        let resolver = Arc::new(Resolver::new(Vec::new(), Vec::new(), DnsMode::Normal, Default::default(), false, ipv6)
+        let resolver = Arc::new(Resolver::new(Vec::new(), Vec::new(), DnsMode::Normal, meow_trie::DomainTrie::new(), false, ipv6)
             .unavailable(io::ErrorKind::NotConnected).with_transport_scope(owner.transport_scope(&network)));
         Ok(Arc::new(Self { hook: Arc::new(ResolverHostHook::new(Arc::clone(&resolver))), network, resolver, owner }))
     }
@@ -111,7 +111,7 @@ impl PhysicalResolver {
         if servers.is_empty() || servers.len() > 16 || servers.iter().any(|server| server.port() == 0 || server.ip().is_unspecified() || server.ip().is_multicast()) { return Err(invalid()); }
         let network = network.dns_binding_context().with_physical_dns(servers.clone());
         let owner = PhysicalDnsOwner::new(&network);
-        let resolver = Arc::new(Resolver::new(servers, Vec::new(), DnsMode::Normal, Default::default(), false, ipv6).with_transport_scope(owner.transport_scope(&network)));
+        let resolver = Arc::new(Resolver::new(servers, Vec::new(), DnsMode::Normal, meow_trie::DomainTrie::new(), false, ipv6).with_transport_scope(owner.transport_scope(&network)));
         Ok(Arc::new(Self { hook: Arc::new(ResolverHostHook::new(Arc::clone(&resolver))), network, resolver, owner }))
     }
     pub fn network(self: &Arc<Self>) -> NetworkContext {

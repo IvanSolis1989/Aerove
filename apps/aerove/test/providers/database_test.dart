@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 // `Profiles`, `Scripts` and `ProxyGroups` name both a drift table and a
@@ -12,6 +13,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/app_paths.dart';
 
 /// Every notifier in `lib/providers/database.dart` writes optimistically: the
 /// in-memory state is mutated first and the row is persisted afterwards through
@@ -192,6 +195,65 @@ void main() {
       await pumpEventQueue();
       expect(read().map((item) => item.id), [3, 1, 2]);
     });
+
+    test(
+      'putCommitted resolves only after actual persistence and file publication',
+      () async {
+        var published = false;
+        await notifier.putCommitted(
+          profile(42, label: 'Committed'),
+          publishFile: () => published = true,
+        );
+        expect(published, true);
+        expect(
+          (await testDatabase.profilesDao.query().get()).single.label,
+          'Committed',
+        );
+        expect(read().single.label, 'Committed');
+      },
+    );
+
+    test(
+      'putCommitted propagates database failure without publishing a file or a success',
+      () async {
+        await testDatabase.customStatement(
+          'CREATE TRIGGER refuse_committed BEFORE INSERT ON profiles '
+          "BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END",
+        );
+        var published = false;
+        var rolledBack = false;
+        await expectLater(
+          notifier.putCommitted(
+            profile(42, label: 'Rejected'),
+            publishFile: () => published = true,
+            rollbackFile: () => rolledBack = true,
+          ),
+          throwsA(anything),
+        );
+        expect(published, false);
+        expect(rolledBack, true);
+        expect(read(), isEmpty);
+        expect(await testDatabase.profilesDao.query().get(), isEmpty);
+      },
+    );
+
+    test(
+      'putCommitted rolls database and optimistic state back when file publication fails',
+      () async {
+        var rolledBack = false;
+        await expectLater(
+          notifier.putCommitted(
+            profile(42, label: 'File failure'),
+            publishFile: () => throw StateError('fixture publication failed'),
+            rollbackFile: () => rolledBack = true,
+          ),
+          throwsStateError,
+        );
+        expect(rolledBack, true);
+        expect(read(), isEmpty);
+        expect(await testDatabase.profilesDao.query().get(), isEmpty);
+      },
+    );
 
     test('put falls back to the id when the profile has no label', () async {
       // Profile.normal() leaves the label empty when the download exposed no
@@ -1007,6 +1069,17 @@ void main() {
   });
 
   group('ClashProviders', () {
+    late Directory home;
+
+    setUp(() async {
+      home = await Directory.systemTemp.createTemp('database-rule-rename-');
+      await useAppPaths(home);
+    });
+
+    tearDown(() async {
+      await home.delete(recursive: true);
+    });
+
     test(
       'renaming a set renames it wherever a custom profile names it',
       () async {
@@ -1024,16 +1097,16 @@ void main() {
         );
         await keepAlive(profilesProvider);
         await keepAlive(clashProvidersProvider);
-        container
+        await container
             .read(profilesProvider.notifier)
-            .put(
+            .putCommitted(
               profile(
                 profileId,
                 label: 'Custom',
               ).copyWith(type: ProfileType.custom, overrides: overrides),
             );
         final providers = container.read(clashProvidersProvider.notifier);
-        providers.put(const ClashProvider(id: 5, label: 'ads'));
+        await providers.put(const ClashProvider(id: 5, label: 'ads'));
         await pumpEventQueue();
         await testDatabase.rulesDao.putRule(
           const Rule(
@@ -1046,7 +1119,7 @@ void main() {
           profileId: profileId,
         );
 
-        providers.put(const ClashProvider(id: 5, label: 'block'));
+        await providers.put(const ClashProvider(id: 5, label: 'block'));
         await pumpEventQueue();
 
         final rule =

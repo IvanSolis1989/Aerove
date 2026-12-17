@@ -7,6 +7,10 @@ fun interface NativePreparedConfigValidator {
     suspend fun validate(yaml: String, resourceReadRoot: File): String?
 }
 
+fun interface NativeSourceConfigValidator {
+    suspend fun validate(yaml: String): String?
+}
+
 internal interface ProfileCompatibilitySchema {
     fun withTunReconciliation(value: MeowTunReconciliation): ProfileCompatibilitySchema = error("TUN reconciliation requires the Meow schema")
     val coreVersion: String
@@ -15,6 +19,10 @@ internal interface ProfileCompatibilitySchema {
     fun providerDownloadInput(yaml: String): String
     suspend fun validate(yaml: String, managed: Boolean, bundleDirectory: File?, sourceAdmission: Boolean = false)
     fun validateProxyPayload(source: String)
+    fun prepareProxyPayload(source: String): MutableMap<String, Any?> {
+        validateProxyPayload(source)
+        return ConfigYaml.parse(source)
+    }
     fun ruleLineIssue(line: String): String?
     fun validateRulePayload(lines: List<String>, path: String) = RuleLineCheck(path, ::ruleLineIssue).run { lines.forEachIndexed(::line); finish() }
 }
@@ -29,13 +37,16 @@ internal class RuleLineCheck(private val path: String, private val issue: (Strin
 internal class MeowProfileValidator(private val native: NativeConfigValidator,
     private val preparedNative: NativePreparedConfigValidator, private val resourceDirectory: File,
     verifiedFeatures: () -> Set<String>, private val preparedRules: NativePreparedRuleValidator? = null,
-    private val tunReconciliation: MeowTunReconciliation? = null) : ProfileCompatibilitySchema {
-    override fun withTunReconciliation(value: MeowTunReconciliation): ProfileCompatibilitySchema = MeowProfileValidator(native, preparedNative, resourceDirectory, { features }, preparedRules, value)
-    override val coreVersion = "meow-rs/0.26.1/727ddcd06f592e2f12c5222c4de6cce328df808c"
+    private val tunReconciliation: MeowTunReconciliation? = null,
+    private val sourceNative: NativeSourceConfigValidator? = null) : ProfileCompatibilitySchema {
+    override fun withTunReconciliation(value: MeowTunReconciliation): ProfileCompatibilitySchema = MeowProfileValidator(native, preparedNative, resourceDirectory, { features }, preparedRules, value, sourceNative)
+    override val coreVersion = MeowUnsupportedOutbounds.CORE
     private val features by lazy { verifiedFeatures().toSet() }
 
-    override fun resourceInput(yaml: String): MutableMap<String, Any?> {
-        val (root, namedListeners) = MeowSourceConfig.input(yaml, tunReconciliation)
+    override fun resourceInput(yaml: String): MutableMap<String, Any?> = resourceInput(yaml, sourceAdmission = false)
+
+    private fun resourceInput(yaml: String, sourceAdmission: Boolean): MutableMap<String, Any?> {
+        val (root, namedListeners) = MeowSourceConfig.input(yaml, tunReconciliation, sourceAdmission)
         if (namedListeners.isNotEmpty()) root["listeners"] = namedListeners
         return root
     }
@@ -46,7 +57,7 @@ internal class MeowProfileValidator(private val native: NativeConfigValidator,
     override fun providerDownloadInput(yaml: String): String = ConfigYaml.dump(engineView(yaml))
 
     private fun engineView(yaml: String, sourceAdmission: Boolean = false): MutableMap<String, Any?> {
-        val root = resourceInput(yaml)
+        val root = resourceInput(yaml, sourceAdmission)
         root.remove("listeners")
         for (key in listOf("unified-delay", "tcp-concurrent", "check-certificate")) root.remove(key)?.let {
             if (it !is Boolean) fail("$.$key", "Expected Boolean host policy")
@@ -73,6 +84,10 @@ internal class MeowProfileValidator(private val native: NativeConfigValidator,
     override suspend fun validate(yaml: String, managed: Boolean, bundleDirectory: File?, sourceAdmission: Boolean) {
         tunReconciliation?.verify(yaml)
         val engine = engineView(yaml, sourceAdmission = sourceAdmission && !managed && bundleDirectory == null)
+        if (sourceAdmission && !managed && bundleDirectory == null && sourceNative != null) {
+            sourceNative.validate(ConfigYaml.dump(engine))?.let(::nativeFailure)
+            return
+        }
         val problems = mutableListOf<ConfigIssue>()
         fun check(value: Any?, path: String) {
             if (value is String) checkProfileResource(value, path, problems, resourceDirectory, bundleDirectory)
@@ -102,11 +117,15 @@ internal class MeowProfileValidator(private val native: NativeConfigValidator,
         }
     }
 
-    override fun validateProxyPayload(source: String) {
+    override fun validateProxyPayload(source: String) { prepareProxyPayload(source) }
+
+    override fun prepareProxyPayload(source: String): MutableMap<String, Any?> {
         val parsed = ConfigYaml.parse(source)
         if (parsed.keys != setOf("proxies") || parsed["proxies"] !is List<*>) fail("$.proxies", "Proxy provider must contain only a proxies list")
         // Native conversion needs the complete materialized provider graph.
-        MeowCompatibilityValidator.normalize(parsed, features)
+        val normalized = MeowCompatibilityValidator.normalize(parsed, features)
+        // Profile-only defaults (strict) are not part of a provider payload schema.
+        return linkedMapOf("proxies" to normalized.getValue("proxies"))
     }
     // Native checked conversion owns logical expressions and Android metadata after materialization.
     override fun ruleLineIssue(line: String): String? = if (line.isBlank()) "Empty rule payload" else null

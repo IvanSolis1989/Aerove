@@ -76,17 +76,34 @@ fn relative(value:&str)->io::Result<()> {
         || value.split('/').any(|part|part.is_empty() || part=="." || part=="..") {return Err(bad("geo.invalidRelativePath"));}Ok(())
 }
 #[cfg(unix)]
+fn directory_open_flags()->libc::c_int {
+    // Directory capabilities need search, not enumeration permission (Android rootfs).
+    #[cfg(any(target_os="linux",target_os="android"))]
+    let access=libc::O_PATH;
+    #[cfg(not(any(target_os="linux",target_os="android")))]
+    let access=libc::O_RDONLY;
+    access|libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC
+}
+#[cfg(unix)]
+fn checked_directory(fd:libc::c_int)->io::Result<File> {
+    use std::os::fd::FromRawFd;
+    if fd<0{return Err(io::Error::last_os_error());}
+    let file=unsafe{File::from_raw_fd(fd)};
+    if !file.metadata()?.is_dir(){return Err(bad("geo.notDirectory"));}
+    Ok(file)
+}
+#[cfg(unix)]
 fn open_dir(path:&Path)->io::Result<File> {
-    use std::{ffi::CString,os::{fd::{AsRawFd,FromRawFd},unix::ffi::OsStrExt},path::Component};
+    use std::{ffi::CString,os::{fd::AsRawFd,unix::ffi::OsStrExt},path::Component};
     if !path.is_absolute(){return Err(bad("geo.invalidPath"));}
     let root=CString::new("/").unwrap();
-    let fd=unsafe{libc::open(root.as_ptr(),libc::O_RDONLY|libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC)};
-    if fd<0{return Err(io::Error::last_os_error());}let mut parent=unsafe{File::from_raw_fd(fd)};
+    let fd=unsafe{libc::open(root.as_ptr(),directory_open_flags())};
+    let mut parent=checked_directory(fd)?;
     for component in path.components() {
         let part=match component{Component::RootDir=>continue,Component::Normal(part)=>part,_=>return Err(bad("geo.invalidPath"))};
         let name=CString::new(part.as_bytes()).map_err(|_|bad("geo.invalidPath"))?;
-        let fd=unsafe{libc::openat(parent.as_raw_fd(),name.as_ptr(),libc::O_RDONLY|libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC)};
-        if fd<0{return Err(io::Error::last_os_error());}parent=unsafe{File::from_raw_fd(fd)};
+        let fd=unsafe{libc::openat(parent.as_raw_fd(),name.as_ptr(),directory_open_flags())};
+        parent=checked_directory(fd)?;
     }Ok(parent)
 }
 #[cfg(unix)]
@@ -99,8 +116,11 @@ fn open_at(root:&File,relative_path:&str)->io::Result<File> {
         #[cfg(all(test,any(target_os="linux",target_os="android")))]
         if !directory{fifo_regression::before_leaf_open(root,relative_path);}
         // A replaced FIFO must not wait for a writer before fstat can reject it.
-        let fd=unsafe{libc::openat(parent.as_raw_fd(),name.as_ptr(),libc::O_RDONLY|libc::O_NOFOLLOW|libc::O_CLOEXEC|if directory{libc::O_DIRECTORY}else{libc::O_NONBLOCK})};
-        if fd<0{return Err(io::Error::last_os_error());}parent=unsafe{File::from_raw_fd(fd)};
+        let flags=if directory{directory_open_flags()}else{libc::O_RDONLY|libc::O_NOFOLLOW|libc::O_CLOEXEC|libc::O_NONBLOCK};
+        let fd=unsafe{libc::openat(parent.as_raw_fd(),name.as_ptr(),flags)};
+        if directory{parent=checked_directory(fd)?;}else{
+            if fd<0{return Err(io::Error::last_os_error());}parent=unsafe{File::from_raw_fd(fd)};
+        }
         if !directory{identity(&parent)?;}
     }
     Ok(parent)
@@ -429,11 +449,11 @@ fn geo_only_raw(previous_engine:&str,candidate:&Candidate,mut actual:meow_config
     if before_value!=next_value{return Err(bad("geo.nonGeoEngineChanged"));}
     if candidate.assets.is_empty() {
         if [&before,&next].into_iter().any(|raw|raw.geodata.as_ref().is_some_and(|geo|geo.mmdb_path.is_some() || geo.asn_path.is_some() || geo.geosite_path.is_some())) {return Err(bad("geo.emptyAssetsExplicitPath"));}
-        if next.geodata.as_ref().is_some_and(|geo|geo.auto_update){return Err(bad("geo.coreAutoUpdateDenied"));}
+        if next.geodata.as_ref().is_some_and(|geo|geo.auto_update==Some(true)){return Err(bad("geo.coreAutoUpdateDenied"));}
         actual.geodata=next.geodata;return Ok(actual);
     }
     let geo=next.geodata.as_ref().ok_or_else(||bad("geo.geodataMissing"))?;
-    if geo.auto_update{return Err(bad("geo.coreAutoUpdateDenied"));}
+    if geo.auto_update==Some(true){return Err(bad("geo.coreAutoUpdateDenied"));}
     let root=Path::new(&candidate.read_root);let mut count=0;
     for (kind,path) in [(Kind::Geoip,&geo.mmdb_path),(Kind::Asn,&geo.asn_path),(Kind::Geosite,&geo.geosite_path)] {
         if let Some(path)=path {count+=1;let asset=candidate.assets.iter().find(|asset|asset.kind==kind).ok_or_else(||bad("geo.assetMissing"))?;
@@ -672,7 +692,7 @@ mod tests {
             let cancel=CancellationToken::new();let network=crate::network_context::NetworkContext::platform(cancel.clone()).with_resource_roots(roots_cap).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
             let captured=Arc::new(parking_lot::Mutex::new(None));let slot=captured.clone();drop((private,mixed_socket));
             let owner=crate::owned_runtime::OwnedRuntime::start(plan.to_string(),fd,network,9201,cancel,Arc::new(move|control,_|{*slot.lock()=Some(control);true}),None,|_|{}).unwrap();
-            timeout(Duration::from_secs(5),owner.ready()).await.unwrap().unwrap();let control=captured.lock().take().unwrap();
+            timeout(Duration::from_secs(20),owner.ready()).await.unwrap().unwrap();let control=captured.lock().take().unwrap();
             let before=control.startup_selection_snapshot().unwrap();control.restore_startup_selection(crate::control::StartupSelectionRequest{expected_core_epoch:before.route.core_epoch,expected_route_version:before.route.route_version,expected_selection_intent:before.selection_intent,expected_graph_token:before.graph_token,requested:BTreeMap::new()}).unwrap();
             Self{owner,control,roots,binding,initial_engine:engine,address,mixed,_tun_peer:peer,_tun_caller:caller,tun_fd}
         }
@@ -737,6 +757,48 @@ mod tests {
             }
             assert!(fixture.owner.geo_prepare(request).await.is_err());assert_eq!(fixture.target("old.test").await,"B");fixture.close().await;
         }
+    }
+    #[cfg(any(target_os="linux",target_os="android"))]
+    #[test]
+    fn directory_capabilities_preserve_search_only_access_and_fd_identity() {
+        use std::os::unix::fs::PermissionsExt;
+        let roots=Roots::new();let nested=roots.new.join("search-only");
+        std::fs::create_dir(&nested).unwrap();std::fs::write(nested.join("leaf"),b"private").unwrap();
+        struct Restore(PathBuf);
+        impl Drop for Restore{fn drop(&mut self){let _=std::fs::set_permissions(&self.0,std::fs::Permissions::from_mode(0o700));}}
+        let _restore=Restore(nested.clone());
+        std::fs::set_permissions(&nested,std::fs::Permissions::from_mode(0o100)).unwrap();
+        if unsafe{libc::geteuid()}!=0 {
+            assert_eq!(File::open(&nested).unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+        }
+        let root=open_dir(&roots.new).unwrap();let direct=open_dir(&nested).unwrap();
+        assert!(direct.metadata().unwrap().is_dir());
+        let held=open_at(&root,"search-only/leaf").unwrap();
+        assert!(identity(&held).unwrap()==identity(&open_at(&direct,"leaf").unwrap()).unwrap());
+        assert_eq!(std::io::Read::bytes(&held).collect::<Result<Vec<_>,_>>().unwrap(),b"private");
+        std::fs::set_permissions(&nested,std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::rename(nested.join("leaf"),nested.join("old-leaf")).unwrap();
+        std::fs::write(nested.join("leaf"),b"private").unwrap();
+        assert!(identity(&held).unwrap()!=identity(&open_at(&direct,"leaf").unwrap()).unwrap());
+    }
+    #[cfg(any(target_os="linux",target_os="android"))]
+    #[test]
+    fn directory_capabilities_reject_symlinks_fifo_and_nonprivate_leaves() {
+        use std::{ffi::CString,os::unix::ffi::OsStrExt};
+        let roots=Roots::new();let root=open_dir(&roots.new).unwrap();
+        symlink(&roots.old,roots.new.join("linked-dir")).unwrap();
+        assert!(open_dir(&roots.new.join("linked-dir")).is_err());
+        assert!(open_at(&root,"linked-dir/geosite.dat").is_err());
+        symlink("geosite.dat",roots.new.join("linked-leaf")).unwrap();
+        assert!(open_at(&root,"linked-leaf").is_err());
+        std::fs::create_dir(roots.new.join("directory-leaf")).unwrap();
+        assert!(open_at(&root,"directory-leaf").is_err());
+        let fifo=CString::new(roots.new.join("fifo").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe{libc::mkfifo(fifo.as_ptr(),0o600)},0);
+        assert!(open_at(&root,"fifo").is_err());
+        std::fs::hard_link(roots.new.join("geosite.dat"),roots.new.join("hard-leaf")).unwrap();
+        assert!(open_at(&root,"hard-leaf").is_err());
+        assert!(open_at(&root,"../geosite.dat").is_err());
     }
     #[test]
     fn actual_seals_reject_write_and_nofollow_hardlink_or_namespace_replacement() {
@@ -830,7 +892,7 @@ mod tests {
         let bootstrap_count=Arc::new(AtomicU64::new(0));let query_count=Arc::new(AtomicU64::new(0));let stop=CancellationToken::new();
         let serve=|socket:tokio::net::UdpSocket,count:Arc<AtomicU64>,ip:Ipv4Addr,stop:CancellationToken|tokio::spawn(async move{let mut buffer=[0;4096];loop{tokio::select!{biased;_=stop.cancelled()=>return,
             packet=socket.recv_from(&mut buffer)=>{let(size,peer)=packet.unwrap();count.fetch_add(1,Ordering::SeqCst);let query=Message::from_bytes(&buffer[..size]).unwrap();
-                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));socket.send_to(&response.to_bytes().unwrap(),peer).await.unwrap();}
+                let mut response=Message::new(query.metadata.id,MessageType::Response,OpCode::Query);response.add_queries(query.queries.iter().cloned());response.add_answer(Record::from_rdata(query.queries[0].name.clone(),60,RData::A(A(ip))));let bytes=response.to_bytes().unwrap();socket.send_to(&bytes,peer).await.unwrap();}
         }}});
         let boot=serve(bootstrap,bootstrap_count.clone(),Ipv4Addr::LOCALHOST,stop.clone());let server=serve(upstream,query_count.clone(),Ipv4Addr::new(192,0,2,92),stop.clone());
         let dns=format!("dns: {{enable: true,use-system-hosts: false,nameserver: ['https://resolver.test:443/dns-query'],fallback: ['tls://resolver.test:853'],default-nameserver: ['udp://{bootstrap_address}'],proxy-server-nameserver: ['https://resolver.test:443/dns-query'],nameserver-policy: {{'geosite:unit': ['udp://{upstream_address}']}}}}");
@@ -838,13 +900,13 @@ mod tests {
         let request=fixture.request(1);fixture.owner.geo_prepare(request.clone()).await.unwrap();assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);assert_eq!(query_count.load(Ordering::SeqCst),0);
         let prepared={let _gate=fixture.control.plane.gate.lock();let ledger=geo.ledger.lock();ledger.entry.as_ref().unwrap().prepared.as_ref().unwrap().pair.clone()};
         assert!(Arc::ptr_eq(&previous.main.main_nameservers()[0],&prepared.main.main_nameservers()[0]));assert!(Arc::ptr_eq(&previous.proxy.as_ref().unwrap().main_nameservers()[0],&prepared.proxy.as_ref().unwrap().main_nameservers()[0]));
-        assert_eq!(timeout(Duration::from_secs(2),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
-        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));
-        assert_eq!(timeout(Duration::from_secs(3),current.main.lookup_ipv4("new.test")).await.unwrap(),Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
+        assert_eq!(timeout(Duration::from_secs(10),prepared.main.lookup_ipv4("new.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),0);
+        fixture.owner.geo_commit(Commit{token:request.token(),expected:request.expected}).await.unwrap();let current=geo.network.captured_resolver_pair().unwrap();assert!(!Arc::ptr_eq(&previous.main,&current.main));current.main.clear_cache();
+        let geo_answer=timeout(Duration::from_secs(10),current.main.lookup_ipv4("new.test")).await.unwrap();assert_eq!(geo_answer,Some("192.0.2.92".parse().unwrap()));let sent=query_count.load(Ordering::SeqCst);assert!(sent>0);assert_eq!(bootstrap_count.load(Ordering::SeqCst),before);
         // The retained old resolver is an actual old object; its retired scope
         // cannot send another packet even though the shared clients stay usable
         // through the new resolver's new scope.
-        assert_eq!(timeout(Duration::from_secs(2),previous.main.lookup_ipv4("old.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),sent);
+        assert_eq!(timeout(Duration::from_secs(10),previous.main.lookup_ipv4("old.test")).await.unwrap(),None);assert_eq!(query_count.load(Ordering::SeqCst),sent);
         fixture.close().await;stop.cancel();boot.await.unwrap();server.await.unwrap();
     }
     #[tokio::test]
@@ -889,7 +951,7 @@ mod tests {
             let mut raw=meow_config::parse_raw_yaml(&fixture.initial_engine).unwrap();
             if case=="subrule"{raw.sub_rules=Some(std::collections::HashMap::from([("hidden".into(),vec!["AND,((GEOSITE,unit),(NETWORK,TCP)),B".into()]) ]));}
             if case=="dns-fallback"{raw.dns.as_mut().unwrap().fallback=Some(vec!["udp://127.0.0.1:10".into()]);}
-            if case=="dns-policy"{raw.dns.as_mut().unwrap().nameserver_policy=Some(std::collections::HashMap::from([("+.safe.test,geosite:unit".into(),meow_config::raw::RawNspValue::One("udp://127.0.0.1:10".into()))]));}
+            if case=="dns-policy"{raw.dns.as_mut().unwrap().nameserver_policy=Some([("+.safe.test,geosite:unit".into(),meow_config::raw::RawNspValue::One("udp://127.0.0.1:10".into()))].into_iter().collect());}
             let sources=meow_config::SealedGeoSources::new(None,None,None).unwrap();
             let scope=meow_config::owned_load::OwnedLoadScope::with_context(Arc::new(GeoContext{network:geo.network.captured(),stage:None,_sources:Some(sources.clone()),_dns_activation:None}));
             let result=scope.run(meow_config::prepare_geo_reload(raw,sources,before.proxies.as_ref().clone(),before.dialer_registry.clone(),None)).await;

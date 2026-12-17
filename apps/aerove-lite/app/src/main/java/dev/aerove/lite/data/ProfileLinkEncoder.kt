@@ -92,6 +92,19 @@ class ProfileLinkEncoder(private val limits: ProfileLinkLimits = ProfileLinkLimi
             }
             "vless" -> {
                 q.putAll(vShareQuery(f)); put("flow"); put("encryption")
+                if (f.str("network") == "httpupgrade" && f.values.containsKey("http-upgrade-opts")) {
+                    val options = f.values["http-upgrade-opts"] as? Map<*, *> ?: return ""
+                    if (f.values.containsKey("ws-opts") || options.any { (key, value) ->
+                            when (key) {
+                                "path", "host" -> value !is String || value.isEmpty()
+                                "headers" -> (value as? Map<*, *>)?.isEmpty() != true
+                                else -> true
+                            }
+                        }) return ""
+                    val upgrade = f.sub("http-upgrade-opts")
+                    q.setIf("path", upgrade.str("path"))
+                    q.setIf("host", upgrade.str("host"))
+                }
                 url("vless", escape(f.str("uuid"), USER))
             }
             "trojan" -> {

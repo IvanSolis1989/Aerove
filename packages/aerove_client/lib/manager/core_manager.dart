@@ -11,6 +11,7 @@ import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/route_state.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/providers/usage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +27,7 @@ class CoreManager extends ConsumerStatefulWidget {
 class _CoreContainerState extends ConsumerState<CoreManager>
     with CoreEventListener {
   late final CoreController _core;
+  late final UsageRecorder? _usageRecorder;
   final _loadedWhileHidden = <String, int>{};
   Future<void> _pendingUiSync = Future<void>.value();
   bool _syncingUi = false;
@@ -50,6 +52,9 @@ class _CoreContainerState extends ConsumerState<CoreManager>
   void initState() {
     super.initState();
     _core = ref.read(coreHandlerProvider);
+    _usageRecorder = ref.read(usageLedgerSupportedProvider)
+        ? ref.read(usageRecorderProvider)
+        : null;
     _groupsNeedRefresh = !ref.read(appVisibleProvider);
     coreEventManager.addListener(this);
     ref.read(updatingActionProvider.notifier);
@@ -328,6 +333,10 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onRequest(TrackerInfo trackerInfo) async {
+    final usageRecorder = _usageRecorder;
+    if (usageRecorder != null) {
+      unawaited(usageRecorder.observeRequest(trackerInfo));
+    }
     if (!_uiVisible) return;
     ref.read(requestsProvider.notifier).addRequest(trackerInfo);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
@@ -336,6 +345,10 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onRequestTraffic(Map<String, RequestTraffic> traffic) {
+    final usageRecorder = _usageRecorder;
+    if (usageRecorder != null) {
+      unawaited(usageRecorder.observeTraffic(traffic));
+    }
     if (!_uiVisible) return;
     ref.read(requestsProvider.notifier).updateTraffic(traffic);
     super.onRequestTraffic(traffic);

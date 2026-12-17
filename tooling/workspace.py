@@ -9,10 +9,11 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTS = {'aerove': ROOT / 'apps/aerove', 'aerove-lite': ROOT / 'apps/aerove-lite'}
+PRODUCTS = {'aerove': ROOT / 'apps/aerove', 'aerove-lite': ROOT / 'apps/aerove-lite',
+            'aerove-concord': ROOT / 'apps/aerove-concord'}
 SHARED_PACKAGES = {'aerove_client': ROOT / 'packages/aerove_client'}
 PUBLIC_DIRECTORIES = {'.agents', '.claude', '.codex', '.github', 'apps', 'packages', 'docs', 'experiments', 'tooling', 'website'}
-DOC_AREAS = {'shared', 'aerove', 'aerove-lite', 'development', 'research', 'archive', 'assets', 'i18n'}
+DOC_AREAS = {'shared', 'aerove', 'aerove-lite', 'aerove-concord', 'development', 'research', 'archive', 'assets', 'i18n'}
 ROOT_FILES = {'AGENTS.md', 'README.md', 'LICENSE', 'Makefile', '.gitignore', '.gitattributes',
               '.gitmodules', '.pre-commit-config.yaml', '.mcp.json'}
 
@@ -35,8 +36,11 @@ def check():
             errors.append(f'Unregistered shared package directory: {name}')
         if parts[0] == 'docs' and len(parts) > 1 and parts[1] not in {'README.md', 'CHANGELOG_Aerove.md'} and parts[1] not in DOC_AREAS:
             errors.append(f'Unclassified document: {name}')
-    for name in ['apps/aerove/pubspec.yaml', 'apps/aerove-lite/settings.gradle.kts', 'docs/README.md',
-                 'docs/shared/UI_CONTRACT.md', 'docs/aerove/CHANGELOG.md',
+    for name in ['apps/aerove/pubspec.yaml', 'apps/aerove-lite/settings.gradle.kts',
+                 'apps/aerove-concord/pubspec.yaml', 'apps/aerove-concord/build_config.yaml',
+                 'apps/aerove-concord/README.md', 'apps/aerove-concord/LICENSE',
+                 'docs/README.md', 'docs/shared/UI_CONTRACT.md', 'docs/aerove/CHANGELOG.md',
+                 'docs/aerove-concord/README.md',
                  'packages/aerove_client/pubspec.yaml', 'packages/aerove_client/lib/aerove_client.dart']:
         if not (ROOT / name).is_file():
             errors.append(f'Missing workspace entry: {name}')

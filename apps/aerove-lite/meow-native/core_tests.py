@@ -167,6 +167,8 @@ MODE_SELECTION_OWNER='policy-runtime-selection-owner-v1'
 MODE_GEO_OWNER='policy-runtime-geo-owned-v1'
 MODE_GEO_EMPTY='policy-runtime-geo-empty-v1'
 MODE_SELECTION_STALE='policy-runtime-selection-stale-v1'
+MODE_COUNTER_EPOCH='policy-runtime-counter-epoch-v1'
+MEOW_0313_CORE_SOURCE='2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
 CASES=[
     ('meow-common',name) for name in [
         'cli_without_scope_keeps_output_and_real_join_error','observer_does_not_consume_protocol_output_or_panic',
@@ -238,6 +240,18 @@ CASES_SELECTION_OWNER = CASES_PROVIDER_READER + [{'package': 'meow-proxy', 'filt
 
 CASES_SELECTION_STALE = CASES_SELECTION_OWNER + [dict(package='meow-proxy',filter='group::urltest::tests::startup_stale_raw_fixed_uses_auto_without_flush_then_provider_reappearance_restores_pin',expectedPass=1,target='lib',requiredFeatures=[],exact=True)]
 
+# The fixed v0.31.3 Core added tests within these existing module filters.
+MEOW_0313_CORE_CASE_OVERRIDES = {
+    ('meow-rules', 'mrs_parser::tests::'): dict(expectedPass=40),
+    ('meow-rules', 'rule_set::tests::'): dict(expectedPass=25),
+    ('meow-config', 'rule_provider::tests::'): dict(
+        expectedPass=53, childTest='rule_provider::tests::strict_corrupt_cache_degrades'),
+}
+CASES_COUNTER_EPOCH_MEOW_0313 = [
+    dict(entry, **MEOW_0313_CORE_CASE_OVERRIDES.get((entry['package'], entry['filter']), {}))
+    for entry in CASES_SELECTION_STALE
+]
+
 # rustfmt also checks every out-of-line module a listed file declares, so each #[path] child is listed too.
 PROVIDER_READER_FORMAT_COMMAND=['rustfmt','--check','--edition','2021',
     '.upstream/meow-rs/crates/meow-config/src/rule_provider.rs',
@@ -247,10 +261,10 @@ PROVIDER_READER_FORMAT_COMMAND=['rustfmt','--check','--edition','2021',
 COMPILE_COMMAND=['cargo','check','--manifest-path',MANIFEST,'--locked','--package','meow-api',
     '--package','meow-listener','--all-features']
 # Modes whose build must run all 42 Native targets, the resource JNI source gate and the added Native test proof.
-FULL_NATIVE_SUITE_MODES=(MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE)
+FULL_NATIVE_SUITE_MODES=(MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH)
 
 def packages_for_mode(mode):
-    if mode in (MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):return sorted(set(packages_for_mode(MODE_RESOURCE_HEALTH))|{'meow-rules'})
+    if mode in (MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return sorted(set(packages_for_mode(MODE_RESOURCE_HEALTH))|{'meow-rules'})
     if mode in (MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH):return sorted(set(PACKAGES)|{'meow-tunnel','meow-api','meow-listener','meow-config'})
     if mode==MODE_OBSERVABILITY:return sorted(set(PACKAGES)|{'meow-tunnel','meow-api','meow-listener'})
     if mode in (MODE,MODE_V2,MODE_TRAFFIC):return PACKAGES
@@ -286,12 +300,12 @@ def validate_policy(policy):
     if 'coreTests' not in policy:
         if 'coreTestLockSha256' in policy:raise ValueError('Core test lock without approved tests')
         return False
-    if policy['coreTests'] not in (MODE,MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):raise ValueError('Unknown Core unit test admission')
+    if policy['coreTests'] not in (MODE,MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):raise ValueError('Unknown Core unit test admission')
     expected=policy.get('coreTestLockSha256')
     if expected is not None and (not isinstance(expected,str) or re.fullmatch('[0-9a-f]{64}',expected) is None):
         raise ValueError('Invalid Core unit lock identity')
     if not policy['resolveLock'] and expected is None:raise ValueError('Locked Core tests require an accepted Core test lock')
-    if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):
+    if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):
         # Same 42-target gate as build_policy applies to the earlier full-suite modes, owned here for this mode.
         from build_policy import RESOURCE_HEALTH_TARGETS
         if not isinstance(policy.get('targets'),list) or tuple(policy['targets'])!=RESOURCE_HEALTH_TARGETS:
@@ -302,7 +316,7 @@ def feature_matrix(metadata,upstream,mode=MODE):
     """Project only features from the real bridge graph onto the exact prepared member paths."""
     packages={p['id']:p for p in metadata['packages']};nodes={n['id']:n for n in metadata['resolve']['nodes']};result={}
     for name in packages_for_mode(mode):
-        found=[p for p in packages.values() if p['name']==name and p['version']=='0.26.1']
+        found=[p for p in packages.values() if p['name']==name and p['version']=='0.31.3']
         if len(found)!=1 or Path(found[0]['manifest_path']).resolve()!=(upstream/'crates'/name/'Cargo.toml').resolve():
             raise ValueError('Core unit package bypasses the prepared source')
         features=nodes[found[0]['id']]['features']
@@ -315,12 +329,14 @@ def command(package,name,features):
     if features:result+=['--features',','.join(package+'/'+f for f in features)]
     return result+[name,'--','--test-threads=1','--nocapture']
 
-def entries(mode):
-    if mode==MODE_SELECTION_STALE:return CASES_SELECTION_STALE
+def entries(mode, source_commit=None):
+    if mode == MODE_COUNTER_EPOCH and source_commit == MEOW_0313_CORE_SOURCE:
+        return CASES_COUNTER_EPOCH_MEOW_0313
+    if mode in (MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return CASES_SELECTION_STALE
     if mode==MODE:return [dict(package=p,filter=f,expectedPass=COUNTS.get((p,f),1),target='lib',requiredFeatures=[]) for p,f in CASES]
     if mode in (MODE_V2,MODE_TRAFFIC):return CASES_V2
     if mode==MODE_MRS_READER:return CASES_MRS_READER
-    if mode in (MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):return CASES_SELECTION_OWNER
+    if mode in (MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return CASES_SELECTION_OWNER
     if mode==MODE_PROVIDER_READER:return CASES_PROVIDER_READER
     if mode==MODE_OBSERVABILITY:return CASES_OBSERVABILITY
     if mode in (MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH):return CASES_PROVIDER_GENERAL
@@ -334,6 +350,20 @@ def entry_command(entry,features):
     result=['cargo','test','--manifest-path',MANIFEST,'--locked','--package',entry['package'],'--test','transport_scope_compat','--no-default-features']
     if features:result+=['--features',','.join(entry['package']+'/'+f for f in features)]
     return result+['--','--test-threads=1','--nocapture']
+
+def validate_test_count(stdout, spec):
+    expected = [str(spec['expectedPass']).encode()]
+    child = spec.get('childTest')
+    if child is not None:
+        # The provider test forks itself to isolate the one-way offline-validation flag.
+        child_output = (rb'(?m)^running 1 test\r?\ntest ' + re.escape(child.encode())
+            + rb' \.\.\. ok\r?\n\r?\ntest result: ok\. 1 passed; 0 failed;')
+        if not re.search(child_output, stdout):
+            raise ValueError('Core unit filter did not execute its authored child test')
+        expected.insert(0, b'1')
+    if re.findall(rb'test result: ok\. (\d+) passed; 0 failed;', stdout) != expected:
+        raise ValueError('Core unit filter did not execute its exact authored test count')
+
 
 def execute(root,policy,environment,receipt):
     """Resolve a separately recorded test graph, then restore the source lock even after interruption."""
@@ -361,7 +391,7 @@ def execute(root,policy,environment,receipt):
         if source_lock.read_bytes()!=locked:raise ValueError('Core format check changed its lock')
         return result.returncode
     try:
-        if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE) and (not isinstance(receipt.get('addedNativeTests'),dict) or not receipt['addedNativeTests']):
+        if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH) and (not isinstance(receipt.get('addedNativeTests'),dict) or not receipt['addedNativeTests']):
             # build.py must have run its full-suite Native proof (and resource JNI source gate) for this mode first.
             raise ValueError('Provider reader admission requires the full Native suite proof before Core tests')
         bridge_command=['cargo','metadata','--locked','--format-version','1']
@@ -386,27 +416,27 @@ def execute(root,policy,environment,receipt):
         state['features']=matrix
         locked=source_lock.read_bytes();state['resolvedLockSha256']=digest(locked);(directory/'core-tests.lock').write_bytes(locked)
         format_failures=[]
-        if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):
+        if policy['coreTests'] in (MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):
             # Both rustfmt gates run first and are recorded; a failure is raised only after every test and compile
             # command, so one host run uploads the exact diffs together with the authored test results.
             for key,command_args,stem in [('formatCheck',MRS_FORMAT_COMMAND,'mrs-reader-format'),
                     ('providerFormatCheck',PROVIDER_READER_FORMAT_COMMAND,'provider-reader-format')]:
                 exit_code=format_check(key,command_args,stem,locked)
                 if exit_code:format_failures.append((exit_code,command_args))
-        for index,spec in enumerate(entries(policy['coreTests'])):
+        source_commit = receipt.get('source', {}).get('commit')
+        for index,spec in enumerate(entries(policy['coreTests'], source_commit)):
             package=spec['package'];name=spec['filter'];args=entry_command(spec,matrix[package]);entry=dict(package=package,filter=name,command=args,exit=None,expectedPass=spec['expectedPass']);state['commands'].append(entry)
-            if policy['coreTests'] in (MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):entry['target']=spec['target']
-            if policy['coreTests'] in (MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):entry['exact']=spec['exact']
+            if policy['coreTests'] in (MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):entry['target']=spec['target']
+            if policy['coreTests'] in (MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):entry['exact']=spec['exact']
             label=re.sub('[^A-Za-z0-9_.-]','_',name if name is not None else spec['target'])
             stem=f'{index:02d}-{package}-{label}'
             result=logged(args,directory/(stem+'.stdout.log'),directory/(stem+'.stderr.log'),entry,index)
             entry.update(exit=result.returncode,stdoutSha256=digest(result.stdout),stderrSha256=digest(result.stderr))
             if result.returncode:raise subprocess.CalledProcessError(result.returncode,args)
-            count=re.findall(rb'test result: ok\. (\d+) passed; 0 failed;',result.stdout)
-            if count!=[str(entry['expectedPass']).encode()]:raise ValueError('Core unit filter did not execute its exact authored test count')
+            validate_test_count(result.stdout, spec)
             entry['passed']=entry['expectedPass']
             if source_lock.read_bytes()!=locked:raise ValueError('Locked Core unit command changed its lock')
-        if policy['coreTests'] in (MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE):
+        if policy['coreTests'] in (MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):
             args=list(COMPILE_COMMAND)
             entry=dict(command=args,exit=None);state['compileCheck']=entry
             result=logged(args,directory/'observability-compile.stdout.log',directory/'observability-compile.stderr.log',entry)

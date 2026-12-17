@@ -1,4 +1,5 @@
 {
+  "aboutUsageNotice": "合法かつ許可されたネットワークアクセスに使用してください。AEROVE はクライアントソフトウェアであり、プロキシサーバーやサブスクリプションを提供しません。可用性、性能、安全性は保証されません。",
   "rule": "ルール",
   "rules": "ルール",
   "global": "グローバル",
@@ -385,6 +386,7 @@
   "interfaceNameDesc": "インターフェース名は、アウトバウンド接続に使用するネットワークインターフェースです。",
   "copyEnvVar": "環境変数をコピー",
   "memoryInfo": "メモリ情報",
+  "memoryHistory": "メモリ履歴",
   "total": "合計",
   "releaseMemory": "メモリを解放",
   "memoryCoreHeapInuse": "使用中のヒープ",
@@ -591,6 +593,7 @@
   "restoreAllData": "すべてのデータを復元",
   "addProfile": "プロファイルを追加",
   "delayTest": "遅延テスト",
+  "proxyGroupsUnavailable": "プロキシグループを読み込めませんでした",
   "proxyGroupEmpty": "プロキシグループが空です",
   "confirmExitWindow": "現在のウィンドウを閉じてもよろしいですか？",
   "optional": "任意",
@@ -977,6 +980,8 @@
   "delayTestTimeout": "遅延テストのタイムアウト",
   "sidebar": "サイドバー",
   "backgroundBlur": "背景のぼかし",
+  "listIcons": "リストのアイコン",
+  "filledIcons": "塗りつぶしアイコン",
   "monochromeIcon": "モノクロームアイコン",
   "pluginPath": "プラグインパス",
   "pluginUsername": "プラグインユーザー名",
@@ -1000,5 +1005,140 @@
   "outboundModeCurrent": "アウトバウンドモード：{mode}",
   "outboundModeNext": "{mode}に切り替え",
   "trafficUploadSpeed": "アップロード速度: {speed}",
-  "trafficDownloadSpeed": "ダウンロード速度: {speed}"
+  "trafficDownloadSpeed": "ダウンロード速度: {speed}",
+  "subscriptionCompatibilitySummary": "このコアが対応していないノード {removed} 件（{protocols}）を除外しました。{adjustments}",
+  "@subscriptionCompatibilitySummary": {
+    "description": "Compatibility summary shown only after a subscription commit succeeds.",
+    "placeholders": {
+      "protocols": {
+        "type": "String"
+      },
+      "removed": {
+        "type": "int"
+      },
+      "adjustments": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionCompatibilityTunStack": "現在のコアが対応する lwIP TUN スタックを適用しました。",
+  "quotaLastReported": "前回の報告：{time}",
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "quotaLegacyUnverified": "以前の値・提供元未確認",
+  "quotaCheckedAt": "応答確認：{time}",
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceSavedApplyUnconfirmed": "ソースは保存されましたが、適用は確認できませんでした。再度適用してください。再起動が必要な場合があります。",
+  "sourceSavedApplyFailed": "ソースは保存されましたが、適用できませんでした：{detail}",
+  "@sourceSavedApplyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustSubscription": "このサブスクリプションを信頼",
+  "trustSubscriptionDesc": "信頼するとサブスクリプションのインバウンドが保持されます。認証なしで LAN に公開される場合があります。自分の設定か信頼できる配布元のみ信頼してください。",
+  "ignoredInbounds": "{count, plural, other{このサブスクリプションのインバウンド {count} 件を無視しました。サブスクリプションの設定で信頼できます}}",
+  "customImportSkipped": "{count, plural, other{編集画面で対応していない設定を {count} 件スキップしました}}",
+  "importEntryInvalid": "エントリが無効か、サポートされていない項目が含まれています",
+  "connectionRoute": "接続ルート",
+  "timeline": "タイムライン",
+  "timelineDns": "DNS クエリ",
+  "timelineRule": "ルール",
+  "timelineProxy": "プロキシチェーン",
+  "timelineConnection": "接続確立",
+  "timelineStatus": "ステータス",
+  "connectionActive": "アクティブ",
+  "connectionRecorded": "リクエストを記録済み",
+  "connectionRuleNone": "一致するルールなし",
+  "relatedConnections": "関連する接続",
+  "relatedSameHost": "同じホスト",
+  "relatedSameTarget": "同じターゲット",
+  "relatedSameRule": "同じルール",
+  "relatedSameExit": "同じ出口",
+  "relatedSameDns": "同じ DNS クエリ",
+  "dnsAssociation": "関連 DNS クエリ",
+  "filterStatusAll": "すべて",
+  "filterStatusProxied": "プロキシ経由",
+  "filterStatusDirect": "直接",
+  "filterStatusFailed": "失敗",
+  "filterStatusCached": "キャッシュ",
+  "filterOrderSpeed": "速度",
+  "conditions": "条件",
+  "addCondition": "条件を追加",
+  "conditionField": "フィールド",
+  "conditionValue": "値",
+  "conditionContains": "含む",
+  "conditionEquals": "等しい",
+  "conditionExclude": "除外",
+  "conditionsEmpty": "条件なし",
+  "restoreFilters": "保存したフィルターを復元",
+  "clearFilterMemory": "フィルター記憶をクリア",
+  "filterMemoryCleared": "フィルター記憶をクリアしました",
+  "filterMemoryRestored": "保存したフィルターを復元しました",
+  "filterMemoryEmpty": "このセクションに保存されたフィルターはありません",
+  "usageDay": "日",
+  "usageWeek": "週",
+  "usageMonth": "月",
+  "usageToday": "今日",
+  "usageYesterday": "昨日",
+  "usageThisWeek": "今週",
+  "usageLastWeek": "先週",
+  "usageThisMonth": "今月",
+  "usageLastMonth": "先月",
+  "usageAllApps": "すべてのアプリ",
+  "usageAllDomains": "すべてのドメイン",
+  "usageAllHosts": "すべてのホスト",
+  "usageAllNodes": "すべてのノード",
+  "usageEmptyTitle": "使用量はまだ記録されていません",
+  "usageEmptyDescription": "AEROVE を前面に表示してプロキシを実行している間の新しい通信量を、アプリ、ドメイン、ホスト、ノード別に集計します。記録開始前の通信量は復元できません。",
+  "usagePrivacyNote": "使用量はこのデバイスのローカルデータベースにのみ保存され、プロファイルのバックアップには含まれず、アップロードもされません。",
+  "usageUnknownApp": "不明なアプリ",
+  "usageUnknownDomain": "不明なドメイン",
+  "usageUnknownHost": "不明なホスト",
+  "usageUnknownNode": "不明なノード",
+  "usageNode": "ノード",
+  "usageProxy": "プロキシ",
+  "usageProxyShare": "プロキシ {percent}%",
+  "usageShare": "通信量の {percent}%",
+  "usageNoRangeData": "この期間の通信量はありません",
+  "usageAllLimitNote": "先頭の {count} 件の名前のみ表示しています。",
+  "usageRefresh": "更新",
+  "usageDetails": "使用量の詳細",
+  "usageClearHistory": "使用量の履歴を消去",
+  "usageClearConfirm": "このデバイスに記録されたすべての使用量を削除しますか？この操作は元に戻せません。",
+  "usageCleared": "使用量の履歴を消去しました",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

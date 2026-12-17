@@ -1,4 +1,5 @@
 {
+  "aboutUsageNotice": "仅用于合法且获得授权的网络访问。AEROVE 是客户端软件，不提供代理节点或订阅服务，不保证可用性、性能或安全性。",
   "rule": "规则",
   "rules": "规则",
   "global": "全局",
@@ -385,6 +386,7 @@
   "interfaceNameDesc": "网卡名称为出站连接使用的网卡。",
   "copyEnvVar": "复制环境变量",
   "memoryInfo": "内存信息",
+  "memoryHistory": "内存历史",
   "total": "总计",
   "releaseMemory": "释放内存",
   "memoryCoreHeapInuse": "堆内存使用中",
@@ -591,6 +593,7 @@
   "restoreAllData": "恢复所有数据",
   "addProfile": "添加配置",
   "delayTest": "延迟测试",
+  "proxyGroupsUnavailable": "无法读取代理组",
   "proxyGroupEmpty": "策略组为空",
   "confirmExitWindow": "确定要退出当前窗口吗？",
   "optional": "可选",
@@ -977,6 +980,8 @@
   "delayTestTimeout": "延迟测试超时",
   "sidebar": "侧边栏",
   "backgroundBlur": "背景模糊",
+  "listIcons": "列表图标",
+  "filledIcons": "填充图标",
   "monochromeIcon": "单色图标",
   "pluginPath": "插件路径",
   "pluginUsername": "插件用户名",
@@ -1000,5 +1005,140 @@
   "outboundModeCurrent": "出站模式：{mode}",
   "outboundModeNext": "切换到{mode}",
   "trafficUploadSpeed": "上传速度：{speed}",
-  "trafficDownloadSpeed": "下载速度：{speed}"
+  "trafficDownloadSpeed": "下载速度：{speed}",
+  "subscriptionCompatibilitySummary": "已跳过当前内核不支持的 {removed} 个节点（{protocols}）。{adjustments}",
+  "@subscriptionCompatibilitySummary": {
+    "description": "Compatibility summary shown only after a subscription commit succeeds.",
+    "placeholders": {
+      "protocols": {
+        "type": "String"
+      },
+      "removed": {
+        "type": "int"
+      },
+      "adjustments": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionCompatibilityTunStack": "已使用当前内核支持的 lwIP 网络栈。",
+  "quotaLastReported": "上次报告：{time}",
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "quotaLegacyUnverified": "旧额度记录，来源未确认",
+  "quotaCheckedAt": "本次响应检查于：{time}",
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceSavedApplyUnconfirmed": "来源已保存，但尚未确认应用成功。请重新应用，可能需要重启。",
+  "sourceSavedApplyFailed": "来源已保存，但应用失败：{detail}",
+  "@sourceSavedApplyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustSubscription": "信任此订阅",
+  "trustSubscriptionDesc": "信任后保留订阅里的入站，它们可能对局域网开放且没有认证。仅建议信任自己的配置或可信的订阅。",
+  "ignoredInbounds": "{count, plural, other{已忽略此订阅的 {count} 个入站，可在订阅设置中信任}}",
+  "customImportSkipped": "{count, plural, other{已跳过 {count} 项界面不支持的设置}}",
+  "importEntryInvalid": "条目无效或包含不支持的字段",
+  "connectionRoute": "连接路线",
+  "timeline": "时间线",
+  "timelineDns": "DNS查询",
+  "timelineRule": "规则",
+  "timelineProxy": "代理链",
+  "timelineConnection": "连接建立",
+  "timelineStatus": "状态",
+  "connectionActive": "活动中",
+  "connectionRecorded": "已记录请求",
+  "connectionRuleNone": "未经规则",
+  "relatedConnections": "相关连接",
+  "relatedSameHost": "相同主机",
+  "relatedSameTarget": "相同目标",
+  "relatedSameRule": "相同规则",
+  "relatedSameExit": "相同出口",
+  "relatedSameDns": "相同DNS查询",
+  "dnsAssociation": "关联DNS查询",
+  "filterStatusAll": "全部",
+  "filterStatusProxied": "代理",
+  "filterStatusDirect": "直连",
+  "filterStatusFailed": "失败",
+  "filterStatusCached": "缓存",
+  "filterOrderSpeed": "速度",
+  "conditions": "条件",
+  "addCondition": "添加条件",
+  "conditionField": "字段",
+  "conditionValue": "值",
+  "conditionContains": "包含",
+  "conditionEquals": "等于",
+  "conditionExclude": "排除",
+  "conditionsEmpty": "暂无条件",
+  "restoreFilters": "恢复已保存筛选",
+  "clearFilterMemory": "清除筛选记忆",
+  "filterMemoryCleared": "已清除筛选记忆",
+  "filterMemoryRestored": "已恢复已保存筛选",
+  "filterMemoryEmpty": "此分段没有已保存的筛选",
+  "usageDay": "日",
+  "usageWeek": "周",
+  "usageMonth": "月",
+  "usageToday": "今天",
+  "usageYesterday": "昨天",
+  "usageThisWeek": "本周",
+  "usageLastWeek": "上周",
+  "usageThisMonth": "本月",
+  "usageLastMonth": "上月",
+  "usageAllApps": "全部应用",
+  "usageAllDomains": "全部域名",
+  "usageAllHosts": "全部主机",
+  "usageAllNodes": "全部节点",
+  "usageEmptyTitle": "暂无用量记录",
+  "usageEmptyDescription": "在 AEROVE 保持前台并运行代理期间，新产生的流量会按应用、域名、主机和节点汇总。开始记录前的流量无法追溯。",
+  "usagePrivacyNote": "用量仅保存在本机独立数据库，不随配置备份，也不会上传。",
+  "usageUnknownApp": "未知应用",
+  "usageUnknownDomain": "未知域名",
+  "usageUnknownHost": "未知主机",
+  "usageUnknownNode": "未知节点",
+  "usageNode": "节点",
+  "usageProxy": "代理",
+  "usageProxyShare": "代理占 {percent}%",
+  "usageShare": "占总流量 {percent}%",
+  "usageNoRangeData": "该时段暂无流量",
+  "usageAllLimitNote": "仅显示前 {count} 个名称。",
+  "usageRefresh": "刷新",
+  "usageDetails": "用量详情",
+  "usageClearHistory": "清除用量记录",
+  "usageClearConfirm": "删除本机记录的全部用量数据？此操作不可撤销。",
+  "usageCleared": "已清除用量记录",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

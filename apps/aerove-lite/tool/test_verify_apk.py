@@ -401,7 +401,7 @@ class ApkInspectionTests(unittest.TestCase):
     def test_packaged_core_requires_await_exit_runtime_export(self):
         symbol = "Java_dev_aerove_lite_core_MeowNativeCore_awaitExit"
         self.assertIn(symbol, module.CORE_JNI_SYMBOLS)
-        self.assertEqual(26, len(module.CORE_JNI_SYMBOLS))
+        self.assertEqual(28, len(module.CORE_JNI_SYMBOLS))
         with tempfile.TemporaryDirectory() as temp:
             apk = self.make_apk(temp)
             self.assertEqual("arm64-v8a", self.verify(apk, "arm64-v8a")["abi"])
@@ -417,7 +417,7 @@ class ApkInspectionTests(unittest.TestCase):
     def test_packaged_core_requires_listener_command_runtime_export(self):
         symbol = "Java_dev_aerove_lite_core_MeowNativeCore_listenerCommand"
         self.assertIn(symbol, module.CORE_JNI_SYMBOLS)
-        self.assertEqual(26, len(module.CORE_JNI_SYMBOLS))
+        self.assertEqual(28, len(module.CORE_JNI_SYMBOLS))
         with tempfile.TemporaryDirectory() as temp:
             apk = self.make_apk(temp)
             self.assertEqual("arm64-v8a", self.verify(apk, "arm64-v8a")["abi"])
@@ -435,8 +435,10 @@ class ApkInspectionTests(unittest.TestCase):
             "configurePolicies", "policyStatus", "capabilities", "validate", "inspectRuleSet", "dumpRuleSet", "validateResource", "hostPolicyCommand")
         expected = tuple("Java_dev_aerove_lite_core_MeowNativeCore_" + name for name in runtime) + tuple(
             "Java_dev_aerove_lite_overrides_NativeScriptEngine_native" + name for name in ("Begin", "Evaluate", "Cancel", "Release"))
+        expected += ("Java_dev_aerove_lite_core_MeowNativeCore_validateSource",
+            "Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic")
         self.assertEqual(expected + module.RESOURCE_JNI_SYMBOLS, module.CORE_JNI_SYMBOLS)
-        self.assertEqual(19, len(set(expected)))
+        self.assertEqual(21, len(set(expected)))
         with tempfile.TemporaryDirectory() as temp:
             apk = self.make_apk(temp)
             self.assertEqual("arm64-v8a", self.verify(apk, "arm64-v8a")["abi"])
@@ -463,14 +465,14 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');write('Cargo.lock','lock')
             patch=write('patches/core.patch','patch')
             overlay=write('source-metadata/overlay.json',dict(patch='patches/core.patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveSha256='a'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='a'*64))
             policy=dict(resolveLock=False,manifestSha256=manifest,overlay='source-metadata/overlay.json',overlaySha256=overlay,targets=['lib','proxy_runtime'])
             write('build-policy.json',policy);identity=module.native_identity(root)
             receipt=dict(command=["cargo","test","--locked","--lib","--test","proxy_runtime","--","--test-threads=1","--nocapture"],schema=1,commandExit=0,acceptedLock=True,bootstrapRequested=False,resolveLockRequested=False,
                 lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,representativeTargets=policy['targets'],
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,buildPolicySha256=identity['meow_policy_sha256'],
                 lockSha256Before=identity['meow_lock_sha256'],resolvedLockSha256=identity['meow_lock_sha256'],lockSha256After=identity['meow_lock_sha256'],
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveHashBootstrapped=False,archiveSha256='a'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='a'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch))
             self.assertEqual(identity,module.validate_native_receipt(receipt,root=root))
             for changes in [dict(acceptedLock=False),dict(resolveLockRequested=True),dict(lockSha256Before='f'*64),dict(representativeTargets=['lib']),dict(toolchain='rustc 1.99.0')]:
@@ -536,7 +538,7 @@ class ApkInspectionTests(unittest.TestCase):
             upstream_lock = hashlib.sha256(b'original-upstream-lock').hexdigest()
             overlay = write('source-metadata/overlay.json', dict(patch='patches/core.patch',
                 patchSha256=patch, adaptedFileManifestSha256='d'*64, files={'Cargo.lock': upstream_lock}))
-            write('source.json', dict(commit=module.MEOW_SOURCE, tag='v0.26.1', archiveSha256='a'*64))
+            write('source.json', dict(commit=module.MEOW_SOURCE, tag='v0.31.3', archiveSha256='a'*64))
             targets = list(module.HOST_POLICY_RUNTIME_TARGETS)
             self.assertEqual(29, len(targets))
             self.assertEqual(22, len(module.CORE_POLICY_TEST_CASES))
@@ -572,7 +574,7 @@ class ApkInspectionTests(unittest.TestCase):
                 toolchain='rustc 1.98.1 (fixture)', androidTarget=None, representativeTargets=targets,
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'], bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash, lockSha256Before=lock, resolvedLockSha256=lock, lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE, tag='v0.26.1', archiveHashBootstrapped=False,
+                source=dict(commit=module.MEOW_SOURCE, tag='v0.31.3', archiveHashBootstrapped=False,
                     archiveSha256='a'*64, fileManifestSha256='d'*64, overlaySha256=overlay, patchSha256=patch),
                 featureBoundaryCommand=['cargo', 'test', '--locked', '--no-default-features', '--lib',
                     'capabilities::tests::', '--', '--test-threads=1', '--nocapture'], featureBoundaryExit=0,
@@ -688,7 +690,7 @@ class ApkInspectionTests(unittest.TestCase):
             core_lock=write('core-tests.lock','independent-core-v2-lock');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files={'Cargo.lock':'a'*64},patch='patch',
                 patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_V2_TARGETS);self.assertEqual(33,len(targets))
             policy=dict(resolveLock=False,manifestSha256=manifest,overlay='overlay.json',overlaySha256=overlay,
                 targets=targets,featureBoundary='capabilities-no-default',coreTests='policy-runtime-v2',coreTestLockSha256=core_lock)
@@ -702,7 +704,7 @@ class ApkInspectionTests(unittest.TestCase):
                 toolchain='rustc 1.98.1 (fixture)',androidTarget=None,representativeTargets=targets,
                 declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveHashBootstrapped=False,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,
                     archiveSha256='e'*64,fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib',
                     'capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0,coreTests=state)
@@ -798,7 +800,7 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');lock=write('Cargo.lock','accepted-bridge')
             core_lock=write('core-tests.lock','accepted-core');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files={'Cargo.lock':'a'*64},patch='patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_OBSERVABILITY_TARGETS)
             self.assertEqual(35,len(targets))
             self.assertEqual(list(module.HOST_POLICY_RUNTIME_TRAFFIC_TARGETS),[t for t in targets if t!='native_observability'])
@@ -813,7 +815,7 @@ class ApkInspectionTests(unittest.TestCase):
                 resolveLockRequested=False,lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,
                 representativeTargets=targets,declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveHashBootstrapped=False,archiveSha256='e'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='e'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),coreTests=state,
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
             module.validate_native_receipt(receipt,root=root)
@@ -853,14 +855,22 @@ class ApkInspectionTests(unittest.TestCase):
             normalized=tuple(row if len(row)==6 else row+(False,) for row in approved)
             authored=tuple((row['package'],row['filter'],row['expectedPass'],row['target'],tuple(row['requiredFeatures']),row.get('exact',False)) for row in producer.entries(mode))
             with self.subTest(mode=mode):self.assertEqual(authored,normalized)
+        current = producer.entries(producer.MODE_COUNTER_EPOCH, '2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a')
+        authored = tuple((row['package'], row['filter'], row['expectedPass'], row['target'], tuple(row['requiredFeatures']), row['exact']) for row in current)
+        self.assertEqual(authored, module.CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313)
         specs=tables[producer.MODE_PROVIDER_READER]
         self.assertEqual((32,179),(len(specs),sum(row[2] for row in specs)))
 
     def _selection_owner_proof(self):
         root=module.MEOW_ROOT
         policy=json.loads((root/'build-policy.json').read_text())
-        self.assertIn(policy['coreTests'],('policy-runtime-selection-owner-v1','policy-runtime-geo-owned-v1','policy-runtime-geo-empty-v1','policy-runtime-selection-stale-v1'))
-        cases=module.CORE_POLICY_TEST_CASES_SELECTION_STALE if policy["coreTests"]==module.SELECTION_STALE_MODE else module.CORE_POLICY_TEST_CASES_SELECTION_OWNER
+        self.assertIn(policy['coreTests'],('policy-runtime-selection-owner-v1','policy-runtime-geo-owned-v1','policy-runtime-geo-empty-v1','policy-runtime-selection-stale-v1','policy-runtime-counter-epoch-v1'))
+        if policy["coreTests"] == module.COUNTER_EPOCH_MODE:
+            cases = module.CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313
+        elif policy["coreTests"] == module.SELECTION_STALE_MODE:
+            cases = module.CORE_POLICY_TEST_CASES_SELECTION_STALE
+        else:
+            cases = module.CORE_POLICY_TEST_CASES_SELECTION_OWNER
         packages=tuple(sorted(set(module.CORE_PROVIDER_GENERAL_PACKAGES)|{'meow-rules'}))
         features={p:sorted({f for package,_,_,_,required,_ in cases if package==p for f in required}) for p in packages}
         commands=[]
@@ -892,25 +902,30 @@ class ApkInspectionTests(unittest.TestCase):
             lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (synthetic receipt contract fixture)',androidTarget=None,
             representativeTargets=policy['targets'],declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=identity['meow_manifest_sha256'],
             buildPolicySha256=identity['meow_policy_sha256'],lockSha256Before=identity['meow_lock_sha256'],resolvedLockSha256=identity['meow_lock_sha256'],lockSha256After=identity['meow_lock_sha256'],
-            source=dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveHashBootstrapped=False,archiveSha256=identity['meow_archive_sha256'],
+            source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256=identity['meow_archive_sha256'],
                 fileManifestSha256=identity['meow_file_manifest_sha256'],overlaySha256=identity['meow_overlay_sha256'],patchSha256=identity['meow_patch_sha256']),
-            coreTests=state,addedNativeTests=module.SELECTION_STALE_CASES if policy["coreTests"]==module.SELECTION_STALE_MODE else module.GEO_EMPTY_CASES if policy["coreTests"]=="policy-runtime-geo-empty-v1" else module.GEO_OWNER_CASES if policy["coreTests"]==module.GEO_OWNER_MODE else module.SELECTION_OWNER_CASES,
+            coreTests=state,addedNativeTests=module.COUNTER_EPOCH_CASES if policy["coreTests"]==module.COUNTER_EPOCH_MODE else module.SELECTION_STALE_CASES if policy["coreTests"]==module.SELECTION_STALE_MODE else module.GEO_EMPTY_CASES if policy["coreTests"]=="policy-runtime-geo-empty-v1" else module.GEO_OWNER_CASES if policy["coreTests"]==module.GEO_OWNER_MODE else module.SELECTION_OWNER_CASES,
             featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
         return policy,state,receipt
 
     def test_selection_owner_requires_35_core_commands_and_all55_native_passes(self):
         import copy
         policy,state,receipt=self._selection_owner_proof();root=module.MEOW_ROOT
-        if policy['coreTests']==module.SELECTION_STALE_MODE:
+        if policy['coreTests'] == module.COUNTER_EPOCH_MODE:
+            self.assertEqual((36, 215), (len(state['commands']), sum(c['passed'] for c in state['commands'])))
+        elif policy['coreTests'] == module.SELECTION_STALE_MODE:
             self.assertEqual((36,183),(len(state['commands']),sum(c['passed'] for c in state['commands'])))
             self.assertEqual((35,182),(len(state['commands'][:35]),sum(c['passed'] for c in state['commands'][:35])))
         else:
             self.assertEqual((35,182),(len(state['commands']),sum(c['passed'] for c in state['commands'])))
         self.assertEqual(module.CORE_POLICY_TEST_CASES_PROVIDER_READER,module.CORE_POLICY_TEST_CASES_SELECTION_OWNER[:32])
         self.assertEqual(55,sum(map(len,module.SELECTION_OWNER_CASES.values())))
-        self.assertEqual({'policy-runtime-selection-owner-v1':55,'policy-runtime-geo-owned-v1':74,'policy-runtime-geo-empty-v1':77,'policy-runtime-selection-stale-v1':78}[policy['coreTests']],sum(map(len,receipt['addedNativeTests'].values())))
+        self.assertEqual({'policy-runtime-selection-owner-v1':55,'policy-runtime-geo-owned-v1':74,'policy-runtime-geo-empty-v1':77,'policy-runtime-selection-stale-v1':78,'policy-runtime-counter-epoch-v1':81}[policy['coreTests']],sum(map(len,receipt['addedNativeTests'].values())))
         # Historical selection still parses the full unchanged 35/182 table independently of current source admission.
-        historical_state=copy.deepcopy(state);historical_state['mode']='policy-runtime-selection-owner-v1';historical_state['commands']=historical_state['commands'][:35]
+        historical_state = copy.deepcopy(state)
+        historical_state['mode'] = 'policy-runtime-selection-owner-v1'
+        historical_state['commands'] = [dict(command, expectedPass=spec[2], passed=spec[2])
+            for command, spec in zip(state['commands'], module.CORE_POLICY_TEST_CASES_SELECTION_OWNER)]
         module.validate_core_test_receipt(historical_state,dict(policy,coreTests='policy-runtime-selection-owner-v1'),root)
         module.validate_native_receipt(receipt,root=root)
         for index in range(32,len(state["commands"])):
@@ -974,13 +989,13 @@ class ApkInspectionTests(unittest.TestCase):
     def test_geo_rejects_old55_receipt_and_historical_modes_on_new_source(self):
         import copy
         policy,state,receipt=self._selection_owner_proof()
-        if policy['coreTests'] not in (module.GEO_OWNER_MODE,'policy-runtime-geo-empty-v1',module.SELECTION_STALE_MODE):self.skipTest('historical source identity')
+        if policy['coreTests'] not in (module.GEO_OWNER_MODE,'policy-runtime-geo-empty-v1',module.SELECTION_STALE_MODE,module.COUNTER_EPOCH_MODE):self.skipTest('historical source identity')
         root=module.MEOW_ROOT;module.validate_native_receipt(receipt,root=root)
         fifo='fifo_replacement_fails_prepare_and_commit_without_blocking_cancel_or_join'
         missing_fifo=copy.deepcopy(receipt);missing_fifo['addedNativeTests']['lib'].remove(fifo)
         self.assertEqual(sum(map(len,receipt['addedNativeTests'].values()))-1,sum(map(len,missing_fifo['addedNativeTests'].values())))
         with self.assertRaisesRegex(ValueError,'Native test proof'):module.validate_native_receipt(missing_fifo,root=root)
-        self.assertEqual(module.SELECTION_STALE_OVERLAY_SHA256 if policy['coreTests']==module.SELECTION_STALE_MODE else module.GEO_EMPTY_OVERLAY_SHA256 if policy['coreTests']=='policy-runtime-geo-empty-v1' else module.GEO_OWNER_OVERLAY_SHA256,module.native_identity(root)['meow_overlay_sha256'])
+        self.assertEqual(module.COUNTER_EPOCH_OVERLAY_SHA256 if policy['coreTests']==module.COUNTER_EPOCH_MODE else module.SELECTION_STALE_OVERLAY_SHA256 if policy['coreTests']==module.SELECTION_STALE_MODE else module.GEO_EMPTY_OVERLAY_SHA256 if policy['coreTests']=='policy-runtime-geo-empty-v1' else module.GEO_OWNER_OVERLAY_SHA256,module.native_identity(root)['meow_overlay_sha256'])
         for proof in [module.SELECTION_OWNER_CASES,module.RESOURCE_HEALTH_CASES,{},None]:
             bad=copy.deepcopy(receipt);bad['addedNativeTests']=proof
             with self.subTest(proof_count=sum(map(len,proof.values())) if proof else 0),self.assertRaises(ValueError):module.validate_native_receipt(bad,root=root)
@@ -1167,7 +1182,7 @@ class ApkInspectionTests(unittest.TestCase):
             manifest=write('Cargo.toml','manifest');lock=write('Cargo.lock','accepted-bridge')
             core_lock=write('core-tests.lock','accepted-core');patch=write('patch','patch')
             overlay=write('overlay.json',dict(files=adapted,patch='patch',patchSha256=patch,adaptedFileManifestSha256='d'*64))
-            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveSha256='e'*64))
+            write('source.json',dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveSha256='e'*64))
             targets=list(module.HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS if resource_health else module.HOST_POLICY_RUNTIME_PROVIDER_GENERAL_TARGETS)
             self.assertEqual(42 if resource_health else 41,len(targets))
             self.assertEqual(list(module.HOST_POLICY_RUNTIME_OBSERVABILITY_TARGETS),[t for t in targets if t not in ['provider_groups','provider_projection_gate','runtime_dialers','runtime_general_groups','runtime_provider_projection','runtime_providers','resource_fetch']])
@@ -1182,7 +1197,7 @@ class ApkInspectionTests(unittest.TestCase):
                 resolveLockRequested=False,lockUnchangedDuringLockedCommand=True,toolchain='rustc 1.98.1 (fixture)',androidTarget=None,
                 representativeTargets=targets,declaredSourceSpecSha256=identity['meow_source_spec_sha256'],bridgeManifestSha256=manifest,
                 buildPolicySha256=policy_hash,lockSha256Before=lock,resolvedLockSha256=lock,lockSha256After=lock,
-                source=dict(commit=module.MEOW_SOURCE,tag='v0.26.1',archiveHashBootstrapped=False,archiveSha256='e'*64,
+                source=dict(commit=module.MEOW_SOURCE,tag='v0.31.3',archiveHashBootstrapped=False,archiveSha256='e'*64,
                     fileManifestSha256='d'*64,overlaySha256=overlay,patchSha256=patch),coreTests=state,
                 featureBoundaryCommand=['cargo','test','--locked','--no-default-features','--lib','capabilities::tests::','--','--test-threads=1','--nocapture'],featureBoundaryExit=0)
             if resource_health:receipt['addedNativeTests']=module.RESOURCE_HEALTH_CASES
@@ -1324,12 +1339,22 @@ class ApkInspectionTests(unittest.TestCase):
     def test_selection_stale_source_requires_78_native_36_core_and_its_own_metadata(self):
         import copy, sys
         policy,state,receipt=self._selection_owner_proof();root=module.MEOW_ROOT
-        self.assertEqual(module.SELECTION_STALE_MODE,policy['coreTests'])
-        self.assertEqual(module.SELECTION_STALE_OVERLAY_SHA256,module.native_identity(root)['meow_overlay_sha256'])
+        self.assertIn(policy['coreTests'],(module.SELECTION_STALE_MODE,module.COUNTER_EPOCH_MODE))
+        self.assertEqual(module.COUNTER_EPOCH_OVERLAY_SHA256 if policy['coreTests']==module.COUNTER_EPOCH_MODE else module.SELECTION_STALE_OVERLAY_SHA256,module.native_identity(root)['meow_overlay_sha256'])
         self.assertEqual(module.GEO_EMPTY_CASES,{target:cases[:len(module.GEO_EMPTY_CASES[target])] for target,cases in module.SELECTION_STALE_CASES.items()})
         self.assertEqual(module.CORE_POLICY_TEST_CASES_SELECTION_OWNER,module.CORE_POLICY_TEST_CASES_SELECTION_STALE[:35])
-        self.assertEqual((78,42,36,183),(sum(map(len,receipt['addedNativeTests'].values())),len(policy['targets']),len(state['commands']),sum(row['passed'] for row in state['commands'])))
+        counter_epoch = policy['coreTests'] == module.COUNTER_EPOCH_MODE
+        self.assertEqual((81 if counter_epoch else 78, 42, 36, 215 if counter_epoch else 183),
+            (sum(map(len, receipt['addedNativeTests'].values())), len(policy['targets']), len(state['commands']), sum(row['passed'] for row in state['commands'])))
         module.validate_native_receipt(receipt,root=root)
+        if counter_epoch:
+            for name, old, current in [('mrs_parser::tests::', 30, 40), ('rule_set::tests::', 15, 25), ('rule_provider::tests::', 41, 53)]:
+                for count in (old, current - 1, current + 1):
+                    bad = copy.deepcopy(receipt)
+                    command = next(row for row in bad['coreTests']['commands'] if row['filter'] == name)
+                    command.update(expectedPass=count, passed=count)
+                    with self.subTest(name=name, count=count), self.assertRaisesRegex(ValueError, 'Core unit proof'):
+                        module.validate_native_receipt(bad, root=root)
         for proof in [module.GEO_EMPTY_CASES,module.GEO_OWNER_CASES,module.SELECTION_OWNER_CASES]:
             bad=copy.deepcopy(receipt);bad['addedNativeTests']=proof
             with self.subTest(old_native=sum(map(len,proof.values()))),self.assertRaisesRegex(ValueError,'Native test proof'):module.validate_native_receipt(bad,root=root)
@@ -1444,7 +1469,74 @@ class BundledScriptApkTests(unittest.TestCase):
             module.verify(self.path, "x86_64", Path(self.root.name), {}, {})
 
 
+
+
+
+class CounterEpochArtifactTests(unittest.TestCase):
+    def test_resource_http_overlay_identity_is_exact_across_build_and_apk(self):
+        import sys
+        producer_spec = importlib.util.spec_from_file_location("resource_http_build_policy", module.MEOW_ROOT / "build_policy.py")
+        sys.path.insert(0, str(module.MEOW_ROOT))
+        self.addCleanup(lambda: sys.path.remove(str(module.MEOW_ROOT)))
+        producer = importlib.util.module_from_spec(producer_spec)
+        producer_spec.loader.exec_module(producer)
+        self.assertEqual(producer.COUNTER_EPOCH_OVERLAY_SHA256, module.COUNTER_EPOCH_OVERLAY_SHA256)
+        producer.load_policy(module.MEOW_ROOT)
+        policy = json.loads((module.MEOW_ROOT / "build-policy.json").read_text())
+        overlay = module.MEOW_ROOT / policy["overlay"]
+        actual = hashlib.sha256(overlay.read_bytes()).hexdigest()
+        self.assertEqual(module.COUNTER_EPOCH_OVERLAY_SHA256, actual)
+        self.assertEqual(policy["overlaySha256"], actual)
+        self.assertEqual(module.native_identity(module.MEOW_ROOT)["meow_overlay_sha256"], actual)
+        for validator in (producer.validate_selection_owner_source, module.validate_selection_owner_source):
+            validator(policy)
+            for invalid in ("0" * 64, "25c41aa12683b0cd752778b34405becf6d098a9468d937892d7da506dd1e198c",
+                            "83ce4b54cb8d5bcc0d364503d8b6aa46c5fc3777eb2361fbe38e18361d0d04d3",
+                            "cae49527f4f1b55dffb5b57dd92a0a0916772c4f454f5538e19ef0ed62248911"):
+                with self.subTest(validator=validator.__module__, invalid=invalid), self.assertRaisesRegex(ValueError, "exact approved proof mode/overlay"):
+                    validator(dict(policy, overlaySha256=invalid))
+            for mode in (None, module.SELECTION_STALE_MODE, "policy-runtime-v1"):
+                with self.subTest(validator=validator.__module__, mode=mode), self.assertRaisesRegex(ValueError, "exact approved proof mode/overlay"):
+                    validator(dict(policy, coreTests=mode))
+
+    def test_dns_bootstrap_overlay_rejects_pre_fix_receipt_identity_with_same_proof_mode(self):
+        import copy
+        policy, _, receipt = ApkInspectionTests()._selection_owner_proof()
+        self.assertEqual(module.COUNTER_EPOCH_MODE, policy['coreTests'])
+        module.validate_native_receipt(receipt, root=module.MEOW_ROOT)
+        # Frozen pre-bootstrap-fix source facts. A matching proof mode does not
+        # authorize its old overlay, patch, or adapted source manifest on new code.
+        stale_source = {
+            'overlaySha256': '25c41aa12683b0cd752778b34405becf6d098a9468d937892d7da506dd1e198c',
+            'patchSha256': 'faf8b42c04cc098b9d35c029b4e5b857ecb2f1d5e2a25973c79f7b9ca01b4445',
+            'fileManifestSha256': '4ba77d87073ef42e296db8b75da3d7e4878f85d11f0e5811656ba73c32aea43b',
+        }
+        for key, value in stale_source.items():
+            bad = copy.deepcopy(receipt)
+            bad['source'][key] = value
+            with self.subTest(field=key), self.assertRaisesRegex(ValueError, 'source/lock/overlay identity mismatch'):
+                module.validate_native_receipt(bad, root=module.MEOW_ROOT)
+        with self.assertRaisesRegex(ValueError, 'exact approved proof mode/overlay'):
+            module.validate_selection_owner_source(dict(policy, overlaySha256=stale_source['overlaySha256']))
+
+    def test_counter_source_retains_old_proofs_and_rejects_missing_new_owner_evidence(self):
+        import copy
+        policy,state,receipt=ApkInspectionTests()._selection_owner_proof()
+        self.assertEqual(module.COUNTER_EPOCH_MODE,policy['coreTests'])
+        self.assertEqual(module.COUNTER_EPOCH_OVERLAY_SHA256,module.native_identity(module.MEOW_ROOT)['meow_overlay_sha256'])
+        module.validate_native_receipt(receipt,root=module.MEOW_ROOT)
+        for target,cases in module.SELECTION_STALE_CASES.items():
+            self.assertEqual(cases,module.COUNTER_EPOCH_CASES[target][:len(cases)])
+        for name in module.COUNTER_EPOCH_CASES['lib'][len(module.SELECTION_STALE_CASES['lib']):]:
+            bad=copy.deepcopy(receipt);bad['addedNativeTests']['lib'].remove(name)
+            with self.subTest(missing=name),self.assertRaisesRegex(ValueError,'Native test proof'):
+                module.validate_native_receipt(bad,root=module.MEOW_ROOT)
+        bad=copy.deepcopy(receipt);bad['addedNativeTests']=module.SELECTION_STALE_CASES
+        with self.assertRaisesRegex(ValueError,'Native test proof'):
+            module.validate_native_receipt(bad,root=module.MEOW_ROOT)
+        with self.assertRaisesRegex(ValueError,'exact approved proof mode/overlay'):
+            module.validate_selection_owner_source(dict(policy,overlaySha256=module.SELECTION_STALE_OVERLAY_SHA256))
+
+
 if __name__ == "__main__":
     unittest.main()
-
-

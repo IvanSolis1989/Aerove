@@ -487,6 +487,18 @@ enum DashboardWidget {
 
 enum DnsQueryInitiator { app, rule, direct, proxy, other }
 
+enum RecordFacetKind { network, rule, app, proxy, type, initiator, rcode }
+
+enum ConnectionOrder { time, total, speed }
+
+enum ConditionMatch { contains, equals }
+
+enum ConnectionFilterSegment { active, recent, dns }
+
+enum ConnectionStatus { all, proxied, direct }
+
+enum DnsQueryStatus { all, failed, cached }
+
 enum IpType { residential, mobile, business, hosting }
 
 enum IpQualityLevel { good, normal, risky }
@@ -552,6 +564,7 @@ enum PageLabel {
   resources,
   connections,
   dns,
+  usage,
 }
 
 enum RuleAction {

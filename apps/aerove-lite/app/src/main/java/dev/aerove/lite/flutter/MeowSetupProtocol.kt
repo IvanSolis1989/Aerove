@@ -56,11 +56,16 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
     private val geoResourceReaderFactory: ((LiteSettings, () -> Boolean) -> HostGeoResourceReader)? = null,
     private val selectedSourceVerifier: ((JSONObject) -> Map<String, String>)? = null,
     private val definitionSourceVerifier: ((JSONObject) -> String)? = null,
-    private val geoSourceVerifier: ((JSONObject) -> Triple<JSONObject,Map<String,String>,String>)? = null) {
+    private val geoSourceVerifier: ((JSONObject) -> Triple<JSONObject,Map<String,String>,String>)? = null,
+    private val providerOwnerSourceVerifier: ((JSONObject) -> String)? = null,
+    private val providerBindingsSourceVerifier: ((JSONObject) -> Map<String, dev.aerove.lite.data.SealedFlutterResource>)? = null) {
     private val home = MeowFlutterSpill.checkedHome(homeDir)
     private val gate = Mutex()
     private var settings = LiteSettings()
     private var shared: JSONObject? = null
+    private data class SharedGeneration(val revision: String, val intentEpoch: Long)
+    private fun MeowRuntimeSnapshot.sharedGeneration() = SharedGeneration(revision, intentEpoch)
+    private var sharedGeneration: SharedGeneration? = null
     private var update: JSONObject? = null
     private var setup: JSONObject? = null
     private var geoOrigin: dev.aerove.lite.data.MeowGeoOrigin? = null
@@ -70,22 +75,25 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
     }
 
     internal suspend fun syncState(snapshot: MeowSharedStateSnapshot): String = gate.withLock {
-        applySharedState(snapshot.copyRow())
+        applySharedState(snapshot.copyRequest(), snapshot.copyRow())
     }
 
-    private suspend fun applySharedState(row: JSONObject): String {
-        val previousReceipt = if (shared == null) store.readLastApplied() else null
+    private suspend fun applySharedState(request: JSONObject, cached: JSONObject = request): String {
+        check(store.readProviderSourceTransaction()?.optString("decision") != "UNDECIDED") { "provider_source_recovery_required" }
+        val applied = store.readAppliedSetupReceipt()
+        // A setup may have durably committed before its coroutine could update this attachment.
+        // On crossing that revision, only the caller's explicitly supplied fields can override it.
+        val previousReceipt = applied?.first?.takeIf { shared == null || it.sharedGeneration() != sharedGeneration }
+        val row = if (previousReceipt == null && shared == null) cached else request
         val previousRuntime = previousReceipt?.handoff?.runtimeSettingsJson?.let(::JSONObject)
         val baseline = previousReceipt?.handoff?.runtimeSettingsJson?.let(MeowRuntimeSnapshotSettings::decode) ?: settings
-        val retainedGeoOrigin = previousRuntime?.optJSONObject("flutterGeoOrigin")?.let(dev.aerove.lite.data.MeowGeoOrigin::stored) ?: geoOrigin
-        val previousUpdate = update ?: previousRuntime?.optJSONObject("flutterUpdate")
-        val previousSetup = setup ?: previousRuntime?.optJSONObject("flutterSetup")
+        val retainedGeoOrigin = if (previousRuntime == null) geoOrigin
+            else previousRuntime.optJSONObject("flutterGeoOrigin")?.let(dev.aerove.lite.data.MeowGeoOrigin::stored)
+        val previousUpdate = if (previousRuntime == null) update else previousRuntime.optJSONObject("flutterUpdate")
+        val previousSetup = if (previousRuntime == null) setup else previousRuntime.optJSONObject("flutterSetup")
         exact(row, setOf("setupParams", "vpnOptions", "stopTip", "startTip", "localNetworkTip", "currentProfileName", "stopText", "onlyStatisticsProxy", "showStopAction"), "$", setOf("setupParams", "vpnOptions", "showStopAction"))
         listOf("stopTip", "startTip", "localNetworkTip", "currentProfileName", "stopText").forEach { text(row, it, "$.$it") }
-        val onlyProxy = flag(row, "onlyStatisticsProxy", "$.onlyStatisticsProxy")
-        val showStop = if (row.has("showStopAction")) flag(row, "showStopAction", "$.showStopAction") else true
-        var next = baseline.copy(backgroundPolicy = baseline.backgroundPolicy.copy(onlyStatisticsProxy = onlyProxy, showNotificationStopAction = showStop))
-        if (!row.isNull("vpnOptions")) next = vpn(objectAt(row, "vpnOptions", "$.vpnOptions"), next)
+        var next = sharedSettings(row, baseline)
         val nextSetup = if (row.isNull("setupParams")) previousSetup else setupParams(objectAt(row, "setupParams", "$.setupParams"))
         if (sourceVerifier != null && nextSetup != null && previousSetup != null) {
             listOf("applied", "base", "data-source-proof").forEach { key ->
@@ -93,22 +101,36 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             }
         }
         if (row.isNull("vpnOptions")) {
-            val retained = shared?.optJSONObject("vpnOptions") ?: previousReceipt?.handoff?.vpnOptionsJson?.let(::JSONObject)
+            val retained = if (previousReceipt == null) shared?.optJSONObject("vpnOptions")
+                else JSONObject(previousReceipt.handoff.vpnOptionsJson)
             if (retained != null) row.put("vpnOptions", JSONObject(retained.toString()))
         }
-        val appliedSource = store.readLastApplied()?.handoff?.compiledYaml
+        val appliedSource = applied?.first?.handoff?.compiledYaml
         val reconciled = if (appliedSource != null && !row.isNull("vpnOptions")) meowReconcileFlutterTun(appliedSource, next, row) else null
         next = reconciled?.settings ?: next
         val effectiveRow = reconciled?.shared ?: row
         validateSettings(next)
         effects.requireBuilderCompatible(next, effectiveRow.optJSONObject("vpnOptions")?.toString() ?: previousReceipt?.handoff?.vpnOptionsJson ?: "{}")
         val projection = MeowSetupProjection(next, effectiveRow.toString(), previousUpdate?.toString(), nextSetup?.toString())
-        effects.applyUpdate(effects.readRuntime(), projection)
-        settings = next; shared = effectiveRow; setup = nextSetup; update = previousUpdate; geoOrigin = retainedGeoOrigin
+        val runtime = effects.readRuntime()
+        val liveMatches = runtime == null || applied?.let { (snapshot, identity) ->
+            matches(runtime, snapshot) && runtime.serviceOwner == identity.proof.serviceOwner &&
+                runtime.sessionGeneration == identity.proof.sessionGeneration && runtime.coreEpoch == identity.proof.coreEpoch
+        } != false
+        val confirmed = store.readAppliedSetupReceipt()
+        if (!liveMatches || confirmed?.second != applied?.second ||
+            confirmed?.first?.handoff?.runtimeSettingsJson != applied?.first?.handoff?.runtimeSettingsJson ||
+            confirmed?.first?.handoff?.vpnOptionsJson != applied?.first?.handoff?.vpnOptionsJson) {
+            throw MeowConfigProtocolException("superseded", "Applied state changed before shared settings synchronization")
+        }
+        effects.applyUpdate(runtime, projection)
+        settings = next; shared = effectiveRow; sharedGeneration = applied?.first?.sharedGeneration()
+        setup = nextSetup; update = previousUpdate; geoOrigin = retainedGeoOrigin
         return ""
     }
 
     suspend fun updateConfig(arguments: Map<String, Any?>): String = gate.withLock {
+        check(store.readProviderSourceTransaction()?.optString("decision") != "UNDECIDED") { "provider_source_recovery_required" }
         val row = json(arguments)
         val active = effects.readRuntime()
         val previous = shared ?: bad("$.sharedState", "syncState must precede updateConfig")
@@ -122,7 +144,10 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                 bad("$.data-source-proof", "Live parameters do not match current business settings")
             if (active != null) {
                 val prior = nextSetup?.optJSONObject("data-source-proof") ?: bad("$.data-source-proof", "Applied source is missing")
-                if (listOf("setupSha256", "tables", "files").any { nativeLiteJsonHash(prior.get(it)) != nativeLiteJsonHash(source.get(it)) })
+                if (prior.getInt("schema") != source.getInt("schema") ||
+                    prior.getInt("databaseSchema") != source.getInt("databaseSchema") ||
+                    (listOf("setupSha256", "tables", "files") + if(source.getInt("schema") in 3..4) listOf("ruleSql") else emptyList()).any {
+                        nativeLiteJsonHash(prior.get(it)) != nativeLiteJsonHash(source.get(it)) })
                     throw MeowConfigProtocolException("superseded", "Selected setup dependencies changed; setupConfig is required")
                 nextSetup.put("data-source-proof", source)
             }
@@ -140,14 +165,15 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
         ""
     }
 
-    private fun decodeUpdate(row: JSONObject, active: MeowSetupRuntime?): LiteSettings {
+    private fun decodeUpdate(row: JSONObject, active: MeowSetupRuntime?,
+        baseline: LiteSettings = settings, state: JSONObject? = shared): LiteSettings {
         exact(row, updateKeys, "$")
         val tun = objectAt(row, "tun", "$.tun")
         exact(tun, setOf("enable", "stack"), "$.tun")
         val tunEnabled = flag(tun, "enable", "$.tun.enable")
         val stack = text(tun, "stack", "$.tun.stack")
         if (stack != "lwip") blocked("$.tun.stack", "Meow uses lwIP; Mihomo TUN stacks cannot be substituted")
-        if (tunEnabled && shared?.optJSONObject("vpnOptions")?.optBoolean("enable") != true)
+        if (tunEnabled && state?.optJSONObject("vpnOptions")?.optBoolean("enable") != true)
             bad("$.tun.enable", "Android TUN requires enabled SharedState VPN options; the service owns its FD and routes")
         val ipv6 = flag(row, "ipv6", "$.ipv6")
         val log = text(row, "log-level", "$.log-level")
@@ -171,36 +197,90 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             val kind = GeoResourceKind.entries.firstOrNull { it.wire == key } ?: blocked("$.geox-url.$key", "No equivalent native geo-resource format")
             urls[kind] = text(geo, key, "$.geox-url.$key")
         }
-        val next = settings.copy(mode = when (text(row, "mode", "$.mode")) {
+        val next = baseline.copy(mode = when (text(row, "mode", "$.mode")) {
             "rule" -> ProxyMode.Rule; "global" -> ProxyMode.Global; "direct" -> ProxyMode.Direct; else -> bad("$.mode", "Unknown mode") },
             ipv6 = ipv6, findProcessMode = FindProcessMode.entries.firstOrNull { it.wireName == text(row, "find-process-mode", "$.find-process-mode") }
                 ?: bad("$.find-process-mode", "Unknown process mode"),
             unifiedDelay = flag(row, "unified-delay", "$.unified-delay"), tcpConcurrent = flag(row, "tcp-concurrent", "$.tcp-concurrent"),
-            network = settings.network.copy(allowLan = flag(row, "allow-lan", "$.allow-lan"),
-                ports = settings.network.ports.copy(mixed = integer(row, "mixed-port", "$.mixed-port", 0, 65535)), authentication = auth),
+            network = baseline.network.copy(allowLan = flag(row, "allow-lan", "$.allow-lan"),
+                ports = baseline.network.ports.copy(mixed = integer(row, "mixed-port", "$.mixed-port", 0, 65535)), authentication = auth),
             externalController = ExternalControllerPreferences(controller.isNotEmpty(), secret),
-            requests = settings.requests.copy(checkCertificate = !flag(row, "skip-cert-verify", "$.skip-cert-verify")),
-            geoResources = settings.geoResources.copy(autoUpdate = flag(row, "geo-auto-update", "$.geo-auto-update"),
+            requests = baseline.requests.copy(checkCertificate = !flag(row, "skip-cert-verify", "$.skip-cert-verify")),
+            geoResources = baseline.geoResources.copy(autoUpdate = flag(row, "geo-auto-update", "$.geo-auto-update"),
                 intervalHours = integer(row, "geo-update-interval", "$.geo-update-interval", 1, Int.MAX_VALUE), urls = urls))
         validateSettings(next)
         return next
     }
 
-    suspend fun setupConfig(arguments: Map<String, Any?>): String = withContext(Dispatchers.IO) { stage(arguments) }
+    suspend fun setupConfig(arguments: Map<String, Any?>): String = traceMeowSetup { trace ->
+        withContext(Dispatchers.IO) { stage(arguments, trace = trace) }
+    }
 
-    private suspend fun stage(arguments: Map<String, Any?>): String = gate.withLock {
+    internal suspend fun applyProviderSource(params: JSONObject, permit: ProviderSourcePermit, publication: JSONObject): String =
+        withContext(Dispatchers.IO) { stage(map(params), permit, publication) }
+
+    private suspend fun stage(arguments: Map<String, Any?>, providerPermit: ProviderSourcePermit? = null, publication: JSONObject? = null, trace: MeowSetupTrace = MeowSetupTrace()): String = gate.withLock {
+        val providerTransactionId = providerPermit?.transactionId
         if (!effects.isInitialized()) throw MeowConfigProtocolException("not_initialized", "Meow offline protocol is not initialized")
-        val params = setupParams(json(arguments))
-        val state = shared ?: bad("$.sharedState", "syncState must precede setupConfig")
+        val request = json(arguments, preserveNulls = arguments.containsKey("shared-state"))
+        val providerUpdate = request.optJSONObject("provider-update")
+        if (request.has("provider-update") && providerUpdate == null) bad("$.provider-update", "Expected object")
+        request.remove("provider-update")
+        // Full Flutter setup carries the prospective state in the same request. Do not
+        // publish that state separately to the current graph before the staged apply.
+        val embedded = if (request.has("shared-state")) {
+            val row = objectAt(request, "shared-state", "$.shared-state")
+            if (!row.isNull("setupParams")) bad("$.shared-state.setupParams", "Setup parameters must use the outer request")
+            objectAt(row, "vpnOptions", "$.shared-state.vpnOptions")
+            validatedSharedState(row).also { request.remove("shared-state") }
+        } else null
+        val params = setupParams(request)
+        val state = embedded ?: shared ?: bad("$.sharedState", "syncState must precede setupConfig")
         if (state.isNull("vpnOptions")) bad("$.vpnOptions", "A complete runtime VPN projection is required")
+        val baseline = embedded?.let { sharedSettings(it, settings) } ?: settings
         val applied = objectAt(params, "applied", "$.applied")
         record(applied)
         val expectedEpoch = store.currentEpoch()
         val before = store.readCurrent()
+        val pendingSource = store.readProviderSourceTransaction()
+        check(pendingSource == null || pendingSource.getString("decision") != "UNDECIDED" || pendingSource.getString("transactionId") == providerTransactionId) { "provider_source_recovery_required" }
         if (before != null && before.intentEpoch != expectedEpoch) throw MeowConfigProtocolException("superseded", "Runtime intent changed before staging")
+        val providerIdentity = if (providerUpdate != null) {
+            exact(providerUpdate, setOf("namespace", "name", "expected", "expectedRevision", "replacement"), "$.provider-update", setOf("replacement"))
+            val namespace = text(providerUpdate, "namespace", "$.provider-update.namespace")
+            if (namespace !in setOf("proxy-providers", "rule-providers")) bad("$.provider-update.namespace", "Unknown provider namespace")
+            protocolName(providerUpdate.get("name"), "provider-update.name")
+            val identity = store.readAppliedIdentity() ?: throw MeowConfigProtocolException("superseded", "Provider update requires an applied graph")
+            if (providerUpdate.getString("expectedRevision") != identity.revision || before?.revision != identity.revision ||
+                !meowJsonEqual(objectAt(providerUpdate, "expected", "$.provider-update.expected"), JSONObject(identity.expectedSetupRecordJson)) ||
+                !store.isGraphCurrent(identity)) throw MeowConfigProtocolException("superseded", "Provider update source was replaced")
+            identity
+        } else null
+        val providerRuntime = if (providerIdentity != null) effects.readRuntime()?.takeIf {
+            it.revision == providerIdentity.revision && it.intentEpoch == providerIdentity.intentEpoch &&
+                it.compiledSha256 == providerIdentity.compiledSha256 && it.coreEpoch == providerIdentity.proof.coreEpoch &&
+                it.serviceOwner == providerIdentity.proof.serviceOwner && it.sessionGeneration == providerIdentity.proof.sessionGeneration
+        } ?: throw MeowConfigProtocolException("superseded", "Provider update runtime owner was replaced") else null
+        val providerKey = providerUpdate?.let { "$.${it.getString("namespace")}.${it.getString("name")}" }
+        if (providerUpdate?.has("replacement") == true && providerUpdate.optJSONObject("replacement") == null)
+            bad("$.provider-update.replacement", "Expected object")
+        val replacement = providerUpdate?.optJSONObject("replacement")?.let { row ->
+            exact(row, setOf("path", "sha256"), "$.provider-update.replacement")
+            val file = checkedFile(File(text(row, "path", "$.provider-update.replacement.path")))
+            val digest = text(row, "sha256", "$.provider-update.replacement.sha256")
+            val limit = if (providerUpdate.getString("namespace") == "proxy-providers") 4L * 1024 * 1024 else 64L * 1024 * 1024
+            if (!digest.matches(Regex("[0-9a-f]{64}")) || file.length() !in 1..limit ||
+                dev.aerove.lite.data.sha256(file) != digest) bad("$.provider-update.replacement", "Replacement digest or byte budget differs from its private file")
+            dev.aerove.lite.data.SealedFlutterResource("replacement", file.path, digest)
+        }
+        suspend fun checkProviderOwner() {
+            if (providerIdentity != null && (effects.readRuntime() != providerRuntime || !store.isGraphCurrent(providerIdentity)))
+                throw MeowConfigProtocolException("superseded", "Provider update owner changed during preparation")
+        }
         var temporary: String? = null
         var resourceLease: dev.aerove.lite.data.FlutterResourceLease? = null
         try {
+            trace.phase = MeowSetupPhase.READ_SOURCE
             val sourceFile: File
             val sourceBytes: ByteArray
             val path = if (params.isNull("base")) {
@@ -216,6 +296,12 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             val input = read(checkedFile(File(path)), 4 * 1024 * 1024)
             val sourceSha = runtimeSha256(sourceBytes)
             fun checkSource() {
+                if (providerIdentity != null && (store.peekCurrent()?.revision != providerIdentity.revision || store.peekCurrent()?.intentEpoch != providerIdentity.intentEpoch))
+                    throw MeowConfigProtocolException("superseded", "Provider update intent changed during preparation")
+                replacement?.let { resource ->
+                    if (dev.aerove.lite.data.sha256(checkedFile(File(resource.sourcePath))) != resource.sha256)
+                        throw MeowConfigProtocolException("superseded", "Replacement file changed during preparation")
+                }
                 sourceVerifier?.invoke(params.optJSONObject("data-source-proof") ?: bad("$.data-source-proof", "Current shared business source proof is required"))
                 if (read(checkedFile(File(path)), 4 * 1024 * 1024) != input)
                     throw MeowConfigProtocolException("superseded", "Compiled input changed while sealing resources")
@@ -223,9 +309,24 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                     throw MeowConfigProtocolException("superseded", "Compiled source changed while staging")
             }
             val sourceContext = kotlinx.coroutines.currentCoroutineContext()
-            val setupUpdate = updateFromYaml(input, params)
-            val decoded = decodeUpdate(setupUpdate, null)
+            trace.phase = MeowSetupPhase.COMPILE
+            val setupUpdate = updateFromYaml(input, params, flag(state.getJSONObject("vpnOptions"), "enable", "$.vpnOptions.enable"))
+            val decoded = decodeUpdate(setupUpdate, null, baseline, state)
             val inputRoot = ConfigYaml.parse(input)
+            if (providerTransactionId != null) {
+                val plan = checkNotNull(pendingSource).getJSONObject("plan")
+                val declaration = (inputRoot[plan.getString("namespace")] as? Map<*, *>)?.get(plan.getString("name")) as? Map<*, *>
+                require(declaration?.get("type") == "file") { "provider_source_shared_file_binding_required" }
+            }
+            if (providerUpdate != null) {
+                val namespace = providerUpdate.getString("namespace"); val name = providerUpdate.getString("name")
+                val original = (ConfigYaml.parse(checkNotNull(before).handoff.compiledYaml)[namespace] as? Map<*, *>)?.get(name)
+                val target = (inputRoot[namespace] as? Map<*, *>)?.get(name) as? Map<*, *>
+                if (original == null || target == null || target["type"] !in setOf("http", "file"))
+                    bad("$.provider-update.name", "The provider is absent or has no external payload in the current compiled graph")
+                if (replacement != null)
+                    blocked("$.provider-update.replacement", "Edits require the journalled business-source transaction and a local file binding")
+            }
             val inputGeoOrigin = dev.aerove.lite.data.MeowGeoOrigin.read(inputRoot)
             if (sourceVerifier != null && inputGeoOrigin == null)
                 blocked("$.aerove-geo-origin", "The actual shared producer's sparse Geo origin is required")
@@ -234,11 +335,23 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                 it
             }
             val decodedPolicies = decoded.copy(requests = decoded.requests.copy(globalUserAgent = sourceUa))
+            trace.phase = MeowSetupPhase.PROJECT
             val tun = meowReconcileFlutterTun(input, decodedPolicies, state)
             val projected = tun.settings
             val effectiveState = tun.shared
             effects.requireBuilderCompatible(projected, effectiveState.getJSONObject("vpnOptions").toString())
             val selections = params.getJSONObject("selected-map").let { row -> row.keys().asSequence().associateWith { row.getString(it) } }
+            val providerSourceOwner = providerOwnerSourceVerifier?.invoke(params.getJSONObject("data-source-proof"))
+            val providerBindings = (providerBindingsSourceVerifier?.invoke(params.getJSONObject("data-source-proof")) ?: emptyMap()).filter { (key, binding) ->
+                val namespace = listOf("proxy-providers", "rule-providers").single { key.startsWith("$.$it.") }
+                val definition = (inputRoot[namespace] as? Map<*, *>)?.get(key.removePrefix("$.$namespace.")) as? Map<*, *>
+                if (definition == null) false else {
+                    require(definition["type"] == "file" && (definition["path"] as? String)?.let { File(it).absoluteFile == File(binding.sourcePath).absoluteFile } == true) {
+                        "provider_source_binding_differs_from_producer"
+                    }
+                    true
+                }
+            }
             val geoReader = geoResourceReaderFactory?.invoke(projected) {
                 if (!sourceContext.isActive) false else {
                     checkSource()
@@ -246,8 +359,13 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                     current?.revision == before?.revision && current?.intentEpoch == before?.intentEpoch
                 }
             }
+            trace.phase = MeowSetupPhase.CAPTURE_RESOURCES
             if (meowNeedsResourceCapture(inputRoot) || resourceSealer?.requiresGeoCapture(input) == true) resourceLease = resourceSealer?.prepare(input, projected.requests.checkCertificate, selections,
-                tunReconciliation = tun.reconciliation, geoResourceReader = geoReader)
+                tunReconciliation = tun.reconciliation, geoResourceReader = geoReader,
+                refreshKeys = providerKey?.let { setOf(it) }, replacements = if (replacement != null) mapOf(checkNotNull(providerKey) to replacement) else emptyMap(),
+                previous = before?.takeIf { providerIdentity != null || store.peekCurrent()?.revision == it.revision }, sourceOwnerSha256 = providerSourceOwner,
+                sourceBindings = providerBindings)
+            if (providerUpdate != null && resourceLease == null) blocked("$.provider-update", "Provider update requires the resource transaction owner")
             val yaml = resourceLease?.yaml ?: input
             val existing = if (resourceLease == null) resources(yaml) else null
             if (resourceLease == null && existing?.second != null) resourceLease = resourceSealer?.borrow(yaml, checkNotNull(existing.second))
@@ -255,8 +373,15 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                 lease.resources.map { RuntimeHandoffResource(it.relativePath, it.sourcePath, it.sha256) } to lease.directory
             } ?: checkNotNull(existing)
             val prepared = preparedValidator ?: NativePreparedConfigValidator { _, _ -> blocked("$.resources", "Prepared native validation is required for sealed resources") }
+            trace.phase = MeowSetupPhase.VALIDATE_NATIVE
             MeowProfileValidator(validator, prepared, home, verifiedFeatures, tunReconciliation = tun.reconciliation).validate(yaml, resources.second != null, resources.second)
+            trace.phase = MeowSetupPhase.BUILD_HANDOFF
             val runtimeSettings = MeowRuntimeSnapshotSettings.encode(projected).put("flutterSetup", params).put("flutterUpdate", setupUpdate)
+            if (providerTransactionId != null) {
+                val transaction = checkNotNull(pendingSource)
+                runtimeSettings.put("providerSourceTransaction", JSONObject().put("transactionId", providerTransactionId)
+                    .put("planSha256", transaction.getString("planSha256")).put("afterStateSha256", checkNotNull(publication).getString("afterStateSha256")))
+            }
             inputGeoOrigin?.let { runtimeSettings.put("flutterGeoOrigin", it.json()) }
             val producer = RuntimeHandoffResource("flutter-producer.yaml", path, runtimeSha256(input.toByteArray()))
             runtimeSettings.put("flutterProducer", JSONObject().put("file", producer.relativePath)
@@ -276,12 +401,22 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             MeowRuntimeSnapshotSettings.validate(handoff)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             effects.requireBuilderCompatible(projected, effectiveState.getJSONObject("vpnOptions").toString())
-            val staged = store.commitForSetup(handoff, expectedEpoch, before?.revision, effects::hasRequestedIntent, ::checkSource)
+            checkProviderOwner()
+            trace.phase = MeowSetupPhase.COMMIT_HANDOFF
+            val staged = store.commitForSetup(handoff, expectedEpoch, before?.revision, effects::hasRequestedIntent, ::checkSource, providerPermit)
+            trace.phase = MeowSetupPhase.APPLY_STAGED
             effects.applyStaged(staged)
-            setup = params; settings = projected; shared = effectiveState; update = setupUpdate; geoOrigin = inputGeoOrigin
+            setup = params; settings = projected; shared = effectiveState; sharedGeneration = staged.sharedGeneration()
+            update = setupUpdate; geoOrigin = inputGeoOrigin
+            trace.phase = MeowSetupPhase.RELEASE_RESOURCES
             ""
         } finally {
-            try { resourceLease?.closeAndJoin() } finally { temporary?.let(config::discard) }
+            try {
+                try { resourceLease?.closeAndJoin() } finally { temporary?.let(config::discard) }
+            } catch (failure: Exception) {
+                trace.phase = MeowSetupPhase.RELEASE_RESOURCES
+                throw failure
+            }
         }
     }
 
@@ -319,7 +454,8 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
         val producerFile="geo/${resources.resourceLeaseId}/producer.yaml"
         val oldProducer=metadata.getJSONObject("flutterProducer").getString("file")
         metadata.put("flutterSetup",producer.setupParams)
-            .put("flutterUpdate",updateFromYaml(producer.body,producer.setupParams))
+            .put("flutterUpdate",updateFromYaml(producer.body,producer.setupParams,
+                flag(JSONObject(previous.vpnOptionsJson), "enable", "$.vpnOptions.enable")))
             .put("flutterProducer",JSONObject().put("file",producerFile).put("sha256",producer.sha256).put("bytes",producer.body.toByteArray().size))
             .put("flutterDefinitionSha256",producer.definitionSha256).put("flutterGeoAssets",resources.records)
         val preserved=previous.resources.filter { !it.relativePath.startsWith("geo/") && it.relativePath != oldProducer }
@@ -360,8 +496,11 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
     suspend fun getAppliedSetup(): Map<String, Any?> = gate.withLock {
         val last = store.readLastApplied()
         val live = effects.readRuntime()
-        val running = last != null && matches(live, last) && live?.listening == true
-        mapOf("init" to effects.isInitialized(), "running" to running, "applied" to last?.handoff?.setupRecordJson?.let { map(JSONObject(it)) })
+        val identity = store.readAppliedIdentity()
+        val revision = if (last != null && matches(live, last) && identity != null && store.isGraphCurrent(identity)) last.revision else null
+        val applied = last?.takeIf { revision != null }
+        mapOf("init" to effects.isInitialized(), "running" to (revision != null && live?.listening == true),
+            "revision" to revision, "applied" to applied?.handoff?.setupRecordJson?.let { map(JSONObject(it)) })
     }
 
     suspend fun refreshAppliedSetup(arguments: Map<String, Any?>): Boolean = gate.withLock {
@@ -398,7 +537,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
         matches(effects.readRuntime(), readback) && map(JSONObject(readback.handoff.setupRecordJson)) == map(next)
     }
 
-    private fun updateFromYaml(yaml: String, params: JSONObject): JSONObject {
+    private fun updateFromYaml(yaml: String, params: JSONObject, vpnEnabled: Boolean): JSONObject {
         val root = ConfigYaml.parse(yaml)
         val baseline = update?.let { JSONObject(it.toString()) } ?: JSONObject()
             .put("tun", JSONObject().put("enable", settings.network.vpnEnabled).put("stack", "lwip"))
@@ -409,6 +548,9 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             .put("secret", settings.externalController.secret).put("unified-delay", settings.unifiedDelay)
             .put("authentication", JSONArray(settings.network.authentication.credentials)).put("geo-auto-update", settings.geoResources.autoUpdate)
             .put("geo-update-interval", settings.geoResources.intervalHours).put("geox-url", JSONObject())
+        // The retained Core hint cannot enable Android TUN when the prospective service opts out.
+        // Preserve false with enabled VPN: the service, not the Core hint, owns Builder mode.
+        if (!vpnEnabled) baseline.getJSONObject("tun").put("enable", false)
         (updateKeys - setOf("tun", "skip-cert-verify")).forEach { key -> if (root.containsKey(key)) baseline.put(key, JSONObject.wrap(root[key])) }
         if (root.containsKey("geodata") || GeoResourceKind.entries.any { root.containsKey("${it.sourceKey}-download-url") }) {
             val geo = dev.aerove.lite.data.MeowGeoPolicy.read(root, settings.geoResources)
@@ -463,7 +605,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     private fun manifest(directory: File): JSONObject {
         val manifest = JSONObject(read(checkedFile(File(directory, "manifest.json")), 1024 * 1024))
-        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.26.1/$MEOW_RUNTIME_CORE_SHA" ||
+        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.31.3/$MEOW_RUNTIME_CORE_SHA" ||
             manifest.getString("profileId") != directory.parentFile.name || manifest.getString("generation") != directory.name ||
             !manifest.getString("sourceSha256").matches(Regex("[0-9a-f]{64}"))) bad("$.resources", "Sealed source identity mismatch")
         for ((name, key) in listOf("config.yaml" to "configSha256", "input.yaml" to "compiledInputSha256")) {
@@ -505,17 +647,20 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
     companion object {
         private val updateKeys = setOf("tun", "mixed-port", "allow-lan", "find-process-mode", "mode", "log-level", "ipv6", "tcp-concurrent", "external-controller", "secret", "unified-delay", "authentication", "geo-auto-update", "geo-update-interval", "geox-url", "skip-cert-verify")
 
-        internal fun validatedSharedState(arguments: Map<String, Any?>): String {
-            val row = json(arguments)
+        internal fun validatedSharedState(arguments: Map<String, Any?>): String = validatedSharedState(json(arguments)).toString()
+
+        private fun validatedSharedState(row: JSONObject): JSONObject {
             exact(row, setOf("setupParams", "vpnOptions", "stopTip", "startTip", "localNetworkTip", "currentProfileName", "stopText", "onlyStatisticsProxy", "showStopAction"), "$", setOf("setupParams", "vpnOptions", "showStopAction"))
             listOf("stopTip", "startTip", "localNetworkTip", "currentProfileName", "stopText").forEach { text(row, it, "$.$it") }
-            val baseline = LiteSettings()
+            sharedSettings(row, LiteSettings())
+            if (!row.isNull("setupParams")) setupParams(objectAt(row, "setupParams", "$.setupParams"))
+            return row
+        }
+        private fun sharedSettings(row: JSONObject, baseline: LiteSettings): LiteSettings {
             val next = baseline.copy(backgroundPolicy = baseline.backgroundPolicy.copy(
                 onlyStatisticsProxy = flag(row, "onlyStatisticsProxy", "$.onlyStatisticsProxy"),
                 showNotificationStopAction = if (row.has("showStopAction")) flag(row, "showStopAction", "$.showStopAction") else true))
-            if (!row.isNull("vpnOptions")) vpn(objectAt(row, "vpnOptions", "$.vpnOptions"), next)
-            if (!row.isNull("setupParams")) setupParams(objectAt(row, "setupParams", "$.setupParams"))
-            return row.toString()
+            return if (row.isNull("vpnOptions")) next else vpn(objectAt(row, "vpnOptions", "$.vpnOptions"), next)
         }
         private fun vpn(row: JSONObject, previous: LiteSettings): LiteSettings {
             exact(row, setOf("enable", "port", "ipv6", "dnsHijacking", "accessControlProps", "allowBypass", "systemProxy", "bypassDomain", "stack", "routeAddress", "mtu", "congestionController", "routeAuto", "routeDefaultsPerFamily", "routeExcludeAddress", "inet4Address", "inet6Address", "dnsHijackTargets", "rawRouteAddress", "rawRouteExcludeAddress", "bypassPrivateRoute"), "$.vpnOptions", setOf("routeAddress", "mtu", "congestionController", "routeAuto", "routeDefaultsPerFamily", "routeExcludeAddress", "inet4Address", "inet6Address", "dnsHijackTargets", "rawRouteAddress", "rawRouteExcludeAddress", "bypassPrivateRoute"))
@@ -575,7 +720,16 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             return row
         }
 
-        private fun json(value: Map<String, Any?>) = JSONObject(value).also { if (it.toString().toByteArray().size > 128 * 1024) bad("$", "Projection exceeds byte budget") }
+        private fun wireValue(value: Any?): Any = when (value) {
+            null -> JSONObject.NULL
+            is Map<*, *> -> value.mapValues { wireValue(it.value) }
+            is Iterable<*> -> value.map(::wireValue)
+            else -> value
+        }
+        private fun json(value: Map<String, Any?>, preserveNulls: Boolean = false) =
+            JSONObject(if (preserveNulls) value.mapValues { wireValue(it.value) } else value).also {
+                if (it.toString().toByteArray().size > 128 * 1024) bad("$", "Projection exceeds byte budget")
+            }
         private fun map(value: JSONObject): Map<String, Any?> = value.keys().asSequence().associateWith { key -> when (val child = value.get(key)) { JSONObject.NULL -> null; is JSONObject -> map(child); else -> child } }
         private fun exact(row: JSONObject, allowed: Set<String>, path: String, optional: Set<String> = emptySet()) {
             row.keys().forEach { if (it !in allowed) bad("$path.$it", "Unknown field") }
@@ -592,17 +746,19 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 }
 
 /** Internal replay value: every originating request passes the original wire decoder and budget. */
-internal class MeowSharedStateSnapshot private constructor(private val json: String) {
+internal class MeowSharedStateSnapshot private constructor(private val raw: String, private val json: String) {
+    internal fun copyRequest() = JSONObject(raw)
     internal fun copyRow() = JSONObject(json)
     companion object {
         internal fun fromRequest(arguments: Map<String, Any?>, previous: MeowSharedStateSnapshot?): MeowSharedStateSnapshot {
-            val row = JSONObject(MeowSetupProtocol.validatedSharedState(arguments))
+            val raw = MeowSetupProtocol.validatedSharedState(arguments)
+            val row = JSONObject(raw)
             previous?.copyRow()?.let { retained ->
                 listOf("vpnOptions", "setupParams").forEach { key ->
                     if (row.isNull(key)) retained.optJSONObject(key)?.let { row.put(key, JSONObject(it.toString())) }
                 }
             }
-            return MeowSharedStateSnapshot(row.toString())
+            return MeowSharedStateSnapshot(raw, row.toString())
         }
     }
 }

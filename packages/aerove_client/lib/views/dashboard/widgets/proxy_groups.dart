@@ -322,7 +322,7 @@ class _GroupsHeader extends StatelessWidget {
     final appLocalizations = context.appLocalizations;
     final mobile = !DashboardDensityScope.of(context).isDesktop;
     return DashboardCardHeader(
-      glyph: AppGlyphs.layers,
+      glyph: AppGlyphs.nodeGroup,
       title: appLocalizations.proxyGroup,
       chevron: mobile && groups.isNotEmpty,
       leading: [

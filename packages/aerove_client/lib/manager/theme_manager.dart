@@ -63,7 +63,7 @@ ThemeData watchAppTheme(WidgetRef ref, Brightness brightness) {
       : selectedFont;
   final colorScheme = ref.watch(genColorSchemeProvider(brightness));
   final locales = [
-    ?getLocaleForString(locale),
+    ?effectiveAppLocale(locale),
     ...WidgetsBinding.instance.platformDispatcher.locales,
   ];
   final inputs = (
@@ -213,6 +213,9 @@ class AppViewScope extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isMobile = ref.watch(isMobileViewProvider);
+    final filledPrefixIcons = ref.watch(
+      themeSettingProvider.select((state) => state.filledPrefixIcons),
+    );
     return ViewScope(
       size: ref.watch(viewSizeProvider),
       isMobile: isMobile,
@@ -221,7 +224,10 @@ class AppViewScope extends ConsumerWidget {
         version: ref.watch(versionProvider),
         isMobileView: isMobile,
       ),
-      child: child,
+      child: ListLeadingStyle(
+        toneOf: filledPrefixIcons ? glyphToneOf : null,
+        child: child,
+      ),
     );
   }
 }

@@ -30,8 +30,16 @@ impl Fixture {
         let tunnel=Tunnel::new_with_slot(config.dns.resolver_slot.clone());tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
         let api=Arc::new(CoreApi::assemble_with_plane(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
             "provider-health-test-secret-000000001",None,Router::new(),plane.clone()).unwrap());
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
+        let mut receipts=api.control.plane.subscribe();
         let events=api.control.activate_groups(&scope).unwrap();api.activate_providers().unwrap();
+        timeout(Duration::from_secs(5),receipts.recv()).await.unwrap().unwrap();
+        timeout(Duration::from_secs(5),async{
+            loop{
+                if api.control.plane.gate.lock().emitting.is_empty(){break;}
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
         let policy=Policy::parse(&yaml).unwrap().remove(0);
         Self{api,plane,scope,tunnel,files,events,origin,policy,probes}
     }

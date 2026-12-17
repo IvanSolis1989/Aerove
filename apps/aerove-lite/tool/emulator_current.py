@@ -20,6 +20,15 @@ APK_ROOT = Path('apps/aerove-lite/app/build/outputs/apk')
 
 
 def verify_current_runtime(directory):
+    from lite343_anr import enabled as anr343_enabled, runtime as anr343_runtime
+    if anr343_enabled():
+        return anr343_runtime(directory)
+    from lite290_surface_probe import enabled as probe290_enabled, runtime as probe290_runtime
+    if probe290_enabled():
+        return probe290_runtime(directory)
+    from lite265_recheck import enabled, runtime
+    if enabled():
+        return runtime(directory)
     if os.environ.get('AEROVE_ORIGINAL84_PROOF') or os.environ.get('AEROVE_ORIGINAL_RUNTIME_PROOF'):
         from emulator_original84 import verify_original_runtime
         return verify_original_runtime(directory)
@@ -43,16 +52,27 @@ def verify_current_runtime(directory):
 GUEST_RENDERER_LABEL = 'Guest ANGLE (Vulkan + SwiftShader)'
 
 
+def graphics_configuration():
+    from lite265_recheck import enabled, BACKEND
+    from lite290_surface_probe import lavapipe_requested
+    comparison = lavapipe_requested()
+    lavapipe = enabled() or comparison
+    return dict(gpuBackend='lavapipe' if lavapipe else GPU_BACKEND,
+                vulkanBackend='lavapipe' if lavapipe else 'swiftshader',
+                guestRenderer=BACKEND if lavapipe else GUEST_RENDERER_LABEL)
+
+
 def validate_renderer_proof(path):
+    graphics = graphics_configuration()
     guest_angle = os.environ.get('AEROVE_GUEST_ANGLE') == '1'
     if not guest_angle and (os.environ.get('AEROVE_ORIGINAL84_PROOF') or os.environ.get('AEROVE_ORIGINAL_RUNTIME_PROOF')):
         from emulator_original84 import validate_original_renderer
         return validate_original_renderer(path)
     proof = json.loads(Path(path).read_text())
-    expected_renderer = GUEST_RENDERER_LABEL if guest_angle else RENDERER_LABEL
+    expected_renderer = graphics['guestRenderer'] if guest_angle else RENDERER_LABEL
     if (proof.get('schema') != 1 or proof.get('owner') != 'emulator_current.py'
             or proof.get('deviceSerial') != os.environ.get('ANDROID_SERIAL')
-            or proof.get('gpuBackend') != GPU_BACKEND
+            or proof.get('gpuBackend') != graphics['gpuBackend']
             or proof.get('rendererBackend') != expected_renderer):
         raise ValueError('Invalid current-run renderer proof')
     actual = verify_current_runtime(proof['runtimeDirectory'])
@@ -68,7 +88,8 @@ def validate_renderer_proof(path):
         for name, _ in GUEST_ANGLE_READS:
             if (directory / ('guest-angle-' + name + '.exit.txt')).read_text().strip() != '0':
                 raise ValueError('Guest ANGLE device read did not succeed')
-        route = guest_angle_route(outputs, (directory / 'guest-angle-host-vulkan.out').read_text())
+        route = guest_angle_route(outputs, (directory / 'guest-angle-host-vulkan.out').read_text(),
+                                  vulkan_backend=graphics['vulkanBackend'])
         if (proof.get('guestGraphicsRoute') != route
                 or proof.get('rendererEvidence') != route['guestRenderer'] + route['hostVulkanDevice']):
             raise ValueError('Guest ANGLE route differs from its original device evidence')
@@ -124,7 +145,6 @@ def guest_angle_route(outputs, startup, *, vulkan_backend='swiftshader'):
     if vulkan_backend not in ('swiftshader', 'lavapipe'):
         raise ValueError('Unsupported Guest ANGLE Vulkan diagnostic backend')
     if vulkan_backend == 'lavapipe':
-        # Only the fixed257 Surface diagnosis opts in; formal proof stays SwiftShader.
         if not re.search(r'vulkan_mode_selected:lavapipe\s+gles_mode_selected:swangle\b', startup):
             raise ValueError('Requested Lavapipe Vulkan and SwANGLE GLES modes were not selected')
         host = [line for line in startup.splitlines() if 'Selecting Vulkan device:' in line]
@@ -188,8 +208,8 @@ def guest_angle_evidence(directory, receipt, startup, *, vulkan_backend='swiftsh
         outputs[name] = result.stdout
     check_cancelled(receipt)
     route = guest_angle_route(outputs, startup, vulkan_backend=vulkan_backend)
-    # Emulator stdout remains live; seal only the actual boot-time Vulkan selection lines.
-    (directory / 'guest-angle-host-vulkan.out').write_text('\n'.join(route['hostVulkanDevice']) + '\n')
+    # Seal the admission snapshot: live stdout can grow before the proof is replayed.
+    (directory / 'guest-angle-host-vulkan.out').write_text(startup)
     return route
 
 
@@ -213,9 +233,11 @@ def derived_host_evidence(path, emulator_pid, directory):
                 loadedLibrarySha256=actual, emulatorMapsSha256=sha(output), loadedInOwnedEmulator=True)
 
 
-def sigill_gdb_script(pid, ready, fault, control=None):
+def sigill_gdb_script(pid, ready, fault, control=None, fault_signals=('SIGILL',), trace_exec=False, restricted=False):
+    if fault_signals not in (('SIGILL',), ('SIGILL', 'SIGSEGV')):
+        raise ValueError('Unsupported owned diagnostic signal set')
     # GDB reads only this live Popen PID; no process search, inferior calls or patching.
-    return """set pagination off
+    script = """set pagination off
 set confirm off
 set auto-load off
 set debuginfod enabled off
@@ -225,18 +247,24 @@ set print thread-events off
 set follow-fork-mode parent
 set detach-on-fork on
 handle all nostop noprint pass
-handle SIGTRAP nostop noprint pass
+%s
 handle SIGINT stop print pass
 handle SIGILL stop print pass
+%s
 python
 import gdb, json, os, pathlib, time
 pid = %d
 ready = pathlib.Path(%r)
 fault = pathlib.Path(%r)
 control = %r
+fault_signals = %r
+trace_exec = %r
 event = [None]
 budget = [1048576]
 captures = 0
+exec_events = []
+exec_catchpoints = set()
+resume_command = "continue"
 def save(path, value):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value) + "\\n")
@@ -283,17 +311,62 @@ gdb.events.cont.connect(continued)
 try:
     gdb.execute("attach " + str(pid), to_string=True)
     assert gdb.selected_inferior().pid == pid
+    if trace_exec:
+        before = {bp.number for bp in (gdb.breakpoints() or ())}
+        gdb.execute("catch exec", to_string=True)
+        exec_catchpoints = {bp.number for bp in (gdb.breakpoints() or ())} - before
+        assert len(exec_catchpoints) == 1
     while gdb.selected_inferior().pid:
         event[0] = None
-        gdb.execute("continue", to_string=True)
+        gdb.execute(resume_command, to_string=True)
+        resume_command = "continue"
         if not gdb.selected_inferior().pid:
             break
-        if not isinstance(event[0], gdb.SignalEvent) or event[0].stop_signal != "SIGILL":
+        if (trace_exec and isinstance(event[0], gdb.BreakpointEvent) and event[0].breakpoints and
+                all(bp.number in exec_catchpoints for bp in event[0].breakpoints)):
+            assert len(exec_events) < 4
+            exec_events.append(dict(targetPid=pid, executable=gdb.current_progspace().filename,
+                                    monotonic=time.monotonic()))
+            save(fault.with_name("startup-exec-events.json"), dict(targetPid=pid, events=exec_events))
+            continue
+        observed_signal = event[0].stop_signal if isinstance(event[0], gdb.SignalEvent) else None
+        generic_info = None
+        if trace_exec and type(event[0]) is gdb.StopEvent:
+            generic_info = dict(eventClass=type(event[0]).__name__, targetPid=pid,
+                                monotonic=time.monotonic())
+            try:
+                generic_info["signalNumber"] = int(gdb.parse_and_eval('$_siginfo.si_signo'))
+                generic_info["signalCode"] = int(gdb.parse_and_eval('$_siginfo.si_code'))
+                if generic_info["signalCode"] == 0:
+                    generic_info["signalSenderPid"] = int(gdb.parse_and_eval('$_siginfo._sifields._kill.si_pid'))
+            except (gdb.error, ValueError, TypeError) as error:
+                generic_info["siginfoReadErrorClass"] = type(error).__name__
+            details = getattr(event[0], "details", {})
+            generic_info["reason"] = details.get("reason") if isinstance(details, dict) else None
+            save(fault.with_name("startup-generic-stop.json"), generic_info)
+            if (generic_info.get("signalNumber") == 5 and generic_info.get("signalCode") == 0 and
+                    generic_info.get("signalSenderPid", 0) > 0):
+                observed_signal = "SIGTRAP"
+            else:
+                raise gdb.GdbError("Unclassified startup StopEvent; preserved siginfo requires review")
+        genuine_trap = trace_exec and observed_signal == "SIGTRAP"
+        if observed_signal not in fault_signals and not genuine_trap:
             break
+        if genuine_trap:
+            resume_command = "signal SIGTRAP"
         captures += 1
         if captures > 3:
             continue
-        observed = dict(targetPid=pid, gdbPid=os.getpid(), monotonic=time.monotonic(), readbackComplete=False, capture=captures)
+        observed = dict(targetPid=pid, gdbPid=os.getpid(), monotonic=time.monotonic(), readbackComplete=False,
+                        capture=captures, signal=observed_signal, eventClass=type(event[0]).__name__,
+                        classification="signal-event-forwarded" if genuine_trap else "fault-signal-passed")
+        try:
+            observed["signalNumber"] = int(gdb.parse_and_eval('$_siginfo.si_signo'))
+            observed["signalCode"] = int(gdb.parse_and_eval('$_siginfo.si_code'))
+            if observed["signalCode"] <= 0:
+                observed["signalSenderPid"] = int(gdb.parse_and_eval('$_siginfo._sifields._kill.si_pid'))
+        except (gdb.error, ValueError, TypeError) as error:
+            observed["siginfoReadErrorClass"] = type(error).__name__
         save(fault, observed)
         print("AEROVE_OWNED_SIGILL_CAPTURE pid=" + str(pid), flush=True)
         for command in ("p $_siginfo", "info registers rip rsp rbp eflags", "x/16bx $pc", "x/8i $pc", "info symbol $pc", "bt 24", "info sharedlibrary", "info proc mappings"):
@@ -321,7 +394,7 @@ try:
         fault_thread.switch()
         observed["readbackComplete"] = True
         save(fault, observed)
-        # SIGILL stays pass: the next continue delivers the original signal.
+        # The captured signal stays pass: continue delivers the original failure.
 except KeyboardInterrupt:
     print("AEROVE_GDB_OWNER_INTERRUPT", flush=True)
 finally:
@@ -334,7 +407,34 @@ finally:
         if control is not None:
             save(pathlib.Path(control['detached']), dict(targetPid=pid, gdbPid=os.getpid(), detached=True))
 end
-""" % (pid, str(ready), str(fault), control)
+""" % ('handle SIGTRAP stop print nopass' if trace_exec else 'handle SIGTRAP nostop noprint pass',
+       'handle SIGSEGV stop print pass' if 'SIGSEGV' in fault_signals else '',
+       pid, str(ready), str(fault), control, fault_signals, trace_exec)
+
+    if restricted:
+        start = script.index('        for command in ("p $_siginfo"')
+        end = script.index('        observed["readbackComplete"]', start)
+        script = script[:start] + RESTRICTED_SIGILL_READBACK + script[end:]
+    return script
+
+
+RESTRICTED_SIGILL_READBACK = '''        emit("info registers rip")
+        emit("bt 24")
+        emit("info sharedlibrary")
+        emit("info proc mappings")
+        try:
+            pc = gdb.selected_frame().pc()
+            # Only code in an actual file-backed executable mapping, never stack/JIT/heap.
+            maps = pathlib.Path("/proc") / str(pid) / "maps"
+            for line in maps.read_text().splitlines():
+                fields = line.split(None, 5)
+                low, high = [int(value, 16) for value in fields[0].split("-")]
+                if low <= pc < high and len(fields) == 6 and "x" in fields[1] and fields[5].startswith("/") and not fields[5].endswith(" (deleted)"):
+                    emit("disassemble /r " + hex(max(low, pc - 32)) + "," + hex(min(high, pc + 64)))
+                    break
+        except (gdb.error, OSError, ValueError) as error:
+            print("AEROVE_CODE_READ_ERROR " + type(error).__name__, flush=True)
+'''
 
 
 def sigill_interrupt_command(pid, starttime):
@@ -355,16 +455,20 @@ finally:
 
 class SigillCapture:
     """One opt-in sidecar; the emulator remains the owner's original Popen child."""
-    def __init__(self, emulator, directory, receipt):
+    def __init__(self, emulator, directory, receipt, fault_signals=('SIGILL',), trace_exec=False, restricted=False):
         self.emulator, self.directory, self.receipt = emulator, Path(directory), receipt
         self.child = None
+        self.fault_signals = fault_signals
+        self.trace_exec = trace_exec
+        self.restricted = restricted
         self.ready, self.fault = self.directory / 'sigill-gdb-ready.json', self.directory / 'sigill-observed.json'
         self.control = dict(path=str(self.directory / 'gdb-owner-stop.json'),
                             detached=str(self.directory / 'gdb-owner-detached.json'),
                             token=os.urandom(24).hex())
         self.deadline = time.monotonic() + 1500
         self.state = dict(diagnosticOnly=True, performanceEvidence=False, accepted=False,
-                          targetPid=emulator.pid, commands=[], status='starting')
+                          targetPid=emulator.pid, commands=[], status='starting', faultSignals=list(fault_signals),
+                          traceStartupExec=trace_exec, restrictedReadback=restricted)
         receipt['sigillForensics'] = self.state
 
     def start(self):
@@ -385,7 +489,8 @@ class SigillCapture:
                 cpu.append(fields)
         (self.directory / 'host-cpu-flags.json').write_text(json.dumps(cpu, indent=2) + '\n')
         script = self.directory / 'sigill-capture.gdb'
-        script.write_text(sigill_gdb_script(self.emulator.pid, self.ready, self.fault, self.control))
+        args = (self.emulator.pid, self.ready, self.fault, self.control, self.fault_signals)
+        script.write_text(sigill_gdb_script(*args, trace_exec=self.trace_exec, restricted=self.restricted))
         command = ['sudo', '-n', '--', gdb, '-nx', '-nh', '--batch', '-x', str(script)]
         self.state['command'] = command
         with (self.directory / 'sigill-gdb.stdout.log').open('wb') as out, (self.directory / 'sigill-gdb.stderr.log').open('wb') as err:
@@ -572,6 +677,22 @@ def original_sample_phase_selector(phase, sample, runtime):
 
 
 def guard_flutter_phase(phase, sample=None, runtime=None):
+    from lite343_anr import enabled as anr343_enabled, IDENTITY as ORIGINAL343
+    if anr343_enabled():
+        if phase not in ('flutter-ui', 'flutter-full') or sample is not None or runtime is not None and (
+                runtime.get('identity') != ORIGINAL343 or runtime.get('original343Anr') is not True or
+                runtime.get('harnessIdentity') != artifacts.identity() or runtime.get('diagnosticOnly') is not True or
+                runtime.get('accepted') is not False):
+            raise ValueError('Fixed343 requires separate diagnostic harness and UI/full phases only')
+        return
+    from lite290_surface_probe import enabled as probe290_enabled, IDENTITY as ORIGINAL290
+    if probe290_enabled():
+        if (phase != 'flutter-ui' or sample is not None or runtime is not None and
+                (runtime.get('identity') != ORIGINAL290 or runtime.get('original290Probe') is not True or
+                 runtime.get('harnessIdentity') != artifacts.identity() or
+                 runtime.get('diagnosticOnly') is not True or runtime.get('accepted') is not False)):
+            raise ValueError('Fixed290 probe requires a separate harness and only flutter-ui')
+        return  # verify_current_runtime verifies the entire fixed archive before emulator creation.
     if phase not in ('flutter-ui', 'flutter-platform', 'flutter-full'):
         return
     neutral = os.environ.get('AEROVE_ORIGINAL_RUNTIME_PROOF')
@@ -620,6 +741,12 @@ def guard_guest_angle_phase(phase, runtime, sample=None):
 
 def flutter_ui_inputs(directory, runtime):
     """Require the inspected BUILD_INFO in the same verified transport before starting an emulator."""
+    from lite290_surface_probe import enabled as probe290_enabled, original_inputs as probe290_inputs
+    if probe290_enabled():
+        return probe290_inputs(directory, runtime)
+    if os.environ.get('AEROVE_LITE265_SURFACE_PROBE') == '1':
+        from lite265_surface_probe import original_inputs
+        return original_inputs(directory, runtime)
     guard_flutter_phase('flutter-ui', runtime=runtime)
     directory = Path(directory)
     info_path = directory / 'BUILD_INFO.json'
@@ -646,6 +773,30 @@ def flutter_ui_inputs(directory, runtime):
 
 
 def phase_acceptance_command(phase, directory, flutter_inputs=None):
+    from lite290_surface_probe import enabled as probe290_enabled
+    if probe290_enabled():
+        if phase != 'flutter-ui' or flutter_inputs is None:
+            raise ValueError('Fixed290 probe requires verified original APK inputs and only flutter-ui')
+        return [sys.executable, str(Path(__file__).with_name('lite290_surface_probe.py')),
+                '--apk', str(flutter_inputs['apk']), '--test-apk', str(flutter_inputs['test_apk']),
+                '--build-info', str(flutter_inputs['build_info']), '--serial', 'emulator-5554',
+                '--adb', str(Path(os.environ['ANDROID_HOME']) / 'platform-tools/adb'),
+                '--apksigner', str(Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0/apksigner'),
+                '--harness', os.environ['AEROVE_LITE290_SURFACE_HARNESS'],
+                '--harness-info', os.environ['AEROVE_LITE290_SURFACE_HARNESS_INFO'],
+                '--output', str(Path(directory) / 'surface-probe')]
+    if os.environ.get('AEROVE_LITE265_SURFACE_PROBE') == '1':
+        from lite265_recheck import enabled
+        if phase != 'flutter-ui' or not enabled() or flutter_inputs is None:
+            raise ValueError('Fixed original265 Surface probe requires its verified representative runtime')
+        return [sys.executable, str(Path(__file__).with_name('lite265_surface_probe.py')),
+                '--apk', str(flutter_inputs['apk']), '--test-apk', str(flutter_inputs['test_apk']),
+                '--build-info', str(flutter_inputs['build_info']), '--serial', 'emulator-5554',
+                '--adb', str(Path(os.environ['ANDROID_HOME']) / 'platform-tools/adb'),
+                '--apksigner', str(Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0/apksigner'),
+                '--harness', os.environ['AEROVE_LITE265_SURFACE_HARNESS'],
+                '--harness-info', os.environ['AEROVE_LITE265_SURFACE_HARNESS_INFO'],
+                '--output', str(Path(directory) / 'surface-probe')]
     if phase not in ('flutter-ui', 'flutter-platform', 'flutter-full'):
         return ['bash', 'apps/aerove-lite/tool/emulator_acceptance.sh', phase]
     if flutter_inputs is None:
@@ -664,6 +815,7 @@ def phase_acceptance_command(phase, directory, flutter_inputs=None):
 
 
 def main():
+    graphics = graphics_configuration()
     parser = argparse.ArgumentParser()
     parser.add_argument('phase', choices=['matrix', 'remaining', 'original-sample', 'flutter-ui', 'flutter-platform', 'flutter-full'])
     parser.add_argument('--runtime-directory', type=Path, required=True)
@@ -682,6 +834,11 @@ def main():
     forensic = os.environ.get('AEROVE_EMULATOR_SIGILL_TRACE') == '1'
     if forensic and (args.phase != 'flutter-ui' or current.get('runtimeTarget') != 'lite208-flutter-ui'):
         raise ValueError('SIGILL capture is restricted to the fixed original208 representative diagnosis')
+    boot_forensic = os.environ.get('AEROVE_LITE290_BOOT_CRASH')
+    if boot_forensic:
+        from lite290_surface_probe import enabled as probe290_enabled
+        if boot_forensic != '1' or not probe290_enabled() or args.phase != 'flutter-ui':
+            raise ValueError('Bootstrap fault capture requires the fixed original290 diagnostic owner')
     guest_angle = os.environ.get('AEROVE_GUEST_ANGLE') == '1'
     if guest_angle:
         guard_guest_angle_phase(args.phase, current, args.sample)
@@ -696,11 +853,11 @@ def main():
             raise ValueError('Current Flutter target cannot execute legacy Compose matrix/remaining; use flutter-platform/flutter-full')
     directory = Path(os.environ['RUNNER_TEMP']) / 'lite-diagnostics' / args.phase
     directory.mkdir(parents=True, exist_ok=True)
-    emulator_command = [str(Path(os.environ['ANDROID_HOME']) / 'emulator/emulator'), '-port', '5554', '-avd', 'test', '-no-window', '-gpu', GPU_BACKEND, '-no-snapshot', '-noaudio', '-no-boot-anim']
+    emulator_command = [str(Path(os.environ['ANDROID_HOME']) / 'emulator/emulator'), '-port', '5554', '-avd', 'test', '-no-window', '-gpu', graphics['gpuBackend'], '-no-snapshot', '-noaudio', '-no-boot-anim']
     if guest_angle:
         emulator_command.extend(['-feature', 'GuestAngle,Vulkan'])
     receipt = dict(app=current['identity'], runtime=current, harnessRevision=os.environ['GITHUB_SHA'], harnessRun=os.environ['GITHUB_RUN_ID'], command=emulator_command, ownerPid=os.getpid(), unexpectedEmulatorExit=False, cleanupRequested=False)
-    if current.get('runtimeTarget') in ('lite201-flutter-ui', 'lite208-flutter-ui'):
+    if current.get('runtimeTarget') in ('lite201-flutter-ui', 'lite208-flutter-ui') or current.get('original290Probe') or current.get('original343Anr'):
         receipt.update(originalAppIdentity=current['originalAppIdentity'], harnessIdentity=current['harnessIdentity'],
                        diagnosticOnly=True, representativeOnly=True, accepted=False, aggregateAcceptance=False, promotionAccepted=False)
     if args.phase == 'flutter-ui':
@@ -730,20 +887,39 @@ def main():
     crash_before = crash_inventory()
     try:
         check_cancelled(receipt)
+        from lite290_surface_probe import lavapipe_requested, inspect_lavapipe_driver
+        if lavapipe_requested():
+            availability = inspect_lavapipe_driver(os.environ['ANDROID_HOME'])
+            receipt['lavapipeDriverAvailability'] = availability
+            (directory / 'lavapipe-driver-availability.json').write_text(json.dumps(availability, indent=2) + '\n')
+            if not availability['passed']:
+                raise ValueError('Verified SDK Lavapipe ICD/library/dependency inspection failed')
         with (directory / 'emulator.stdout.log').open('wb') as out, (directory / 'emulator.stderr.log').open('wb') as err:
             emulator = subprocess.Popen(emulator_command, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True, env=emulator_environment(os.environ))
             receipt['emulatorPid'] = emulator.pid
             check_cancelled(receipt)
+            if boot_forensic:
+                capture = SigillCapture(emulator, directory, receipt, fault_signals=('SIGILL', 'SIGSEGV'), trace_exec=True)
+                try:
+                    capture.start()
+                except Exception as error:
+                    capture.state.update(status='failed', error=repr(error))
+                    raise
+            def bootstrap_check(value):
+                check_cancelled(value)
+                if boot_forensic:
+                    capture.check()
             if guest_angle:
-                wait_ready(emulator, directory, receipt, check_cancelled, capture_guest_logcat=True,
+                wait_ready(emulator, directory, receipt, bootstrap_check, capture_guest_logcat=True,
                            disable_guest_host_query_reset=True,
                            debug_guest_vulkan=current.get('runtimeTarget') == 'lite208-flutter-ui')
             else:
-                wait_ready(emulator, directory, receipt, check_cancelled)
+                wait_ready(emulator, directory, receipt, bootstrap_check)
             check_cancelled(receipt)
             if guest_angle:
                 receipt['guestGraphicsRoute'] = guest_angle_evidence(
-                    directory, receipt, (directory / 'emulator.stdout.log').read_text(errors='replace'))
+                    directory, receipt, (directory / 'emulator.stdout.log').read_text(errors='replace'),
+                    vulkan_backend=graphics['vulkanBackend'])
             if derived_host:
                 receipt['derivedSdkHost'] = derived_host_evidence(derived_host, emulator.pid, directory)
             if forensic:
@@ -761,8 +937,8 @@ def main():
                 receipt['rendererEvidence'] = renderer_evidence((directory / 'emulator.stdout.log').read_text(errors='replace'))
             proof = dict(current, schema=1, owner='emulator_current.py',
                          runtimeDirectory=str(args.runtime_directory.resolve()),
-                         deviceSerial='emulator-5554', gpuBackend=GPU_BACKEND,
-                         rendererBackend=GUEST_RENDERER_LABEL if guest_angle else RENDERER_LABEL,
+                         deviceSerial='emulator-5554', gpuBackend=graphics['gpuBackend'],
+                         rendererBackend=graphics['guestRenderer'] if guest_angle else RENDERER_LABEL,
                          rendererEvidence=receipt['rendererEvidence'])
             if guest_angle:
                 proof['phase'] = args.phase

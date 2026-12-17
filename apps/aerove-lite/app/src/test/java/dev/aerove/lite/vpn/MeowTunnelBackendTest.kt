@@ -5,6 +5,7 @@ import dev.aerove.lite.core.*
 import dev.aerove.lite.data.*
 import dev.aerove.lite.networksettings.NetworkSettings
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +26,8 @@ class MeowTunnelBackendTest {
         var onListener: (String,Int) -> Unit = {_,_->}
         var starts = 0; var stops = 0; var payload = ""; var descriptor = 0
         var statusReads = 0; var statusFailure: Throwable? = null
+        var startupReads = 0; var startupReadFailure: Throwable? = null
+        var startupSnapshot: MeowStartupSnapshot? = null
         var parked = false;var tunMode = false
         var port = 49152
         val policy = MeowPolicyFixture()
@@ -33,6 +36,9 @@ class MeowTunnelBackendTest {
             starts++; payload=planJson;descriptor=fd;policy.startup(org.json.JSONObject(planJson).getString("hostPolicyYaml"));onStart();return 1
         }
         override fun awaitReady(handle: Long) = onReady()
+        override fun startupDiagnostic(handle: Long): MeowStartupSnapshot? {
+            startupReads++; startupReadFailure?.let { throw it }; return startupSnapshot
+        }
         override fun awaitExit(handle: Long) = onExit()
         override fun stop(handle: Long) { stops++;onStop() }
         override fun listener(handle:Long,action:String,fd:Int):MeowListenerStatus {
@@ -52,10 +58,10 @@ class MeowTunnelBackendTest {
     }
     private inner class Fixture(parked: Boolean = false, tunMode: Boolean = false, profileId: String = "profile",
         revision: String = "source-revision", generation: String = "resource-generation", port: Int = 49152,
-        settingsOverride: LiteSettings? = null, startupGated: Boolean = false) {
+        settingsOverride: LiteSettings? = null, startupGated: Boolean = false, yamlOverride: String? = null) {
         val settings = settingsOverride ?: LiteSettings(network = NetworkSettings(vpnEnabled = tunMode))
         val plan = VpnPlan(profileId,settings)
-        val yaml = "proxies: [{name: direct, type: direct}]\nrules: ['MATCH,direct']"
+        val yaml = yamlOverride ?: "proxies: [{name: direct, type: direct}]\nrules: ['MATCH,direct']"
         val bundle = File(temp.root,"resources/bundles/profile/resource-generation").apply{mkdirs()}
         val prepared = PreparedProfile(profileId,yaml,yaml,revision,generation,
             if (profileId.startsWith("flutter:")) null else bundle,null)
@@ -173,9 +179,11 @@ class MeowTunnelBackendTest {
         }
     }
 
-    private suspend fun parkedCandidate(store: RuntimeHandoffStore, controllerEnabled: Boolean = false, vpnEnabled: Boolean = false, sourceProof: JSONObject? = null): MeowRuntimeSnapshot {
-        val yaml = "proxies: [{name: direct, type: direct}]\nrules: ['MATCH,direct']"
-        val record = JSONObject().put("digest", "fixture").put("yaml-md5", "b".repeat(32)).put("groups", 0).put("proxies", 1).put("rules", 1)
+    private suspend fun parkedCandidate(store: RuntimeHandoffStore, controllerEnabled: Boolean = false, vpnEnabled: Boolean = false, sourceProof: JSONObject? = null, testGroup: String? = null): MeowRuntimeSnapshot {
+        val yaml = if (testGroup == null) "proxies: [{name: direct, type: direct}]\nrules: ['MATCH,direct']"
+            else "proxy-groups: [{name: $testGroup, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,$testGroup']"
+        val record = JSONObject().put("digest", "fixture").put("yaml-md5", "b".repeat(32))
+            .put("groups", if (testGroup == null) 0 else 1).put("proxies", if (testGroup == null) 1 else 0).put("rules", 1)
         val setup = JSONObject().put("test-url", "https://example.test/probe").put("skip-cert-verify", false)
             .put("selected-map", JSONObject()).put("applied", record)
             .apply { sourceProof?.let { put("data-source-proof", it) } }
@@ -186,7 +194,8 @@ class MeowTunnelBackendTest {
             .put("allowBypass", desired.network.allowBypass).put("systemProxy", desired.network.systemProxy)
             .put("port", 0).put("accessControlProps", JSONObject()).put("bypassDomain", org.json.JSONArray()).put("stack", "")
         val notification = JSONObject().put("stopTip", "stop").put("startTip", "start").put("localNetworkTip", "lan")
-            .put("currentProfileName", "fixture").put("stopText", "stop").put("showStopAction", true).put("onlyStatisticsProxy", false)
+            .put("currentProfileName", "fixture").put("stopText", "stop")
+            .put("showStopAction", desired.backgroundPolicy.showNotificationStopAction).put("onlyStatisticsProxy", desired.backgroundPolicy.onlyStatisticsProxy)
         val handoff = RuntimeHandoff(MEOW_RUNTIME_CORE_SHA, "fixture", "fixture", "a".repeat(64), yaml, runtimeSha256(yaml.toByteArray()),
             record.toString(), settings.toString(), options.toString(), notification.toString())
         val before = store.readCurrent()
@@ -250,6 +259,120 @@ class MeowTunnelBackendTest {
             assertFalse(f.native.policy.enabled); assertTrue(MeowRuntimeSnapshotSettings.decode(store.readLastApplied()!!.handoff.runtimeSettingsJson).externalController.enabled)
             owner.retire(); assertEquals(2, f.released)
         } finally { owner.retire(); server.shutdown() }
+    }
+
+    @Test fun confirmedStopReopenRejectsStaleLeaseAndRequiresFreshProofBeforeProxyGroupsReturn() = runBlocking<Unit> {
+        val home = temp.newFolder("stopped-query-reopen").canonicalFile
+        val store = RuntimeHandoffStore(home, validateProjection = MeowRuntimeSnapshotSettings::validate)
+        val initial = parkedCandidate(store, vpnEnabled = true, testGroup = "Fixture")
+        val server = MockWebServer()
+        server.start(java.net.InetAddress.getLoopbackAddress(), 0)
+        val parked = Fixture(parked = true, profileId = initial.profileId, revision = initial.revision,
+            generation = initial.handoff.compiledSha256, port = server.port, yamlOverride = initial.handoff.compiledYaml)
+        val cache = StartupCacheResponses { parked.native.policy.epoch() }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("Authorization") != "Bearer 0123456789abcdef0123456789abcdef")
+                    return MockResponse().setResponseCode(401)
+                return when (request.requestUrl!!.encodedPath) {
+                    "/configs" -> MockResponse().setBody("""{"mode":"rule"}""")
+                    "/aerove/route" -> MockResponse().setBody(
+                        """{"core-epoch":"${parked.native.policy.epoch()}","route-version":"1","picks":{}}""")
+                    "/aerove/selection-cache" -> cache.respond(request)
+                    "/proxies" -> {
+                        reads.incrementAndGet()
+                        MockResponse().setBody("""{"proxies":{"Fixture":{"name":"Fixture","type":"Selector","now":"DIRECT","all":["DIRECT"]},"DIRECT":{"name":"DIRECT","type":"Direct"}}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        var token = 0L
+        val owner = MeowParkedGraphOwner(store, { ++token }, { it == token }, { _, _, current ->
+            parked.admission = current
+            val exit = CountDownLatch(1)
+            parked.native.onExit = { check(exit.await(10, TimeUnit.SECONDS)) }
+            parked.native.onStop = { exit.countDown() }
+            MeowTunnelBackend({ parked.lease }, parked.native)
+        }, { _, _ -> })
+        val vpn = kotlinx.coroutines.flow.MutableStateFlow(VpnSnapshot())
+        val engine = MeowEngineAttachment(home, store, vpn, this,
+            NativePreparedConfigValidator { _, _ -> error("Prepared validation is outside this test") }, {},
+            { _, _ -> error("No telemetry requested") }, { throw AssertionError("Unexpected runtime warning", it) }, owner)
+        suspend fun proxies(): JSONObject = JSONObject(engine.dispatcher.invoke(
+            """{"id":"parked-query","method":"getProxies","arguments":null}""").toString(Charsets.UTF_8))
+        suspend fun requireGroup() {
+            val answer = proxies()
+            assertFalse(answer.toString(), answer.has("error"))
+            assertTrue(answer.getJSONObject("result").getJSONObject("proxies").has("Fixture"))
+        }
+        try {
+            val before = owner.applyStaged(initial)
+            requireGroup()
+            owner.retire()
+            val requested = store.beginStart(initial.revision, initial.intentEpoch)
+            val desired = MeowRuntimeSnapshotSettings.decode(requested.handoff.runtimeSettingsJson)
+            val active = Fixture(tunMode = true, profileId = requested.profileId, revision = requested.revision,
+                generation = requested.handoff.compiledSha256, settingsOverride = desired, yamlOverride = requested.handoff.compiledYaml)
+            val session = active.backend.open(active.plan)
+            try {
+                session.awaitReady()
+                assertTrue(session.listenerReadback!!.tunReady)
+                store.commitAppliedWithProjection(requested.revision, requested.intentEpoch,
+                    RuntimeAppliedProof(50, 1, active.native.policy.epoch()), requested.handoff)
+            } finally { session.stop() }
+            assertEquals(1, active.released)
+            val stoppedEpoch = store.invalidate(requested.intentEpoch)
+            val stopped = checkNotNull(store.readCurrent())
+            assertEquals(stoppedEpoch, stopped.intentEpoch)
+            assertFalse(stopped.userRequested)
+            suspend fun assertRejectedReopen() {
+                val failure = runCatching {
+                    restoreQueryGraphAfterConfirmedStop { owner.applyStaged(stopped) }
+                }.exceptionOrNull() as MeowProtocolFailure
+                assertEquals("stop_graph_restore_failed", failure.code)
+                assertEquals("Meow startup intent was superseded", failure.cause?.message)
+                assertNull(owner.queryGraph())
+                assertFalse(owner.identityIsCurrent(before))
+                assertTrue(proxies().has("error"))
+                assertEquals(1, reads.get())
+                assertEquals(stopped.revision, store.readCurrent()?.revision)
+                assertEquals(stoppedEpoch, store.readCurrent()?.intentEpoch)
+            }
+            // Inject the two distinct lease checks, without inferring either from device logs.
+            parked.current = false
+            assertRejectedReopen()
+            assertEquals(1, parked.native.starts)
+            assertEquals(1, parked.native.stops)
+            assertEquals(2, parked.released)
+
+            parked.current = true
+            parked.native.onStart = { parked.current = false }
+            assertRejectedReopen()
+            assertEquals(2, parked.native.starts)
+            assertEquals(2, parked.native.stops)
+            assertEquals(3, parked.released)
+
+            parked.current = true
+            parked.native.onStart = {}
+            val restored = owner.applyStaged(stopped)
+            assertEquals(stopped.revision, restored.revision)
+            assertEquals(stoppedEpoch, restored.intentEpoch)
+            assertEquals(before.proof.sessionGeneration + 3, restored.proof.sessionGeneration)
+            assertNotEquals(before.proof.serviceOwner, restored.proof.serviceOwner)
+            assertTrue(store.isGraphCurrent(restored))
+            requireGroup()
+            assertEquals(2, reads.get())
+            assertFalse(engine.readRuntime()!!.listening)
+            assertFalse(store.readCurrent()!!.userRequested)
+            assertEquals(VpnSnapshot(), vpn.value)
+            assertEquals(-1, parked.native.descriptor)
+            cache.assertCompleteRestores(2)
+        } finally {
+            assertTrue(engine.closeAndJoin())
+            try { owner.retire() } finally { server.shutdown() }
+        }
     }
 
     @Test fun graphOwnerLoadsPrivateProxyAndFailedJoinBlocksSuccessorWithoutReleasingLease() = runBlocking<Unit> {
@@ -357,7 +480,10 @@ class MeowTunnelBackendTest {
             owner.retire(); assertEquals(3, f.released)
             httpEpoch = "2"
             try { owner.applyStaged(successor); fail("foreign HTTP epoch was applied") }
-            catch (failure: IllegalStateException) { assertTrue(failure.message.orEmpty().contains("epochs differ")) }
+            catch (failure: IllegalStateException) {
+                assertTrue(failure.message.orEmpty().contains("epochs differ"))
+                assertTrue(meowFailureLocation("fixture", failure).contains("setupPhase=GRAPH_VERIFY"))
+            }
             assertEquals(latest, store.readAppliedIdentity()); assertNull(owner.queryGraph())
             assertEquals(4, f.released)
             cache.assertCompleteRestores(4)
@@ -387,7 +513,10 @@ class MeowTunnelBackendTest {
         }, { _, _ -> })
         try {
             try { owner.applyStaged(candidate); fail("Stale startup selection CAS was published") }
-            catch (failure: CoreApiException) { assertEquals(409, failure.statusCode) }
+            catch (failure: CoreApiException) {
+                assertEquals(409, failure.statusCode)
+                assertTrue(meowFailureLocation("fixture", failure).contains("setupPhase=GRAPH_SELECTION"))
+            }
             cache.assertRejectedRestore()
             assertNull(owner.queryGraph()); assertNull(store.readAppliedIdentity())
             val unchanged = checkNotNull(store.readCurrent())
@@ -411,8 +540,30 @@ class MeowTunnelBackendTest {
         val loading = async(Dispatchers.Default) { runCatching { owner.applyStaged(candidate) } }
         ready.entered()
         withTimeout(4_000) { owner.retire() }
-        assertTrue(loading.await().isFailure); assertNull(owner.queryGraph()); assertNull(store.readAppliedIdentity())
+        val failure = loading.await().exceptionOrNull()
+        assertNotNull(failure)
+        assertTrue(meowFailureLocation("fixture", checkNotNull(failure)).contains("setupPhase=GRAPH_READY"))
+        assertNull(owner.queryGraph()); assertNull(store.readAppliedIdentity())
         assertEquals(1, f.released); assertEquals(1, f.native.starts)
+    }
+    @Test fun qaFinalPlanCaptureUsesTheSameObjectAsActualStartAndDoesNotChangeNormalOwnership() = runBlocking<Unit> {
+        val f = Fixture(); var captured: String? = null
+        MeowTunnelBackend.captureFinalPlansForOwnedQa(MeowFinalPlanQaSink { value, fd, lease ->
+            assertEquals(-1, fd); assertSame(f.lease, lease); captured = value
+        }).use {
+            val session = f.backend.open(f.plan)
+            assertSame(captured, f.native.payload)
+            assertEquals(f.config.engineYaml, JSONObject(checkNotNull(captured)).getString("engineYaml"))
+            assertEquals(1, f.native.starts); session.stop(); assertEquals(1, f.released)
+        }
+    }
+    @Test fun qaCaptureFailureStillReleasesAcquiredLeaseWithoutStartingNative() = runBlocking<Unit> {
+        val f = Fixture(); val original = java.io.IOException("controlled capture failure")
+        MeowTunnelBackend.captureFinalPlansForOwnedQa(MeowFinalPlanQaSink { _, _, _ -> throw original }).use {
+            try { f.backend.open(f.plan); fail("capture must fail explicitly") }
+            catch (failure: java.io.IOException) { assertSame(original, generateSequence<Throwable>(failure) { it.cause }.filter { it === original }.single()) }
+            assertEquals(0, f.native.starts); assertEquals(1, f.released); assertEquals(0, f.native.stops)
+        }
     }
     @Test fun startupFailureCaptureKeepsOriginalAndSuppressedWithoutAnotherStop() = runBlocking<Unit> {
         val f = Fixture(); val original = java.io.IOException("fixture EOF"); val cleanup = java.io.IOException("fixture cleanup failed")
@@ -424,13 +575,113 @@ class MeowTunnelBackendTest {
             val actual = checkNotNull(observed)
             assertEquals(1L, actual.nativeGeneration); assertEquals(17L, actual.intentGeneration)
             assertTrue(generateSequence(actual.failure) { it.cause }.any { it === original })
-            assertTrue(generateSequence(actual.failure.suppressed.single()) { it.cause }.any { it === cleanup })
+            assertSame(original, generateSequence(actual.failure) { it.cause }.filter { it === original }.single())
+            assertSame(cleanup, original.suppressed.single())
             assertEquals(MeowState.Running, actual.nativeBeforeStop.getOrThrow().state)
             assertEquals(MeowState.Running, actual.nativeAfterStop.getOrThrow().state)
             assertEquals(1, f.native.stops); assertEquals(0, f.released); assertEquals(2, f.native.statusReads)
         }
         f.native.onStop = {}; f.backend.stopAndJoinRetained()
     }
+    @Test fun realReadinessFailureCarriesSafeNativeEvidenceAfterCleanup() = runBlocking<Unit> {
+        val f = Fixture(); val original = IllegalStateException("password=private")
+        f.native.onReady = { throw original }
+        f.native.startupSnapshot = MeowStartupSnapshot("1", MeowStartupPhase.failed, false, false, false,
+            MeowStartupStage.configLoad, false, MeowStartupPrimary(MeowStartupStage.configLoad,
+                MeowStartupCode.configLoadFailed, MeowStartupIoKind.other, MeowStartupCauseType.dnsBootstrapResolve),
+            MeowStartupCleanup.complete)
+        val session = f.backend.open(f.plan)
+        try { supervisorScope { async(Dispatchers.IO) { session.awaitReady() }.await() }; fail("must preserve failure") }
+        catch (failure: IllegalStateException) {
+            assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it === original })
+            val evidence = generateSequence<Throwable>(failure) { it.cause }.flatMap { it.suppressed.asSequence() }
+                .filterIsInstance<MeowStartupFailureEvidence>().first()
+            assertSame(evidence, original.suppressed.filterIsInstance<MeowStartupFailureEvidence>().single())
+            assertTrue(evidence.label().contains("dnsBootstrapResolve"))
+            assertFalse(evidence.label().contains("password"))
+        }
+        assertEquals(1, f.native.stops); assertEquals(1, f.released)
+    }
+    @Test fun safeStartupReadbackFailuresDoNotReplaceOriginalReadinessOrCleanupFailures() = runBlocking<Unit> {
+        val f = Fixture(); val original = java.io.IOException("password=private https://private.invalid")
+        val cleanup = java.io.IOException("private cleanup path")
+        f.native.onReady = { throw original }; f.native.onStop = { throw cleanup }
+        f.native.startupReadFailure = IllegalStateException("secret diagnostic unavailable")
+        val session = f.backend.open(f.plan)
+        try { session.awaitReady(); fail("must preserve startup failure") }
+        catch (failure: java.io.IOException) {
+            assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it === original })
+            assertSame(original, generateSequence<Throwable>(failure) { it.cause }.filter { it === original }.single())
+            assertSame(cleanup, original.suppressed.single())
+        }
+        assertEquals(2, f.native.startupReads); assertEquals(0, f.native.statusReads)
+        f.native.onStop = {}; f.backend.stopAndJoinRetained()
+    }
+    @Test fun realAsyncRecoveredCopiesKeepCleanupOnTheUniqueOriginal() = runBlocking<Unit> {
+        val original = java.io.IOException("readiness source")
+        val cleanup = java.io.IOException("cleanup source")
+        suspend fun recovered(source: java.io.IOException): Throwable = supervisorScope {
+            val task = async(Dispatchers.IO) { throw source }
+            try { task.await(); error("must fail") } catch (failure: java.io.IOException) { failure }
+        }
+        val observedCopy = recovered(original)
+        val cleanupCopy = recovered(cleanup)
+        assertNotSame(original, observedCopy)
+        assertSame(original, observedCopy.cause)
+        assertTrue(observedCopy.stackTrace.any { it.className.startsWith("_COROUTINE.") })
+        assertNotSame(cleanup, cleanupCopy)
+        suppressMeowStartupCleanup(observedCopy, cleanupCopy)
+        suppressMeowStartupCleanup(observedCopy, cleanupCopy)
+        assertSame(cleanup, original.suppressed.single())
+        assertTrue(observedCopy.suppressed.isEmpty())
+        assertSame(original, generateSequence(observedCopy) { it.cause }.filter { it === original }.single())
+    }
+
+    @Test fun aNormalSameClassCauseIsNotTreatedAsARecoveryCopy() {
+        val cause = java.io.IOException("real nested cause")
+        val original = java.io.IOException("real outer failure", cause)
+        val cleanup = java.io.IOException("cleanup source")
+        suppressMeowStartupCleanup(original, cleanup)
+        suppressMeowStartupCleanup(original, cleanup)
+        suppressMeowStartupCleanup(original, original)
+        assertSame(cause, original.cause)
+        assertTrue(cause.suppressed.isEmpty())
+        assertSame(cleanup, original.suppressed.single())
+    }
+
+    @Test fun aWithContextStartupReadFailureAlsoRetainsItsExactCleanup() = runBlocking<Unit> {
+        val f = Fixture()
+        val original = java.io.IOException("status source")
+        val cleanup = java.io.IOException("cleanup source")
+        f.native.statusFailure = original; f.native.onStop = { throw cleanup }
+        val session = f.backend.open(f.plan)
+        try { session.awaitReady(); fail("must preserve status failure") }
+        catch (failure: java.io.IOException) {
+            assertSame(original, generateSequence<Throwable>(failure) { it.cause }.filter { it === original }.single())
+            assertSame(cleanup, original.suppressed.single())
+        }
+        assertEquals(1, f.native.stops); assertEquals(0, f.released)
+        f.native.onStop = {}; f.backend.stopAndJoinRetained()
+    }
+
+    @Test fun externalCancellationStillStopsAndJoinsTheBlockingReadinessOwner() = runBlocking<Unit> {
+        val f = Fixture(); val entered = CountDownLatch(1); val exit = CountDownLatch(1)
+        f.native.onReady = { entered.countDown(); check(exit.await(5, TimeUnit.SECONDS)) }
+        f.native.onStop = { exit.countDown() }
+        val session = f.backend.open(f.plan)
+        val observed = CompletableDeferred<Throwable>()
+        val pending = launch {
+            try { session.awaitReady(); fail("must remain cancelled") }
+            catch (failure: CancellationException) { observed.complete(failure); throw failure }
+        }
+        entered.entered()
+        pending.cancel(CancellationException("caller cancellation"))
+        withTimeout(4_000) { pending.join() }
+        assertTrue(observed.await() is CancellationException)
+        assertTrue(pending.isCancelled)
+        assertEquals(1, f.native.stops); assertEquals(1, f.released)
+    }
+
     @Test fun absentStartupObserverDoesNotReadAdditionalNativeStatus() = runBlocking<Unit> {
         val f = Fixture(); val original = java.io.IOException("fixture EOF"); f.native.onReady = { throw original }
         val session = f.backend.open(f.plan)
@@ -455,6 +706,107 @@ class MeowTunnelBackendTest {
             assertEquals(1, f.native.stops); assertEquals(1, f.released)
         }
     }
+    @Test fun packageEventMutationAndPublicationUseExistingOwnerTransaction() = runBlocking<Unit> {
+        val f = Fixture(tunMode = true)
+        val exit = CountDownLatch(1)
+        f.native.onExit = { check(exit.await(5, TimeUnit.SECONDS)) }
+        f.native.onStop = { exit.countDown() }
+        val gate = kotlinx.coroutines.sync.Mutex(locked = true)
+        val admitted = CompletableDeferred<Unit>()
+        val published = CompletableDeferred<String>()
+        var proofEpoch: String? = null
+        val coordinator = VpnCoordinator(this, f.backend, onIdentityChanged = { endpoint, invalidate ->
+            assertEquals(f.native.port, endpoint.port)
+            admitted.complete(Unit)
+            gate.lock()
+            try {
+                invalidate()
+                proofEpoch = f.native.policy.epoch()
+                published.complete(checkNotNull(proofEpoch))
+            } finally { gate.unlock() }
+        })
+        try {
+            coordinator.start(f.plan)
+            withTimeout(3_000) { coordinator.state.first { it.phase == dev.aerove.lite.VpnPhase.Running } }
+            val before = f.native.policy.epoch()
+            proofEpoch = before
+            checkNotNull(f.identityCallback).invoke()
+            withTimeout(3_000) { admitted.await() }
+            assertEquals("Native mutation escaped the publication owner's gate", before, f.native.policy.epoch())
+            assertEquals(0, f.identityClears)
+            gate.unlock()
+            val after = withTimeout(3_000) { published.await() }
+            assertTrue(after.toULong() > before.toULong())
+            assertEquals(after, proofEpoch)
+            assertEquals(dev.aerove.lite.VpnPhase.Running, coordinator.state.value.phase)
+            assertNotNull(coordinator.state.value.endpoint)
+            assertEquals(1, f.native.starts)
+            assertEquals(0, f.native.stops)
+        } finally {
+            if (gate.isLocked) gate.unlock()
+            coordinator.close()
+        }
+        assertTrue(f.observerClosed)
+    }
+
+    @Test fun stoppedPackageCallbackCannotCommitAfterOwnerGateRelease() = runBlocking<Unit> {
+        val f = Fixture(tunMode = true)
+        val exit = CountDownLatch(1)
+        f.native.onExit = { check(exit.await(5, TimeUnit.SECONDS)) }
+        f.native.onStop = { exit.countDown() }
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val rejected = CompletableDeferred<Throwable>()
+        var published = false
+        val coordinator = VpnCoordinator(this, f.backend, onIdentityChanged = { _, invalidate ->
+            withContext(NonCancellable) {
+                entered.complete(Unit)
+                release.await()
+                try { invalidate(); published = true }
+                catch (failure: Throwable) { rejected.complete(failure); throw failure }
+            }
+        })
+        try {
+            coordinator.start(f.plan)
+            withTimeout(3_000) { coordinator.state.first { it.phase == dev.aerove.lite.VpnPhase.Running } }
+            val before = f.native.policy.epoch()
+            checkNotNull(f.identityCallback).invoke()
+            withTimeout(3_000) { entered.await() }
+            coordinator.stop()
+            release.complete(Unit)
+            val failure = withTimeout(3_000) { rejected.await() }
+            assertTrue(failure.message.orEmpty().contains("superseded"))
+            withTimeout(3_000) { coordinator.state.first { it.phase == dev.aerove.lite.VpnPhase.Stopped } }
+            assertEquals(before, f.native.policy.epoch())
+            assertEquals(0, f.identityClears)
+            assertFalse(published)
+            assertEquals(1, f.native.starts)
+        } finally { release.complete(Unit); coordinator.close() }
+        assertEquals(1, f.native.stops)
+    }
+
+    @Test fun packageEpochPublicationFailureRetainsExistingSessionCleanup() = runBlocking<Unit> {
+        val f = Fixture(tunMode = true)
+        val exit = CountDownLatch(1)
+        f.native.onExit = { check(exit.await(5, TimeUnit.SECONDS)) }
+        f.native.onStop = { exit.countDown() }
+        val coordinator = VpnCoordinator(this, f.backend, onIdentityChanged = { _, invalidate ->
+            invalidate()
+            error("fixture publication failed")
+        })
+        try {
+            coordinator.start(f.plan)
+            withTimeout(3_000) { coordinator.state.first { it.phase == dev.aerove.lite.VpnPhase.Running } }
+            checkNotNull(f.identityCallback).invoke()
+            val failed = withTimeout(3_000) { coordinator.state.first { it.phase == dev.aerove.lite.VpnPhase.Failed } }
+            assertEquals("fixture publication failed", failed.error)
+            assertNull(failed.endpoint)
+            assertEquals(1, f.native.starts)
+        } finally { coordinator.close() }
+        assertEquals(1, f.native.stops)
+        assertTrue(f.observerClosed)
+    }
+
     @Test fun packageEventUsesSameSessionIdentityCommandAndObserverClosesAfterJoin()=runBlocking<Unit>{
         val f = Fixture(); val session = f.backend.open(f.plan); session.awaitReady()
         val exit = CountDownLatch(1); val invalidated = CompletableDeferred<Unit>()

@@ -18,47 +18,28 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Black-box release driver: no Activity rule, alternate Dart main, or product-state injection. */
-class FlutterProductionUiTest {
+open class FlutterProductionUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val ui = instrumentation.uiAutomation
-    private val context = instrumentation.targetContext
-    private val arguments = InstrumentationRegistry.getArguments()
+    protected val context = instrumentation.targetContext
+    protected val arguments = InstrumentationRegistry.getArguments()
     private val actions = JSONArray()
     private val frames = JSONArray()
-    private var stage = "initialization"
+    private val screenshotRetries = JSONArray()
+    protected var stage = "initialization"
     private val token = requireNotNull(arguments.getString("qaToken")) {
         "A unique host-owned qaToken is required"
     }.also { require(it.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) }
-    private val root = File(requireNotNull(context.getExternalFilesDir(null)), "flutter-production-qa/$token")
-    private val receipt = JSONObject().put("schema", 1).put("producer", javaClass.name)
+    protected val root = File(requireNotNull(context.getExternalFilesDir(null)), "flutter-production-qa/$token")
+    protected val receipt = JSONObject().put("schema", 1).put("producer", javaClass.name)
         .put("screenshotMethod", "UiAutomation.takeScreenshot/Bitmap.compress(PNG)")
-        .put("actions", actions).put("frames", frames).put("fixture", "fresh-empty-app-data")
+        .put("actions", actions).put("frames", frames).put("screenshotRetries", screenshotRetries)
+        .put("fixture", "fresh-empty-app-data")
         .put("performanceAccepted", false).put("visualApproved", false)
 
     @Test
     fun consentNavigationTheme12() = scenario {
-        stage = "first-launch"
-        launch()
-        requireLabel("Agree")
-        capture("first-consent")
-        click("Agree")
-        requireLabel("Restate the statement")
-        stage = "select-copy-statement"
-        copyStatement()
-        stage = "actual-restatement"
-        val field = focusForTextInput(awaitNode("restatement text field") { it.isEditable })
-        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, STATEMENT)
-        })) { "Production Flutter field rejected ACTION_SET_TEXT" }
-        awaitNode("committed full statement") { it.isEditable && it.text?.toString() == STATEMENT }
-        action("set-text", field, "full production statement")
-        awaitNode("enabled production confirmation") { matches(it, "Confirm") &&
-            it.packageName?.toString() == PACKAGE && it.isEnabled && it.isClickable &&
-            it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK } }
-        click("Confirm")
-        requireLabel("Got it")
-        capture("glass-introduction")
-        click("Got it")
+        completeProductionConsent()
         stage = "bottom-navigation"
         for (label in listOf("Dashboard", "Profiles", "Tools", "Dashboard")) navigate(label)
         for (material in listOf("Plain solid", "Soft frost", "Clear shimmer")) {
@@ -776,7 +757,32 @@ class FlutterProductionUiTest {
     }
 
 
-    private fun scenario(block: () -> Unit) {
+    protected fun completeProductionConsent(screenshots: Boolean = true) {
+        stage = "first-launch"
+        launch()
+        requireLabel("Agree")
+        if (screenshots) capture("first-consent")
+        click("Agree")
+        requireLabel("Restate the statement")
+        stage = "select-copy-statement"
+        copyStatement()
+        stage = "actual-restatement"
+        val field = focusForTextInput(awaitNode("restatement text field") { it.isEditable })
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, STATEMENT)
+        })) { "Production Flutter field rejected ACTION_SET_TEXT" }
+        awaitNode("committed full statement") { it.isEditable && it.text?.toString() == STATEMENT }
+        action("set-text", field, "full production statement")
+        awaitNode("enabled production confirmation") { matches(it, "Confirm") &&
+            it.packageName?.toString() == PACKAGE && it.isEnabled && it.isClickable &&
+            it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK } }
+        click("Confirm")
+        requireLabel("Got it")
+        if (screenshots) capture("glass-introduction")
+        click("Got it")
+    }
+
+    protected fun scenario(block: () -> Unit) {
         check(context.packageName == PACKAGE)
         check(root.mkdirs()) { "Evidence directory must be new: $root" }
         receipt.put("qaToken", token).put("apkSha256", arguments.getString("apkSha256"))
@@ -910,10 +916,10 @@ class FlutterProductionUiTest {
             opticalDrag(android.view.ViewConfiguration.get(context).scaledTouchSlop + 13 * density)
             val expanded = opticalDockBounds()
             val anchor = nodes().filter { it.isVisibleToUser && it.packageName?.toString() == PACKAGE &&
-                !it.text.isNullOrBlank() && it.text!!.length >= 6 && bounds(it).centerY() in
+                caption(it).length >= 6 && bounds(it).centerY() in
                     (context.resources.displayMetrics.heightPixels / 4)..(context.resources.displayMetrics.heightPixels / 2) }
-                .maxByOrNull { it.text!!.length } ?: error("Tools has no visible stable text anchor")
-            val anchorText = anchor.text.toString()
+                .maxByOrNull { caption(it).length } ?: error("Tools has no visible stable text anchor")
+            val anchorText = caption(anchor)
             check(nodes().count { it.isVisibleToUser && it.packageName?.toString() == PACKAGE && matches(it, anchorText) } == 1)
             val targetY = bounds(anchor).top
             fun configuration(role: String) = JSONObject().put("opticalCandidate", true).put("role", role)
@@ -1138,20 +1144,40 @@ class FlutterProductionUiTest {
     }
 
     private fun click(label: String, scroll: Boolean = false, dock: Boolean = false, appOnly: Boolean = true) {
-        val node = if (scroll) reveal(label) else requireLabel(label, dock, appOnly)
-        performClick(node)
-        action("click", node, label)
+        if (scroll) reveal(label)
+        var clicked: AccessibilityNodeInfo? = null
+        awaitCondition("enabled advertised ACTION_CLICK for $label") {
+            for (node in nodes()) {
+                if (!node.isVisibleToUser || !matches(node, label) ||
+                    appOnly && node.packageName?.toString() != PACKAGE ||
+                    dock && bounds(node).centerY() <= context.resources.displayMetrics.heightPixels / 2) continue
+                val target = clickTarget(node) ?: continue
+                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    clicked = node
+                    return@awaitCondition true
+                }
+            }
+            false
+        }
+        action("click", requireNotNull(clicked), label)
     }
 
-    private fun performClick(node: AccessibilityNodeInfo) {
+    private fun clickTarget(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var current: AccessibilityNodeInfo? = node
         repeat(5) {
             val target = current
-            if (target != null && target.isEnabled && target.isClickable &&
-                target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            if (target != null && target.isVisibleToUser && target.isEnabled && target.isClickable &&
+                target.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK }) return target
             current = target?.parent
         }
-        error("No enabled ACTION_CLICK for ${node.text ?: node.contentDescription}; no coordinate fallback")
+        return null
+    }
+
+    private fun performClick(node: AccessibilityNodeInfo) {
+        val target = clickTarget(node)
+        check(target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            "No enabled ACTION_CLICK for ${node.text ?: node.contentDescription}; no coordinate fallback"
+        }
     }
 
     private fun reveal(label: String, end: Long = SystemClock.elapsedRealtime() + 25_000): AccessibilityNodeInfo {
@@ -1193,6 +1219,9 @@ class FlutterProductionUiTest {
 
     private fun matches(node: AccessibilityNodeInfo, label: String) =
         node.text?.toString() == label || node.contentDescription?.toString() == label
+
+    private fun caption(node: AccessibilityNodeInfo): String =
+        node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString().orEmpty()
 
     private fun awaitNode(reason: String, condition: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         var result: AccessibilityNodeInfo? = null
@@ -1254,13 +1283,49 @@ class FlutterProductionUiTest {
             }
         }
         val hierarchy = tree()
+        val activeRoot = ui.rootInActiveWindow
         if (label != "failure") {
-            check(ui.rootInActiveWindow?.packageName?.toString() == expectedPackage) {
+            check(activeRoot?.packageName?.toString() == expectedPackage) {
                 "Production app lost the active window at $stage"
             }
         }
         File(root, "$label-hierarchy.json").writeText(hierarchy.toString(2) + "\n")
-        val bitmap = requireNotNull(ui.takeScreenshot()) { "SurfaceFlinger screenshot failed" }
+        // Only the observed failing Dashboard checkpoints can retry; consent and other evidence
+        // continue to use a single real display capture.
+        val retryWindow = activeRoot?.windowId?.takeIf {
+            it >= 0 && isSoftFrostScreenshotRetryCheckpoint(label, expectedPackage == PACKAGE,
+                configuration?.optBoolean("matrix") == true)
+        }
+        val bitmap = requireNotNull(if (retryWindow == null) ui.takeScreenshot() else {
+            val initialHierarchy = hierarchy.toString()
+            fun verifySameScene() {
+                checkInterrupted()
+                val current = ui.rootInActiveWindow
+                check(current != null && current.windowId == retryWindow && current.packageName?.toString() == expectedPackage &&
+                    tree().toString() == initialHierarchy) {
+                    "Original active window or accessibility scene changed during screenshot retry at $stage"
+                }
+            }
+            captureWithOneSameSceneRetry(
+                take = { ui.takeScreenshot() },
+                beforeRetry = {
+                    screenshotRetries.put(JSONObject().put("stage", stage).put("label", label)
+                        .put("outcome", "first-null").put("elapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                    checkInterrupted()
+                    SystemClock.sleep(250)
+                    verifySameScene()
+                },
+                afterRetry = { retried ->
+                    screenshotRetries.put(JSONObject().put("stage", stage).put("label", label)
+                        .put("outcome", if (retried == null) "retry-null" else "retry-bitmap")
+                        .put("elapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                    verifySameScene()
+                    if (retried != null) screenshotRetries.put(JSONObject().put("stage", stage).put("label", label)
+                        .put("outcome", "retry-same-scene").put("elapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                },
+                discard = Bitmap::recycle,
+            )
+        }) { "SurfaceFlinger screenshot failed" }
         val image = File(root, "$label.png")
         try {
             check(bitmap.width > 0 && bitmap.height > 0)
@@ -1296,4 +1361,26 @@ class FlutterProductionUiTest {
         private const val LAUNCHER = "dev.aerove.lite.FlutterMainActivity"
         private const val STATEMENT = "The Software itself does not provide any proxy server, node, subscription, or network access service, and has no partnership, agency, or guarantee relationship with any provider of such services."
     }
+}
+
+internal fun isSoftFrostScreenshotRetryCheckpoint(label: String, productWindow: Boolean, themeMatrix: Boolean) =
+    productWindow && themeMatrix &&
+        (label == "matrix-soft-frost-classic-monochrome-light" || label == "matrix-soft-frost-classic-monochrome-dark")
+
+internal fun <T : Any> captureWithOneSameSceneRetry(
+    take: () -> T?,
+    beforeRetry: () -> Unit,
+    afterRetry: (T?) -> Unit,
+    discard: (T) -> Unit,
+): T? {
+    take()?.let { return it }
+    beforeRetry()
+    val retried = take()
+    try {
+        afterRetry(retried)
+    } catch (failure: Throwable) {
+        retried?.let(discard)
+        throw failure
+    }
+    return retried
 }

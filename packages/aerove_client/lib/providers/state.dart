@@ -1,8 +1,6 @@
 import 'package:fl_clash/product.dart';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
@@ -18,6 +16,33 @@ import 'app.dart';
 import 'config.dart';
 import 'core.dart';
 import 'database.dart';
+import 'proxy_read.dart';
+
+export 'package:fl_clash/models/custom_profile_import.dart'
+    show
+        CustomImportApp,
+        CustomImportException,
+        CustomImportIssue,
+        CustomProfileImport,
+        ImportedProvider,
+        ProviderSource,
+        importProxy,
+        readCustomProfileImport,
+        readCustomProfileImportTask;
+export 'package:fl_clash/models/custom_profile_issues.dart'
+    show
+        appProxiesPayload,
+        customProxyIssues,
+        customRuleIssues,
+        dialerLoop,
+        dialerLoopsOf,
+        invalidEmptyFallback,
+        isRuleLineTarget,
+        proxyDialerIssues,
+        proxyGroupIssues,
+        proxyGroupLoop,
+        reservedCustomProxyNames,
+        reservedProxyNames;
 
 part 'generated/state.g.dart';
 part 'state/proxies.dart';
@@ -26,4 +51,3 @@ part 'state/system.dart';
 part 'state/theme.dart';
 part 'state/profile.dart';
 part 'state/custom.dart';
-part 'state/custom_import.dart';

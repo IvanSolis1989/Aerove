@@ -65,7 +65,7 @@ class InfoHeader extends StatelessWidget {
                 if (info.glyph case final glyph?) ...[
                   GlyphIcon(
                     glyph,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    color: glyphToneColor(context, glyphToneOf(glyph)),
                   ),
                   const SizedBox(width: 12),
                 ],

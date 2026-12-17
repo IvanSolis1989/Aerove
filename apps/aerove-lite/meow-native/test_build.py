@@ -366,12 +366,14 @@ class AndroidRecipeTests(unittest.TestCase):
             with mock.patch.object(build.subprocess,'check_output',side_effect=[' LOAD 0 0 0 0 0 R E 0x4000\n','NEEDED libc.so',symbols.replace('DEFAULT 1','DEFAULT UND')]),self.assertRaisesRegex(ValueError,'JNI symbols'):build.verify_elf(path,62,'readelf',build.SCRIPT_JNI_SYMBOLS,diagnostics)
             self.assertIn('DEFAULT UND',diagnostics.read_text())
 
-    def test_complete_owned_runtime_requires_all_fifteen_defined_runtime_and_four_script_jni_symbols(self):
+    def test_complete_owned_runtime_requires_all_seventeen_defined_runtime_and_four_script_jni_symbols(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'lib.so';header=bytearray(20);header[:6]=b'\x7fELF\x02\x01';header[16:18]=(3).to_bytes(2,'little');header[18:20]=(62).to_bytes(2,'little');path.write_bytes(header)
             required=build.SCRIPT_JNI_SYMBOLS+build.RUNTIME_JNI_SYMBOLS
-            self.assertEqual(19,len(set(required)))
+            self.assertEqual(21,len(set(required)))
+            self.assertIn('Java_dev_aerove_lite_core_MeowNativeCore_validateSource', required)
             self.assertIn('Java_dev_aerove_lite_core_MeowNativeCore_awaitExit',required)
+            self.assertIn('Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic',required)
             symbols='\n'.join(' 1: 00000123 42 FUNC GLOBAL DEFAULT 1 '+name for name in required)
             with mock.patch.object(build.subprocess,'check_output',side_effect=[' LOAD 0 0 0 0 0 R E 0x4000\n','NEEDED libc.so',symbols]):build.verify_elf(path,62,'readelf',required)
             for name in build.RUNTIME_JNI_SYMBOLS:
@@ -396,9 +398,9 @@ class AndroidRecipeTests(unittest.TestCase):
 
 
 class ResourceHealthContractTests(unittest.TestCase):
-    def test_all_26_symbols_are_independently_required_in_defined_dynamic_exports(self):
+    def test_all_28_symbols_are_independently_required_in_defined_dynamic_exports(self):
         required=build.RUNTIME_JNI_SYMBOLS+build.SCRIPT_JNI_SYMBOLS+list(build.RESOURCE_JNI_SYMBOLS)
-        self.assertEqual(26,len(set(required)))
+        self.assertEqual(28,len(set(required)))
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'lib.so';header=bytearray(20);header[:6]=b'\x7fELF\x02\x01';header[16:18]=(3).to_bytes(2,'little');header[18:20]=(62).to_bytes(2,'little');path.write_bytes(header)
             for omitted in [None]+required:
@@ -412,7 +414,7 @@ class ResourceHealthContractTests(unittest.TestCase):
         source=(build.ROOT/'src/meow_jni.rs').read_text()
         actual=re.findall(r'pub extern \"system\" fn (Java_\w+)',source+(build.ROOT/'src/script_jni.rs').read_text())
         self.assertEqual(set(build.RUNTIME_JNI_SYMBOLS+build.SCRIPT_JNI_SYMBOLS+list(build.RESOURCE_JNI_SYMBOLS)),set(actual))
-        self.assertEqual(26,len(actual))
+        self.assertEqual(28,len(actual))
         self.assertEqual(build.RESOURCE_JNI_DESCRIPTORS,build.verify_resource_jni_source(build.ROOT))
         for symbol in build.RESOURCE_JNI_SYMBOLS:
             with self.subTest(symbol=symbol),tempfile.TemporaryDirectory() as directory:
@@ -523,7 +525,7 @@ def _load_verify_apk():
     return module
 
 class StrictJniAbiTests(unittest.TestCase):
-    """All 26 bridge exports: Rust signature, Kotlin external, build.py tables and verify_apk.py agree without wildcards."""
+    """All 28 bridge exports: Rust signature, Kotlin external, build.py tables and verify_apk.py agree without wildcards."""
     APPROVED={**build.RUNTIME_JNI_DESCRIPTORS,**build.SCRIPT_JNI_DESCRIPTORS,**build.RESOURCE_JNI_DESCRIPTORS}
     KOTLIN=['app/src/main/java/dev/aerove/lite/core/MeowNativeCore.kt','app/src/main/java/dev/aerove/lite/core/JniResourceFetch.kt',
         'app/src/main/java/dev/aerove/lite/overrides/NativeScriptEngine.kt','app/src/main/java/dev/aerove/lite/core/NativeCore.kt']
@@ -538,7 +540,8 @@ class StrictJniAbiTests(unittest.TestCase):
         return root
 
     def test_repository_exports_match_rust_kotlin_build_tables_and_apk_gate(self):
-        self.assertEqual(26,len(self.APPROVED));self.assertEqual(15,len(build.RUNTIME_JNI_DESCRIPTORS));self.assertEqual(4,len(build.SCRIPT_JNI_DESCRIPTORS))
+        self.assertEqual(28,len(self.APPROVED));self.assertEqual(17,len(build.RUNTIME_JNI_DESCRIPTORS));self.assertEqual(4,len(build.SCRIPT_JNI_DESCRIPTORS))
+        self.assertEqual('(J)Ljava/lang/String;', self.APPROVED['Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic'])
         self.assertEqual([],jni_abi.check(build.ROOT,self.APPROVED))
         self.assertEqual(list(build.RUNTIME_JNI_DESCRIPTORS),build.RUNTIME_JNI_SYMBOLS)
         self.assertEqual(list(build.SCRIPT_JNI_DESCRIPTORS),build.SCRIPT_JNI_SYMBOLS)
@@ -549,7 +552,8 @@ class StrictJniAbiTests(unittest.TestCase):
         core='app/src/main/java/dev/aerove/lite/core/MeowNativeCore.kt';jni='meow-native/src/meow_jni.rs';script='meow-native/src/script_jni.rs'
         release='pub extern "system" fn Java_dev_aerove_lite_overrides_NativeScriptEngine_nativeRelease<'
         drifts={
-            'Rust validate loses its owner handle':(jni,"_class: JClass<'local>, handle: i64, source: JString<'local>) -> JString<'local> {","_class: JClass<'local>, source: JString<'local>) -> JString<'local> {"),
+            'Rust validate loses its owner handle':(jni,"_MeowNativeCore_validate<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64, source:","_MeowNativeCore_validate<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, source:"),
+            'Rust validateSource loses its owner handle':(jni,"_MeowNativeCore_validateSource<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, handle: i64, source:","_MeowNativeCore_validateSource<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, source:"),
             'Kotlin dumpRuleSet loses its owner handle':(core,'external fun dumpRuleSet(handle: Long, path: String,','external fun dumpRuleSet(path: String,'),
             'Kotlin inspectRuleSet becomes an instance method':(core,'@JvmStatic external fun inspectRuleSet(','external fun inspectRuleSet('),
             'Kotlin parameter type without strict mapping':(core,'external fun awaitReady(handle: Long)','external fun awaitReady(handle: ByteArray)'),
@@ -673,5 +677,36 @@ class BuildPyRequirementTests(unittest.TestCase):
         source=(build.ROOT/'build.py').read_text()
         self.assertEqual(3,source.count('full_native_suite(policy)'))
         for mode in ['policy-runtime-resource-health-v1','policy-runtime-mrs-reader-v1','policy-runtime-provider-reader-v1']:self.assertNotIn(mode,source)
+
+class CompileTargetInventoryTests(unittest.TestCase):
+    def test_actual_native_inventory_matches_approved_targets(self):
+        policy = build_policy.load_policy(build.ROOT)
+        self.assertEqual(set(policy['targets']) - {'lib'},
+                         {p.stem for p in (build.ROOT / 'tests').glob('*.rs')})
+
+    def test_production_inventory_gate_rejects_missing_and_unapproved_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'tests' / 'support').mkdir(parents=True)
+            (root / 'tests' / 'resource_fetch.rs').write_text('// declared target')
+            (root / 'tests' / 'support' / 'framing.rs').write_text('// included test module')
+            targets = ['lib', 'resource_fetch']
+            build.validate_compile_aggregation(root, targets)
+            extra = root / 'tests' / 'framing.rs'
+            extra.write_text('// unexpected Cargo auto-discovered target')
+            with self.assertRaisesRegex(ValueError, 'every approved Native test target'):
+                build.validate_compile_aggregation(root, targets)
+            extra.unlink()
+            (root / 'tests' / 'resource_fetch.rs').unlink()
+            with self.assertRaisesRegex(ValueError, 'every approved Native test target'):
+                build.validate_compile_aggregation(root, targets)
+
+    def test_http_regressions_are_included_once_in_the_resource_target(self):
+        build.validate_compile_aggregation(build.ROOT, build_policy.load_policy(build.ROOT)['targets'])
+        parent = (build.ROOT / 'tests/resource_fetch.rs').read_text()
+        self.assertEqual(1, parent.count('#[path = "support/resource_http_framing.rs"]'))
+        self.assertEqual(1, parent.count('mod resource_http_framing;'))
+        self.assertTrue((build.ROOT / 'tests/support/resource_http_framing.rs').is_file())
+        self.assertFalse((build.ROOT / 'tests/resource_http_framing.rs').exists())
 
 if __name__=='__main__':unittest.main()

@@ -1,6 +1,22 @@
 part of '../action.dart';
 
+class _ProviderSourceLease {
+  _ProviderSourceLease(this.owner);
+  final SetupAction owner;
+  bool active = true;
+}
+
 enum _SetupTaskResult { completed, handoffToCoreRestart, failed }
+
+final listenerStartPendingProvider =
+    NotifierProvider<ListenerStartPending, bool>(ListenerStartPending.new);
+
+class ListenerStartPending extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void _publish(bool value) => state = value;
+}
 
 // getRunTime waits out a service transition in flight, which can outlast the
 // splash; past this the button catches up in initStatus instead.
@@ -19,6 +35,8 @@ typedef BuiltProfile = ({
   ConfigCounts counts,
   SetupBase? base,
   ProfileSelectionPolicy? selectionPolicy,
+  List<String> providerSourceWitness,
+  int ignoredInbounds,
 });
 
 class _RunRequest {
@@ -75,11 +93,135 @@ class SetupAction extends _$SetupAction {
   }
 
   final _setupScheduler = SerialTaskScheduler();
+  Future<void> _checkCompletedProviderFences(
+    ValueNotifier<bool>? operation,
+  ) async {
+    final pending = Map.of(_providerCompletions)..remove(operation);
+    // Retained completions carry failures that new reads must not bypass.
+    await Future.wait([
+      for (final done in pending.values)
+        if (done.isCompleted) done.future,
+    ]);
+  }
+
+  Future<T> _scheduleSetup<T>(
+    Future<T> Function() task, {
+    ValueNotifier<bool>? operation,
+  }) => _withProviderSourceWrite(
+    () => _setupScheduler.run(task),
+    operation: operation,
+    cancelPendingProviders: operation == null,
+  );
+  final _providerCancellations = <ValueNotifier<bool>>{};
+  final _providerCompletions = <ValueNotifier<bool>, Completer<void>>{};
+  int _providerSourceWriters = 0;
+  final _providerSourceScheduler = SerialTaskScheduler();
+  final _providerSourceLease = Object();
+
+  bool get _ownsProviderSourceLease {
+    final lease = Zone.current[_providerSourceLease];
+    return lease is _ProviderSourceLease &&
+        lease.active &&
+        identical(lease.owner, this);
+  }
+
+  Future<T> withProviderSourceWrite<T>(Future<T> Function() write) async {
+    return _withProviderSourceWrite(write);
+  }
+
+  Future<T> _withProviderSourceWrite<T>(
+    Future<T> Function() write, {
+    ValueNotifier<bool>? operation,
+    bool cancelPendingProviders = true,
+  }) async {
+    if (_ownsProviderSourceLease) return write();
+    if (cancelPendingProviders) _providerSourceWriters++;
+    try {
+      // Join outside the FIFO needed by cancelled providers to finish.
+      final pending =
+          cancelPendingProviders &&
+              ClientProduct.current.expectedCoreId == 'meow-rs'
+          ? (Map.of(_providerCompletions)..remove(operation))
+          : <ValueNotifier<bool>, Completer<void>>{};
+      for (final signal in pending.keys) {
+        signal.value = true;
+      }
+      await Future.wait(pending.values.map((done) => done.future));
+      return await _providerSourceScheduler.run(() async {
+        if (!cancelPendingProviders)
+          await _checkCompletedProviderFences(operation);
+        final lease = _ProviderSourceLease(this);
+        final rules = RuleSqlJournalOwner(
+          database,
+          Directory(await appPath.homeDirPath),
+        );
+        try {
+          return await runZoned(
+            () => rules.exclusive(() async {
+              await rules.recover();
+              if (ClientProduct.current.expectedCoreId == 'meow-rs')
+                await _recoverProviderSources();
+              return write();
+            }),
+            zoneValues: {_providerSourceLease: lease},
+          );
+        } finally {
+          lease.active = false;
+        }
+      });
+    } finally {
+      if (cancelPendingProviders) _providerSourceWriters--;
+    }
+  }
+
+  Future<Map<String, dynamic>> _providerBusinessProof({
+    bool saveCurrent = false,
+  }) async {
+    await waitForDatabaseWrites();
+    final storage = await preferences.sharedPreferences;
+    if (storage == null) throw StateError('Shared data storage is unavailable');
+    if (saveCurrent) debouncer.cancel(FunctionTag.savePreferences);
+    return nativeLiteBusinessSource(
+      database,
+      Directory(await appPath.homeDirPath),
+      storage,
+      saveCurrent ? ref.read(configProvider) : null,
+    );
+  }
+
+  Future<void> _recoverProviderSources() async {
+    final journals = await FileProviderSourceJournal.pending(
+      Directory(await appPath.homeDirPath),
+    );
+    for (final journal in journals) {
+      final rules = RuleSqlJournalOwner(
+        database,
+        Directory(await appPath.homeDirPath),
+      );
+      await rules.externalJournal(
+        () => journal.recover(
+          invoke: _core.invokeMeowProviderSource,
+          readProof: _providerBusinessProof,
+          database: database,
+        ),
+      );
+    }
+  }
+
+  void _cancelProviderRequests() {
+    for (final cancellation in _providerCancellations) {
+      cancellation.value = true;
+    }
+  }
+
   final _listenerScheduler = SerialTaskScheduler();
+  Completer<VpnOptions?>? _pendingListenerOptions;
   final _updateScheduler = SerialTaskScheduler();
   _RunRequest? _latestRunRequest;
+  ValueNotifier<bool>? _proxyRecoveryCancellation;
   DateTime? _startTime;
   _SetupInputs? _appliedInputs;
+  (String, Map<String, SqlRuleRuntimeSeed>)? _appliedSqlRuleCaches;
   var _pendingForceApply = false;
   Completer<bool>? _lanEnableReceipt;
   ProviderSubscription<CoreController>? _lanCoreSubscription;
@@ -96,6 +238,14 @@ class SetupAction extends _$SetupAction {
 
   @override
   void build() {
+    ref.onDispose(_cancelProviderRequests);
+    ref.listen(currentProfileIdProvider, (_, _) => _cancelProviderRequests());
+    ref.listen(coreHandlerProvider, (_, _) => _cancelProviderRequests());
+    ref.listen(coreStatusProvider, (_, status) {
+      if (status != CoreStatus.connected) _cancelProviderRequests();
+    });
+    ref.listen(updateParamsProvider, (_, _) => _cancelProviderRequests());
+    ref.listen(setupPatchProvider, (_, _) => _cancelProviderRequests());
     ref.onDispose(_stopRuntimeTicker);
     ref.onDispose(_cancelGeoRequest);
     ref.listen(currentProfileIdProvider, (_, _) => _cancelGeoRequest());
@@ -315,10 +465,13 @@ class SetupAction extends _$SetupAction {
 
   Future<void> _adoptRunOnly(ServiceRunTime? adopt) async {
     final request = _claim(true, initialize: true);
-    await _settleInitialStart(request, () async {
-      await _startCoreRunning(request, adopt: adopt);
-      return true;
-    });
+    await _trackStart(
+      request,
+      () => _settleInitialStart(request, () async {
+        await _startCoreRunning(request, adopt: adopt);
+        return true;
+      }),
+    );
   }
 
   Future<AppliedSetup?> _readAppliedSetup() async {
@@ -341,12 +494,15 @@ class SetupAction extends _$SetupAction {
   }) async {
     if (running) {
       final request = _claim(true, initialize: true);
-      await _settleInitialStart(
+      await _trackStart(
         request,
-        () => _adoptOrApply(
-          record,
-          push: push,
-          preloadInvoke: () => _startCoreRunning(request, adopt: adopt),
+        () => _settleInitialStart(
+          request,
+          () => _adoptOrApply(
+            record,
+            push: push,
+            preloadInvoke: () => _startCoreRunning(request, adopt: adopt),
+          ),
         ),
       );
     } else {
@@ -363,6 +519,7 @@ class SetupAction extends _$SetupAction {
     required bool push,
     Future<void> Function()? preloadInvoke,
   }) async {
+    // Runtime receipt adoption must work even when shared storage is unavailable.
     final adopted = await _setupScheduler.run(() async {
       if (!await _adoptAppliedSetup(record) && push) {
         return false;
@@ -407,10 +564,13 @@ class SetupAction extends _$SetupAction {
           );
         }),
       );
-    return running ? _start(request) : _stop(request);
+    return running
+        ? _trackStart(request, () => _start(request))
+        : _stop(request);
   }
 
   _RunRequest _claim(bool running, {required bool initialize}) {
+    _proxyRecoveryCancellation?.value = true;
     if (!(running && initialize && isLanEnableRestarting)) {
       _finishLanEnable(false);
     }
@@ -420,11 +580,30 @@ class SetupAction extends _$SetupAction {
       previousStartTime: _startTime,
     );
     _latestRunRequest = request;
+    _pendingListenerOptions?.complete(null);
+    _pendingListenerOptions = null;
+    final pending =
+        running &&
+        (_startTime == null || ref.read(listenerStartPendingProvider));
+    ref.read(listenerStartPendingProvider.notifier)._publish(pending);
     _setLocalRunning(running);
     if (initialize) {
       globalState.needInitStatus = false;
     }
     return request;
+  }
+
+  Future<bool> _trackStart(
+    _RunRequest request,
+    Future<bool> Function() start,
+  ) async {
+    try {
+      return await start();
+    } finally {
+      if (ref.mounted && _isCurrent(request)) {
+        ref.read(listenerStartPendingProvider.notifier)._publish(false);
+      }
+    }
   }
 
   Future<bool> _settleInitialStart(
@@ -434,17 +613,42 @@ class SetupAction extends _$SetupAction {
     var applied = false;
     try {
       applied = await apply();
-    } catch (_) {
-      applied = false;
+    } catch (error, stack) {
+      commonPrint.log(
+        'initial setup failed: ${compactError(error)}, $stack',
+        logLevel: coreFailureLogLevel(error),
+      );
+      if (_isCurrent(request))
+        dialogs.showNotifier(
+          userFacingErrorMessage(error, currentAppLocalizations),
+          level: MessageLevel.error,
+        );
     }
     if (!applied && _isCurrent(request)) {
-      await globalState.safeRun(() => setRunning(false));
+      final stopping = setRunning(false);
+      final cleanup = _latestRunRequest!;
+      try {
+        await stopping;
+      } catch (error, stack) {
+        commonPrint.log(
+          'initial setup cleanup failed: ${compactError(error)}, $stack',
+          logLevel: coreFailureLogLevel(error),
+        );
+        if (_isCurrent(cleanup)) {
+          _setLocalRunning(false);
+          ref.read(runningVpnOptionsProvider.notifier).value = null;
+        }
+      }
     }
-    return applied;
+    return applied && _isCurrent(request);
   }
 
   Future<bool> _start(_RunRequest request) async {
-    if (request.initialize) {
+    // Lite authorizes the staged native snapshot, not the visible Flutter
+    // settings. A failed profile build or state sync must never start an older
+    // snapshot with a different profile or VPN intent.
+    if (request.initialize ||
+        ClientProduct.current.expectedCoreId == 'meow-rs') {
       return _settleInitialStart(
         request,
         () => applyProfile(
@@ -477,24 +681,48 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<bool> _stop(_RunRequest request) async {
-    final bool answered;
+    var answered = false;
+    CoreStopException? stopFailure;
     try {
       answered = await _setCoreRunning(request);
-    } catch (_) {
-      _rollbackRunning(request);
+    } on CoreStopException catch (failure) {
+      answered = false;
+      stopFailure = failure;
+    } catch (error) {
+      if (error is CoreMethodException &&
+          (error.isCoreUnavailable || error.code == 'no_response')) {
+        if (_isCurrent(request)) _clearStoppedRun();
+      } else {
+        _rollbackRunning(request);
+      }
       rethrow;
     }
     if (!_isCurrent(request)) {
       return true;
     }
-    resetCoreTraffic();
-    ref.read(trafficsProvider.notifier).clear();
-    ref.read(totalTrafficProvider.notifier).value = const Traffic();
-    // A silent Core is gone or hung; running again would proxy traffic to it.
+    _clearStoppedRun(
+      clearVpnOptions:
+          stopFailure == null ||
+          stopFailure.code == 'stop_graph_restore_failed' ||
+          stopFailure.code == 'stop_graph_restore_cancelled',
+    );
+    // An unconfirmed stop must not restore an optimistic running indicator.
+    if (stopFailure != null) {
+      throw stopFailure;
+    }
     if (!answered) {
       throw _unanswered(CoreMethod.stopListener);
     }
     return true;
+  }
+
+  void _clearStoppedRun({bool clearVpnOptions = true}) {
+    if (clearVpnOptions) {
+      ref.read(runningVpnOptionsProvider.notifier).value = null;
+    }
+    resetCoreTraffic();
+    ref.read(trafficsProvider.notifier).clear();
+    ref.read(totalTrafficProvider.notifier).value = const Traffic();
   }
 
   Future<bool> _setCoreRunning(_RunRequest request, {ServiceRunTime? adopt}) {
@@ -516,8 +744,11 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<bool> _adoptListening(ServiceRunTime runTime) async {
-    final vpnOptions =
-        runTime.vpnOptions ?? await ref.read(vpnOptionsProvider.future);
+    final request = _latestRunRequest;
+    final vpnOptions = runTime.vpnOptions ?? await _readListenerStartOptions();
+    if (vpnOptions == null || !identical(_latestRunRequest, request)) {
+      return true;
+    }
     final answered = runTime.parked
         ? await setCoreRunning(true)
         : await adoptCoreRunning();
@@ -533,12 +764,35 @@ class SetupAction extends _$SetupAction {
     return answered;
   }
 
+  Future<VpnOptions?> _readListenerStartOptions() async {
+    final cancelled = Completer<VpnOptions?>();
+    _pendingListenerOptions = cancelled;
+    try {
+      // New intent must reach the listener even if route computation is stuck.
+      return await Future.any<VpnOptions?>([
+        cancelled.future,
+        ref.read(vpnOptionsProvider.future),
+      ]);
+    } finally {
+      if (identical(_pendingListenerOptions, cancelled)) {
+        _pendingListenerOptions = null;
+      }
+    }
+  }
+
   Future<bool> _setListening(bool running) async {
-    final vpnOptions = await ref.read(vpnOptionsProvider.future);
+    final request = _latestRunRequest;
+    final vpnOptions = running ? await _readListenerStartOptions() : null;
+    if (running &&
+        (vpnOptions == null || !identical(_latestRunRequest, request))) {
+      return true;
+    }
     final answered = await setCoreRunning(running);
-    ref.read(runningVpnOptionsProvider.notifier).value = running && answered
-        ? vpnOptions
-        : null;
+    if (running) {
+      ref.read(runningVpnOptionsProvider.notifier).value = answered
+          ? vpnOptions
+          : null;
+    }
     return answered;
   }
 
@@ -885,12 +1139,28 @@ class SetupAction extends _$SetupAction {
     );
   }
 
+  Future<Map<String, String>> _appliedSqlRuleRuntimePaths(
+    String appliedYamlMd5,
+  ) async {
+    try {
+      final file = File(await appPath.configFilePath);
+      if (!await file.exists()) return const {};
+      return sqlRuleRuntimePathsFromYaml(
+        await file.readAsString(),
+        appliedYamlMd5: appliedYamlMd5,
+      );
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Go records a setup only when it applies one, so inputs that moved without
   /// moving the YAML reach it here, or every reopen would rebuild the profile.
   Future<bool> _refreshRecord(
     _SetupInputs inputs,
     BuiltProfile profile, {
     bool Function()? isCurrent,
+    bool rethrowFailures = false,
   }) async {
     final record = await _setupRecord(inputs, profile);
     if (record == null || (isCurrent != null && !isCurrent())) return false;
@@ -919,6 +1189,7 @@ class SetupAction extends _$SetupAction {
         'refreshAppliedSetup ===> ${compactError(e)}',
         logLevel: coreFailureLogLevel(e),
       );
+      if (rethrowFailures) rethrow;
       return false;
     }
   }
@@ -956,6 +1227,113 @@ class SetupAction extends _$SetupAction {
     return result != _SetupTaskResult.failed;
   }
 
+  Future<bool> applyProfileConfirmed({
+    bool silence = false,
+    bool force = false,
+    bool Function()? isCurrent,
+  }) async {
+    bool current() => ref.mounted && (isCurrent?.call() ?? true);
+    if (!current()) return false;
+    final result = await _runSetup(
+      silence: silence,
+      force: force,
+      setupIsCurrent: current,
+      rethrowFailures: true,
+    );
+    if (result != _SetupTaskResult.completed || !current()) return false;
+    final applied = await _inputsApplied();
+    return applied && current();
+  }
+
+  Future<bool> recoverProxyGroups({
+    ValueListenable<bool>? cancellation,
+    required bool Function() isCurrent,
+  }) async {
+    if (ClientProduct.current.expectedCoreId != 'meow-rs') return false;
+    _proxyRecoveryCancellation?.value = true;
+    final signal = ValueNotifier(false);
+    _proxyRecoveryCancellation = signal;
+    final owner = _core;
+    final profileId = ref.read(currentProfileIdProvider);
+    final runRequest = _latestRunRequest;
+    final completion = Completer<void>();
+    unawaited(
+      completion.future.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace __) {},
+      ),
+    );
+    _providerCancellations.add(signal);
+    _providerCompletions[signal] = completion;
+    CoreRequestQuiescence? nativeRequest;
+    bool current() =>
+        !signal.value &&
+        ref.mounted &&
+        cancellation?.value != true &&
+        isCurrent() &&
+        identical(owner, _core) &&
+        identical(runRequest, _latestRunRequest) &&
+        ref.read(currentProfileIdProvider) == profileId &&
+        ref.read(coreStatusProvider) == CoreStatus.connected &&
+        ref.read(appVisibleProvider);
+    void cancel() {
+      if (cancellation?.value == true) signal.value = true;
+    }
+
+    cancellation?.addListener(cancel);
+    final visibility = ref.listen(appVisibleProvider, (_, visible) {
+      if (!visible) signal.value = true;
+    });
+    try {
+      if (!current()) return false;
+      final result = await _scheduleSetup(
+        () => _setupConfig(
+          force: true,
+          cancellation: signal,
+          setupIsCurrent: current,
+          observeQuiescence: (state) => nativeRequest = state,
+        ),
+        operation: signal,
+      );
+      return result == _SetupTaskResult.completed && current();
+    } catch (error, stack) {
+      commonPrint.log(
+        'proxy graph recovery failed: ${compactError(error)}, $stack',
+        logLevel: coreFailureLogLevel(error),
+      );
+      if (current())
+        dialogs.showNotifier(
+          userFacingErrorMessage(error, currentAppLocalizations),
+          level: MessageLevel.error,
+        );
+      return false;
+    } finally {
+      visibility.close();
+      cancellation?.removeListener(cancel);
+      _providerCancellations.remove(signal);
+      if (identical(_proxyRecoveryCancellation, signal))
+        _proxyRecoveryCancellation = null;
+      void release() {
+        _providerCompletions.remove(signal);
+        if (!completion.isCompleted) completion.complete();
+        signal.dispose();
+      }
+
+      final native = nativeRequest;
+      if (native == null || native.isQuiescent) {
+        release();
+      } else {
+        completion.completeError(
+          const CoreMethodException(
+            code: 'termination_unconfirmed',
+            message: 'Proxy graph recovery cancellation has not been confirmed',
+          ),
+        );
+        unawaited(native.whenQuiescent.then((_) => release()));
+      }
+    }
+  }
+
   Future<bool> refreshSelectionMetadata({
     required int profileId,
     required String groupName,
@@ -970,7 +1348,7 @@ class SetupAction extends _$SetupAction {
         ref.read(currentProfileProvider)?.id == profileId &&
         ref.read(currentProfileProvider)?.selectedMap[groupName] == proxyName;
     if (!current()) return false;
-    final result = await _setupScheduler.run(
+    final result = await _scheduleSetup(
       () => _setupConfig(
         silence: true,
         metadataOnly: true,
@@ -978,6 +1356,427 @@ class SetupAction extends _$SetupAction {
       ),
     );
     return result == _SetupTaskResult.completed;
+  }
+
+  /// Provider replacement follows the same source producer and applied owner as setup.
+  Future<void> updateMeowProvider({
+    required String namespace,
+    required String name,
+    required String? expectedRuntimeRevision,
+    String? replacementData,
+    Uint8List? replacementBytes,
+    bool Function()? isCurrent,
+  }) async {
+    if (ClientProduct.current.expectedCoreId != 'meow-rs')
+      throw StateError('Meow provider operation requires Meow');
+    if (!{'proxy-providers', 'rule-providers'}.contains(namespace) ||
+        name.isEmpty) {
+      throw const FormatException('provider: invalid namespace or name');
+    }
+    if (expectedRuntimeRevision == null || expectedRuntimeRevision.isEmpty) {
+      throw const CoreMethodException(
+        code: 'superseded',
+        message: 'Provider selection has no captured runtime revision',
+      );
+    }
+    if ((replacementData != null || replacementBytes != null) &&
+        !_ownsProviderSourceLease) {
+      return withProviderSourceWrite(
+        () => updateMeowProvider(
+          namespace: namespace,
+          name: name,
+          expectedRuntimeRevision: expectedRuntimeRevision,
+          replacementData: replacementData,
+          replacementBytes: replacementBytes,
+          isCurrent: isCurrent,
+        ),
+      );
+    }
+    if (_providerSourceWriters != 0 && !_ownsProviderSourceLease)
+      throw const UpdateCancelledException();
+    final owner = _core;
+    final revision = _runtimeRevision;
+    final profileId = ref.read(currentProfileIdProvider);
+    final cancellation = ValueNotifier(false);
+    _providerCancellations.add(cancellation);
+    final completion = Completer<void>();
+    unawaited(
+      completion.future.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace __) {},
+      ),
+    );
+    _providerCompletions[cancellation] = completion;
+    CoreRequestQuiescence? nativeRequest;
+    void Function()? closeSource;
+    var operationSettled = false;
+    void settleProviderOperation() {
+      if (operationSettled) return;
+      operationSettled = true;
+      try {
+        closeSource?.call();
+      } finally {
+        _providerCancellations.remove(cancellation);
+        {
+          void release() {
+            _providerCompletions.remove(cancellation);
+            if (!completion.isCompleted) completion.complete();
+            cancellation.dispose();
+          }
+
+          final native = nativeRequest;
+          if (native == null || native.isQuiescent)
+            release();
+          else {
+            completion.completeError(
+              const CoreMethodException(
+                code: 'termination_unconfirmed',
+                message: 'Provider cancellation has not been confirmed',
+              ),
+            );
+            unawaited(native.whenQuiescent.then((_) => release()));
+          }
+        }
+      }
+    }
+
+    bool current() =>
+        !cancellation.value &&
+        ref.mounted &&
+        identical(owner, _core) &&
+        revision == _runtimeRevision &&
+        ref.read(coreStatusProvider) == CoreStatus.connected &&
+        ref.read(currentProfileIdProvider) == profileId &&
+        (isCurrent?.call() ?? true);
+    try {
+      var observedSource = ref.read(setupStateProvider(profileId)).value;
+      final ownedSourceStates = <SetupState>{};
+      final sourceSubscription = ref.listen(setupStateProvider(profileId), (
+        _,
+        next,
+      ) {
+        if (next.hasError) cancellation.value = true;
+        if (next.value case final source?) {
+          if (observedSource != null &&
+              observedSource != source &&
+              !ownedSourceStates.contains(source))
+            cancellation.value = true;
+          observedSource = source;
+        }
+      });
+      closeSource = sourceSubscription.close;
+      final before = await owner.readMeowProviderApplied();
+      if (before.revision != expectedRuntimeRevision) {
+        throw const CoreMethodException(
+          code: 'superseded',
+          message: 'Provider selection belongs to another runtime',
+        );
+      }
+      checkUpdateCurrent(current);
+      if (replacementData != null || replacementBytes != null) {
+        await _withProviderSourceWrite(
+          () async =>
+              RuleSqlJournalOwner(
+                database,
+                Directory(await appPath.homeDirPath),
+              ).externalJournal(
+                () => _publishManagedProviderSource(
+                  namespace: namespace,
+                  name: name,
+                  profileId: profileId,
+                  before: before,
+                  owner: owner,
+                  cancellation: cancellation,
+                  current: current,
+                  bytes:
+                      replacementBytes ??
+                      Uint8List.fromList(utf8.encode(replacementData!)),
+                  observeQuiescence: (state) => nativeRequest = state,
+                  allowOwnedSource: ownedSourceStates.add,
+                ),
+              ),
+          operation: cancellation,
+        );
+        return;
+      }
+      final update = <String, dynamic>{
+        'namespace': namespace,
+        'name': name,
+        'expected': before.applied.toJson(),
+        'expectedRevision': expectedRuntimeRevision,
+      };
+      await _scheduleSetup(() async {
+        try {
+          checkUpdateCurrent(current);
+          final result = await _setupConfig(
+            force: true,
+            silence: true,
+            providerUpdate: update,
+            metadataIsCurrent: current,
+            cancellation: cancellation,
+            observeQuiescence: (state) => nativeRequest = state,
+            providerApplied: (record) async {
+              checkUpdateCurrent(current);
+              final actual = await owner.readMeowProviderApplied();
+              checkUpdateCurrent(current);
+              if (actual.revision == before.revision ||
+                  actual.applied != record) {
+                throw const CoreMethodException(
+                  code: 'runtime_receipt_mismatch',
+                  message:
+                      'Provider update has no new actual applied runtime receipt',
+                );
+              }
+            },
+            onUpdated: () async {
+              await ref.read(proxiesActionProvider.notifier).updateGroups();
+              await ref.read(providersProvider.notifier).syncProviders();
+            },
+          );
+          if (result != _SetupTaskResult.completed) {
+            throw const CoreMethodException(
+              code: 'provider_update_failed',
+              message: 'Provider runtime update did not commit',
+            );
+          }
+        } finally {
+          settleProviderOperation();
+        }
+      }, operation: cancellation);
+    } finally {
+      settleProviderOperation();
+    }
+  }
+
+  Future<void> _publishManagedProviderSource({
+    required String namespace,
+    required String name,
+    required int? profileId,
+    required ({SetupRecord applied, String revision}) before,
+    required CoreController owner,
+    required ValueNotifier<bool> cancellation,
+    required bool Function() current,
+    required Uint8List bytes,
+    required void Function(CoreRequestQuiescence) observeQuiescence,
+    required void Function(SetupState) allowOwnedSource,
+  }) async {
+    if (profileId == null)
+      throw const FormatException(
+        'provider source: selected profile is required',
+      );
+    await _scheduleSetup(() async {
+      checkUpdateCurrent(current);
+      final state = await ref.read(setupStateProvider(profileId).future);
+      final key = '$namespace/$name';
+      final previousBinding = state.overrides.localProviderSources[key];
+      final nativeInput =
+          state.overrides.nativeResourceInputs['\$.$namespace.$name'];
+      final referencedProfile = namespace == 'proxy-providers'
+          ? state.profileProviders[name]
+          : null;
+      final detached =
+          previousBinding != null ||
+          nativeInput != null ||
+          referencedProfile != null;
+      final sqlSource =
+          namespace == 'rule-providers' &&
+          previousBinding == null &&
+          (state.overrides.ruleProviderBindings.containsKey(name) ||
+              !state.overrides.sourceRuleProviders.containsKey(name) &&
+                  state.clashProviders.any(
+                    (provider) => provider.label == name,
+                  ));
+      if (sqlSource) {
+        throw const CoreMethodException(
+          code: 'source_owner_mismatch',
+          message:
+              'Provider source requires its independently owned publication transaction',
+        );
+      }
+      final config = state.profileType == ProfileType.custom
+          ? <String, dynamic>{
+              'proxy-providers': state.overrides.sourceProxyProviders,
+              'rule-providers': state.overrides.sourceRuleProviders,
+            }
+          : jsonDecode(await owner.getConfigJson(profileId)) as Map;
+      final declaration = (config[namespace] as Map?)?[name];
+      final home = Directory(
+        await Directory(await appPath.homeDirPath).resolveSymbolicLinks(),
+      );
+      final relative = fileProviderSourcePath(profileId, namespace, name);
+      Map<String, dynamic>? originalDefinition;
+      if (previousBinding != null)
+        originalDefinition = previousBinding.originalDefinition;
+      else if (nativeInput?['sourceDefinition'] case final Map original)
+        originalDefinition = Map<String, dynamic>.from(original);
+      else if (referencedProfile != null)
+        originalDefinition = {
+          ...?state.overrides.proxyProviders[name]?.definition,
+          'type': 'file',
+          'path': await appPath.getProfilePath(referencedProfile.toString()),
+        };
+      if (detached && originalDefinition == null) {
+        throw const CoreMethodException(
+          code: 'source_owner_mismatch',
+          message: 'Provider has no verifiable original business declaration',
+        );
+      }
+      if (!detached && (declaration is! Map || declaration['type'] != 'file')) {
+        throw const CoreMethodException(
+          code: 'source_owner_mismatch',
+          message:
+              'Provider does not belong to the selected managed file source',
+        );
+      }
+      if (!detached &&
+          !(await fileProviderSourceBackupEntriesTask(home.path, [
+            profileId,
+          ])).contains(relative)) {
+        throw const CoreMethodException(
+          code: 'source_owner_mismatch',
+          message:
+              'Managed provider source has no validated source registration',
+        );
+      }
+      checkUpdateCurrent(current);
+      final proof = await _providerBusinessProof(saveCurrent: true);
+      final journal = detached
+          ? await FileProviderSourceJournal.prepareDetached(
+              database: database,
+              home: home,
+              id: uuidV4,
+              profileId: profileId,
+              namespace: namespace,
+              name: name,
+              expectedRevision: before.revision,
+              expected: before.applied.toJson(),
+              beforeProof: proof,
+              bytes: bytes,
+              originalDefinition: originalDefinition!,
+              immutableInputs: state.overrides.nativeResourceInputs.values
+                  .expand((input) => [input['file'], input['receiptFile']])
+                  .whereType<String>(),
+            )
+          : await FileProviderSourceJournal.prepare(
+              home: home,
+              id: uuidV4,
+              profileId: profileId,
+              namespace: namespace,
+              name: name,
+              expectedRevision: before.revision,
+              expected: before.applied.toJson(),
+              beforeProof: proof,
+              bytes: bytes,
+            );
+      if (detached) {
+        final afterRow =
+            (journal.sourcePlan['profileRow'] as Map)['after'] as Map;
+        final afterOverrides = ProfileOverrides.fromJson(
+          Map<String, dynamic>.from(
+            jsonDecode(afterRow['overrides'] as String) as Map,
+          ),
+        );
+        allowOwnedSource(state);
+        allowOwnedSource(
+          state.copyWith(
+            overrides: state.overrides.copyWith(
+              localProviderSources: afterOverrides.localProviderSources,
+            ),
+          ),
+        );
+      }
+      var beginAttempted = false;
+      try {
+        checkUpdateCurrent(current);
+        beginAttempted = true;
+        final prepared = await owner.invokeMeowProviderSource(
+          journal.beginRequest(proof),
+          cancellation: cancellation,
+          observeQuiescence: observeQuiescence,
+        );
+        journal.checkReply(prepared);
+        if (prepared['state'] != 'PREPARED' ||
+            prepared['decision'] != 'UNDECIDED') {
+          throw const CoreMethodException(
+            code: 'source_prepare_failed',
+            message: 'Provider source preparation did not complete',
+          );
+        }
+        checkUpdateCurrent(current);
+        await journal.publish(database: database);
+        if (detached) {
+          ref.invalidate(profilesStreamProvider);
+          await ref.read(profilesStreamProvider.future);
+          ref.invalidate(setupStateProvider(profileId));
+          await ref.read(setupStateProvider(profileId).future);
+        }
+        final result = await _setupConfig(
+          force: true,
+          silence: true,
+          metadataIsCurrent: current,
+          cancellation: cancellation,
+          providerSourceApply: (params) async {
+            checkUpdateCurrent(current);
+            final reply = await owner.invokeMeowProviderSource(
+              {
+                ...journal.envelope('apply'),
+                'publication': {
+                  'sourceJournalSha256': journal.journalSha256,
+                  'afterStateSha256': nativeLiteJsonHash(
+                    params.dataSourceProof!,
+                  ),
+                },
+                'setupParams': params.toJson(),
+              },
+              cancellation: cancellation,
+              observeQuiescence: observeQuiescence,
+            );
+            journal.checkReply(reply);
+            if (reply['decision'] != 'COMMITTED' ||
+                reply['revision'] is! String ||
+                reply['revision'] == before.revision ||
+                reply['applied'] is! Map ||
+                SetupRecord.fromJson(
+                      Map<String, dynamic>.from(reply['applied'] as Map),
+                    ) !=
+                    params.applied) {
+              throw const CoreMethodException(
+                code: 'runtime_receipt_mismatch',
+                message:
+                    'Provider source has no matching actual committed runtime',
+              );
+            }
+          },
+          onUpdated: () async {
+            await ref.read(proxiesActionProvider.notifier).updateGroups();
+            await ref.read(providersProvider.notifier).syncProviders();
+          },
+        );
+        if (result != _SetupTaskResult.completed)
+          throw const CoreMethodException(
+            code: 'provider_update_failed',
+            message: 'Provider source runtime update did not commit',
+          );
+      } catch (_) {
+        // Cancellation/transport errors are not a rollback decision. Query must
+        // first join Native work and read its sole durable commit point.
+        if (!beginAttempted)
+          await journal.discardUnbegun(database: database);
+        else
+          await journal.recover(
+            invoke: owner.invokeMeowProviderSource,
+            readProof: _providerBusinessProof,
+            database: database,
+          );
+        rethrow;
+      }
+      await journal.recover(
+        invoke: owner.invokeMeowProviderSource,
+        readProof: _providerBusinessProof,
+        database: database,
+      );
+      checkUpdateCurrent(current);
+    });
   }
 
   /// Runs Geo requests through the same profile and JS producer as setup.
@@ -996,7 +1795,7 @@ class SetupAction extends _$SetupAction {
         ref.read(coreStatusProvider) == CoreStatus.connected &&
         ref.read(currentProfileIdProvider) == profileId &&
         (isCurrent?.call() ?? true);
-    await _setupScheduler.run(() async {
+    await _scheduleSetup(() async {
       if (!current()) throw UpdateCancelledException();
       _geoTransaction = (core: owner, transactionId: transactionId);
       try {
@@ -1034,12 +1833,16 @@ class SetupAction extends _$SetupAction {
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    bool Function()? setupIsCurrent,
+    bool rethrowFailures = false,
   }) async {
-    final result = await _setupScheduler.run(() {
+    final result = await _scheduleSetup(() {
       return _setupConfig(
         force: force,
         silence: silence,
         preloadInvoke: preloadInvoke,
+        setupIsCurrent: setupIsCurrent,
+        rethrowFailures: rethrowFailures,
         onUpdated: () async {
           await ref.read(proxiesActionProvider.notifier).updateGroups();
           await ref.read(providersProvider.notifier).syncProviders();
@@ -1049,6 +1852,7 @@ class SetupAction extends _$SetupAction {
     if (result != _SetupTaskResult.handoffToCoreRestart) {
       return result;
     }
+    if (!(setupIsCurrent?.call() ?? true)) return _SetupTaskResult.failed;
     // Release the current serial task before restartCore reapplies the profile.
     final restarted = await _restartCoreAfterAuthorization();
     return restarted ? _SetupTaskResult.completed : _SetupTaskResult.failed;
@@ -1129,6 +1933,22 @@ class SetupAction extends _$SetupAction {
   Future<BuiltProfile> getProfile({
     required SetupState setupState,
     required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
+  }) => withProviderSourceWrite(
+    () => _getProfileSource(
+      setupState: setupState,
+      patchConfig: patchConfig,
+      sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+      sqlRuleRuntimePlan: sqlRuleRuntimePlan,
+    ),
+  );
+
+  Future<BuiltProfile> _getProfileSource({
+    required SetupState setupState,
+    required PatchClashConfig patchConfig,
+    Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   }) async {
     final profileId = setupState.profileId;
     if (profileId == null &&
@@ -1139,6 +1959,8 @@ class SetupAction extends _$SetupAction {
         counts: configCountsOf(const {}),
         base: null,
         selectionPolicy: null,
+        providerSourceWitness: const <String>[],
+        ignoredInbounds: 0,
       );
     }
     final defaultUA = globalState.packageInfo.ua;
@@ -1160,7 +1982,9 @@ class SetupAction extends _$SetupAction {
         ? await setupState.script?.content
         : null;
     final hasScript = scriptContent?.isNotEmpty == true;
-    final profileBase = profileId != null && !isCustom && !hasScript
+    final materializeMeow = ClientProduct.current.expectedCoreId == 'meow-rs';
+    final profileBase =
+        profileId != null && !isCustom && !hasScript && !materializeMeow
         ? await _core.getProfileBase(profileId)
         : null;
     final resolvedGroups = isCustom
@@ -1185,7 +2009,12 @@ class SetupAction extends _$SetupAction {
               groups: resolvedGroups,
             ),
           }
-        : profileBase?.base.config ?? const <String, dynamic>{};
+        : profileBase?.base.config ??
+              (materializeMeow && profileId != null
+                  ? Map<String, dynamic>.from(
+                      jsonDecode(await _core.getConfigJson(profileId)) as Map,
+                    )
+                  : <String, dynamic>{});
     final proxyGroups = resolvedGroups;
     final rules = isCustom ? setupState.rules : <Rule>[];
     final directory = await appPath.profilesPath;
@@ -1205,6 +2034,17 @@ class SetupAction extends _$SetupAction {
           entry.key: entry.value,
       };
     }
+    if (hasScript && setupState.overrides.localProviderSources.isNotEmpty) {
+      rawConfig.addAll(
+        await applyLocalProviderSourcesTask(
+          rawConfig,
+          profileId: profileId,
+          homeDirPath: await appPath.homeDirPath,
+          bindings: setupState.overrides.localProviderSources,
+          coreId: ClientProduct.current.expectedCoreId,
+        ),
+      );
+    }
     final scriptOutput = profileId != null && hasScript
         ? await handleEvaluate(
             scriptContent!,
@@ -1221,9 +2061,11 @@ class SetupAction extends _$SetupAction {
                 : nativeProxyProviderScriptInput(
                     ClientProduct.current.expectedCoreId == 'meow-rs'
                         ? meowDnsScriptInput(
-                            await _core.getConfigJson(profileId),
+                            jsonEncode(rawConfig),
                             overrides: setupState.overrides,
                           )
+                        : setupState.overrides.localProviderSources.isNotEmpty
+                        ? jsonEncode(rawConfig)
                         : await _core.getConfigJson(profileId),
                     setupState.overrides,
                   ),
@@ -1257,9 +2099,15 @@ class SetupAction extends _$SetupAction {
             ? setupState.matchTarget
             : lastMatchTarget(profileBase.base.matchRules),
         safeMode: ref.read(safeModeProvider),
+        trustInbounds: setupState.trustInbounds,
+        subscriptionProfile: setupState.profileType == ProfileType.url,
       ),
       coreId: ClientProduct.current.expectedCoreId,
       providerFileReferences: injected.files,
+      ruleSourceRevisions: injected.revisions,
+      ruleSourceDefinitions: injected.rules,
+      sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+      sqlRuleRuntimePlan: sqlRuleRuntimePlan,
       selectionBinding:
           profileId != null &&
               ClientProduct.current.expectedCoreId == 'meow-rs' &&
@@ -1277,6 +2125,8 @@ class SetupAction extends _$SetupAction {
         counts: res.counts,
         base: null,
         selectionPolicy: res.selectionPolicy,
+        providerSourceWitness: res.providerSourceWitness,
+        ignoredInbounds: res.ignoredInbounds,
       );
     }
     final (:base, :path) = profileBase;
@@ -1290,6 +2140,8 @@ class SetupAction extends _$SetupAction {
       ),
       base: SetupBase(path: path, overlay: res.yaml),
       selectionPolicy: res.selectionPolicy,
+      providerSourceWitness: res.providerSourceWitness,
+      ignoredInbounds: res.ignoredInbounds,
     );
   }
 
@@ -1300,6 +2152,7 @@ class SetupAction extends _$SetupAction {
       Map<String, dynamic> proxies,
       Map<String, dynamic> rules,
       ({Map<String, String> proxies, Map<String, String> rules}) files,
+      Map<String, ({int providerId, String sha256})> revisions,
     })
   >
   _resolveInjectedProviders(
@@ -1324,14 +2177,19 @@ class SetupAction extends _$SetupAction {
           proxies: const <String, String>{},
           rules: const <String, String>{},
         ),
+        revisions: <String, ({int providerId, String sha256})>{},
       );
     }
     final options = setupState.overrides.proxyProviders;
     final proxies = <String, dynamic>{};
     final proxyFiles = <String, String>{};
     final ruleFiles = <String, String>{};
+    final revisions = <String, ({int providerId, String sha256})>{};
     for (final entry in setupState.profileProviders.entries) {
-      if (!usedProxyProviders.contains(entry.key)) {
+      if (!usedProxyProviders.contains(entry.key) ||
+          setupState.overrides.localProviderSources.containsKey(
+            'proxy-providers/${entry.key}',
+          )) {
         continue;
       }
       final path = await appPath.getProfilePath(entry.value.toString());
@@ -1351,6 +2209,14 @@ class SetupAction extends _$SetupAction {
         for (final entry in setupState.overrides.ruleProviderBindings.entries)
           if (entry.value == provider.id) entry.key,
       ];
+      final labels = (aliases.isEmpty ? [provider.label] : aliases)
+          .where(
+            (label) => !setupState.overrides.localProviderSources.containsKey(
+              'rule-providers/$label',
+            ),
+          )
+          .toList();
+      if (labels.isEmpty) continue;
       if (aliases.isEmpty &&
           setupState.overrides.sourceRuleProviders.containsKey(provider.label))
         continue;
@@ -1359,19 +2225,33 @@ class SetupAction extends _$SetupAction {
         continue;
       }
       final prepared = await clashProvidersAction.prepare(provider);
-      final path = await prepared.corePath;
+      final path = await prepared.corePath(
+        ClientProduct.current.expectedCoreId,
+      );
       final filePath = prepared.sourceDefinition != null
           ? await prepared.path
           : path;
-      for (final label in aliases.isEmpty ? [prepared.label] : aliases) {
-        ruleProviders[label] = prepared.definition(path);
+      for (final label in labels) {
+        ruleProviders[label] = prepared.definition(
+          path,
+          coreId: ClientProduct.current.expectedCoreId,
+        );
         ruleFiles[label] = filePath;
+        if (prepared.sourceDefinition != null && prepared.isRemote) {
+          final digest = await clashProvidersAction._meowRuleDigest(
+            await prepared.path,
+          );
+          if (digest == null)
+            throw StateError('SQL rule source is missing during cold setup');
+          revisions[label] = (providerId: prepared.id, sha256: digest);
+        }
       }
     }
     return (
       proxies: proxies,
       rules: ruleProviders,
       files: (proxies: proxyFiles, rules: ruleFiles),
+      revisions: revisions,
     );
   }
 
@@ -1382,6 +2262,7 @@ class SetupAction extends _$SetupAction {
       final res = await getProfile(
         setupState: setupState,
         patchConfig: patchClashConfig,
+        sqlRuleRuntimePlan: SqlRuleRuntimePlan(),
       );
       return switch (res.base) {
         final base? => await _core.buildProfile(base),
@@ -1472,6 +2353,17 @@ class SetupAction extends _$SetupAction {
     return fallback;
   }
 
+  @protected
+  Future<SharedState?> captureSetupState() async {
+    if (!system.isAndroid) return null;
+    await ref.read(vpnOptionsProvider.future);
+    final state = ref.read(sharedStateProvider);
+    await preferences.saveShareState(state);
+    return ClientProduct.current.expectedCoreId == 'meow-rs'
+        ? state.needSyncSharedState
+        : null;
+  }
+
   Future<_SetupTaskResult> _setupConfig({
     bool force = false,
     bool silence = false,
@@ -1480,26 +2372,43 @@ class SetupAction extends _$SetupAction {
     bool metadataOnly = false,
     String? geoType,
     String? geoTransactionId,
+    Map<String, dynamic>? providerUpdate,
+    Future<void> Function(SetupParams params)? providerSourceApply,
+    Future<void> Function(SetupRecord record)? providerApplied,
+    ValueListenable<bool>? cancellation,
+    void Function(CoreRequestQuiescence state)? observeQuiescence,
     bool Function()? metadataIsCurrent,
+    bool Function()? setupIsCurrent,
+    bool rethrowFailures = false,
   }) async {
-    final producerOnly = metadataOnly || geoType != null;
+    bool setupCurrent() => setupIsCurrent?.call() ?? true;
+    if (!setupCurrent()) return _SetupTaskResult.failed;
+    final producerOnly =
+        metadataOnly ||
+        geoType != null ||
+        providerUpdate != null ||
+        providerSourceApply != null;
+    if (ClientProduct.current.expectedCoreId == 'meow-rs' && !producerOnly) {
+      await _recoverProviderSources();
+    }
+    if (!setupCurrent()) return _SetupTaskResult.failed;
     var profile = ref.read(currentProfileProvider);
     if (producerOnly &&
         (profile == null || !(metadataIsCurrent?.call() ?? false)))
       return _SetupTaskResult.failed;
     profile ??= recoverMissingProfile();
-    // A refresh failure is surfaced by safeRun; setup keeps the old profile.
+    Future<Profile?> restoreProfile() => ref
+        .read(profilesActionProvider.notifier)
+        .restoreMissingProfile(profile, isCurrent: setupIsCurrent);
     final nextProfile = producerOnly
         ? null
-        : await globalState.safeRun(
-            () => profile?.checkAndUpdateAndCopy(
-              validate: (path, key) => _core.validateProfile(path, key),
-            ),
-          );
+        : setupIsCurrent != null || rethrowFailures
+        ? await restoreProfile()
+        : await globalState.safeRun(restoreProfile);
     if (nextProfile != null) {
       profile = nextProfile;
-      ref.read(profilesProvider.notifier).put(nextProfile);
     }
+    if (!setupCurrent()) return _SetupTaskResult.failed;
     commonPrint.log('setup ===> ${profile?.realLabel}');
     final patchConfig = ref.read(patchClashConfigProvider);
     final shouldContinueSetup =
@@ -1556,15 +2465,83 @@ class SetupAction extends _$SetupAction {
         businessConfig,
       );
     }
+    if (!setupCurrent()) return _SetupTaskResult.failed;
     final realPatchConfig = _effectivePatchConfig(patchConfig);
     final networkSetting = ref.read(networkSettingProvider);
     SetupState? setupState;
-    final realProfile = await globalState.safeRun(() async {
+    var sqlRuleRuntimePlan = SqlRuleRuntimePlan();
+    Future<BuiltProfile> buildProfile() async {
       final state = await ref.read(setupStateProvider(profile?.id).future);
       setupState = state;
-      return getProfile(setupState: state, patchConfig: realPatchConfig);
-    }, title: 'build profile');
+      final appliedCaches = _appliedSqlRuleCaches;
+      final appliedInputs = _appliedInputs;
+      final canCheckNoop =
+          !producerOnly &&
+          !force &&
+          appliedCaches?.$2.isNotEmpty == true &&
+          appliedInputs != null &&
+          (
+                appliedInputs.$1,
+                appliedInputs.$2,
+                appliedInputs.$3,
+                appliedInputs.$4.copyWith(dataSourceProof: null),
+              ) ==
+              (state, realPatchConfig, networkSetting, _appliedParams);
+      final liveYamlMd5 = metadataOnly || canCheckNoop
+          ? (await _readAppliedSetup())?.applied?.yamlMd5
+          : null;
+      final matchesLive =
+          liveYamlMd5 != null && liveYamlMd5 == globalState.lastConfigMd5;
+      final known = matchesLive && appliedCaches?.$1 == liveYamlMd5;
+      if (known) {
+        sqlRuleRuntimePlan = SqlRuleRuntimePlan(reusable: appliedCaches!.$2);
+      }
+      final built = await getProfile(
+        setupState: state,
+        patchConfig: realPatchConfig,
+        sqlRuleRuntimePaths: metadataOnly && matchesLive && !known
+            ? await _appliedSqlRuleRuntimePaths(liveYamlMd5)
+            : const {},
+        sqlRuleRuntimePlan: sqlRuleRuntimePlan,
+      );
+      if (metadataOnly ||
+          !sqlRuleRuntimePlan.borrowed ||
+          built.md5 == globalState.lastConfigMd5 ||
+          !setupCurrent()) {
+        return built;
+      }
+      sqlRuleRuntimePlan = SqlRuleRuntimePlan();
+      return getProfile(
+        setupState: state,
+        patchConfig: realPatchConfig,
+        sqlRuleRuntimePlan: sqlRuleRuntimePlan,
+      );
+    }
+
+    Future<T> withPendingRuleCaches<T>(
+      Future<T> Function(void Function() handoff) use,
+    ) async {
+      if (sqlRuleRuntimePlan.pending.isEmpty) return use(() {});
+      return withSqlRuleRuntimeCaches(
+        home: Directory(await appPath.homeDirPath),
+        seeds: sqlRuleRuntimePlan.pending,
+        use: use,
+      );
+    }
+
+    final realProfile = rethrowFailures || setupIsCurrent != null
+        ? await buildProfile()
+        : await globalState.safeRun(buildProfile, title: 'build profile');
+    if (!setupCurrent()) return _SetupTaskResult.failed;
     final profileFailed = realProfile == null;
+    if (realProfile != null) {
+      ref
+          .read(ignoredInboundsProvider.notifier)
+          .report(
+            setupState?.profileId ?? profile?.id,
+            realProfile.ignoredInbounds,
+          );
+    }
     if (bindSharedSource && profileFailed) return _SetupTaskResult.failed;
     if (bindSharedSource) {
       await waitForDatabaseWrites();
@@ -1589,12 +2566,18 @@ class SetupAction extends _$SetupAction {
                   businessFilterIds,
                 ),
               ) ||
-          jsonEncode(readBack) != jsonEncode(dataSourceProof)) {
+          readBack == null) {
         throw StateError(
           'Shared configuration changed while preparing the runtime',
         );
       }
+      dataSourceProof = admitProviderSourceRegistration(
+        dataSourceProof!,
+        readBack,
+        realProfile!.providerSourceWitness,
+      );
     }
+    if (!setupCurrent()) return _SetupTaskResult.failed;
     var setupParams = _setupParams.copyWith(
       base: realProfile?.base,
       dataSourceProof: dataSourceProof,
@@ -1658,22 +2641,34 @@ class SetupAction extends _$SetupAction {
       try {
         if (!(metadataIsCurrent?.call() ?? false))
           return _SetupTaskResult.failed;
-        MeowGeoReply reply;
-        try {
-          reply = await owner.updateGeoPrepared(
-            MeowGeoRequest.update(
-              transactionId: geoTransactionId,
-              type: geoType,
-              source: source,
-              setupParams: setupParams.copyWith(applied: record),
-            ),
-          );
-        } catch (_) {
-          // A lost observer is not evidence that the Core rolled back.
-          reply = await owner.updateGeoPrepared(
-            MeowGeoRequest.status(transactionId: geoTransactionId),
-          );
-        }
+        final reply = await withPendingRuleCaches<MeowGeoReply?>((
+          handoff,
+        ) async {
+          if (!(metadataIsCurrent?.call() ?? false)) return null;
+          handoff();
+          try {
+            return await owner.updateGeoPrepared(
+              MeowGeoRequest.update(
+                transactionId: geoTransactionId,
+                type: geoType,
+                source: source,
+                setupParams: setupParams.copyWith(applied: record),
+              ),
+            );
+          } catch (failure, stack) {
+            // A lost observer is not evidence that the Core rolled back. Recover
+            // a confirmed commit, but never replace the original preparation
+            // failure with an unknown transaction or a second transport error.
+            try {
+              return await owner.updateGeoPrepared(
+                MeowGeoRequest.status(transactionId: geoTransactionId),
+              );
+            } catch (_) {
+              Error.throwWithStackTrace(failure, stack);
+            }
+          }
+        });
+        if (reply == null) return _SetupTaskResult.failed;
         if (reply.state != 'committed' ||
             !reply.active ||
             reply.applied != record ||
@@ -1699,6 +2694,7 @@ class SetupAction extends _$SetupAction {
           return _SetupTaskResult.failed;
         }
         _appliedInputs = inputs;
+        _appliedSqlRuleCaches = (yamlMd5, sqlRuleRuntimePlan.bindings);
         globalState.lastConfigMd5 = yamlMd5;
         _publishAppliedCounts(realProfile.counts);
         return _SetupTaskResult.completed;
@@ -1714,12 +2710,15 @@ class SetupAction extends _$SetupAction {
         refreshed = await _refreshRecord(
           inputs,
           realProfile,
-          isCurrent: metadataOnly ? metadataIsCurrent : null,
+          isCurrent: metadataOnly ? metadataIsCurrent : setupIsCurrent,
+          rethrowFailures: rethrowFailures,
         );
-      if (metadataOnly && !(metadataIsCurrent?.call() ?? false))
+      if (!setupCurrent() ||
+          metadataOnly && !(metadataIsCurrent?.call() ?? false))
         return _SetupTaskResult.failed;
-      if (!bindSharedSource || refreshed) _appliedInputs = inputs;
-      if ((metadataOnly || bindSharedSource) && !refreshed)
+      if (refreshed || !bindSharedSource && !rethrowFailures)
+        _appliedInputs = inputs;
+      if ((metadataOnly || bindSharedSource || rethrowFailures) && !refreshed)
         return _SetupTaskResult.failed;
       _publishAppliedCounts(realProfile.counts);
       if (preloadInvoke != null) {
@@ -1737,52 +2736,92 @@ class SetupAction extends _$SetupAction {
     final meowRecord = bindSharedSource
         ? await _setupRecord(inputs, realProfile!)
         : null;
-    if (bindSharedSource && meowRecord == null) return _SetupTaskResult.failed;
+    if (!setupCurrent() || bindSharedSource && meowRecord == null)
+      return _SetupTaskResult.failed;
     // Go answers a config it rejects by running its built-in default, which
     // has no proxies, so until this push succeeds no applied config is known.
-    _appliedInputs = null;
-    globalState.lastConfigMd5 = null;
-    _publishAppliedCounts(null);
+    if (providerUpdate == null && providerSourceApply == null) {
+      _appliedInputs = null;
+      globalState.lastConfigMd5 = null;
+      _publishAppliedCounts(null);
+    }
     final record = bindSharedSource
         ? meowRecord
         : realProfile == null
         ? null
         : await _setupRecord(inputs, realProfile);
-    if (system.isAndroid) {
-      await ref.read(vpnOptionsProvider.future);
-      await preferences.saveShareState(ref.read(sharedStateProvider));
-    }
+    if (rethrowFailures && record == null) return _SetupTaskResult.failed;
+    final sharedState = await captureSetupState();
     // Recaptured so _start's catch can roll back after safeRun swallows it.
     (Object, StackTrace)? handoffFailure;
     var setupFailed = false;
     await globalState.loadingRun(
       () async {
         try {
-          if (setupParams.base == null) {
-            final configFilePath = await appPath.configFilePath;
-            await File(configFilePath).writeAsStringAtomically(yamlString);
+          if (!setupCurrent()) {
+            setupFailed = true;
+            return;
           }
+          if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
           final profileId = profile?.id;
           if (profileId != null) {
             await appPath.ensureProviderDirs(profileId);
           }
-          final message = await _core.setupConfig(
-            params: setupParams.copyWith(applied: record),
-            preloadInvoke: preloadInvoke,
-          );
+          final message = await withPendingRuleCaches<String?>((handoff) async {
+            if (!setupCurrent()) return null;
+            if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
+            if (setupParams.base == null) {
+              final configFilePath = await appPath.configFilePath;
+              if (!setupCurrent()) return null;
+              if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
+              await File(configFilePath).writeAsStringAtomically(yamlString);
+              // The persisted YAML is also read by a Core that starts independently.
+              handoff();
+            }
+            if (!setupCurrent()) return null;
+            handoff();
+            return providerSourceApply != null
+                ? await (() async {
+                    await providerSourceApply(
+                      setupParams.copyWith(applied: record),
+                    );
+                    return '';
+                  })()
+                : await _core.setupConfig(
+                    params: setupParams.copyWith(
+                      applied: record,
+                      providerUpdate: providerUpdate,
+                    ),
+                    sharedState: producerOnly ? null : sharedState,
+                    preloadInvoke: preloadInvoke,
+                    cancellation: cancellation,
+                    observeQuiescence: observeQuiescence,
+                  );
+          });
+          if (message == null || !setupCurrent()) {
+            setupFailed = true;
+            return;
+          }
           if (message.isNotEmpty) {
-            _publishAppliedCounts(configCountsOf(const {}));
+            if (providerUpdate == null)
+              _publishAppliedCounts(configCountsOf(const {}));
             await globalState.safeRun(() => onUpdated?.call());
             throw MessageException(message);
           }
+          if (providerApplied != null) await providerApplied(record!);
         } catch (e, s) {
           setupFailed = true;
-          if (preloadInvoke != null) {
+          if (!setupCurrent()) return;
+          if (rethrowFailures ||
+              preloadInvoke != null ||
+              cancellation != null ||
+              providerSourceApply != null) {
             handoffFailure = (e, s);
           }
           rethrow;
         }
         globalState.lastConfigMd5 = yamlMd5;
+        _appliedSqlRuleCaches = (yamlMd5, sqlRuleRuntimePlan.bindings);
         _publishAppliedCounts(realProfile?.counts ?? configCountsOf(const {}));
         _appliedInputs = inputs;
         await onUpdated?.call();

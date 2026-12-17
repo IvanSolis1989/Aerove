@@ -55,6 +55,16 @@ class AppLocalizations {
     return Localizations.of<AppLocalizations>(context, AppLocalizations);
   }
 
+  /// `For lawful use on networks you are authorized to access. AEROVE is client software, not a provider of proxy servers or subscriptions. No guarantee of availability, performance, or security is made.`
+  String get aboutUsageNotice {
+    return Intl.message(
+      'For lawful use on networks you are authorized to access. AEROVE is client software, not a provider of proxy servers or subscriptions. No guarantee of availability, performance, or security is made.',
+      name: 'aboutUsageNotice',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Rule`
   String get rule {
     return Intl.message('Rule', name: 'rule', desc: '', args: []);
@@ -3125,6 +3135,16 @@ class AppLocalizations {
     return Intl.message('Memory info', name: 'memoryInfo', desc: '', args: []);
   }
 
+  /// `Memory history`
+  String get memoryHistory {
+    return Intl.message(
+      'Memory history',
+      name: 'memoryHistory',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Total`
   String get total {
     return Intl.message('Total', name: 'total', desc: '', args: []);
@@ -4848,6 +4868,16 @@ class AppLocalizations {
   /// `Delay test`
   String get delayTest {
     return Intl.message('Delay test', name: 'delayTest', desc: '', args: []);
+  }
+
+  /// `Could not load proxy groups`
+  String get proxyGroupsUnavailable {
+    return Intl.message(
+      'Could not load proxy groups',
+      name: 'proxyGroupsUnavailable',
+      desc: '',
+      args: [],
+    );
   }
 
   /// `Proxy group is empty`
@@ -8203,6 +8233,21 @@ class AppLocalizations {
     );
   }
 
+  /// `List icons`
+  String get listIcons {
+    return Intl.message('List icons', name: 'listIcons', desc: '', args: []);
+  }
+
+  /// `Filled icons`
+  String get filledIcons {
+    return Intl.message(
+      'Filled icons',
+      name: 'filledIcons',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Monochrome icon`
   String get monochromeIcon {
     return Intl.message(
@@ -8425,6 +8470,692 @@ class AppLocalizations {
       name: 'trafficDownloadSpeed',
       desc: '',
       args: [speed],
+    );
+  }
+
+  /// `Skipped {removed} nodes not supported by this core ({protocols}). {adjustments}`
+  String subscriptionCompatibilitySummary(
+    String protocols,
+    int removed,
+    String adjustments,
+  ) {
+    return Intl.message(
+      'Skipped $removed nodes not supported by this core ($protocols). $adjustments',
+      name: 'subscriptionCompatibilitySummary',
+      desc:
+          'Compatibility summary shown only after a subscription commit succeeds.',
+      args: [protocols, removed, adjustments],
+    );
+  }
+
+  /// `Applied the current core's supported lwIP TUN stack.`
+  String get subscriptionCompatibilityTunStack {
+    return Intl.message(
+      'Applied the current core\'s supported lwIP TUN stack.',
+      name: 'subscriptionCompatibilityTunStack',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Previous report: {time}`
+  String quotaLastReported(String time) {
+    return Intl.message(
+      'Previous report: $time',
+      name: 'quotaLastReported',
+      desc: '',
+      args: [time],
+    );
+  }
+
+  /// `Legacy figures; source unverified`
+  String get quotaLegacyUnverified {
+    return Intl.message(
+      'Legacy figures; source unverified',
+      name: 'quotaLegacyUnverified',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Response checked: {time}`
+  String quotaCheckedAt(String time) {
+    return Intl.message(
+      'Response checked: $time',
+      name: 'quotaCheckedAt',
+      desc: '',
+      args: [time],
+    );
+  }
+
+  /// `Source saved, but application was not confirmed. Apply it again; a restart may be required.`
+  String get sourceSavedApplyUnconfirmed {
+    return Intl.message(
+      'Source saved, but application was not confirmed. Apply it again; a restart may be required.',
+      name: 'sourceSavedApplyUnconfirmed',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Source saved, but it could not be applied: {detail}`
+  String sourceSavedApplyFailed(String detail) {
+    return Intl.message(
+      'Source saved, but it could not be applied: $detail',
+      name: 'sourceSavedApplyFailed',
+      desc: '',
+      args: [detail],
+    );
+  }
+
+  /// `Trust this subscription`
+  String get trustSubscription {
+    return Intl.message(
+      'Trust this subscription',
+      name: 'trustSubscription',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.`
+  String get trustSubscriptionDesc {
+    return Intl.message(
+      'A trusted subscription keeps its inbounds, which may be open to your local network without authentication. Trust only your own config or a source you trust.',
+      name: 'trustSubscriptionDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `{count, plural, =1{1 inbound of this subscription was ignored. You can trust the subscription in its settings.} other{{count} inbounds of this subscription were ignored. You can trust the subscription in its settings.}}`
+  String ignoredInbounds(num count) {
+    return Intl.plural(
+      count,
+      one:
+          '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
+      other:
+          '$count inbounds of this subscription were ignored. You can trust the subscription in its settings.',
+      name: 'ignoredInbounds',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `{count, plural, =1{Skipped 1 setting the editor does not support} other{Skipped {count} settings the editor does not support}}`
+  String customImportSkipped(num count) {
+    return Intl.plural(
+      count,
+      one: 'Skipped 1 setting the editor does not support',
+      other: 'Skipped $count settings the editor does not support',
+      name: 'customImportSkipped',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `The entry is invalid or contains unsupported fields`
+  String get importEntryInvalid {
+    return Intl.message(
+      'The entry is invalid or contains unsupported fields',
+      name: 'importEntryInvalid',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Connection route`
+  String get connectionRoute {
+    return Intl.message(
+      'Connection route',
+      name: 'connectionRoute',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Timeline`
+  String get timeline {
+    return Intl.message('Timeline', name: 'timeline', desc: '', args: []);
+  }
+
+  /// `DNS query`
+  String get timelineDns {
+    return Intl.message('DNS query', name: 'timelineDns', desc: '', args: []);
+  }
+
+  /// `Rule`
+  String get timelineRule {
+    return Intl.message('Rule', name: 'timelineRule', desc: '', args: []);
+  }
+
+  /// `Proxy chain`
+  String get timelineProxy {
+    return Intl.message(
+      'Proxy chain',
+      name: 'timelineProxy',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Connection opened`
+  String get timelineConnection {
+    return Intl.message(
+      'Connection opened',
+      name: 'timelineConnection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Status`
+  String get timelineStatus {
+    return Intl.message('Status', name: 'timelineStatus', desc: '', args: []);
+  }
+
+  /// `Active`
+  String get connectionActive {
+    return Intl.message('Active', name: 'connectionActive', desc: '', args: []);
+  }
+
+  /// `Request recorded`
+  String get connectionRecorded {
+    return Intl.message(
+      'Request recorded',
+      name: 'connectionRecorded',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No rule matched`
+  String get connectionRuleNone {
+    return Intl.message(
+      'No rule matched',
+      name: 'connectionRuleNone',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Related connections`
+  String get relatedConnections {
+    return Intl.message(
+      'Related connections',
+      name: 'relatedConnections',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same host`
+  String get relatedSameHost {
+    return Intl.message(
+      'Same host',
+      name: 'relatedSameHost',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same target`
+  String get relatedSameTarget {
+    return Intl.message(
+      'Same target',
+      name: 'relatedSameTarget',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same rule`
+  String get relatedSameRule {
+    return Intl.message(
+      'Same rule',
+      name: 'relatedSameRule',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same exit`
+  String get relatedSameExit {
+    return Intl.message(
+      'Same exit',
+      name: 'relatedSameExit',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Same DNS query`
+  String get relatedSameDns {
+    return Intl.message(
+      'Same DNS query',
+      name: 'relatedSameDns',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Linked DNS queries`
+  String get dnsAssociation {
+    return Intl.message(
+      'Linked DNS queries',
+      name: 'dnsAssociation',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All`
+  String get filterStatusAll {
+    return Intl.message('All', name: 'filterStatusAll', desc: '', args: []);
+  }
+
+  /// `Proxied`
+  String get filterStatusProxied {
+    return Intl.message(
+      'Proxied',
+      name: 'filterStatusProxied',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Direct`
+  String get filterStatusDirect {
+    return Intl.message(
+      'Direct',
+      name: 'filterStatusDirect',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Failed`
+  String get filterStatusFailed {
+    return Intl.message(
+      'Failed',
+      name: 'filterStatusFailed',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Cached`
+  String get filterStatusCached {
+    return Intl.message(
+      'Cached',
+      name: 'filterStatusCached',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Speed`
+  String get filterOrderSpeed {
+    return Intl.message('Speed', name: 'filterOrderSpeed', desc: '', args: []);
+  }
+
+  /// `Conditions`
+  String get conditions {
+    return Intl.message('Conditions', name: 'conditions', desc: '', args: []);
+  }
+
+  /// `Add condition`
+  String get addCondition {
+    return Intl.message(
+      'Add condition',
+      name: 'addCondition',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Field`
+  String get conditionField {
+    return Intl.message('Field', name: 'conditionField', desc: '', args: []);
+  }
+
+  /// `Value`
+  String get conditionValue {
+    return Intl.message('Value', name: 'conditionValue', desc: '', args: []);
+  }
+
+  /// `Contains`
+  String get conditionContains {
+    return Intl.message(
+      'Contains',
+      name: 'conditionContains',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Equals`
+  String get conditionEquals {
+    return Intl.message('Equals', name: 'conditionEquals', desc: '', args: []);
+  }
+
+  /// `Exclude`
+  String get conditionExclude {
+    return Intl.message(
+      'Exclude',
+      name: 'conditionExclude',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No conditions`
+  String get conditionsEmpty {
+    return Intl.message(
+      'No conditions',
+      name: 'conditionsEmpty',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Restore saved filters`
+  String get restoreFilters {
+    return Intl.message(
+      'Restore saved filters',
+      name: 'restoreFilters',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear filter memory`
+  String get clearFilterMemory {
+    return Intl.message(
+      'Clear filter memory',
+      name: 'clearFilterMemory',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Filter memory cleared`
+  String get filterMemoryCleared {
+    return Intl.message(
+      'Filter memory cleared',
+      name: 'filterMemoryCleared',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Saved filters restored`
+  String get filterMemoryRestored {
+    return Intl.message(
+      'Saved filters restored',
+      name: 'filterMemoryRestored',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No saved filters for this section`
+  String get filterMemoryEmpty {
+    return Intl.message(
+      'No saved filters for this section',
+      name: 'filterMemoryEmpty',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Day`
+  String get usageDay {
+    return Intl.message('Day', name: 'usageDay', desc: '', args: []);
+  }
+
+  /// `Week`
+  String get usageWeek {
+    return Intl.message('Week', name: 'usageWeek', desc: '', args: []);
+  }
+
+  /// `Month`
+  String get usageMonth {
+    return Intl.message('Month', name: 'usageMonth', desc: '', args: []);
+  }
+
+  /// `Today`
+  String get usageToday {
+    return Intl.message('Today', name: 'usageToday', desc: '', args: []);
+  }
+
+  /// `Yesterday`
+  String get usageYesterday {
+    return Intl.message(
+      'Yesterday',
+      name: 'usageYesterday',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `This week`
+  String get usageThisWeek {
+    return Intl.message('This week', name: 'usageThisWeek', desc: '', args: []);
+  }
+
+  /// `Last week`
+  String get usageLastWeek {
+    return Intl.message('Last week', name: 'usageLastWeek', desc: '', args: []);
+  }
+
+  /// `This month`
+  String get usageThisMonth {
+    return Intl.message(
+      'This month',
+      name: 'usageThisMonth',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Last month`
+  String get usageLastMonth {
+    return Intl.message(
+      'Last month',
+      name: 'usageLastMonth',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All apps`
+  String get usageAllApps {
+    return Intl.message('All apps', name: 'usageAllApps', desc: '', args: []);
+  }
+
+  /// `All domains`
+  String get usageAllDomains {
+    return Intl.message(
+      'All domains',
+      name: 'usageAllDomains',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All hosts`
+  String get usageAllHosts {
+    return Intl.message('All hosts', name: 'usageAllHosts', desc: '', args: []);
+  }
+
+  /// `All nodes`
+  String get usageAllNodes {
+    return Intl.message('All nodes', name: 'usageAllNodes', desc: '', args: []);
+  }
+
+  /// `No usage recorded yet`
+  String get usageEmptyTitle {
+    return Intl.message(
+      'No usage recorded yet',
+      name: 'usageEmptyTitle',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.`
+  String get usageEmptyDescription {
+    return Intl.message(
+      'While AEROVE stays in the foreground and the proxy runs, new traffic is summarized by app, domain, host and node. Traffic from before recording cannot be reconstructed.',
+      name: 'usageEmptyDescription',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.`
+  String get usagePrivacyNote {
+    return Intl.message(
+      'Usage stays in a local database on this device. It is not included in profile backups and is never uploaded.',
+      name: 'usagePrivacyNote',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown app`
+  String get usageUnknownApp {
+    return Intl.message(
+      'Unknown app',
+      name: 'usageUnknownApp',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown domain`
+  String get usageUnknownDomain {
+    return Intl.message(
+      'Unknown domain',
+      name: 'usageUnknownDomain',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown host`
+  String get usageUnknownHost {
+    return Intl.message(
+      'Unknown host',
+      name: 'usageUnknownHost',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unknown node`
+  String get usageUnknownNode {
+    return Intl.message(
+      'Unknown node',
+      name: 'usageUnknownNode',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Node`
+  String get usageNode {
+    return Intl.message('Node', name: 'usageNode', desc: '', args: []);
+  }
+
+  /// `Proxy`
+  String get usageProxy {
+    return Intl.message('Proxy', name: 'usageProxy', desc: '', args: []);
+  }
+
+  /// `{percent}% proxied`
+  String usageProxyShare(int percent) {
+    return Intl.message(
+      '$percent% proxied',
+      name: 'usageProxyShare',
+      desc: '',
+      args: [percent],
+    );
+  }
+
+  /// `{percent}% of traffic`
+  String usageShare(int percent) {
+    return Intl.message(
+      '$percent% of traffic',
+      name: 'usageShare',
+      desc: '',
+      args: [percent],
+    );
+  }
+
+  /// `No traffic in this period`
+  String get usageNoRangeData {
+    return Intl.message(
+      'No traffic in this period',
+      name: 'usageNoRangeData',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Only the first {count} names are shown.`
+  String usageAllLimitNote(int count) {
+    return Intl.message(
+      'Only the first $count names are shown.',
+      name: 'usageAllLimitNote',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `Refresh`
+  String get usageRefresh {
+    return Intl.message('Refresh', name: 'usageRefresh', desc: '', args: []);
+  }
+
+  /// `Usage details`
+  String get usageDetails {
+    return Intl.message(
+      'Usage details',
+      name: 'usageDetails',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear usage history`
+  String get usageClearHistory {
+    return Intl.message(
+      'Clear usage history',
+      name: 'usageClearHistory',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Delete every usage row recorded on this device? This cannot be undone.`
+  String get usageClearConfirm {
+    return Intl.message(
+      'Delete every usage row recorded on this device? This cannot be undone.',
+      name: 'usageClearConfirm',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Usage history cleared`
+  String get usageCleared {
+    return Intl.message(
+      'Usage history cleared',
+      name: 'usageCleared',
+      desc: '',
+      args: [],
     );
   }
 }

@@ -1,0 +1,960 @@
+name: AEROVE Lite native x86_64 API 33 isolated VPN Sync
+'on':
+  push:
+    branches:
+      - handoff/dot-aerove-r15-20261202
+    paths:
+      - '.github/workflows/aerove-api35-real-sync.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/handoff/dot-aerove-r15-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      FLUTTER_VERSION: '3.47.6'
+      NDK_VERSION: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 33
+          persist-credentials: false
+      - name: Verify the R15 parent and the exact diagnostic branch inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 0a6f9962acb2b526abab5fd75f0492e40cb49205
+          test "$(git rev-parse HEAD~2)" = 6c7eca9d786d9e4a02449b0ef9cb9a25b2813aa6
+          test "$(git rev-parse HEAD~3)" = 8527b9eedf9f6729d2f7cc865d3c3638fc3ffd4a
+          test "$(git rev-parse HEAD~4)" = 64c325dde9cb2775a64f6d88c02cba0a58053e51
+          test "$(git rev-parse HEAD~5)" = 0d0c7c06849c77f5ff7d4acfae7a42d05ec8ba18
+          test "$(git rev-parse HEAD~6)" = eae5fd17c5ed5553c004ec34fdea74c7fa647f5a
+          test "$(git rev-parse HEAD~7)" = 7c5436b32c9ed219b511423f2be1b6631e308996
+          test "$(git rev-parse HEAD~8)" = 00bef75d0108a257d95fb1d417a7bdb9fca124f3
+          test "$(git rev-parse HEAD~9)" = 46b79c1e17153f57745bdb385648f926262871c8
+          test "$(git rev-parse HEAD~10)" = aa684137e10c499e1874acccfa1cf661dea5d38c
+          test "$(git rev-parse HEAD~11)" = ec697b9aef03a9dc6cc2a1282122cc41447afcb1
+          test "$(git rev-parse HEAD~12)" = d44c17ad2cefd445787359afdcd458e6d6c3f6b5
+          test "$(git rev-parse HEAD~13)" = 11eeb5c0326332ba6a8ea2809e9352a86391a795
+          test "$(git rev-parse HEAD~14)" = 5de000c5593f1414528775ef697204c316a0d7f4
+          test "$(git rev-parse HEAD~15)" = 6a573ac7b71ff6faf7bd486cb27f4d2525df7e11
+          test "$(git rev-parse HEAD~16)" = f840576c9419c9a7784180e868f95f60a9b66392
+          test "$(git rev-parse HEAD~17)" = eda433ded469cf1b858b7926f0dc832b724d387d
+          test "$(git rev-parse HEAD~18)" = c76aa1814f777df2b0a550a9647d899ffec70990
+          test "$(git rev-parse HEAD~19)" = 8145485b0bec21c95a3b0fcbf3a50c256c432022
+          test "$(git rev-parse HEAD~20)" = 014399ba86e9afba35bde04c6099fdfb393604ba
+          test "$(git rev-parse HEAD~21)" = d6435cb86430cc4649648b509c652f27f8ece2cb
+          test "$(git rev-parse HEAD~22)" = 4d1242d19f3560051b87577c25fa28f8400e43bc
+          test "$(git rev-parse HEAD~23)" = f1d6d825544ab163e4dd8cfdab9ce0a6283c4809
+          test "$(git rev-parse HEAD~24)" = 37aa641aeab436ebc9d9ccacafc8d595a154c78a
+          test "$(git rev-parse HEAD~25)" = 0ad9d1c0a38fdd67a30e0216c19652c3c2334c39
+          test "$(git rev-parse HEAD~26)" = efa3003da5f475dd6793f36cbb5e6a0b92898a47
+          test "$(git rev-parse HEAD~27)" = 80cf28c6332b788b1218b3843a49f01dbe60a3c8
+          test "$(git rev-parse HEAD~28)" = ea7a2e14e058d68961c4308ee9704de8356a3d5e
+          test "$(git rev-parse HEAD~29)" = 0df980b0221a31727ba4efdf7b4492cf12898a2f
+          test "$(git rev-parse HEAD~30)" = 1787474464ca26e586c0dc7f72022a6ba9dae682
+          test "$(git rev-parse HEAD~31)" = 525dee9052b99f338564e92ef54ce8e6c24f8199
+          test "$(git rev-parse HEAD~32)" = 0ade45a07ba78c30977578bd6b30ff4122c9f04b
+          test "$(git rev-parse 'HEAD~32^{tree}')" = e720aa413463da798ab1d803f852714bb2c5940a
+          fixture=apps/aerove-lite/tool/physical_socket_fixture
+          immediate=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml "$fixture/stage_import_trace.py" | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$immediate"
+          expected=$(printf '%s\n' .github/workflows/aerove-api35-real-sync.yml \
+            "$fixture/driver/physical_ui_method.kt.in" "$fixture/profile_sync_host_barrier.py" \
+            "$fixture/ephemeral_triple_receipt.py" "$fixture/flutter_only_report.py" "$fixture/packaging_probe.py" \
+            "$fixture/prepare_physical_overlay.py" "$fixture/prepare_profile_update_fixture.py" "$fixture/run_profile_sync_emulator.py" "$fixture/stage_import_trace.py" \
+            "$fixture/stage_native_capability_trace.py" "$fixture/stage_original373.py" \
+            "$fixture/test_ephemeral_triple_receipt.py" "$fixture/test_flutter_only_report.py" "$fixture/test_packaging_probe.py" \
+            "$fixture/test_profile_sync_host_barrier.py" "$fixture/test_profile_sync_loopback.py" \
+            "$fixture/test_run_profile_sync_emulator.py" apps/aerove-lite/meow-native/src/meow_jni.rs \
+            apps/aerove/test/core/meow_test.dart packages/aerove_client/lib/core/meow.dart \
+            apps/aerove/test/providers/setup_action_test.dart packages/aerove_client/lib/providers/actions/setup.dart \
+            .github/workflows/aerove-lite-api33-preflight.yml .github/workflows/aerove-lite-links-qa.yml \
+            apps/aerove-lite/app/src/main/java/dev/aerove/lite/data/ProfileLinkDecoder.kt apps/aerove-lite/app/src/main/java/dev/aerove/lite/data/ProfileLinkEncoder.kt \
+            apps/aerove-lite/app/src/test/java/dev/aerove/lite/data/ProfileLinkDecoderTest.kt apps/aerove-lite/app/src/test/java/dev/aerove/lite/data/ProfileLinkEncoderTest.kt | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD~32 HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s\n' \
+            'cbd30fc824d088e2060044f60de7f16e668f9df7bbd4e6b21c193194695e3046  packages/aerove_client/lib/core/meow.dart' \
+            '22245cb34028e20cbefe2765ebd0969e9b58776619edb9eab20737fb072516e0  apps/aerove/test/core/meow_test.dart' \
+            '795a414d7058d54f886d5ba05a77d58121ddd8ae7d5b6843c8f52b019e8601a0  packages/aerove_client/lib/providers/actions/setup.dart' \
+            'a54a948e93a6ef5d5dfd3b78cd872a5edb00cecb8b00cc474560fa3577c4b836  apps/aerove/test/providers/setup_action_test.dart' | sha256sum -c
+          mkdir "$RUNNER_TEMP/aerove-evidence"
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=33\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/aerove-evidence/source.txt" >>"$GITHUB_STEP_SUMMARY"
+      - name: Check bounded Gradle failure disclosure
+        run: |
+          python3 apps/aerove-lite/tool/physical_socket_fixture/test_flutter_only_report.py
+          python3 apps/aerove-lite/tool/physical_socket_fixture/test_packaging_probe.py
+          python3 apps/aerove-lite/tool/physical_socket_fixture/test_diagnostic_native_origin.py
+          python3 apps/aerove-lite/tool/physical_socket_fixture/test_ephemeral_triple_receipt.py
+      - name: Verify isolated subscription fixture and runner
+        working-directory: apps/aerove-lite/tool/physical_socket_fixture
+        run: python3 -m unittest -q test_profile_sync_loopback test_profile_sync_host_barrier test_run_profile_sync_emulator
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: '3.47.6'
+          cache: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - name: Set up pinned native x86_64 Android and Rust
+        shell: bash
+        run: |
+          set -eu
+          sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0' "ndk;$NDK_VERSION"
+          rustup toolchain install 1.98.1 --profile minimal --target x86_64-linux-android
+          rustup toolchain install 1.99.0 --profile minimal --target x86_64-linux-android
+          (cd apps/aerove/plugins/rust_api/rust && rustup override set 1.99.0)
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: 9.6.0
+          cache-disabled: true
+      - name: Verify Flutter probe against an offline composite build
+        run: bash apps/aerove-lite/tool/physical_socket_fixture/test_flutter_probe_scope.sh gradle
+      - name: Fetch only exact historical build inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs"
+          for id in 14792777575 14792767188; do
+            archive="$RUNNER_TEMP/373-zips/$id.zip"
+            for attempt in 1 2 3; do
+              rc=0
+              timeout --kill-after=5s 90s gh api "repos/IvanSolis1989/Aerove/actions/artifacts/$id/zip" \
+                > "$archive.part" 2> "$RUNNER_TEMP/373-zips/$id.stderr" || rc=$?
+              printf 'artifact=%s attempt=%s exit=%s\n' "$id" "$attempt" "$rc" \
+                >> "$RUNNER_TEMP/aerove-evidence/historical-fetch.txt"
+              if (( rc == 0 )); then
+                mv -- "$archive.part" "$archive"
+                break
+              fi
+              if (( attempt == 3 )); then
+                printf 'Historical input fetch failed: %s\n' "$id" >&2
+                exit "$rc"
+              fi
+              sleep "$((attempt * 5))"
+            done
+          done
+          python3 apps/aerove-lite/tool/physical_socket_fixture/stage_original373.py \
+            "$RUNNER_TEMP/373-zips" "$RUNNER_TEMP/373-inputs" --abi x86_64
+          cp "$RUNNER_TEMP/373-inputs/original-identity.json" "$RUNNER_TEMP/aerove-evidence/historical-inputs.json"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: apps/aerove-lite/meow-native -> target
+          key: lite-x86_64-linux-android-28.2.13676358-rust1.98.1-stock-jni
+          cache-workspace-crates: true
+          cache-directories: |-
+            apps/aerove-lite/meow-native/.upstream
+            apps/aerove-lite/meow-native/build
+      - name: Rebuild the pinned production x86_64 Rust bridge
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: 1.98.1
+        run: |
+          set -euo pipefail
+          rust=apps/aerove-lite/meow-native
+          source="$rust/src/meow_jni.rs"
+          git diff --quiet HEAD -- "$rust"
+          stock_blob=$(git rev-parse "HEAD:$source")
+          test "$(git hash-object --no-filters "$source")" = "$stock_blob"
+          stock_sha=$(sha256sum "$source" | cut -d' ' -f1)
+          python3 apps/aerove-lite/tool/ci_artifacts.py native \
+            --abi x86_64 --target x86_64-linux-android --ndk "$ANDROID_NDK_HOME"
+          git diff --quiet HEAD -- "$rust"
+          test "$(git hash-object --no-filters "$source")" = "$stock_blob"
+          printf 'mode=production\nsource=%s\nblob=%s\nsha256=%s\n' "$source" "$stock_blob" "$stock_sha" \
+            | tee "$RUNNER_TEMP/aerove-evidence/native-production-source.txt"
+          current=apps/aerove-lite/app/src/main/jniLibs/x86_64/libaerove_meow_core.so
+          sha256sum "$current" | cut -d' ' -f1 > "$RUNNER_TEMP/aerove-evidence/native-sha256.txt"
+      - name: Stage overlay and locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=apps/aerove-lite/tool/physical_socket_fixture
+          python3 "$fixture/prepare_physical_overlay.py" --source . --out "$RUNNER_TEMP/physical-overlay"
+          cp -a "$RUNNER_TEMP/physical-overlay/." .
+          python3 "$fixture/stage_import_trace.py" --omit-invalid-status-probe .
+          python3 "$fixture/keep_boundary.py" stage .
+          app=apps/aerove-lite
+          cp -a "$RUNNER_TEMP/373-inputs/helper/jniLibs/x86_64/." "$app/app/src/main/jniLibs/x86_64/"
+          python3 "$fixture/kotlin_mirror_prefetch.py" "$GRADLE_USER_HOME"
+          (cd "$app" && flutter pub get --enforce-lockfile)
+          python3 tooling/sqlite_hook_prefetch.py "$app" --target android-x64
+          resource=$("$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --print-resource-dir)
+          test -f "$resource/include/stdbool.h"
+          sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          target_config="$GITHUB_WORKSPACE/apps/aerove/plugins/rust_api/rust/.cargo"
+          mkdir -p "$target_config"
+          test ! -e "$target_config/config.toml" && test ! -e "$target_config/config"
+          printf '[env]\nBINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android = { value = "--sysroot=%s -resource-dir=%s -isystem %s/include", force = true }\n' "$sysroot" "$resource" "$resource" > "$target_config/config.toml"
+      - name: Verify native x86_64 app, runner and fixture without publishing
+        shell: bash
+        working-directory: apps/aerove-lite
+        run: |
+          set -euo pipefail
+          umask 077
+          temp=$(mktemp -d "$RUNNER_TEMP/x86_64-pair.XXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          fixture="$PWD/tool/physical_socket_fixture"
+          kotlin_init="$GRADLE_USER_HOME/init.d/aerove-pinned-kotlin.gradle"
+          test -f "$kotlin_init" && test ! -L "$kotlin_init"
+          fresh="$temp/gradle-home"
+          install -d -m 700 "$fresh" "$GRADLE_USER_HOME/caches"
+          ln -s "$GRADLE_USER_HOME/caches" "$fresh/caches"
+          test -d "$GRADLE_USER_HOME/aerove-pinned-maven" && test ! -L "$GRADLE_USER_HOME/aerove-pinned-maven"
+          ln -s "$GRADLE_USER_HOME/aerove-pinned-maven" "$fresh/aerove-pinned-maven"
+          export GRADLE_USER_HOME="$fresh"
+          : "${FLUTTER_ROOT:?missing pinned Flutter SDK path}"
+          export AEROVE_FLUTTER_GRADLE_DIR
+          AEROVE_FLUTTER_GRADLE_DIR=$(realpath "$FLUTTER_ROOT/packages/flutter_tools/gradle")
+          test -f "$AEROVE_FLUTTER_GRADLE_DIR/settings.gradle.kts"
+          export AEROVE_GRADLE_SELECTOR_EVIDENCE="$RUNNER_TEMP/aerove-evidence/gradle-selector.txt"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/aerove-flutter-kotlin-central.gradle" <<'GRADLE'
+          def flutterBuild = new File(System.getenv('AEROVE_FLUTTER_GRADLE_DIR')).canonicalFile
+          gradle.beforeSettings { settings ->
+              if (settings.settingsDir.canonicalFile != flutterBuild) return
+              def repos = settings.pluginManagement.repositories
+              def direct = repos.maven {
+                  name = 'AeroveFlutterKotlinCentral'
+                  url = URI.create('https://repo1.maven.org/maven2')
+                  content {
+                      includeVersionByRegex('org[.]jetbrains[.]kotlin', '.+', '2[.]2[.]20|2[.]4[.]10')
+                  }
+              }
+              def portal = repos.gradlePluginPortal()
+              new File(System.getenv('AEROVE_GRADLE_SELECTOR_EVIDENCE')).setText(
+                  "selector=reached\nscope=flutter_tools/gradle\nrepository=${direct.url.host}\n" +
+                  "versions=2.2.20,2.4.10\nplugin_portal=${portal.url.host}\n", 'UTF-8')
+          }
+          GRADLE
+          printf '%s\n' selector=configured scope=flutter_tools/gradle repository=repo1.maven.org \
+            versions=2.2.20,2.4.10 plugin_portal=plugins.gradle.org > "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
+          export AEROVE_FLUTTER_PROJECT_DIR="$PWD/android"
+          export AEROVE_FLUTTER_PHASES="$temp/flutter-phases"
+          export AEROVE_KEEP_BOUNDARY="$temp/keep-phases"
+          : > "$AEROVE_FLUTTER_PHASES"
+          : > "$AEROVE_KEEP_BOUNDARY"
+          export AEROVE_LITE_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export AEROVE_LITE_KEYSTORE_PATH="$temp/build-key.p12"
+          printf '::add-mask::%s\n' "$AEROVE_LITE_KEYSTORE_PASSWORD"
+          keytool -genkeypair -alias aerove-lite -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Ephemeral AEROVE build probe' -keystore "$AEROVE_LITE_KEYSTORE_PATH" \
+            -storetype PKCS12 -storepass:env AEROVE_LITE_KEYSTORE_PASSWORD >/dev/null 2>&1
+          flags=(gradle --no-daemon --console=plain --max-workers=2 --stacktrace
+            --init-script "$kotlin_init" --init-script "$fixture/flutter_only.init.gradle"
+            -p android -Ptarget-platform=android-x64 -PliteAbi=x86_64 "-PsourceSha=$GITHUB_SHA"
+            "-PnativeMigration.fixtureDir=$RUNNER_TEMP/373-inputs/migration/retained-export"
+            :app:assembleRelease :platform-qa:assembleRelease)
+          rc=0
+          started=$SECONDS
+          timeout --signal=TERM --kill-after=15s 5m "${flags[@]}" --info --dry-run > "$temp/graph.log" 2>&1 || rc=$?
+          python3 "$fixture/packaging_probe.py" plan "$temp/graph.log" "$rc" "$((SECONDS-started))" "$PWD" \
+            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" --abi x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( rc != 0 )); then exit "$rc"; fi
+          grep -Fxq selector=reached "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
+          started=$SECONDS
+          timeout --signal=TERM --kill-after=15s 20m "${flags[@]}" > "$temp/pair.log" 2>&1 || rc=$?
+          python3 "$fixture/packaging_probe.py" assembly "$temp/pair.log" "$rc" "$((SECONDS-started))" "$PWD" \
+            "$AEROVE_FLUTTER_PHASES" "$AEROVE_KEEP_BOUNDARY" --abi x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( rc != 0 )); then
+            python3 - "$temp/pair.log" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re
+          import sys
+
+          pattern = re.compile(r'^e: (?:file://)?/[^:\r\n]+/(FlutterProductionUiTest\.kt|MeowNativeCore\.kt|MeowAndroidHost\.kt)(?::(\d{1,6}):(\d{1,6}):|: \((\d{1,6}), (\d{1,6})\):)\s*(.*)$')
+          seen = set()
+          with open(sys.argv[1], encoding='utf-8', errors='replace') as log:
+              for line in log:
+                  match = pattern.match(line)
+                  if not match:
+                      continue
+                  name, row, col, alt_row, alt_col, msg = match.groups()
+                  category = 'other'
+                  if 'suspend function' in msg.lower() or 'suspension functions' in msg.lower():
+                      category = 'suspend-call'
+                  elif msg.startswith('Unresolved reference'):
+                      category = 'unresolved-reference'
+                  elif msg.startswith(('Argument type mismatch', 'Return type mismatch', 'Type mismatch')):
+                      category = 'type-mismatch'
+                  elif msg.startswith('Cannot access'):
+                      category = 'visibility'
+                  item = f'{name}:{row or alt_row}:{col or alt_col} {category}'
+                  if item not in seen:
+                      print(item)
+                      seen.add(item)
+                  if len(seen) == 12:
+                      break
+          PY
+            exit "$rc"
+          fi
+          install -d -m 700 "$temp/separate-uid-fixture"
+          env -u AEROVE_LITE_KEYSTORE_PASSWORD -u AEROVE_LITE_KEYSTORE_PATH \
+            bash "$fixture/build_ephemeral_fixture.sh" "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar" \
+            "$ANDROID_SDK_ROOT/build-tools/37.0.0" "$temp/separate-uid-fixture"
+          python3 "$fixture/ephemeral_triple_receipt.py" --app-dir "$PWD" \
+            --graph "$temp/graph.log" --tools "$ANDROID_SDK_ROOT/build-tools/37.0.0" \
+            --analyzer "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" \
+            --fixture-dir "$temp/separate-uid-fixture" --abi x86_64 | tee "$RUNNER_TEMP/aerove-sync-triplet.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/aerove-sync-triplet.json" "$RUNNER_TEMP/aerove-evidence/triplet.json"
+      - name: Execute native x86_64 API 33 VPN Sync and process recovery without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=kvm
+          work=$(mktemp -d "$RUNNER_TEMP/aerove-avd.XXXXXX")
+          pid=
+          collector=
+          adb=
+          serial=
+          observer="$work/fixed_observer.py"
+          evidence="$RUNNER_TEMP/aerove-evidence"
+          cat >"$observer" <<'PY'
+          import json, os, re, signal, subprocess, sys, threading, time
+          from pathlib import Path
+
+          mode, folder, temporary, adb, serial, emulator_pid, collector_pid, point = sys.argv[1:]
+          evidence, work = Path(folder), Path(temporary)
+          sys.path.insert(0, str(Path.cwd() / "apps/aerove-lite/tool/physical_socket_fixture"))
+          from stage_import_trace import VPN_DISPATCH_MARKS, VPN_HOST_MARKS
+          from stage_native_capability_trace import TOKEN_REGEX
+          startup = re.compile(r'AEROVE-QA startup (preferences-enter|consent-enter|consent-accepted|action-enter|action-return|queued|entered|init-enter|init-return|state-read-enter|state-read-return|sync-enter|sync-return|connection-ready|cleanup-enter|native-capabilities-enter|native-capabilities-return|capability-jni-enter|capability-jni-return|capability-jni-payload:(null|empty|nonempty)|capability-error-policy(?:-after-decode)?:(null|unexpected-return|expected-exception|other-exception|bridge-error)|capability-decode-phase:(json-object|top-level|source|features)|capability-decode-return|capability-exception:(jni|decode):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(none|null-pointer|class-cast|json|illegal-argument|illegal-state|unsupported-operation|security|linkage|runtime|runtime-subclass|error|exception|other):(jni-frame|codec-frame|other-frame):(missing-message|rust-error|rust-panic|other-message)|action-error:(plugin-missing|timeout|platform-method-failed|platform-detached|platform-cancelled|platform-other|state|argument|type|other)|native-capabilities-error:(linkage|invalid-capabilities|invalid-json|executor-unavailable|source-identity|jni-operation|rust-panic|factory-(ss|trojan|vless|vless-vision|vless-encryption|ech-tls-tunnel|vmess|snell|hysteria2|mux|kcptun|anytls|trusttunnel|trusttunnel-h3|direct|http|socks5)|other))')
+          native = re.compile(TOKEN_REGEX)
+          vpn_start = re.compile(r'AEROVE-QA vpn-start (prepare|control|consent|consent-window|consent-button|consent-clicked|stop-label|owned-network|consent-granted|capture|complete)')
+          vpn_host = re.compile(r"AEROVE-QA vpn-host (" + "|".join(map(re.escape, VPN_HOST_MARKS)) + ")")
+          vpn_dispatch = re.compile(r"AEROVE-QA vpn-dispatch (" + "|".join(map(re.escape, VPN_DISPATCH_MARKS)) + ")")
+          counts, seen = {}, set()
+          lock = threading.Lock()
+
+          def emit(name, value, limit, unique=False):
+              with lock:
+                  key = name, value
+                  if counts.get(name, 0) >= limit or unique and key in seen:
+                      return
+                  seen.add(key)
+                  counts[name] = counts.get(name, 0) + 1
+                  with (evidence / name).open("a", encoding="ascii") as output:
+                      output.write(value + "\n")
+                      output.flush()
+
+          def faults(raw, origin):
+              text = raw.decode("utf-8", "replace")
+              patterns = {
+                  "adb-offline": r"device offline",
+                  "adb-missing": r"no devices/emulators found|device '[^'\n]*' not found",
+                  "adb-unauthorized": r"device unauthorized",
+                  "adb-closed": r"(?:error:|adb:)[^\n]*\bclosed\b",
+                  "adb-broken-pipe": r"broken pipe",
+                  "adb-protocol": r"protocol fault|protocol error",
+                  "adb-daemon": r"cannot connect to daemon|failed to start daemon",
+                  "java-app-fatal": r"Process: dev\.aerove\.lite, PID: [0-9]+",
+                  "native-app-fatal": r">>> dev\.aerove\.lite <<<",
+                  "native-segv": r"Fatal signal 11 \(SIGSEGV\)|\bSIGSEGV\b|Segmentation fault",
+                  "native-abort": r"Fatal signal 6 \(SIGABRT\)|\bSIGABRT\b",
+                  "native-trap": r"Fatal signal 5 \(SIGTRAP\)|\bSIGTRAP\b",
+                  "native-bus": r"Fatal signal 7 \(SIGBUS\)|\bSIGBUS\b",
+                  "native-ill": r"Fatal signal 4 \(SIGILL\)|\bSIGILL\b",
+                  "emulator-panic": r"\bPANIC:",
+                  "out-of-memory": r"Out of memory|Cannot allocate memory|oom-kill",
+                  "acceleration-failure": r"KVM[^\n]*(?:failed|error)|failed to initialize KVM",
+              }
+              for kind, pattern in patterns.items():
+                  if re.search(pattern, text, re.I):
+                      emit("runtime-faults.txt", f"Runtime fault: {origin}:{kind}", 64, unique=True)
+              if origin == "emulator" and re.search(r"\bKernel panic - not syncing\b", text):
+                  emit("runtime-faults.txt", "Runtime fault: emulator:guest-kernel-panic", 64, unique=True)
+
+          def memory_events():
+              def read_counter(path, key):
+                  try:
+                      match = re.search(rf"^{key} ([0-9]+)$", path.read_text(), re.M)
+                      return int(match[1]) if match else None
+                  except OSError:
+                      return None
+
+              events = {"host_oom_kill": read_counter(Path("/proc/vmstat"), "oom_kill"),
+                        "cgroup_oom": None, "cgroup_oom_kill": None}
+              try:
+                  membership = re.search(r"^0::(/.*)$", Path("/proc/self/cgroup").read_text(), re.M)
+              except OSError:
+                  membership = None
+              if membership:
+                  path = Path("/sys/fs/cgroup") / membership[1].lstrip("/") / "memory.events"
+                  events["cgroup_oom"] = read_counter(path, "oom")
+                  events["cgroup_oom_kill"] = read_counter(path, "oom_kill")
+              return events
+
+          def process_state(value):
+              if not value.isdigit():
+                  return "unstarted"
+              try:
+                  state = Path(f"/proc/{value}/stat").read_text().rsplit(") ", 1)[1].split()[0]
+                  return "stopped" if state == "Z" else "alive"
+              except (OSError, IndexError):
+                  return "stopped"
+
+          def task_identity(path):
+              try:
+                  before, stat = path.read_text().rsplit(") ", 1)
+                  name = before.split(" (", 1)[1]
+                  start = int(stat.split()[19])
+                  if re.fullmatch(r"[ -~]{1,15}", name) and start > 0:
+                      return name, start
+              except (OSError, ValueError, IndexError):
+                  pass
+              return None
+
+          def snapshot_owned_tasks(pid):
+              proc = Path("/proc") / pid
+              leader = task_identity(proc / "stat")
+              try:
+                  executable = (proc / "exe").resolve(strict=True)
+                  if not leader or not executable.is_relative_to((work / "sdk/emulator").resolve(strict=True)):
+                      return
+                  observed = time.monotonic()
+                  tasks = {pid: leader}
+                  with os.scandir(proc / "task") as entries:
+                      for index, entry in enumerate(entries):
+                          if index >= 256:
+                              break
+                          identity = task_identity(Path(entry.path) / "stat")
+                          if entry.name.isdigit() and identity:
+                              tasks[entry.name] = identity
+                  if task_identity(proc / "stat") == leader:
+                      (work / "owned-tasks.json").write_text(json.dumps({
+                          "pid": pid, "tasks": tasks, "observed": observed, "hz": os.sysconf("SC_CLK_TCK"),
+                      }), encoding="ascii")
+              except (OSError, ValueError):
+                  pass
+
+          def classify_kernel_fault(raw, sample, end):
+              # The kernel record identifies a thread by comm and numeric TID.
+              fault = re.compile(
+                  rb"\[\s*(\d+(?:\.\d+)?)\]\s+([ -~]{1,15})\[([1-9]\d{0,9})\]: segfault at [0-9a-f]{1,16} "
+                  rb"ip [0-9a-f]{1,16} sp [0-9a-f]{1,16} error [0-9a-f]{1,8}"
+                  rb"(?: in ([A-Za-z0-9_.+-]{1,128})\[[0-9a-f]+\+[0-9a-f]+\])?"
+                  rb"(?: likely on CPU \d+ \(core \d+, socket \d+\))?"
+              )
+              modules = {
+                  b"qemu-system-x86_64": "qemu", b"emulator": "qemu",
+                  b"libgfxstream_backend.so": "gfxstream", b"libOpenglRender.so": "gfxstream",
+                  b"libGLESv2_angle.so": "angle", b"libEGL_angle.so": "angle",
+                  b"libGLESv2.so": "gles", b"libEGL.so": "egl", b"libvulkan.so.1": "vulkan-loader",
+                  b"libvk_swiftshader.so": "swiftshader", b"libvulkan_lvp.so": "lavapipe",
+                  b"libc.so.6": "libc",
+              }
+              matches = []
+              for line in raw.splitlines():
+                  event = fault.fullmatch(line)
+                  if not event:
+                      continue
+                  stamp, comm, tid, module = event.groups()
+                  key = tid.decode("ascii")
+                  identity = sample["tasks"].get(key)
+                  if not identity or identity[0].encode("ascii") != comm:
+                      continue
+                  if not max(sample["observed"], identity[1] / sample["hz"]) <= float(stamp) <= end:
+                      continue
+                  current = task_identity(Path("/proc") / key / "stat")
+                  if current is not None and current != tuple(identity):
+                      continue
+                  matches.append(modules.get(module, "other"))
+              return f"signal=SIGSEGV module={matches[0]}" if len(matches) == 1 else "absent"
+
+          def host_kernel_fault(pid):
+              try:
+                  sample = json.loads((work / "owned-tasks.json").read_text(encoding="ascii"))
+                  if sample["pid"] != pid:
+                      return "unavailable"
+                  cutoff = work / "owned-tasks-end.txt"
+                  end = float(cutoff.read_text(encoding="ascii")) if cutoff.is_file() else time.monotonic()
+                  # A denied read may use the runner's existing noninteractive sudo. Nothing from dmesg is saved.
+                  command = ["/usr/bin/dmesg", "--syslog", "--buffer-size", "65536",
+                             "--time-format", "raw", "--color=never"]
+                  options = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"LC_ALL": "C"})
+                  deadline = time.monotonic() + 2
+                  result = subprocess.run(command, timeout=2, **options)
+                  if result.returncode and result.stderr.strip().rsplit(b": ", 1)[-1] in {
+                      b"Operation not permitted", b"Permission denied",
+                  }:
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          return "unavailable"
+                      result = subprocess.run(["/usr/bin/sudo", "-n", "--", *command], timeout=remaining, **options)
+                  if result.returncode != 0 or len(result.stdout) > 131072:
+                      return "unavailable"
+                  return classify_kernel_fault(result.stdout, sample, end)
+              except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
+                  return "unavailable"
+
+          def query(*parts, timeout=7):
+              try:
+                  result = subprocess.run([adb, "-s", serial, *parts], capture_output=True, timeout=timeout)
+                  faults(result.stderr, "adb")
+                  value = result.stdout.strip()
+                  if parts == ("get-state",) and not value:
+                      for kind, pattern in ((b"offline", rb"device offline"), (b"unauthorized", rb"device unauthorized"),
+                                            (b"missing", rb"no devices/emulators found|device '[^'\n]*' not found")):
+                          if re.search(pattern, result.stderr, re.I):
+                              value = kind
+                              break
+                  return result.returncode, value, False
+              except subprocess.TimeoutExpired:
+                  return -1, b"", True
+
+          def guest_angle_route():
+              boot_id = ("shell", "cat", "/proc/sys/kernel/random/boot_id")
+              rc, boot, _ = query(*boot_id)
+              if rc or not re.fullmatch(rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", boot):
+                  return "boot-identity-unavailable"
+              for key in ("ro.boot.hardwareegl", "ro.hardware.egl"):
+                  rc, egl, _ = query("shell", "getprop", key)
+                  if rc or egl != b"angle":
+                      return "guest-egl-unverified"
+
+              device = b"SwiftShader Device (Subzero)"
+              try:
+                  with (work / "emu.log").open("rb") as log:
+                      startup = log.read(262144)
+              except OSError:
+                  return "host-vulkan-unverified"
+              devices = {line.split(b"Selecting Vulkan device:", 1)[1].split(b", Version:", 1)[0].strip()
+                         for line in startup.splitlines()
+                         if re.match(rb"^(?:INFO\s*\|\s*)?Selecting Vulkan device:", line)}
+              if devices != {device}:
+                  return "host-vulkan-unverified"
+
+              rc, dump, expired = query("shell", "dumpsys", "-t", "30", "SurfaceFlinger", timeout=35)
+              if expired or b"DUMP TIMEOUT" in dump:
+                  return "surfaceflinger-timeout"
+              if rc or not 0 < len(dump) <= 1048576:
+                  return "surfaceflinger-unavailable"
+              gles = [line.strip() for line in dump.splitlines() if line.lstrip().startswith(b"GLES:")]
+              if not gles or any(
+                  device not in line or not re.search(rb"\bANGLE\b.*\bVulkan\b", line, re.I)
+                  or (version := re.search(rb"\bOpenGL ES ([0-9]{1,2})\.([0-9]{1,2})\b", line)) is None
+                  or tuple(map(int, version.groups())) < (3, 1) for line in gles
+              ):
+                  return "guest-renderer-unverified"
+              rc, current_boot, _ = query(*boot_id)
+              if rc or current_boot != boot or process_state(emulator_pid) != "alive":
+                  return "boot-identity-changed"
+              return "verified"
+
+          if mode == "memory-baseline":
+              (work / "memory-baseline.json").write_text(json.dumps(memory_events()), encoding="ascii")
+          elif mode == "graphics-route":
+              route = guest_angle_route()
+              emit("graphics.txt", f"graphicsRoute={route}", 1)
+              print(f"Guest ANGLE route: {route}")
+              raise SystemExit(0 if route == "verified" else 1)
+          elif mode == "host-kernel-fault":
+              summary = "Host kernel fault: " + host_kernel_fault(emulator_pid)
+              emit("host-kernel-fault.txt", summary, 1)
+              print(summary)
+          elif mode == "snapshot":
+              if point not in {"pre", "post", "exit"}:
+                  raise SystemExit(2)
+              if point == "pre":
+                  snapshot_owned_tasks(emulator_pid)
+              elif process_state(emulator_pid) == "stopped":
+                  cutoff = work / "owned-tasks-end.txt"
+                  if not cutoff.exists():
+                      cutoff.write_text(str(time.monotonic()), encoding="ascii")
+              baseline_path = work / "memory-baseline.json"
+              if baseline_path.is_file():
+                  baseline = json.loads(baseline_path.read_text(encoding="ascii"))
+                  deltas = []
+                  for key, value in memory_events().items():
+                      start = baseline[key]
+                      delta = value - start if value is not None and start is not None and value >= start else "unavailable"
+                      deltas.append(f"{key}={delta}")
+                  emit("runtime-state.txt", f"Memory event deltas: {point} " + " ".join(deltas), 12)
+              rc, value, expired = query("get-state")
+              state = ("timeout" if expired else value.decode("ascii") if value in
+                       {b"device", b"offline", b"unauthorized", b"missing"} else "unavailable")
+              boot, app = "unavailable", "unavailable"
+              if state == "device":
+                  code, output, timed = query("shell", "getprop", "sys.boot_completed")
+                  boot = "timeout" if timed else "complete" if code == 0 and output == b"1" else "incomplete"
+                  code, output, timed = query("shell", "pidof", "-s", "dev.aerove.lite")
+                  app = "timeout" if timed else "present" if code == 0 and re.fullmatch(rb"[0-9]+", output) else "absent" if code in (0, 1) and not output else "unavailable"
+              emit("runtime-state.txt", f"Runtime snapshot: {point} emulator={process_state(emulator_pid)} adb={state} boot={boot} app={app} logcat={process_state(collector_pid)}", 12)
+              for filename, origin in (("emu.log", "emulator"), ("adb.log", "adb")):
+                  path = work / filename
+                  if path.is_file():
+                      with path.open("rb") as source:
+                          source.seek(max(0, source.seek(0, 2) - 262144))
+                          faults(source.read(262144), origin)
+              path = work / "sync.log"
+              if path.is_file():
+                  for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                      if re.fullmatch(r"Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)", line):
+                          emit("runtime-faults.txt", line, 64, unique=True)
+          elif mode == "stream":
+              stopping = threading.Event()
+              signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+              signal.signal(signal.SIGINT, lambda *_: stopping.set())
+              command = [adb, "-s", serial, "logcat", "-v", "raw", "-s", "flutter:I", "MeowFlutter:I",
+                         "MeowNativeQA:I", "AndroidRuntime:E", "DEBUG:F", "libc:F"]
+              with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                  def drain(source):
+                      for raw in iter(source.readline, b""):
+                          line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                          if startup.fullmatch(line):
+                              emit("startup.txt", line, 100)
+                          elif native.fullmatch(line):
+                              emit("native-runtime.txt", line, 96)
+                          elif vpn_start.fullmatch(line):
+                              emit("vpn-start.txt", line, 11, unique=True)
+                          elif vpn_host.fullmatch(line):
+                              emit("vpn-host.txt", line, len(VPN_HOST_MARKS), unique=True)
+                          elif vpn_dispatch.fullmatch(line):
+                              emit("vpn-dispatch.txt", line, len(VPN_DISPATCH_MARKS), unique=True)
+                          faults(raw, "logcat")
+                  threads = [threading.Thread(target=drain, args=(source,), daemon=True)
+                             for source in (process.stdout, process.stderr)]
+                  for thread in threads:
+                      thread.start()
+                  emit("runtime-state.txt", "Logcat observer: started", 12)
+                  (work / "logcat-ready").touch()
+                  deadline = time.monotonic() + 900
+                  while process.poll() is None and not stopping.wait(0.2) and time.monotonic() < deadline:
+                      pass
+                  requested = stopping.is_set() or time.monotonic() >= deadline
+                  if process.poll() is None:
+                      process.terminate()
+                  try:
+                      code = process.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      process.kill()
+                      code = process.wait(timeout=5)
+                  for thread in threads:
+                      thread.join(timeout=2)
+                  terminal = "host-stop" if requested else "exit-zero" if code == 0 else "exit-signal" if code < 0 else "exit-nonzero"
+                  emit("runtime-state.txt", "Logcat observer: " + terminal, 12)
+          else:
+              raise SystemExit(2)
+          PY
+          stop_collector() {
+            if [[ -n "$collector" ]] && kill -0 "$collector" 2>/dev/null; then
+              kill "$collector" 2>/dev/null || true
+              wait "$collector" 2>/dev/null || true
+            fi
+          }
+          snapshot() {
+            [[ -n "$adb" && -n "$serial" ]] || return 0
+            python3 "$observer" snapshot "$evidence" "$work" "$adb" "$serial" "$pid" "$collector" "$1"
+          }
+          cleanup() {
+            local rc=$? exit_status=0 exit_origin=before-cleanup state
+            snapshot exit || true
+            stop_collector
+            if [[ -n "$pid" ]]; then
+              if kill "$pid" 2>/dev/null; then
+                exit_origin=cleanup-requested
+                for i in {1..10}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+                kill -KILL "$pid" 2>/dev/null || true
+              fi
+              wait "$pid" 2>/dev/null || exit_status=$?
+              printf 'Emulator exit: %s status=%s\n' "$exit_origin" "$exit_status" | tee -a "$evidence/runtime-state.txt"
+              if [[ "$exit_origin" == before-cleanup && "$exit_status" == 139 ]]; then
+                python3 "$observer" host-kernel-fault "$evidence" "$work" "$adb" "$serial" "$pid" "$collector" exit || true
+              fi
+              if kill -0 "$pid" 2>/dev/null; then state=alive; else state=stopped; fi
+              printf 'Emulator cleanup: %s\n' "$state" >>"$evidence/runtime-state.txt"
+            fi
+            printf 'AVD stage: %s (rc=%s; not a release acceptance)\n' "$stage" "$rc" | tee -a "$GITHUB_STEP_SUMMARY"
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          receipt="$evidence/api33-preflight.txt"
+          printf 'phase=before-apk-install\n' > "$receipt"
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm >"$work/kvm.log" 2>&1
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          stage=host-sdk-tools
+          host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          adb="$host_sdk/platform-tools/adb"
+          [[ -x "$adb" ]]
+
+          stage=official-archives
+          curl -fLsS --retry 2 --max-time 180 -o "$work/emulator.zip" \
+            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 -o "$work/image.zip" \
+            https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip 2>>"$work/download.log"
+          test "$(stat -c %s "$work/emulator.zip")" = 349658551
+          test "$(stat -c %s "$work/image.zip")" = 1707857511
+          (
+            cd "$work"
+            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' | sha256sum -c --status
+            printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum -c --status
+          )
+          printf '%s\n' 'image=system-images;android-33;google_apis;x86_64' 'imageRevision=17' \
+            'imageSha1=2b96f5bd5c79bfe1cc645e70b3e630b5755d9711' \
+            'emulatorArchiveSha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd' >> "$receipt"
+
+          stage=isolated-sdk
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-33/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/home" "$work/avd"
+          unzip -q "$work/emulator.zip" -d "$sdk" >"$work/unzip.log" 2>&1
+          unzip -q "$work/image.zip" -d "$work/unpacked" >>"$work/unzip.log" 2>&1
+          mv "$work/unpacked/x86_64" "$img"
+          rm -f "$work/emulator.zip" "$work/image.zip"
+          test -f "$img/system.img" && test -f "$img/source.properties"
+          grep -Eq '^Pkg\.Revision=17[[:space:]]*$' "$img/source.properties"
+          export ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/home"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
+          emu="$sdk/emulator/emulator"
+
+          stage=emulator-identity
+          timeout 10 "$emu" -no-window -version >"$work/emulator-version.log" 2>&1
+          grep -Eq '37\.2\.13\.0.*16740729' "$work/emulator-version.log"
+          printf 'emulator=37.2.13.0\nemulatorBuild=16740729\n' >> "$receipt"
+          stage=emulator-accel-check
+          timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
+
+          stage=avd-metadata
+          mkdir "$ANDROID_AVD_HOME/probe.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
+            "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
+          # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
+          cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          avd.ini.displayname=probe
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.height=2400
+          hw.lcd.width=1080
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          PlayStore.enabled=false
+          AVD
+          printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
+          printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+
+          stage=adb-ownership
+          timeout 10 "$adb" start-server >"$work/adb.log" 2>&1
+          devices=$(timeout 10 "$adb" devices 2>>"$work/adb.log")
+          test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+          serial=emulator-5560
+          guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$work/adb.log" | tr -d '\r'; }
+          stage=emulator-start
+          python3 "$observer" memory-baseline "$evidence" "$work" "$adb" "$serial" "" "" launch
+          printf 'graphicsMode=swangle-guest-angle-vulkan\nvisualAcceptance=false\n' >"$evidence/graphics.txt"
+          "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
+            -no-boot-anim -feature GuestAngle,Vulkan -show-kernel >"$work/emu.log" 2>&1 &
+          pid=$!
+          deadline=$((SECONDS+600))
+
+          stage=adb-shell
+          until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-before-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
+            sleep 2
+          done
+          boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
+          [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+          stage=guest-angle-compatibility
+          [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
+          guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
+
+          stage=android-boot
+          until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+            kill -0 "$pid" || { stage=process-exit-after-shell; exit 1; }
+            (( SECONDS < deadline )) || exit 1
+            sleep 2
+          done
+          stage=guest-identity
+          [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          fingerprint=$(guest getprop ro.build.fingerprint)
+          [[ "$fingerprint" == google/sdk_gphone64_x86_64/emu64x:13/* ]]
+          size=$(guest wm size)
+          density=$(guest wm density)
+          grep -Fxq 'Physical size: 1080x2400' <<< "$size"
+          grep -Fxq 'Physical density: 420' <<< "$density"
+          printf 'guestApi=33\nguestPrimaryAbi=x86_64\n' >> "$receipt"
+          printf 'guestDisplayVerified=true\n' >> "$receipt"
+          stage=stable-shell
+          for i in {1..10}; do
+            sleep 3
+            kill -0 "$pid"
+            [[ $(guest getprop sys.boot_completed) == 1 && $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+          done
+          printf 'stableBootSeconds=30\n' >> "$receipt"
+
+          stage=graphics-route
+          python3 "$observer" graphics-route "$evidence" "$work" "$adb" "$serial" "$pid" "" proof
+          printf 'graphicsRoute=guest-angle-vulkan-swiftshader\n' >> "$receipt"
+
+          stage=system-launcher
+          guest wm dismiss-keyguard >/dev/null
+          launcher=$(guest cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1)
+          [[ "$launcher" =~ ^(com\.google\.android\.apps\.nexuslauncher|com\.android\.launcher3)/[A-Za-z0-9_.$]+$ ]]
+          launcher_pkg="${launcher%/*}"
+          launcher_activity="${launcher#*/}"
+          if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+          launcher_full="$launcher_pkg/$launcher_activity"
+          launcher_short="$launcher_pkg/${launcher_activity#"$launcher_pkg"}"
+          launcher_focused() { [[ "$1" == *" $launcher_full}"* || "$1" == *" $launcher_short}"* ]]; }
+          for i in {1..10}; do
+            focus=$(guest dumpsys window | sed -n '/mCurrentFocus=/p')
+            if launcher_focused "$focus"; then break; fi
+            sleep 1
+          done
+          launcher_focused "$focus"
+          printf 'launcherFocused=true\n' >> "$receipt"
+
+          stage=vpn-component
+          component=$(guest cmd package resolve-activity --brief -n com.android.vpndialogs/.ConfirmDialog | tail -n 1)
+          [[ "$component" == com.android.vpndialogs/.ConfirmDialog ||
+             "$component" == com.android.vpndialogs/com.android.vpndialogs.ConfirmDialog ]]
+          printf 'vpnConfirmComponent=true\n' >> "$receipt"
+
+          stage=final-guest-identity
+          kill -0 "$pid"
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'sameBoot=true\nshellUid=2000\npreflightReady=true\n' >> "$receipt"
+          stage=ready-for-api33-native-x86_64-functional-attempt
+          stage=verified-apk-identity
+          receipt="$RUNNER_TEMP/aerove-sync-triplet.json"
+          app=apps/aerove-lite/build/app/outputs/apk/release/app-release.apk
+          runner=apps/aerove-lite/build/flutter-host/platform-qa/outputs/apk/release/platform-qa-release.apk
+          pins=$(python3 - "$receipt" <<'PY'
+          import json, re, sys
+          with open(sys.argv[1], encoding='utf-8') as f:
+              data = json.load(f)
+          assert data['packagesVerified'] == 3 and data['releaseAccepted'] is False and data['abi'] == 'x86_64'
+          for key in ('appSha256', 'runnerSha256'):
+              value = data[key]
+              assert re.fullmatch(r'[a-f0-9]{64}', value)
+              print(value)
+          PY
+          )
+          readarray -t digests <<<"$pins"
+          test "${#digests[@]}" = 2
+          printf '%s  %s\n' "${digests[0]}" "$app" "${digests[1]}" "$runner" | sha256sum -c --status
+          tree=$(git rev-parse 'HEAD^{tree}')
+          python3 - "$app" "$RUNNER_TEMP/373-inputs/helper/build-receipt.json" "$evidence/native-sha256.txt" "$tree" <<'PY'
+          import hashlib, os, sys
+          from pathlib import Path
+          from zipfile import ZipFile
+          product = Path("apps/aerove-lite")
+          sys.path.insert(0, str(product / "tool"))
+          from verify_apk import validate_helper_provenance, verify_candidate_identity
+          app, helper_receipt, native_sha = map(Path, sys.argv[1:4])
+          abi = "x86_64"
+          verify_candidate_identity(app, abi, os.environ["GITHUB_SHA"], sys.argv[4],
+              "https://github.com/IvanSolis1989/Aerove/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+              int(os.environ["GITHUB_RUN_NUMBER"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          helpers = validate_helper_provenance(product / "regexp2", helper_receipt, abi)["outputs"]
+          with ZipFile(app) as apk:
+              with apk.open(f"lib/{abi}/libaerove_meow_core.so") as core:
+                  if hashlib.file_digest(core, "sha256").hexdigest() != native_sha.read_text().strip():
+                      raise SystemExit("APK Meow bytes differ from the verified native build")
+              for name, expected in helpers.items():
+                  entry = apk.getinfo(f"lib/{abi}/{name}")
+                  with apk.open(entry) as body:
+                      if entry.file_size != expected["bytes"] or hashlib.file_digest(body, "sha256").hexdigest() != expected["sha256"]:
+                          raise SystemExit("APK client helper bytes differ from the verified historical build")
+          print("Verified x86_64 APK build identity and native input bytes")
+          PY
+          stage=emulator-fresh-packages
+          for package in dev.aerove.lite dev.aerove.lite.platform.test; do
+            listing=$(guest pm list packages "$package")
+            if grep -Fxq "package:$package" <<<"$listing"; then exit 1; fi
+          done
+          stage=install-native-x86_64-app
+          timeout 120 "$adb" -s "$serial" install --abi x86_64 "$app" >"$work/install-app.log" 2>&1
+          stage=install-matching-runner
+          timeout 120 "$adb" -s "$serial" install -t "$runner" >"$work/install-runner.log" 2>&1
+          stage=locale-and-unlock
+          guest cmd locale set-app-locales dev.aerove.lite --user 0 --locales en-US >"$work/locale.log"
+          guest wm dismiss-keyguard >>"$work/locale.log"
+          stage=runtime-boot-identity
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+          stage=diagnostic-stream-start
+          for name in startup native-runtime vpn-start vpn-host vpn-dispatch runtime-state runtime-faults; do
+            : >"$evidence/$name.txt"
+          done
+          python3 "$observer" stream "$evidence" "$work" "$adb" "$serial" "$pid" "" stream >/dev/null 2>&1 &
+          collector=$!
+          for i in {1..50}; do
+            [[ -f "$work/logcat-ready" ]] && break
+            kill -0 "$collector" 2>/dev/null || { stage=diagnostic-stream-exited; exit 1; }
+            sleep 0.1
+          done
+          [[ -f "$work/logcat-ready" ]]
+          snapshot pre
+          stage=profile-sync-execution
+          tree=$(git rev-parse 'HEAD^{tree}')
+          set +e
+          python3 apps/aerove-lite/tool/physical_socket_fixture/run_profile_sync_emulator.py \
+            --confirm-owned-avd --fresh-fixture-consent --verify-process-restart --expected-abi x86_64 \
+            --adb "$adb" --serial "$serial" \
+            --apk-sha256 "${digests[0]}" --runner-sha256 "${digests[1]}" \
+            --source "$GITHUB_SHA" --tree "$tree" --workflow "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" >"$work/sync.log" 2>&1
+          result=$?
+          set -e
+          snapshot post || true
+          stop_collector
+          # Files were filtered and flushed during execution, before any ADB loss.
+          cat "$evidence/startup.txt" "$evidence/native-runtime.txt" "$evidence/vpn-start.txt" "$evidence/vpn-host.txt" "$evidence/vpn-dispatch.txt" "$evidence/runtime-state.txt" "$evidence/runtime-faults.txt"
+          if (( result != 0 )); then
+            grep -Ex 'Host phase: (target-identity|fixture-setup|instrumentation-launch|baseline-marker|baseline-boot-identity|baseline-proof|baseline-ack-push|baseline-ack-publish|instrumentation-wait|instrumentation-result|final-build-receipt|final-target-identity|final-sync-proof|restart-force-stop|restart-instrumentation|restart-target-identity|restart-proof)' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android phase: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|restart-receipt|restart-persisted|restart-ui|restart-start|restart-native|restart-readback|restart-cleanup|restart-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Eo 'Android checkpoint: (initialization-or-consent|network-settings|import-form|import-profiles|import-add|import-menu|import-link-locate|import-link-click|import-dialog|import-fields|import-submit|import-result|import-dismiss|import-db|import-db-root|import-db-path|import-db-open|import-db-schema|import-db-query|import-row|import-label|import-url|import-error-sql-owner|import-error-sql|import-error-native|import-error-config|import-error-http|import-error-dialog|import-file|import-digest|import-card|outbound-dashboard|outbound-mode|outbound-cycle|outbound-rule|sync-menu|sync-submit|sync-wait-native|sync-readback|stop-before-reconnect|reconnect-start|reconnect-native|reconnect-readback|import-select|start-vpn|baseline-group|host-subscription-switch|sync-update|stop-vpn|candidate-stopped|restart-receipt|restart-persisted|restart-ui|restart-start|restart-native|restart-readback|restart-cleanup|restart-stopped|unknown-android-stage)$' "$work/sync.log" | sort -u || true
+            grep -Ex 'Instrumentation terminal: (process-crashed|instrumentation-rejected|test-failed|framework-exited|adb-nonzero|adb-exited|marker-wait-ended)' "$work/sync.log" | sort -u || true
+            grep -Ex 'App import fault: (prepare|fetch|decode|temp-write|core-validation|file-staging|database-commit|age-check|projection|candidate-path|candidate-encode|candidate-write|validator-call|validator-connection|validator-dispatch|validator-reply|validator-result|candidate-cleanup|share-link-conversion):(core-bad-argument|core-method-failed|core-other|validation-message|filesystem|format|sqlite-physical-owner|sqlite-physical-path|sqlite-restart-required|state|other|core-path|core-encoding|core-size|timeout|platform|plugin-missing|type|unsupported|unimplemented|argument|dart-error)' "$work/sync.log" | sort -u || true
+            grep -Ex 'Fixture HTTP receipts: baseline=(yes|no) updated=(yes|no)' "$work/sync.log" | sort -u || true
+            exit "$result"
+          fi
+          python3 - "$work/sync.log" <<'PY' | tee "$RUNNER_TEMP/aerove-evidence/flow.json"
+          import json, sys
+          with open(sys.argv[1], encoding='utf-8') as f:
+              result = json.load(f)
+          assert result['profileSyncVerified'] is True and result['releaseAccepted'] is False
+          assert type(result['vpnSessionPreserved']) is bool
+          assert result['routingTrafficVerified'] is True and result['ruleModeUiVerified'] is True
+          assert result['stopReconnectVerified'] is True and result['finalVpnStopped'] is True
+          assert result['processRestartVerified'] is True
+          print(json.dumps({k: result[k] for k in ('profileSyncVerified','routingTrafficVerified','ruleModeUiVerified','vpnSessionPreserved','stopReconnectVerified','finalVpnStopped','processRestartVerified','releaseAccepted')}, sort_keys=True))
+          PY
+          stage=profile-sync-and-process-recovery-verified
+      - name: Save bounded diagnostic evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lite-api33-native-x86-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aerove-evidence/
+          retention-days: 7
+          if-no-files-found: ignore

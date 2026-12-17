@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:drift/native.dart';
+import 'package:fl_clash/database/database.dart' as sql;
 import 'package:fl_clash/core/controller.dart';
+import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/core/spill.dart';
@@ -32,6 +35,11 @@ import '../helpers/test_profiles.dart';
 
 class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
 
+class _RecoveryCoreAction extends CoreAction {
+  @override
+  Future<void> initCore() async {}
+}
+
 // checkAndUpdateAndCopy checks the file system before it refreshes, so its
 // failure tests need appPath to resolve to a real, writable directory.
 class _ListenerHandoffFailureSetupAction extends SetupAction {
@@ -57,6 +65,27 @@ class _MessageFailureSetupAction extends SetupAction {
   }
 }
 
+class _ObservedSetupAction extends SetupAction {
+  Completer<bool>? nextApply;
+
+  @override
+  Future<bool> applyProfile({
+    bool silence = false,
+    bool force = false,
+    Future<void> Function()? preloadInvoke,
+  }) {
+    final completion = nextApply;
+    nextApply = null;
+    final result = super.applyProfile(
+      silence: silence,
+      force: force,
+      preloadInvoke: preloadInvoke,
+    );
+    completion?.complete(result);
+    return result;
+  }
+}
+
 class TestCommonAction extends CommonAction {
   int trafficUpdates = 0;
 
@@ -76,11 +105,14 @@ class TestSetupAction extends SetupAction {
 
   final List<bool> coreRunningCalls = [];
   final List<Completer<void>> pendingCoreCalls = [];
+  Completer<void>? firstStartEntered;
   int trafficResets = 0;
   int applyProfileCalls = 0;
+  bool applyProfileResult = true;
+  Object? stopOnlyError;
   final List<bool> appliedForce = [];
   bool blockCoreCalls = false;
-  Error? coreRunningError;
+  Object? coreRunningError;
   final Set<bool> unansweredCoreCalls = {};
   int authorizeCalls = 0;
   AuthorizeCode authorizeResult = AuthorizeCode.none;
@@ -103,12 +135,18 @@ class TestSetupAction extends SetupAction {
   @override
   Future<bool> setCoreRunning(bool running) async {
     coreRunningCalls.add(running);
+    final entered = firstStartEntered;
+    if (running && entered != null && !entered.isCompleted) {
+      entered.complete();
+    }
     if (blockCoreCalls) {
       final gate = Completer<void>();
       pendingCoreCalls.add(gate);
       await gate.future;
     }
-    final error = coreRunningError;
+    final error = running
+        ? coreRunningError
+        : stopOnlyError ?? coreRunningError;
     if (error != null) {
       throw error;
     }
@@ -126,6 +164,7 @@ class TestSetupAction extends SetupAction {
   }) async {
     applyProfileCalls++;
     appliedForce.add(force);
+    if (!applyProfileResult) return false;
     await preloadInvoke?.call();
     return true;
   }
@@ -167,7 +206,8 @@ class _ReattachSetupAction extends SetupAction {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() {
+  setUpAll(() async {
+    await AppLocalizations.load(const Locale('en'));
     registerFallbackValue(const SetupParams(selectedMap: {}, testUrl: ''));
     registerFallbackValue(const SetupBase(path: '', overlay: ''));
     registerFallbackValue(
@@ -188,15 +228,16 @@ void main() {
 
   late TestSetupAction action;
   late ProviderContainer container;
+  late _MockCoreHandlerInterface core;
 
   setUp(() {
     action = TestSetupAction();
+    core = _MockCoreHandlerInterface();
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        coreHandlerProvider.overrideWithValue(
-          CoreController.scoped(_MockCoreHandlerInterface()),
-        ),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreActionProvider.overrideWith(_RecoveryCoreAction.new),
         setupActionProvider.overrideWith(() => action),
         commonActionProvider.overrideWith(TestCommonAction.new),
       ],
@@ -209,6 +250,7 @@ void main() {
   tearDown(() async {
     action.blockCoreCalls = false;
     action.coreRunningError = null;
+    action.stopOnlyError = null;
     action.unansweredCoreCalls.clear();
     for (final gate in action.pendingCoreCalls) {
       if (!gate.isCompleted) {
@@ -324,6 +366,49 @@ void main() {
       'no_response',
     );
 
+    for (final code in [
+      'stop_superseded',
+      'termination_unconfirmed',
+      'stop_graph_restore_failed',
+      'stop_graph_restore_cancelled',
+      'stop_cleanup_unconfirmed',
+    ]) {
+      test(
+        'typed $code stop failure never restores optimistic running',
+        () async {
+          markInitialized();
+          final setup = container.read(setupActionProvider.notifier);
+          await setup.setRunning(true);
+          final runningOptions = container.read(runningVpnOptionsProvider);
+          expect(runningOptions, isNotNull);
+          action.coreRunningError = CoreStopException(
+            code: code,
+            message: 'fixed stop failure',
+          );
+          await expectLater(
+            setup.setRunning(false),
+            throwsA(
+              isA<CoreStopException>().having(
+                (error) => error.code,
+                'code',
+                code,
+              ),
+            ),
+          );
+          expect(container.read(isStartProvider), isFalse);
+          expect(container.read(runTimeProvider), isNull);
+          expect(action.trafficResets, 1);
+          final stopped =
+              code == 'stop_graph_restore_failed' ||
+              code == 'stop_graph_restore_cancelled';
+          expect(
+            container.read(runningVpnOptionsProvider),
+            stopped ? isNull : same(runningOptions),
+          );
+        },
+      );
+    }
+
     test('a start the core leaves unanswered fails and is undone', () async {
       markInitialized();
       action.unansweredCoreCalls.add(true);
@@ -351,6 +436,72 @@ void main() {
       expect(container.read(runningVpnOptionsProvider), isNull);
       expect(action.trafficResets, 1);
     });
+
+    for (final code in [
+      'transport_disconnected',
+      'transport_error',
+      'no_response',
+    ]) {
+      test('a stop with $code stays stopped on Core restart', () async {
+        markInitialized();
+        when(() => core.restart()).thenAnswer(
+          (_) async => const CoreLifecycleResult(
+            revision: 1,
+            outcome: CoreLifecycleOutcome.applied,
+          ),
+        );
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        const traffic = Traffic(up: 10, down: 20);
+        container.read(trafficsProvider.notifier).addTraffic(traffic);
+        container.read(totalTrafficProvider.notifier).value = traffic;
+
+        final failure = CoreMethodException(code: code, message: 'link lost');
+        action.stopOnlyError = failure;
+        await expectLater(setup.setRunning(false), throwsA(same(failure)));
+
+        expect(container.read(isStartProvider), isFalse);
+        expect(container.read(runTimeProvider), isNull);
+        expect(container.read(runningVpnOptionsProvider), isNull);
+        expect(container.read(trafficsProvider).list, isEmpty);
+        expect(container.read(totalTrafficProvider), const Traffic());
+        expect(action.trafficResets, 1);
+
+        final applies = action.applyProfileCalls;
+        expect(
+          await container.read(coreActionProvider.notifier).restartCore(),
+          isTrue,
+        );
+        expect(action.applyProfileCalls, applies + 1);
+        expect(action.coreRunningCalls, [true, false]);
+        expect(container.read(isStartProvider), isFalse);
+      });
+    }
+
+    test(
+      'a replied Core rejection restores running without clearing it',
+      () async {
+        markInitialized();
+        final setup = container.read(setupActionProvider.notifier);
+        await setup.setRunning(true);
+        final options = container.read(runningVpnOptionsProvider);
+        const traffic = Traffic(up: 10, down: 20);
+        container.read(totalTrafficProvider.notifier).value = traffic;
+        const failure = CoreMethodException(
+          code: 'core_error',
+          message: 'rejected',
+        );
+        action.stopOnlyError = failure;
+
+        await expectLater(setup.setRunning(false), throwsA(same(failure)));
+
+        expect(container.read(isStartProvider), isTrue);
+        expect(container.read(runTimeProvider), isNotNull);
+        expect(container.read(runningVpnOptionsProvider), options);
+        expect(container.read(totalTrafficProvider), traffic);
+        expect(action.trafficResets, 0);
+      },
+    );
 
     test(
       'an initial start the core leaves unanswered is stopped again',
@@ -453,6 +604,8 @@ void main() {
       expect(trafficUpdates(), 5);
 
       await setup.setRunning(false);
+      scoped.dispose();
+      await tester.pump();
     });
 
     testWidgets('reads nothing while no visible card shows traffic', (
@@ -482,6 +635,8 @@ void main() {
       expect(scoped.read(runTimeProvider), shownAt);
 
       await setup.setRunning(false);
+      scoped.dispose();
+      await tester.pump();
     });
 
     testWidgets('a start while hidden waits for the app to be shown', (
@@ -500,6 +655,8 @@ void main() {
       expect(trafficUpdates(), 1);
 
       await setup.setRunning(false);
+      scoped.dispose();
+      await tester.pump();
     });
 
     testWidgets('the macOS menu bar title keeps traffic coming while hidden', (
@@ -519,6 +676,8 @@ void main() {
       expect(trafficUpdates(), system.isMacOS ? 3 : 0);
 
       await setup.setRunning(false);
+      scoped.dispose();
+      await tester.pump();
     });
   });
 
@@ -638,6 +797,103 @@ void main() {
       expect(container.read(runningVpnOptionsProvider), isNull);
     });
 
+    test('stop does not wait for new VPN routes', () async {
+      final scopedAction = TestSetupAction();
+      Completer<List<String>>? pendingRoutes;
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          coreHandlerProvider.overrideWithValue(
+            CoreController.scoped(_MockCoreHandlerInterface()),
+          ),
+          setupActionProvider.overrideWith(() => scopedAction),
+          commonActionProvider.overrideWith(TestCommonAction.new),
+          vpnRouteAddressProvider.overrideWith(
+            (_) => pendingRoutes?.future ?? Future.value(const <String>[]),
+          ),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      globalState.container = scoped;
+      scoped.read(initProvider.notifier).value = true;
+      final setup = scoped.read(setupActionProvider.notifier);
+      expect(await setup.setRunning(true, initialize: true), isTrue);
+      expect(scoped.read(runningVpnOptionsProvider), isNotNull);
+
+      final routes = Completer<List<String>>();
+      pendingRoutes = routes;
+      scoped.invalidate(vpnRouteAddressProvider);
+      final loading = scoped.read(vpnOptionsProvider.future);
+      final stopping = setup.setRunning(false);
+      try {
+        expect(
+          await stopping.timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => throw StateError('stop waited for new VPN routes'),
+          ),
+          isTrue,
+        );
+        expect(scopedAction.coreRunningCalls, [true, false]);
+        expect(scoped.read(runningVpnOptionsProvider), isNull);
+      } finally {
+        routes.complete(const <String>[]);
+        await loading;
+        await stopping;
+        globalState.container = container;
+      }
+    });
+
+    test('stop supersedes a start waiting for VPN routes', () async {
+      final scopedAction = TestSetupAction();
+      final waitingOnRoutes = Completer<void>();
+      final routes = Completer<List<String>>();
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          coreHandlerProvider.overrideWithValue(
+            CoreController.scoped(_MockCoreHandlerInterface()),
+          ),
+          setupActionProvider.overrideWith(() => scopedAction),
+          commonActionProvider.overrideWith(TestCommonAction.new),
+          vpnRouteAddressProvider.overrideWith((_) {
+            if (!waitingOnRoutes.isCompleted) waitingOnRoutes.complete();
+            return routes.future;
+          }),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      globalState.container = scoped;
+      scoped.read(initProvider.notifier).value = true;
+      final setup = scoped.read(setupActionProvider.notifier);
+      final starting = setup.setRunning(true, initialize: true);
+      await waitingOnRoutes.future;
+      await pumpEventQueue();
+      expect(scopedAction.coreRunningCalls, isEmpty);
+
+      final stopping = setup.setRunning(false);
+      try {
+        expect(
+          await stopping.timeout(
+            const Duration(seconds: 2),
+            onTimeout: () =>
+                throw StateError('stop remained behind stale start'),
+          ),
+          isTrue,
+        );
+        expect(scopedAction.coreRunningCalls, [false]);
+        routes.complete(const <String>[]);
+        expect(await starting, isFalse);
+        expect(scopedAction.coreRunningCalls, [false]);
+        expect(scoped.read(runTimeProvider), isNull);
+        expect(scoped.read(runningVpnOptionsProvider), isNull);
+      } finally {
+        if (!routes.isCompleted) routes.complete(const <String>[]);
+        await starting;
+        await stopping;
+        globalState.container = container;
+      }
+    });
+
     test('a start the core rejects keeps nothing', () async {
       markInitialized();
       action.coreRunningError = StateError('listener refused');
@@ -679,6 +935,75 @@ void main() {
   });
 
   group('latest-intent arbitration', () {
+    test('failed initial cleanup cannot roll back a newer start', () async {
+      markInitialized();
+      final notifier = container.read(setupActionProvider.notifier);
+      action.applyProfileResult = false;
+      action.blockCoreCalls = true;
+      action.stopOnlyError = StateError('old cleanup failed');
+      final initial = notifier.setRunning(true, initialize: true);
+      await pumpEventQueue();
+      expect(action.coreRunningCalls, [false]);
+      final newer = notifier.setRunning(true);
+      action.blockCoreCalls = false;
+      action.pendingCoreCalls.single.complete();
+      expect(await initial, isFalse);
+      expect(await newer, isTrue);
+      expect(action.coreRunningCalls, [false, true]);
+      expect(container.read(isStartProvider), isTrue);
+      expect(container.read(runningVpnOptionsProvider), isNotNull);
+    });
+
+    test(
+      'superseded successful initialization does not report applied success',
+      () async {
+        final notifier = container.read(setupActionProvider.notifier);
+        action.blockCoreCalls = true;
+        final initial = notifier.setRunning(true, initialize: true);
+        await pumpEventQueue();
+        final stop = notifier.setRunning(false);
+        action.blockCoreCalls = false;
+        action.pendingCoreCalls.single.complete();
+        expect(await initial, isFalse);
+        expect(await stop, isTrue);
+        expect(container.read(isStartProvider), isFalse);
+      },
+    );
+
+    test('a superseded transport stop does not clear the newer run', () async {
+      markInitialized();
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      const traffic = Traffic(up: 10, down: 20);
+      container.read(totalTrafficProvider.notifier).value = traffic;
+      final previousOptions = container.read(runningVpnOptionsProvider);
+      expect(previousOptions, isNotNull);
+
+      const failure = CoreMethodException(
+        code: 'transport_disconnected',
+        message: 'link lost',
+      );
+      action.stopOnlyError = failure;
+      action.blockCoreCalls = true;
+      final stopping = expectLater(
+        setup.setRunning(false),
+        throwsA(same(failure)),
+      );
+      await pumpEventQueue();
+      final starting = setup.setRunning(true);
+      action.blockCoreCalls = false;
+      action.pendingCoreCalls.single.complete();
+      await stopping;
+      expect(await starting, isTrue);
+
+      expect(action.coreRunningCalls, [true, false, true]);
+      expect(container.read(isStartProvider), isTrue);
+      expect(container.read(runTimeProvider), isNotNull);
+      expect(container.read(runningVpnOptionsProvider), previousOptions);
+      expect(container.read(totalTrafficProvider), traffic);
+      expect(action.trafficResets, 0);
+    });
+
     test('a superseded stop does not run the post-stop cleanup', () async {
       markInitialized();
       final notifier = container.read(setupActionProvider.notifier);
@@ -710,8 +1035,10 @@ void main() {
         action.blockCoreCalls = true;
         action.unansweredCoreCalls.add(true);
 
+        final entered = Completer<void>();
+        action.firstStartEntered = entered;
         final starting = notifier.setRunning(true);
-        await Future<void>.delayed(Duration.zero);
+        await entered.future;
         final stopping = notifier.setRunning(false);
         await Future<void>.delayed(Duration.zero);
 
@@ -1308,6 +1635,9 @@ void main() {
     setUpAll(() async {
       tempDir = Directory.systemTemp.createTempSync('setup_action_test');
       await useAppPaths(tempDir);
+      sql.database = sql.Database(
+        NativeDatabase(File(join(tempDir.path, 'database.sqlite'))),
+      );
       await AppLocalizations.load(const Locale('en'));
       originalLastConfigMd5 = globalState.lastConfigMd5;
       globalState.packageInfo = PackageInfo(
@@ -1318,7 +1648,8 @@ void main() {
       );
     });
 
-    tearDownAll(() {
+    tearDownAll(() async {
+      await sql.database.close();
       try {
         tempDir.deleteSync(recursive: true);
       } catch (_) {}
@@ -1529,14 +1860,19 @@ void main() {
         () => core.getProfileBase(any()),
       ).thenAnswer((_) async => const ProfileBase(config: {}, digest: 'd'));
       when(() => core.setupConfig(any())).thenAnswer((_) async => '');
+      when(() => core.getExternalProviders()).thenAnswer((_) async => []);
+      when(
+        () => core.getProxies(),
+      ).thenAnswer((_) async => const ProxiesData(all: [], proxies: {}));
       var setupState = nullProfileSetupState.copyWith(profileId: profile.id);
+      final observed = _ObservedSetupAction();
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
           setupStateProvider.overrideWith((_, _) => setupState),
           coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-          setupActionProvider.overrideWith(SetupAction.new),
+          setupActionProvider.overrideWith(() => observed),
         ],
       );
       addTearDown(scoped.dispose);
@@ -1555,13 +1891,17 @@ void main() {
       await leaveEditor();
       verifyNever(() => core.getProfileBase(any()));
 
+      final rebuilt = Completer<bool>();
+      final rebuiltCheck = expectLater(
+        rebuilt.future.timeout(const Duration(seconds: 10)),
+        completion(isTrue),
+      );
+      observed.nextApply = rebuilt;
       setupState = setupState.copyWith(matchTarget: 'DIRECT');
       scoped.invalidate(setupStateProvider);
       await leaveEditor();
+      await rebuiltCheck;
       verify(() => core.getProfileBase(any())).called(1);
-      // Queued behind the rebuild: one that outlasts the pump would compare
-      // against the md5 tearDown resets and push into a disposed container.
-      await setupAction.applyProfile();
     });
 
     test('a config the Core already runs is not pushed again, while the start '
@@ -1884,6 +2224,142 @@ void main() {
       },
     );
 
+    for (final scripted in [false, true]) {
+      test(
+        'real custom SQL HTTP cold setup binds SQL identity with identity script=$scripted',
+        () async {
+          final profile = Profile.custom(label: 'SQL HTTP cold');
+          final script = Script.create(label: 'identity');
+          await script.save('function main(config) { return config; }');
+          final previousEvaluator = scriptEvaluator;
+          var evaluations = 0;
+          scriptEvaluator =
+              ({required String script, required String config}) async {
+                expect(script, 'function main(config) { return config; }');
+                evaluations++;
+                return config;
+              };
+          final core = _MockCoreHandlerInterface();
+          late SetupState state;
+          SetupRecord? applied;
+          when(() => core.setupConfig(any())).thenAnswer((call) async {
+            applied = (call.positionalArguments.single as SetupParams).applied;
+            return '';
+          });
+          when(
+            () => core.getAppliedSetup(),
+          ).thenAnswer((_) async => AppliedSetup(init: true, applied: applied));
+          final scoped = ProviderContainer(
+            overrides: [
+              profilesProvider.overrideWith(() => TestProfiles([profile])),
+              currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+              setupStateProvider.overrideWith((_, _) => state),
+              coreHandlerProvider.overrideWithValue(
+                CoreController.scoped(core),
+              ),
+              setupActionProvider.overrideWith(SetupAction.new),
+            ],
+          );
+          final setup = scoped.read(setupActionProvider.notifier);
+          const url = 'https://example.invalid/sql-http.txt';
+          const definition = {
+            'type': 'http',
+            'url': url,
+            'format': 'text',
+            'behavior': 'domain',
+            'interval': 3600,
+            'header': {
+              'Authorization': ['sql-fixture'],
+            },
+          };
+          Future<({String path, File raw})> cold(
+            int sourceId,
+            String body, {
+            bool preview = false,
+          }) async {
+            final provider = ClashProvider(
+              id: sourceId,
+              label: 'SqlHttp',
+              url: url,
+              behavior: RuleProviderBehavior.domain,
+              format: RuleProviderFormat.text,
+              sourceDefinition: definition,
+            );
+            await setup.withProviderSourceWrite(() async {
+              await sql.database.clashProviders.put(provider.toCompanion());
+              final raw = File(await provider.path);
+              await raw.parent.create(recursive: true);
+              await raw.writeAsString(body);
+              // Existing validated compiled output is a fixture for prepare's
+              // no-recompile branch; this regression consumes the HTTP text raw.
+              await File(
+                await provider.compiledPath,
+              ).writeAsString('existing Core MRS fixture');
+            });
+            state = nullProfileSetupState.copyWith(
+              profileId: profile.id,
+              profileType: ProfileType.custom,
+              extendType: scripted ? ExtendType.script : ExtendType.standard,
+              script: scripted ? script : null,
+              overrides: ProfileOverrides(applyExtensionToCustom: scripted),
+              rules: [Rule.parse('RULE-SET,SqlHttp,DIRECT', id: 9191)],
+              clashProviders: [provider],
+            );
+            scoped.invalidate(setupStateProvider(profile.id));
+            if (preview) {
+              final yaml = await setup.getProfileWithId(profile.id);
+              final projected = sqlRuleRuntimePathsFromYaml(yaml)['SqlHttp'];
+              expect(projected, isNotNull);
+              expect(await File(projected!).exists(), isFalse);
+            }
+            expect(await setup.applyProfile(), isTrue);
+            final yaml = await File(
+              await appPath.configFilePath,
+            ).readAsString();
+            final actual =
+                (loadYaml(yaml) as YamlMap)['rule-providers']['SqlHttp'];
+            expect(actual['url'], url);
+            expect(actual['format'], 'text');
+            expect(actual['behavior'], 'domain');
+            expect(actual['interval'], 3600);
+            expect(actual['header']['Authorization'], ['sql-fixture']);
+            final path = actual['path'] as String;
+            expect(path, isNot(await provider.path));
+            expect(await File(path).readAsString(), body);
+            return (path: path, raw: File(await provider.path));
+          }
+
+          try {
+            final first = await cold(9111, 'first.example\n', preview: true);
+            verify(() => core.setupConfig(any())).called(1);
+            await File(first.path).writeAsString('active Core cache\n');
+            expect(await setup.applyProfile(), isTrue);
+            verifyNever(() => core.setupConfig(any()));
+            expect(
+              sqlRuleRuntimePathsFromYaml(
+                await File(await appPath.configFilePath).readAsString(),
+              )['SqlHttp'],
+              first.path,
+            );
+            final revised = await cold(9111, 'revised.example\n');
+            final replaced = await cold(9112, 'replacement.example\n');
+            verify(() => core.setupConfig(any())).called(2);
+            expect(revised.path, isNot(first.path));
+            expect(replaced.path, isNot(revised.path));
+            expect(
+              await File(first.path).readAsString(),
+              'active Core cache\n',
+            );
+            expect(await revised.raw.readAsString(), 'revised.example\n');
+            expect(evaluations, scripted ? 5 : 0);
+          } finally {
+            scriptEvaluator = previousEvaluator;
+            scoped.dispose();
+          }
+        },
+      );
+    }
+
     test('a custom profile declares only the proxies and providers it names, '
         'without a profile file', () async {
       final profile = Profile.custom(label: 'p');
@@ -1923,6 +2399,12 @@ void main() {
         behavior: RuleProviderBehavior.classical,
         format: RuleProviderFormat.yaml,
       );
+      for (final item in [appRule, localRule, nestedRule]) {
+        await sql.database.clashProviders.put(item.toCompanion());
+        final raw = File(await item.path);
+        await raw.parent.create(recursive: true);
+        await raw.writeAsString('payload:\n  - example.invalid\n');
+      }
       final setupState = nullProfileSetupState.copyWith(
         profileId: profile.id,
         profileType: ProfileType.custom,
@@ -2023,12 +2505,19 @@ void main() {
             ..createSync(recursive: true)
             ..writeAsStringSync(body);
           addTearDown(source.deleteSync);
-          expect(provider.isCompiled, isTrue);
-          expect(await provider.corePath, '$sourcePath.mrs');
+          expect(provider.isCompiled('mihomo'), isTrue);
+          expect(await provider.corePath('mihomo'), '$sourcePath.mrs');
           final core = _MockCoreHandlerInterface();
-          when(
-            () => core.compileRuleSet(provider.fileName, url: ''),
-          ).thenAnswer((_) async => (behavior: behavior, format: format));
+          await sql.database.clashProviders.put(provider.toCompanion());
+          when(() => core.compileRuleSet(any(), url: '')).thenAnswer((
+            call,
+          ) async {
+            final name = call.positionalArguments.single as String;
+            final stage = await appPath.getProviderCachePath(name);
+            expect(await File(stage).readAsString(), body);
+            await File('${stage}.mrs').writeAsString('Core output fixture');
+            return (behavior: behavior, format: format);
+          });
           final scoped = ProviderContainer(
             overrides: [
               coreHandlerProvider.overrideWithValue(
@@ -2059,9 +2548,7 @@ void main() {
           expect(definition['behavior'], behavior.name);
           expect(definition.containsKey('url'), isFalse);
           expect(File(definition['path'] as String).readAsStringSync(), body);
-          verify(
-            () => core.compileRuleSet(provider.fileName, url: ''),
-          ).called(1);
+          verify(() => core.compileRuleSet(any(), url: '')).called(1);
         });
       }
     }
@@ -2224,6 +2711,98 @@ void main() {
     });
 
     test(
+      'confirmed application preserves the original native failure',
+      () async {
+        final core = _MockCoreHandlerInterface();
+        final failure = StateError('native source rejected');
+        when(() => core.setupConfig(any())).thenThrow(failure);
+        final scoped = ProviderContainer(
+          overrides: [
+            currentProfileProvider.overrideWithValue(null),
+            setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+            coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        await expectLater(
+          scoped
+              .read(setupActionProvider.notifier)
+              .applyProfileConfirmed(force: true),
+          throwsA(same(failure)),
+        );
+        verify(() => core.setupConfig(any())).called(1);
+      },
+    );
+
+    test(
+      'confirmed same-YAML application rejects an unacknowledged metadata refresh',
+      () async {
+        final core = _MockCoreHandlerInterface();
+        when(() => core.setupConfig(any())).thenAnswer((_) async => '');
+        when(
+          () => core.refreshAppliedSetup(any()),
+        ).thenAnswer((_) async => false);
+        when(
+          core.getProxies,
+        ).thenAnswer((_) async => const ProxiesData(proxies: {}, all: []));
+        when(core.getExternalProviders).thenAnswer((_) async => []);
+        final scoped = ProviderContainer(
+          overrides: [
+            currentProfileProvider.overrideWithValue(null),
+            setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+            coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        final setup = scoped.read(setupActionProvider.notifier);
+        expect(await setup.applyProfileConfirmed(force: true), isTrue);
+        scoped
+            .read(appSettingProvider.notifier)
+            .update((state) => state.copyWith(testUrl: 'https://new.test/204'));
+        expect(await setup.applyProfileConfirmed(), isFalse);
+        verify(() => core.setupConfig(any())).called(1);
+        verify(() => core.refreshAppliedSetup(any())).called(1);
+      },
+    );
+
+    for (final supersede in [false, true]) {
+      test(
+        'confirmed application requires a current applied receipt, supersede=$supersede',
+        () async {
+          final core = _MockCoreHandlerInterface();
+          var current = true;
+          when(() => core.setupConfig(any())).thenAnswer((_) async {
+            if (supersede) current = false;
+            return '';
+          });
+          when(
+            core.getProxies,
+          ).thenAnswer((_) async => const ProxiesData(proxies: {}, all: []));
+          when(core.getExternalProviders).thenAnswer((_) async => []);
+          final scoped = ProviderContainer(
+            overrides: [
+              currentProfileProvider.overrideWithValue(null),
+              setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+              coreHandlerProvider.overrideWithValue(
+                CoreController.scoped(core),
+              ),
+              setupActionProvider.overrideWith(SetupAction.new),
+            ],
+          );
+          addTearDown(scoped.dispose);
+          final result = await scoped
+              .read(setupActionProvider.notifier)
+              .applyProfileConfirmed(force: true, isCurrent: () => current);
+          expect(result, !supersede);
+          verify(() => core.setupConfig(any())).called(1);
+          if (supersede) expect(globalState.lastConfigMd5, isNull);
+        },
+      );
+    }
+
+    test(
       'a rejected setupConfig without a handoff reports failure, not success',
       () async {
         final core = _MockCoreHandlerInterface();
@@ -2334,6 +2913,9 @@ void main() {
     setUpAll(() async {
       tempDir = Directory.systemTemp.createTempSync('reattach_test');
       await useAppPaths(tempDir);
+      sql.database = sql.Database(
+        NativeDatabase(File(join(tempDir.path, 'database.sqlite'))),
+      );
       await AppLocalizations.load(const Locale('en'));
       globalState.packageInfo = PackageInfo(
         appName: 'FlClash',
@@ -2343,7 +2925,8 @@ void main() {
       );
     });
 
-    tearDownAll(() {
+    tearDownAll(() async {
+      await sql.database.close();
       try {
         tempDir.deleteSync(recursive: true);
       } catch (_) {}

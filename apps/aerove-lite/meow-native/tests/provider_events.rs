@@ -62,7 +62,7 @@ async fn real_http_initial_manual_unchanged_receipts_busy_and_public_mutators_sh
     let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let private_address=private.local_addr().unwrap();
     let user = TcpListener::bind("127.0.0.1:0").await.unwrap(); let user_address=user.local_addr().unwrap();
     let api = CoreApi::assemble_with_plane(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),PRIVATE,Some(USER),Router::new(),plane.clone()).unwrap();
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
     api.activate_providers().unwrap();
     let api=Arc::new(api);
     let owner=api.clone(); let token=cancel.clone(); let private_task=tokio::spawn(async move{owner.serve_private(private,token).await});
@@ -136,7 +136,7 @@ async fn retired_http_provider_source_is_rejected_before_fetch_or_receipt_change
     server.await.unwrap();
     let provider=config.proxy_providers.get("feed").unwrap().clone();
     let tunnel=Tunnel::new_with_slot(config.dns.resolver_slot.clone());
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
     plane.activate(&[provider.provider_identity().clone()]).unwrap();
     assert_eq!(plane.provider_baseline()[0].revision,"1");
     plane.activate(&[]).unwrap();
@@ -180,7 +180,7 @@ async fn real_timer_receipts_join_stalled_fetch_before_successor() {
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap(); let api_address = listener.local_addr().unwrap();
     let api = Arc::new(CoreApi::assemble_with_plane(&config, tunnel.clone(), "127.0.0.1:12345".parse().unwrap(), PRIVATE, None, Router::new(), plane.clone()).unwrap());
-    tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
     api.activate_providers().unwrap();
     assert!(api.activate_providers().is_err(), "activation must not duplicate timer registration");
     let serving = api.clone(); let stopping = cancel.clone();

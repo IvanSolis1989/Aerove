@@ -718,6 +718,9 @@ class _ShareLinkDialogState extends State<_ShareLinkDialog> {
         minLines: 3,
         maxLines: null,
         keyboardType: TextInputType.url,
+        autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
         decoration: InputDecoration(
           hintText: 'vless://…',
           errorText: _error,

@@ -9,6 +9,8 @@ import dev.aerove.lite.LiteApplication
 import dev.aerove.lite.VpnPhase
 import dev.aerove.lite.core.JniResourceFetch
 import dev.aerove.lite.core.MeowNativeCore
+import dev.aerove.lite.overrides.NativeScriptEngine
+import dev.aerove.lite.overrides.ScriptExecutionException
 import dev.aerove.lite.vpn.OwnedStartCancellation
 import dev.aerove.lite.vpn.VpnSnapshot
 import io.flutter.embedding.android.FlutterActivity
@@ -42,11 +44,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
+private fun logMeowHostFailure(code: String, method: String, failure: Throwable) {
+    android.util.Log.w("MeowFlutter", meowHostFailureDiagnostic(code, method, failure))
+}
+
 /** Flutter owns its attachment; the Service alone owns VPN authorization and descriptors. */
 object MeowFlutterHost {
     fun attach(activity: FlutterActivity, engine: FlutterEngine) {
         check(activity.application is LiteApplication) { "Meow host requires the Lite application" }
         if (!engine.plugins.has(MeowLegacyMigrationPlugin::class.java)) engine.plugins.add(MeowLegacyMigrationPlugin())
+        if (!engine.plugins.has(MeowScriptPlugin::class.java)) engine.plugins.add(MeowScriptPlugin())
         if (!engine.plugins.has(MeowAppPlugin::class.java)) engine.plugins.add(MeowAppPlugin())
         if (!engine.plugins.has(MeowServiceBridge::class.java)) engine.plugins.add(MeowServiceBridge())
     }
@@ -79,14 +86,16 @@ private class MeowLegacyMigrationPlugin : FlutterPlugin, MethodChannel.MethodCal
                     "prepareFiles" -> { graph.prepareLegacyMigrationFiles(text("leaseId"), text("plan"), text("sha256")); null }
                     "confirm" -> { graph.confirmLegacyMigration(text("sourceDigest"), text("receiptSha256")); null }
                     "release" -> { graph.releaseLegacyMigration(text("leaseId")); null }
+                    "providerSourceRecovery" -> graph.recoverProviderSourceBeforeAdmission(meowObject(call.arguments))
                     else -> error("migration_method_unknown")
                 }
                 reply.success(value)
             } catch (_: CancellationException) { reply.error("migration_cancelled") }
             catch (failure: Exception) {
                 val reason = (failure as? MeowLegacyExportException)?.legacyField ?: failure.message?.takeIf {
-                    it.matches(Regex("migration_[a-z0-9_:.-]+"))
-                } ?: "migration_private_source_or_target_invalid"
+                    it.matches(Regex("(?:migration|provider_source|shared_source|runtime)_[a-z0-9_:.-]+"))
+                } ?: if (call.method == "providerSourceRecovery") "provider_source_recovery_failed" else "migration_private_source_or_target_invalid"
+                logMeowHostFailure(reason, "migration.${call.method}", failure)
                 reply.error(reason, (failure as? MeowLegacyExportException)?.safeDiagnostic())
             } finally { replies.remove(reply) }
         }
@@ -102,6 +111,78 @@ private class MeowLegacyMigrationPlugin : FlutterPlugin, MethodChannel.MethodCal
         private val completed = AtomicBoolean()
         fun success(value: Any?) { if (completed.compareAndSet(false, true)) result.success(value) }
         fun error(reason: String, details: Any? = null) { if (completed.compareAndSet(false, true)) result.error("native_migration_blocked", reason, details) }
+    }
+}
+
+private val scriptErrorCodePattern = Regex("[a-z][a-z0-9_]{0,63}")
+
+private fun stableScriptErrorCode(code: String): String =
+    code.takeIf { scriptErrorCodePattern.matches(it) } ?: "engine"
+
+private class MeowScriptPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+    private lateinit var channel: MethodChannel
+    private lateinit var scope: CoroutineScope
+    private val main = Handler(Looper.getMainLooper())
+    private val replies = ConcurrentHashMap.newKeySet<ScriptReply>()
+    @Volatile private var attached = false
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        check(!attached) { "Script plugin is already attached" }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        channel = MethodChannel(binding.binaryMessenger, "dev.aerove.lite/script")
+        attached = true
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val reply = ScriptReply(result).also(replies::add)
+        if (!attached) return reply.error("detached", "Script engine is detached")
+        if (call.method != "evaluate") return reply.notImplemented()
+        val script = call.argument<String>("script")
+        val config = call.argument<String>("config")
+        if (script == null || config == null) {
+            return reply.error("invalid_arguments", "evaluate requires string script and config")
+        }
+        scope.launch {
+            try {
+                val output = NativeScriptEngine().evaluate(script, config)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                reply.success(output)
+            } catch (failure: ScriptExecutionException) {
+                reply.error(stableScriptErrorCode(failure.code), "Script evaluation failed")
+            } catch (_: CancellationException) {
+                if (attached) reply.error("cancelled", "Script evaluation cancelled")
+                else reply.error("detached", "Script engine is detached")
+            } catch (_: Throwable) {
+                reply.error("engine", "Script evaluation failed")
+            }
+        }
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        if (!attached) return
+        attached = false
+        channel.setMethodCallHandler(null)
+        scope.cancel()
+        replies.toList().forEach { it.error("detached", "Script engine is detached") }
+    }
+
+    private inner class ScriptReply(private val result: MethodChannel.Result) {
+        private val finished = AtomicBoolean(false)
+        fun success(value: Any?) = finish { result.success(value) }
+        fun error(code: String, message: String) = finish { result.error(code, message, null) }
+        fun notImplemented() = finish(result::notImplemented)
+        private fun finish(action: () -> Unit) {
+            onMain {
+                if (finished.compareAndSet(false, true)) {
+                    replies.remove(this)
+                    action()
+                }
+            }
+        }
+        private fun onMain(action: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action)
+        }
     }
 }
 
@@ -167,7 +248,7 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
                 val observedIntent = startIntent
                 try { current?.updateRuntime(snapshot) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) { android.util.Log.w("MeowFlutter", "Runtime observation could not attach", failure) }
+                catch (failure: Exception) { logMeowHostFailure("runtime_observation_failed", "service.observeRuntime", failure) }
                 onMain {
                     val followsStart = observedIntent != null && (snapshot.serviceOwner == observedIntent.owner &&
                         (snapshot.sessionGeneration > observedIntent.generation || observedIntent.adopted && snapshot.sessionGeneration == observedIntent.generation) ||
@@ -186,6 +267,8 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
     private fun serviceCall(call: MethodCall, result: MethodChannel.Result) {
         val reply = Reply(result).also(replies::add)
         if (!attached) return reply.error("detached", "Meow engine is detached")
+        if (call.method == "start" && graph.runtimeHandoffs.peekCurrent()?.let { !graph.runtimeHandoffs.providerSourceAllowsAdmission(it) } == true)
+            return reply.error("provider_source_recovery_required", "A provider source transaction owns graph admission")
         val revision = when (call.method) {
             "start", "park", "stop" -> {
                 val number = call.arguments as? Int
@@ -199,7 +282,7 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
             else -> intent.get()
         }
         val sharedRevision = if (call.method == "syncState") sharedState.nextRevision() else 0L
-        run(reply) {
+        run(reply, "service.${call.method}") {
             when (call.method) {
                 "init" -> sharedState.withLatest { pending ->
                     retiring?.let {
@@ -212,11 +295,13 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
                         MeowNativeCore.readCapabilities()
                         val candidate = MeowEngineAttachment(graph.filesDir.canonicalFile, graph.runtimeHandoffs, graph.vpn, scope,
                             JniResourceFetch.preparedValidator(graph), { MeowNativeCore.readCapabilities(); Unit }, ::events,
-                            { failure -> android.util.Log.w("MeowFlutter", "UI telemetry failed for the owned runtime", failure) },
+                            { failure -> logMeowHostFailure("telemetry_failed", "telemetry.event", failure) },
                             object : MeowFlutterRuntime {
                                 override fun identityIsCurrent(identity: RuntimeAppliedIdentity) = graph.flutterRuntimeIdentityIsCurrent(identity)
                                 override fun hasRequestedIntent() = graph.flutterHasRequestedIntent()
                                 override fun queryGraph() = graph.flutterQueryGraph()
+                                override suspend fun quiesceProviderSourceCandidate() = graph.quiesceProviderSourceCandidate()
+                                override suspend fun restoreProviderSourceGraph(snapshot: MeowRuntimeSnapshot) = graph.restoreProviderSourceGraph(snapshot)
                                 override suspend fun applyStaged(snapshot: MeowRuntimeSnapshot): RuntimeAppliedIdentity {
                                     return meowApplyStagedGraph(snapshot, graph.runtimeHandoffs,
                                         graph::replaceFlutterRuntimeGraph, graph::ensureParkedGraph)
@@ -237,7 +322,11 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
                                 verifyNativeLiteBusinessSource(graph, proof) { selected = it }
                                 checkNotNull(selected)
                             }, definitionSourceVerifier = { proof -> verifyNativeLiteBusinessSourceReceipt(graph, proof).definitionSha256 },
-                            geoSourceVerifier = { proof -> verifyNativeLiteBusinessSourceReceipt(graph, proof).let { Triple(it.config,it.selectedMap,it.definitionSha256) } })
+                            geoSourceVerifier = { proof -> verifyNativeLiteBusinessSourceReceipt(graph, proof).let { Triple(it.config,it.selectedMap,it.definitionSha256) } },
+                            providerOwnerSourceVerifier = { proof ->
+                                val verified = verifyNativeLiteBusinessSourceReceipt(graph, proof)
+                                nativeLiteProviderOwnerKey(nativeLiteCurrentProfileId(verified.config))
+                            }, providerBindingsSourceVerifier = { proof -> verifyNativeLiteProviderBindings(graph, proof) })
                         try {
                             pending?.let { candidate.setup.syncState(it) }
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -271,15 +360,16 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
                 "stop" -> {
                     cancelPermission(revision)
                     runtimeIntentGate.withLock {
-                        if (revision != intent.get()) throw MeowProtocolFailure("superseded", "Stop intent was superseded")
+                        if (revision != intent.get()) throw MeowProtocolFailure("stop_superseded", "Stop intent was superseded")
                         if (graph.runtimeHandoffs.hasAuthority) graph.runtimeHandoffs.invalidate()
                     }
                     val stopped = withContext(Dispatchers.Main.immediate) {
-                        if (revision != intent.get()) throw MeowProtocolFailure("superseded", "Stop intent was superseded before dispatch")
-                        commands.disconnectAndJoin() is MeowFlutterStopResult.Confirmed
+                        if (revision != intent.get()) throw MeowProtocolFailure("stop_superseded", "Stop intent was superseded before dispatch")
+                        commands.disconnectAndJoin().requireConfirmed()
                     }
-                    if (stopped && revision == intent.get()) {
-                        graph.runtimeHandoffs.readCurrent()?.takeIf { !it.userRequested }?.let { graph.ensureParkedGraph(it) }
+                    if (stopped && revision == intent.get()) restoreQueryGraphAfterConfirmedStop {
+                        graph.runtimeHandoffs.readCurrent()?.takeIf { !it.userRequested && graph.runtimeHandoffs.providerSourceAllowsAdmission(it) &&
+                            !graph.runtimeHandoffs.providerSourceKeepStopped() }?.let { graph.ensureParkedGraph(it) }
                     }
                     stopped
                 }
@@ -299,7 +389,7 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
     private fun coreCall(call: MethodCall, result: MethodChannel.Result) {
         val reply = Reply(result).also(replies::add)
         if (!attached) return reply.error("detached", "Meow engine is detached")
-        run(reply) {
+        run(reply, "core.${call.method}") {
             val owner = requireAttachment()
             when (call.method) {
                 "invokeMethod" -> owner.dispatcher.invoke(call.arguments as? String
@@ -348,7 +438,8 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
                         catch (superseded: IllegalStateException) { if (superseded.message != "runtime_stop_superseded") throw superseded }
                     }
                 }
-                graph.runtimeHandoffs.readCurrent()?.takeIf { !it.userRequested }?.let { graph.ensureParkedGraph(it) }
+                graph.runtimeHandoffs.readCurrent()?.takeIf { !it.userRequested && graph.runtimeHandoffs.providerSourceAllowsAdmission(it) &&
+                    !graph.runtimeHandoffs.providerSourceKeepStopped() }?.let { graph.ensureParkedGraph(it) }
             }
         }
     }
@@ -468,13 +559,23 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
         onMain { if (attached && current === owner) serviceChannel.invokeMethod("event", data) }
     }
 
-    private fun run(reply: Reply, work: suspend () -> Any?) {
+    private fun run(reply: Reply, method: String, work: suspend () -> Any?) {
         scope.launch {
             try { reply.success(work()) }
+            catch (failure: MeowStoppedGraphCancellation) { reply.error("stop_graph_restore_cancelled", "Service stopped; parked query graph restoration cancelled") }
             catch (failure: CancellationException) { reply.error("cancelled", "Meow attachment operation cancelled") }
-            catch (failure: MeowProtocolFailure) { reply.error(failure.code, failure.message ?: failure.code, failure.details) }
-            catch (failure: MeowConfigProtocolException) { reply.error(failure.code, failure.message ?: failure.code, failure.details) }
-            catch (failure: Exception) { reply.error("method_failed", failure.message ?: failure.javaClass.simpleName) }
+            catch (failure: MeowProtocolFailure) {
+                logMeowHostFailure(failure.code, method, failure)
+                reply.error(failure.code, failure.message ?: failure.code, failure.details)
+            }
+            catch (failure: MeowConfigProtocolException) {
+                logMeowHostFailure(failure.code, method, failure)
+                reply.error(failure.code, failure.message ?: failure.code, failure.details)
+            }
+            catch (failure: Exception) {
+                logMeowHostFailure("method_failed", method, failure)
+                reply.error("method_failed", "Meow attachment method failed [${meowFailureLocation(method, failure)}]", mapOf("cause" to failure.javaClass.simpleName.take(128)))
+            }
         }
     }
 

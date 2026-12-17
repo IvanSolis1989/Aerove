@@ -1,8 +1,57 @@
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/usage.dart';
 import 'package:fl_clash/ui/color.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_localizations.dart';
+
+extension ConnectionOrderL10n on ConnectionOrder {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      ConnectionOrder.time => appLocalizations.time,
+      ConnectionOrder.total => appLocalizations.totalTraffic,
+      ConnectionOrder.speed => appLocalizations.filterOrderSpeed,
+    };
+  }
+}
+
+extension ConnectionStatusL10n on ConnectionStatus {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      ConnectionStatus.all => appLocalizations.filterStatusAll,
+      ConnectionStatus.proxied => appLocalizations.filterStatusProxied,
+      ConnectionStatus.direct => appLocalizations.filterStatusDirect,
+    };
+  }
+}
+
+extension DnsQueryStatusL10n on DnsQueryStatus {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      DnsQueryStatus.all => appLocalizations.filterStatusAll,
+      DnsQueryStatus.failed => appLocalizations.filterStatusFailed,
+      DnsQueryStatus.cached => appLocalizations.filterStatusCached,
+    };
+  }
+}
+
+extension RecordFacetKindL10n on RecordFacetKind {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      RecordFacetKind.network => appLocalizations.protocol,
+      RecordFacetKind.rule => appLocalizations.rule,
+      RecordFacetKind.app => appLocalizations.app,
+      RecordFacetKind.proxy => appLocalizations.outboundExit,
+      RecordFacetKind.type => appLocalizations.recordType,
+      RecordFacetKind.initiator => appLocalizations.initiator,
+      RecordFacetKind.rcode => appLocalizations.responseCode,
+    };
+  }
+}
 
 extension PageLabelL10n on PageLabel {
   String get label {
@@ -17,6 +66,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.resources => appLocalizations.resources,
       PageLabel.connections => appLocalizations.liveConnections,
       PageLabel.dns => appLocalizations.dnsQueries,
+      PageLabel.usage => appLocalizations.trafficUsage,
     };
   }
 }
@@ -30,6 +80,29 @@ extension DnsQueryInitiatorL10n on DnsQueryInitiator {
       DnsQueryInitiator.direct => appLocalizations.direct,
       DnsQueryInitiator.proxy => appLocalizations.proxies,
       DnsQueryInitiator.other => appLocalizations.other,
+    };
+  }
+}
+
+extension UsagePeriodL10n on UsagePeriod {
+  String get periodLabel {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      UsagePeriod.day => appLocalizations.usageDay,
+      UsagePeriod.week => appLocalizations.usageWeek,
+      UsagePeriod.month => appLocalizations.usageMonth,
+    };
+  }
+}
+
+extension UsageDimensionL10n on UsageDimension {
+  String get dimensionLabel {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      UsageDimension.app => appLocalizations.app,
+      UsageDimension.domain => appLocalizations.domain,
+      UsageDimension.host => appLocalizations.host,
+      UsageDimension.node => appLocalizations.usageNode,
     };
   }
 }

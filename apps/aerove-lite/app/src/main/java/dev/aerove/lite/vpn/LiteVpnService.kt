@@ -119,7 +119,7 @@ class LiteVpnService : VpnService() {
             latestNetworkDns = { physical.value.takeIf { it.network != null }?.dns }, onSessionReady = { snapshot ->
                 networkRuntime.bind(snapshot.endpoint, snapshot.initialNetwork ?: snapshot.appliedNetwork, snapshot.initialIpv6 ?: snapshot.appliedIpv6,
                     snapshot.appliedNetwork, snapshot.appliedIpv6, initiallyParked = snapshot.suspended)
-            })
+            }, onIdentityChanged = ::invalidateFlutterPackageIdentity)
         listenerPolicy = BackgroundPolicyActor(coreScope, ::applyBackgroundListenerPolicy,
             { failure -> coordinator.recordListenerError(failure.message ?: failure.javaClass.simpleName) })
         graph.registerMaintenanceStop(owner, ::stopForMaintenance, ::resumeAfterMaintenance)
@@ -137,6 +137,19 @@ class LiteVpnService : VpnService() {
             }
             override suspend fun setListening(expected: MeowSetupRuntime, enabled: Boolean) = flutterSetListening(expected, enabled)
             override suspend fun applyStaged(snapshot: MeowRuntimeSnapshot) = flutterReplaceGraph(snapshot)
+            override suspend fun quiesceProviderSourceCandidate() {
+                withContext(NonCancellable) { if (!maintenanceHold) stopForMaintenance() else coordinator.stopAndJoin() }
+            }
+            override suspend fun restoreProviderSourceGraph(snapshot: MeowRuntimeSnapshot): RuntimeAppliedIdentity {
+                check(graph.runtimeHandoffs.providerSourceAllowsAdmission(snapshot, snapshot.sourcePermit)) { "provider_source_recovery_required" }
+                val context = heldMaintenance ?: stopForMaintenance()
+                runtimeSnapshot = snapshot
+                runtimeSettings = dev.aerove.lite.flutter.MeowRuntimeSnapshotSettings.decode(snapshot.handoff.runtimeSettingsJson)
+                resumeAfterMaintenanceOwned(context.copy(userRequested = true), snapshot.profileId, runtimeSettings, true, snapshot.sourcePermit)
+                return kotlinx.coroutines.withTimeout(45_000) {
+                    graph.flutterRuntimeIdentity.first { identity -> identity != null && identity.revision == snapshot.revision && graph.runtimeHandoffs.isGraphCurrent(identity) }
+                } ?: error("provider_source_restore_unconfirmed")
+            }
             override suspend fun applyUpdate(expected: MeowSetupRuntime, projection: MeowSetupProjection) = flutterApplyUpdate(expected, projection)
             override suspend fun refreshSetup(expected: MeowSetupRuntime, setupParamsJson: String) = flutterRefreshSetup(expected, setupParamsJson)
             override suspend fun applyGeo(expected: MeowSetupRuntime, transactionId: String, candidate: dev.aerove.lite.data.MeowGeoCandidate,
@@ -221,7 +234,7 @@ class LiteVpnService : VpnService() {
                 val endpointForProof = snapshot.endpoint
                 if (runtime != null && snapshot.phase == VpnPhase.Running && endpointForProof != null && snapshot.sessionGeneration != appliedGeneration) {
                     val capturedIntent = intentGeneration
-                    try {
+                    try { flutterRuntimeGate.withLock {
                         startupFlutterSetup(runtime)
                         // The same session restored selections before business listeners were activated.
                         val route = CoreApiClient(ControlEndpoint(endpointForProof.port, endpointForProof.secret)).use { it.routeSnapshot() }
@@ -234,7 +247,7 @@ class LiteVpnService : VpnService() {
                         check(capturedIntent == intentGeneration && graph.runtimeHandoffs.isCurrent(identity.revision, identity.intentEpoch)) { "runtime_apply_superseded" }
                         publishFlutterRuntime(FlutterPublication(identity, endpointForProof, capturedIntent))
                         appliedGeneration = snapshot.sessionGeneration
-                    } catch (failure: Exception) {
+                    } } catch (failure: Exception) {
                         if (capturedIntent == intentGeneration && graph.runtimeHandoffs.isCurrent(runtime.revision, runtime.intentEpoch)) {
                             try {
                                 graph.runtimeHandoffs.invalidate(runtime.intentEpoch)
@@ -292,6 +305,12 @@ class LiteVpnService : VpnService() {
             null -> VpnServiceLifecycleTrace.Command.Restore
             else -> VpnServiceLifecycleTrace.Command.Other
         }
+        val stopId = if (intent?.action == ACTION_STOP && intent.hasExtra(EXTRA_OWNED_STOP_ID))
+            intent.getStringExtra(EXTRA_OWNED_STOP_ID) else null
+        val ownedStop = if (intent?.action == ACTION_STOP && intent.hasExtra(EXTRA_OWNED_STOP_ID)) {
+            stopId?.takeIf { graph.ownsVpnOwner(owner) }?.let { graph.ownedStops.admit(it, owner, intentGeneration + 1) }
+                ?: return rejectOwnedStart(startId)
+        } else null
         val command = latestReceivedCommand
         traceLifecycle(VpnServiceLifecycleTrace.Event.CommandReceived, startId, command)
         val hasOwnedId = intent?.action == ACTION_START && intent?.hasExtra(EXTRA_OWNED_START_ID) == true
@@ -337,6 +356,7 @@ class LiteVpnService : VpnService() {
             }
             return START_NOT_STICKY
         }
+        if (ownedStop == null) graph.ownedStops.supersede()
         var nextOwned: OwnedStartServiceReceipt? = null
         if (hasOwnedId) {
             val admitted = graph.ownedStarts.admit(checkNotNull(ownedId)) { request ->
@@ -346,6 +366,13 @@ class LiteVpnService : VpnService() {
                 cancel
             }
             if (admitted == null) return rejectOwnedStart(startId)
+        }
+        if (intent?.action != ACTION_STOP) {
+            val snapshot = graph.runtimeHandoffs.peekCurrent()
+            if (snapshot != null && !graph.runtimeHandoffs.providerSourceAllowsAdmission(snapshot, nextOwned?.request?.providerSourcePermit)) {
+                nextOwned?.request?.let(graph.ownedStarts::retire)
+                return rejectOwnedStart(startId)
+            }
         }
         if (intent?.action in setOf(ACTION_START, ACTION_RECONFIGURE, SERVICE_INTERFACE) || intent == null)
             showForeground(if (::coordinator.isInitialized) coordinator.state.value.phase else VpnPhase.Starting)
@@ -370,7 +397,13 @@ class LiteVpnService : VpnService() {
                 } catch (failure: Exception) {
                     android.util.Log.e("MeowRuntime", "Runtime stop snapshot invalidation failed", failure)
                 } finally {
-                    if (generation == intentGeneration) { coordinator.stop(); finishStop(startId, generation) }
+                    if (generation == intentGeneration) {
+                        val target = coordinator.stop()
+                        if (ownedStop != null && target == null) graph.ownedStops.complete(ownedStop,
+                            dev.aerove.lite.flutter.MeowFlutterStopResult.TerminationUnconfirmed)
+                        else finishStop(startId, generation, ownedStop, target)
+                    } else if (ownedStop != null) graph.ownedStops.complete(ownedStop,
+                        dev.aerove.lite.flutter.MeowFlutterStopResult.Superseded)
                 }
             }
             return START_NOT_STICKY
@@ -406,9 +439,9 @@ class LiteVpnService : VpnService() {
                     val revision = intent?.getStringExtra(EXTRA_RUNTIME_REVISION)
                     if (intent?.action == ACTION_START) check(revision != null) { "runtime_snapshot_receipt_required" }
                     graph.runtimeHandoffs.admit(revision ?: saved.revision,
-                        if (explicitSnapshot) intent!!.getLongExtra(EXTRA_RUNTIME_EPOCH, -1) else saved.intentEpoch)
+                        if (explicitSnapshot) intent!!.getLongExtra(EXTRA_RUNTIME_EPOCH, -1) else saved.intentEpoch, nextOwned?.request?.providerSourcePermit)
                 } else null
-                if(graph.usesSharedFlutterClient) graph.verifySharedStartSource(checkNotNull(snapshot) { "shared_runtime_configuration_required" })
+                if(graph.usesSharedFlutterClient) graph.verifySharedStartSource(checkNotNull(snapshot) { "shared_runtime_configuration_required" }, snapshot.sourcePermit)
                 val profile = snapshot?.profileId ?: checkNotNull(graph.profiles.snapshot().selectedId) { "Import and select a configuration first" }
                 val settings = snapshot?.let { dev.aerove.lite.flutter.MeowRuntimeSnapshotSettings.decode(it.handoff.runtimeSettingsJson) }
                     ?: graph.settings.read()
@@ -428,12 +461,12 @@ class LiteVpnService : VpnService() {
                 traceLifecycle(VpnServiceLifecycleTrace.Event.StartRead, startId, command, generation)
                 if (generation != intentGeneration || nextOwned?.request?.cancelling == true) return@launch
                 val builder = snapshot?.let { meowFlutterBuilderSettings(settings, it.handoff.vpnOptionsJson) }
-                val plan = VpnPlan(profile, settings, vpnIpv6 = builder?.ipv6, vpnSettings = builder)
+                val plan = VpnPlan(profile, settings, vpnIpv6 = builder?.ipv6, vpnSettings = builder).withProviderSourcePermit(snapshot?.sourcePermit)
                 val actual = if (reconfigure) coordinator.requestedBuilderSettings() else settings
                 check(canStartRuntime(checkNotNull(actual).network.vpnEnabled, intent?.action == SERVICE_INTERFACE) {
                     prepare(this@LiteVpnService) == null
                 }) { "VPN authorization and TUN mode are required for a system VPN request" }
-                lastPlan = plan.copy(ownerIntentToken = generation)
+                lastPlan = plan.copy(ownerIntentToken = generation).withProviderSourcePermit(plan.providerSourcePermit)
                 syncListenerPolicy()
                 if (reconfigure) coordinator.reconfigure(checkNotNull(lastPlan)) else coordinator.start(checkNotNull(lastPlan), requestedAt)
                 traceLifecycle(VpnServiceLifecycleTrace.Event.StartSubmitted, startId, command, generation)
@@ -537,6 +570,10 @@ class LiteVpnService : VpnService() {
     }
 
     private suspend fun flutterReplaceGraph(snapshot: MeowRuntimeSnapshot): RuntimeAppliedIdentity {
+        check(graph.runtimeHandoffs.providerSourceAllowsAdmission(snapshot, snapshot.sourcePermit)) { "provider_source_recovery_required" }
+        if (snapshot.sourcePermit != null) {
+            return graph.restoreProviderSourceGraph(snapshot) ?: error("provider_source_apply_unconfirmed")
+        }
         withContext(Dispatchers.Main.immediate) {
             check(graph.ownsVpnOwner(owner) && wasRequested(this@LiteVpnService) &&
                 graph.runtimeHandoffs.isCurrent(snapshot.revision, snapshot.intentEpoch) &&
@@ -592,6 +629,20 @@ class LiteVpnService : VpnService() {
         publishFlutterRuntime(FlutterPublication(identity, endpoint, intentGeneration))
         graph.publishVpn(owner, coordinator.state.value)
         return identity
+    }
+
+    private suspend fun invalidateFlutterPackageIdentity(endpoint: CoreEndpoint, invalidate: suspend () -> Unit): Unit = flutterRuntimeGate.withLock {
+        val actual = coordinator.state.value
+        check(actual.phase == VpnPhase.Running && actual.endpoint === endpoint && graph.ownsVpnOwner(owner)) {
+            "runtime_service_superseded"
+        }
+        val identity = graph.runtimeHandoffs.readAppliedIdentity()?.takeIf {
+            runtimeSnapshot != null && it.proof.serviceOwner == owner && it.proof.sessionGeneration == actual.sessionGeneration &&
+                graph.runtimeHandoffs.isCurrent(it.revision, it.intentEpoch)
+        }
+        if (runtimeSnapshot != null) publishFlutterRuntime(null)
+        invalidate()
+        if (identity != null) persistFlutterProjection(identity, endpoint, checkNotNull(graph.runtimeHandoffs.readLastApplied()).handoff)
     }
 
     private suspend fun applyBackgroundListenerPolicy(policy: dev.aerove.lite.backgroundpolicy.ListenerPolicyIntent): Unit = flutterRuntimeGate.withLock {
@@ -870,10 +921,20 @@ class LiteVpnService : VpnService() {
         updateUnderlying()
     }
 
-    private fun finishStop(startId: Int, generation: Long) {
+    private fun finishStop(startId: Int, generation: Long, receipt: OwnedStopServiceReceipt? = null, target: Long? = null) {
         traceLifecycle(VpnServiceLifecycleTrace.Event.StopJoinQueued, startId, causeIntentGeneration = generation)
         scope.launch {
-            coordinator.state.first { it.phase == VpnPhase.Stopped }
+            if (receipt != null && target != null) {
+                fun result(snapshot: VpnSnapshot) = ownedStopTerminalResult(receipt, target,
+                    dev.aerove.lite.flutter.MeowFlutterStopSnapshot(owner, snapshot.sessionGeneration,
+                        snapshot.phase == VpnPhase.Stopped && snapshot.endpoint == null && snapshot.error.isNullOrBlank(),
+                        snapshot.phase == VpnPhase.Failed || !snapshot.error.isNullOrBlank()), graph.ownsVpnOwner(owner), intentGeneration)
+                val snapshot = coordinator.state.first { result(it) != null }
+                val outcome = checkNotNull(result(snapshot))
+                if (outcome is dev.aerove.lite.flutter.MeowFlutterStopResult.Confirmed) graph.publishVpn(owner, snapshot)
+                graph.ownedStops.complete(receipt, outcome)
+                if (outcome !is dev.aerove.lite.flutter.MeowFlutterStopResult.Confirmed) return@launch
+            } else coordinator.state.first { it.phase == VpnPhase.Stopped }
             traceLifecycle(VpnServiceLifecycleTrace.Event.StopJoined, startId, causeIntentGeneration = generation)
             requestVpnServiceStop(startId, generation, intentGeneration, lastPlan != null, maintenanceHold) { capturedId ->
                 removeNotification()
@@ -918,7 +979,10 @@ class LiteVpnService : VpnService() {
     }
 
     private suspend fun resumeAfterMaintenance(context: MaintenanceRuntimeContext, profileId: String?, settings: LiteSettings?,
-        resume: Boolean) = withContext(Dispatchers.Main.immediate) {
+        resume: Boolean) = resumeAfterMaintenanceOwned(context, profileId, settings, resume, null)
+
+    private suspend fun resumeAfterMaintenanceOwned(context: MaintenanceRuntimeContext, profileId: String?, settings: LiteSettings?,
+        resume: Boolean, sourcePermit: dev.aerove.lite.flutter.ProviderSourcePermit?) = withContext(Dispatchers.Main.immediate) {
         if (!maintenanceHold || context.ownerToken != owner || context.intentGeneration != intentGeneration) return@withContext
         maintenanceHold = false
         heldMaintenance = null
@@ -929,15 +993,15 @@ class LiteVpnService : VpnService() {
             if (startId > 0) stopSelf(startId)
             return@withContext
         }
-        val baseline = context.builderSettings ?: checkNotNull(context.previousPlan).builderSettings()
-        check(canStartRuntime(baseline.network.vpnEnabled) { prepare(this@LiteVpnService) == null }) { "VPN authorization is required" }
         val restored = checkNotNull(settings) { "Restored runtime settings are unavailable" }
+        val baseline = context.builderSettings ?: context.previousPlan?.builderSettings() ?: restored
+        check(canStartRuntime(baseline.network.vpnEnabled) { prepare(this@LiteVpnService) == null }) { "VPN authorization is required" }
         val plan = VpnPlan(checkNotNull(profileId) { "Restored profile is unavailable" }, restored, vpnSettings = baseline,
-            vpnReservedFakeIpRanges = context.previousPlan?.vpnReservedFakeIpRanges, vpnDnsEnabled = context.previousPlan?.vpnDnsEnabled)
+            vpnReservedFakeIpRanges = context.previousPlan?.vpnReservedFakeIpRanges, vpnDnsEnabled = context.previousPlan?.vpnDnsEnabled).withProviderSourcePermit(sourcePermit)
         ++intentGeneration
         val preparation = retireOwnedStart()
         preparation?.cancel()
-        lastPlan = plan.copy(ownerIntentToken = intentGeneration)
+        lastPlan = plan.copy(ownerIntentToken = intentGeneration).withProviderSourcePermit(plan.providerSourcePermit)
         requested(true)
         syncListenerPolicy()
         showForeground(VpnPhase.Starting)
@@ -999,6 +1063,7 @@ class LiteVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        graph.ownedStops.retireOwner(owner)
         publishFlutterRuntime(null)
         traceLifecycle(VpnServiceLifecycleTrace.Event.DestroyEntered)
         ++intentGeneration
@@ -1138,6 +1203,7 @@ class LiteVpnService : VpnService() {
         private const val EXTRA_REPLACEMENT_OWNER = "replacementOwner"
         private const val EXTRA_REPLACEMENT_INTENT = "replacementIntent"
         const val EXTRA_OWNED_START_ID = "dev.aerove.lite.OWNED_START_ID"
+        const val EXTRA_OWNED_STOP_ID = "dev.aerove.lite.OWNED_STOP_ID"
         const val ACTION_STOP = "dev.aerove.lite.STOP"
         const val ACTION_RECONFIGURE = "dev.aerove.lite.RECONFIGURE"
         const val ACTION_RETRY_NETWORK = "dev.aerove.lite.RETRY_NETWORK"

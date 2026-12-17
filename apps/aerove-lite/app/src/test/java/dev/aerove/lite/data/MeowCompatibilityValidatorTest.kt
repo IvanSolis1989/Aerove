@@ -44,6 +44,21 @@ class MeowCompatibilityValidatorTest {
     @Test fun rejectsIgnoredWsHeader() = rejects("$.proxies[0].ws-opts.headers.Other", vmess("network: ws, ws-opts: {headers: {Other: value}}"))
     @Test fun rejectsIgnoredTlsOption() = rejects("$.proxies[0].servername", vmess("servername: example.com"))
     @Test fun rejectsUnknownNestedField() = rejects("$.dns.respect-rules", "dns: {respect-rules: true}")
+    @Test fun dnsIpv6RetainsExplicitBooleanAndOmissionIndependentlyOfRoot() {
+        for (root in listOf(true, false)) for (dns in listOf(true, false, null)) {
+            val values = linkedMapOf<String, Any?>("enable" to true)
+            if (dns != null) values["ipv6"] = dns
+            val result = normalize(mapOf("ipv6" to root, "dns" to values))
+            assertEquals(root, result["ipv6"])
+            val normalized = result["dns"] as Map<*, *>
+            assertEquals(dns != null, normalized.containsKey("ipv6"))
+            assertEquals(dns, normalized["ipv6"])
+        }
+        for (value in listOf("'true'", "yes", "1", "[]", "{}", "null")) {
+            rejects("$.dns.ipv6", "dns: {ipv6: $value}")
+        }
+        rejects("$.dns.fake-ip-range6", "dns: {fake-ip-range6: 'fd00::1/64'}")
+    }
     @Test fun rejectsNonMappingDnsListen() = rejects("$.dns.listen", "dns: {listen: {udp: '127.0.0.1:53'}}")
     @Test fun rejectsUnsupportedDnsScheme() = rejects("$.dns.nameserver[0]", "dns: {nameserver: ['quic://dns.example']}")
     @Test fun acceptsRedirHostAndPolicyLists() {
@@ -65,6 +80,31 @@ class MeowCompatibilityValidatorTest {
         catch (e: ConfigValidationException) { assertTrue(e.issues.single().reason.contains("Core supports trusttunnel")) }
     }
     @Test fun rejectsAbsentCoreProtocolAtExactPath() = rejects("$.proxies[0].type", "proxies: [{name: t, type: tuic}]")
+    @Test fun rejectsMieruWithItsCoreLimitationWithoutDroppingOrMutatingNodes() {
+        val source = ConfigYaml.parse("""
+            proxies:
+              - {name: direct, type: direct}
+              - {name: synthetic-mieru, type: mieru, server: example.invalid, port: 443, username: synthetic, password: synthetic, transport: TCP, udp: true}
+        """.trimIndent())
+        val before = ConfigYaml.dump(source)
+        for (sourceAdmission in listOf(true, false)) {
+            try {
+                MeowCompatibilityValidator.normalize(source, features, sourceAdmission)
+                fail("Mieru must remain rejected by the fixed core")
+            } catch (error: ConfigValidationException) {
+                assertEquals("$.proxies[1].type", error.issues.single().path)
+                assertEquals("No outbound implementation in fixed Meow v0.31.3: mieru", error.issues.single().reason)
+            }
+            assertEquals(before, ConfigYaml.dump(source))
+        }
+    }
+    @Test fun unrecognizedProtocolsKeepTheirUnknownTypeDiagnostic() {
+        try { normalize("proxies: [{name: synthetic, type: invented}]"); fail("Unknown protocol accepted") }
+        catch (error: ConfigValidationException) {
+            assertEquals("$.proxies[0].type", error.issues.single().path)
+            assertEquals("Unknown proxy type or spelling", error.issues.single().reason)
+        }
+    }
     @Test fun rejectsWrongScalarTypes() {
         rejects("$.ipv6", "ipv6: yes")
         rejects("$.proxies[0].udp", "proxies: [{name: t, type: anytls, server: example.com, port: 443, password: secret, udp: 1}]")

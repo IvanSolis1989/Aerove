@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:fl_clash/common/rule_sql_journal.dart';
 
 import 'package:collection/collection.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -8,6 +12,12 @@ import 'package:fl_clash/models/models.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'generated/database.g.dart';
+
+class _RuleProfileSerialLease {
+  _RuleProfileSerialLease(this.owner);
+  final Profiles owner;
+  bool active = true;
+}
 
 Future<void> withRollback<T>({
   required T snapshot,
@@ -187,10 +197,32 @@ class Profiles extends _$Profiles {
   }
 
   var _queue = Future<void>.value();
+  final _ruleSerialKey = Object();
+  bool get _ownsRuleSerial {
+    final lease = Zone.current[_ruleSerialKey];
+    return lease is _RuleProfileSerialLease &&
+        lease.active &&
+        identical(lease.owner, this);
+  }
+
+  Future<T> withRulePublicationSerial<T>(Future<T> Function() operation) {
+    if (_ownsRuleSerial) return operation();
+    final run = _queue.then((_) async {
+      final lease = _RuleProfileSerialLease(this);
+      try {
+        return await runZoned(operation, zoneValues: {_ruleSerialKey: lease});
+      } finally {
+        lease.active = false;
+      }
+    });
+    _queue = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
 
   /// Writes run in turn and each writes the rows as the state holds them then,
   /// so a put issued before a rewrite landed writes it along, not over it.
   Future<void> _serial(Future<void> Function() write) {
+    if (_ownsRuleSerial) return write();
     final run = _queue.then((_) => write());
     _queue = run.then<void>((_) {}, onError: (Object _) {});
     return run;
@@ -284,12 +316,197 @@ class Profiles extends _$Profiles {
 
   Profile labeled(Profile profile) => state.optimizeLabel(profile);
 
+  Future<bool> setSelectedProxy(
+    int profileId,
+    String groupName,
+    String proxyName, {
+    bool Function()? isCurrent,
+    bool optimistic = false,
+  }) async {
+    bool current() => ref.mounted && (isCurrent?.call() ?? true);
+    if (!current()) return false;
+    final previous = state.getProfile(profileId);
+    if (previous == null) return false;
+    final selection = {...previous.selectedMap, groupName: proxyName};
+    if (optimistic) {
+      state = state.copyAndPut(
+        previous.copyWith(selectedMap: selection),
+        (item) => item.id == profileId,
+      );
+    }
+    var written = false;
+    try {
+      await _writes.track(
+        () => _serial(() async {
+          if (!current()) return;
+          final observed = state.getProfile(profileId);
+          if (observed == null) return;
+          Profile? committed;
+          await database.transaction(() async {
+            final stored = await database.profilesDao.get(profileId);
+            if (stored == null ||
+                !current() ||
+                state.getProfile(profileId) == null)
+              return;
+            final selectedMap = {...stored.selectedMap, groupName: proxyName};
+            await (database.update(database.profiles)
+                  ..where((table) => table.id.equals(profileId)))
+                .write(ProfilesCompanion(selectedMap: Value(selectedMap)));
+            committed = stored.copyWith(selectedMap: selectedMap);
+          });
+          final saved = committed;
+          if (saved == null) return;
+          written = true;
+          if (!ref.mounted) return;
+          state = [
+            for (final item in state)
+              if (item.id == profileId)
+                item.copyWith(
+                  selectedMap:
+                      optimistic &&
+                          !const MapEquality<String, String>().equals(
+                            item.selectedMap,
+                            selection,
+                          )
+                      ? item.selectedMap
+                      : saved.selectedMap,
+                  overrides: item.overrides == observed.overrides
+                      ? saved.overrides
+                      : item.overrides,
+                )
+              else
+                item,
+          ];
+        }),
+      );
+      return written;
+    } catch (_) {
+      if (optimistic && current()) {
+        state = [
+          for (final item in state)
+            if (item.id == profileId &&
+                const MapEquality<String, String>().equals(
+                  item.selectedMap,
+                  selection,
+                ))
+              item.copyWith(selectedMap: previous.selectedMap)
+            else
+              item,
+        ];
+      }
+      rethrow;
+    }
+  }
+
   /// A new provider label follows into custom profiles whatever path set it.
   void put(Profile profile) {
+    unawaited(
+      _put(profile, coalesceUi: true).catchError(_reportOptimisticFailure),
+    );
+  }
+
+  Future<T> _withProfileFileOwner<T>(
+    PreparedProfileFile? preparedFile,
+    Future<T> Function() operation,
+  ) async {
+    if (preparedFile == null) return operation();
+    final owner = RuleSqlJournalOwner(
+      database,
+      Directory(await appPath.homeDirPath),
+    );
+    return owner.exclusive(() async {
+      await owner.recover();
+      return operation();
+    });
+  }
+
+  Future<void> _profileFileTransaction(
+    int profileId, {
+    PreparedProfileFile? preparedFile,
+    void Function()? beforePublish,
+    void Function()? rollbackFile,
+    required Future<void> Function() write,
+  }) async {
+    if (preparedFile == null) {
+      try {
+        await database.transaction(() async {
+          await write();
+          beforePublish?.call();
+        });
+      } catch (_) {
+        rollbackFile?.call();
+        rethrow;
+      }
+      return;
+    }
+    final original = preparedFile.original;
+    if (original == null) throw StateError('Profile input target is missing');
+    final owner = RuleSqlJournalOwner(
+      database,
+      Directory(await appPath.homeDirPath),
+    );
+    await owner.exclusive(() async {
+      await owner.publishProfile(
+        profileId: profileId,
+        files: [
+          RuleSqlFileChange(preparedFile.target.path, preparedFile.stage.path),
+          RuleSqlFileChange(
+            original.path,
+            await preparedFile.originalStage?.exists() == true
+                ? preparedFile.originalStage!.path
+                : null,
+          ),
+        ],
+        transaction: (publish, finishSql) => database.transaction(() async {
+          await write();
+          beforePublish?.call();
+          await publish();
+          await finishSql();
+        }),
+      );
+    });
+  }
+
+  Future<void> putCommitted(
+    Profile profile, {
+    PreparedProfileFile? preparedFile,
+    void Function()? publishFile,
+    void Function()? rollbackFile,
+  }) => _withProfileFileOwner(
+    preparedFile,
+    () => _put(
+      profile,
+      coalesceUi: false,
+      preparedFile: preparedFile,
+      publishFile: publishFile,
+      rollbackFile: rollbackFile,
+    ),
+  );
+
+  Future<void> _put(
+    Profile profile, {
+    required bool coalesceUi,
+    PreparedProfileFile? preparedFile,
+    void Function()? publishFile,
+    void Function()? rollbackFile,
+  }) async {
+    Future<void> persist(Future<void> Function() write) async {
+      if (publishFile == null && preparedFile == null) return write();
+      await _profileFileTransaction(
+        profile.id,
+        preparedFile: preparedFile,
+        beforePublish: publishFile,
+        rollbackFile: rollbackFile,
+        write: write,
+      );
+    }
+
     final newProfile = labeled(profile);
     final previous = state.getProfile(profile.id);
-    if (newProfile == previous) return;
-    if (previous != null &&
+    if (newProfile == previous && publishFile == null && preparedFile == null)
+      return;
+    if (coalesceUi &&
+        previous != null &&
         newProfile.copyWith(
               currentGroupName: previous.currentGroupName,
               unfoldSet: previous.unfoldSet,
@@ -314,8 +531,10 @@ class Profiles extends _$Profiles {
     if (newProfile.type == ProfileType.custom ||
         previousLabel == null ||
         previousLabel == newProfile.realLabel) {
-      _optimistic(next, () => _serial(() => _putLatest([newProfile.id])));
-      return;
+      return _optimisticAsync(
+        next,
+        () => _serial(() => persist(() => _putLatest([newProfile.id]))),
+      );
     }
     final names = {previousLabel: newProfile.realLabel};
     final users = [
@@ -330,83 +549,226 @@ class Profiles extends _$Profiles {
     for (final user in users) {
       next = next.copyAndPut(user, (item) => item.id == user.id);
     }
-    _optimistic(
+    return _optimisticAsync(
       next,
       () => _serial(
-        () => database.transaction(() async {
-          await database.proxyGroupsDao.renameUse(
-            await database.profilesDao.customIds().get(),
-            oldName: previousLabel,
-            newName: newProfile.realLabel,
-          );
-          await _putLatest([for (final user in users) user.id, newProfile.id]);
-        }),
+        () => persist(
+          () => database.transaction(() async {
+            await database.proxyGroupsDao.renameUse(
+              await database.profilesDao.customIds().get(),
+              oldName: previousLabel,
+              newName: newProfile.realLabel,
+            );
+            await _putLatest([
+              for (final user in users) user.id,
+              newProfile.id,
+            ]);
+          }),
+        ),
       ),
     );
   }
 
-  Future<void> publishUpdate(
+  Future<Profile> publishUpdate(
     Profile updated, {
+    required Profile? original,
     required bool Function() isCurrent,
+    PreparedProfileFile? preparedFile,
     required void Function() publishFile,
     required void Function() rollbackFile,
-  }) {
-    return _writes.track(
-      () => _serial(() async {
-        checkUpdateCurrent(isCurrent);
-        final previous = state.getProfile(updated.id);
-        if (previous == null) throw const UpdateCancelledException();
-        final next = labeled(
-          previous.copyWith(
-            label: previous.label.takeFirstValid([updated.label]),
-            subscriptionInfo: updated.subscriptionInfo,
-            lastUpdateDate: updated.lastUpdateDate,
+  }) => _withProfileFileOwner(
+    preparedFile,
+    () => _publishUpdate(
+      updated,
+      original: original,
+      isCurrent: isCurrent,
+      preparedFile: preparedFile,
+      publishFile: publishFile,
+      rollbackFile: rollbackFile,
+    ),
+  );
+
+  Future<Profile> _publishUpdate(
+    Profile updated, {
+    required Profile? original,
+    required bool Function() isCurrent,
+    PreparedProfileFile? preparedFile,
+    required void Function() publishFile,
+    required void Function() rollbackFile,
+  }) async {
+    Profile? committed;
+    bool sameSource(Profile? before, Profile? after) => before == null
+        ? after == null
+        : after != null &&
+              before.type == after.type &&
+              before.url == after.url &&
+              before.ageSecretKey == after.ageSecretKey &&
+              before.lastUpdateDate == after.lastUpdateDate;
+    T choose<T>(T before, T proposed, T current) =>
+        const DeepCollectionEquality().equals(before, current)
+        ? proposed
+        : current;
+    Profile metadata(Profile before, Profile proposed, Profile current) =>
+        current.copyWith(
+          label: choose(before.label, proposed.label, current.label),
+          currentGroupName: choose(
+            before.currentGroupName,
+            proposed.currentGroupName,
+            current.currentGroupName,
+          ),
+          autoUpdateDuration: choose(
+            before.autoUpdateDuration,
+            proposed.autoUpdateDuration,
+            current.autoUpdateDuration,
+          ),
+          autoUpdate: choose(
+            before.autoUpdate,
+            proposed.autoUpdate,
+            current.autoUpdate,
+          ),
+          trustInbounds: choose(
+            before.trustInbounds,
+            proposed.trustInbounds,
+            current.trustInbounds,
+          ),
+          selectedMap: choose(
+            before.selectedMap,
+            proposed.selectedMap,
+            current.selectedMap,
+          ),
+          unfoldSet: choose(
+            before.unfoldSet,
+            proposed.unfoldSet,
+            current.unfoldSet,
+          ),
+          extendType: choose(
+            before.extendType,
+            proposed.extendType,
+            current.extendType,
+          ),
+          scriptId: choose(
+            before.scriptId,
+            proposed.scriptId,
+            current.scriptId,
+          ),
+          matchTarget: choose(
+            before.matchTarget,
+            proposed.matchTarget,
+            current.matchTarget,
+          ),
+          order: choose(before.order, proposed.order, current.order),
+          overrides: choose(
+            before.overrides,
+            proposed.overrides,
+            current.overrides,
           ),
         );
-        final names = {previous.realLabel: next.realLabel};
+    await _writes.track(
+      () => _serial(() async {
+        checkUpdateCurrent(isCurrent);
+        Profile? previous;
+        late Profile next;
+        var renamed = false;
+        var names = <String, String>{};
+        var sourceConflict = false;
+        Profile? authoritative;
         try {
-          await database.transaction(() async {
-            checkUpdateCurrent(isCurrent);
-            if (previous.realLabel != next.realLabel) {
-              await database.proxyGroupsDao.renameUse(
-                await database.profilesDao.customIds().get(),
-                oldName: previous.realLabel,
-                newName: next.realLabel,
-              );
-              for (final user in state) {
-                if (user.type != ProfileType.custom) continue;
-                await database.profiles.put(
-                  user
-                      .copyWith(
-                        overrides: user.overrides.renamedProxyProviders(names),
-                      )
-                      .toCompanion(),
-                );
+          await _profileFileTransaction(
+            updated.id,
+            preparedFile: preparedFile,
+            beforePublish: publishFile,
+            rollbackFile: rollbackFile,
+            write: () async {
+              checkUpdateCurrent(isCurrent);
+              final stored = await database.profilesDao.get(updated.id);
+              final observed = state.getProfile(updated.id);
+              previous = observed;
+              if (!sameSource(original, stored)) {
+                sourceConflict = true;
+                authoritative = stored;
+                throw const UpdateCancelledException();
               }
-            }
-            await database.profiles.put(next.toCompanion());
-            checkUpdateCurrent(isCurrent);
-            publishFile();
-          });
+              if (!sameSource(original, observed))
+                throw const UpdateCancelledException();
+              // Stored values are authoritative. Preserve later state intent, then
+              // apply only proposed metadata fields unchanged since this baseline.
+              final baseline = original;
+              final persisted = stored ?? updated;
+              final current = baseline == null
+                  ? persisted
+                  : metadata(baseline, persisted, observed ?? persisted);
+              final desired = baseline == null
+                  ? updated
+                  : metadata(baseline, updated, current);
+              next = labeled(
+                desired.copyWith(
+                  type: updated.type,
+                  url: updated.url,
+                  ageSecretKey: updated.ageSecretKey,
+                  subscriptionInfo: updated.subscriptionInfo,
+                  lastUpdateDate: updated.lastUpdateDate,
+                ),
+              );
+              if (observed != null && observed.realLabel != next.realLabel) {
+                renamed = true;
+                names = {observed.realLabel: next.realLabel};
+                await database.proxyGroupsDao.renameUse(
+                  await database.profilesDao.customIds().get(),
+                  oldName: observed.realLabel,
+                  newName: next.realLabel,
+                );
+                for (final user in state) {
+                  if (user.type != ProfileType.custom) continue;
+                  await database.profiles.put(
+                    user
+                        .copyWith(
+                          overrides: user.overrides.renamedProxyProviders(
+                            names,
+                          ),
+                        )
+                        .toCompanion(),
+                  );
+                }
+              }
+              await database.profiles.put(next.toCompanion());
+              next = (await database.profilesDao.get(updated.id))!;
+              checkUpdateCurrent(isCurrent);
+            },
+          );
         } catch (_) {
-          rollbackFile();
+          if (sourceConflict &&
+              ref.mounted &&
+              sameSource(original, state.getProfile(updated.id))) {
+            final actual = authoritative;
+            state = actual == null
+                ? state.where((item) => item.id != updated.id).toList()
+                : state.copyAndPut(actual, (item) => item.id == updated.id);
+          }
           rethrow;
         }
+        committed = next;
         if (!ref.mounted) return;
+        if (previous == null) {
+          state = [...state]
+            ..insert(
+              lowerBound(state, next, compare: ProfilesDao.compare),
+              next,
+            );
+          return;
+        }
         state = [
           for (final item in state)
             if (item.id == updated.id &&
-                item.url == previous.url &&
-                item.ageSecretKey == previous.ageSecretKey &&
-                item.type == previous.type &&
-                item.lastUpdateDate == previous.lastUpdateDate)
-              item.copyWith(
-                label: item.label.takeFirstValid([next.label]),
-                subscriptionInfo: updated.subscriptionInfo,
-                lastUpdateDate: updated.lastUpdateDate,
+                original != null &&
+                sameSource(original, item))
+              metadata(original, next, item).copyWith(
+                type: next.type,
+                url: next.url,
+                ageSecretKey: next.ageSecretKey,
+                subscriptionInfo: next.subscriptionInfo,
+                lastUpdateDate: next.lastUpdateDate,
               )
-            else if (item.type == ProfileType.custom &&
-                previous.realLabel != next.realLabel)
+            else if (item.type == ProfileType.custom && renamed)
               item.copyWith(
                 overrides: item.overrides.renamedProxyProviders(names),
               )
@@ -415,13 +777,16 @@ class Profiles extends _$Profiles {
         ];
       }),
     );
+    return committed!;
   }
 
   /// Applies the changes [body] returns to the state too, so a put landing
   /// before the rows read back writes them rather than the profile as it was.
   Future<void> rewriteCustom(
-    Future<Map<int, Profile Function(Profile profile)>> Function() body,
-  ) {
+    Future<Map<int, Profile Function(Profile profile)>> Function() body, {
+    void Function()? beforeCommit,
+    Future<void> Function()? finishSql,
+  }) {
     return _writes.track(() async {
       (List<Profile>, List<Profile>)? applied;
       try {
@@ -449,6 +814,8 @@ class Profiles extends _$Profiles {
                 }
               }
             }
+            await finishSql?.call();
+            beforeCommit?.call();
           }),
         );
       } catch (e, s) {
@@ -573,10 +940,49 @@ class ClashProviders extends _$ClashProviders
   @override
   List<ClashProvider> get value => state.value ?? [];
 
-  void put(ClashProvider provider) {
+  Future<void> _ruleWrite(
+    Future<void> Function() write, {
+    bool recover = true,
+  }) async {
+    final owner = RuleSqlJournalOwner(
+      database,
+      Directory(await appPath.homeDirPath),
+    );
+    await owner.exclusive(() async {
+      if (recover) await owner.recover();
+      await write();
+    });
+  }
+
+  Future<void> put(
+    ClashProvider provider, {
+    ClashProvider? previous,
+    Future<void> Function()? beforePersist,
+    void Function()? beforeCommit,
+    Future<void> Function()? finishSql,
+  }) => _ruleWrite(
+    () => _putOwned(
+      provider,
+      previous: previous,
+      beforePersist: beforePersist,
+      beforeCommit: beforeCommit,
+      finishSql: finishSql,
+    ),
+    recover: beforePersist == null && beforeCommit == null && finishSql == null,
+  );
+
+  Future<void> _putOwned(
+    ClashProvider provider, {
+    ClashProvider? previous,
+    Future<void> Function()? beforePersist,
+    void Function()? beforeCommit,
+    Future<void> Function()? finishSql,
+  }) {
     final next = List<ClashProvider>.from(value);
     final index = next.indexWhere((item) => item.id == provider.id);
-    final renamedFrom = index != -1 && next[index].label != provider.label
+    final renamedFrom = previous != null && previous.label != provider.label
+        ? previous.label
+        : index != -1 && next[index].label != provider.label
         ? next[index].label
         : null;
     if (index != -1) {
@@ -585,46 +991,80 @@ class ClashProviders extends _$ClashProviders
       next.add(provider);
     }
     if (renamedFrom == null) {
-      optimistic(
-        next,
-        () => database.clashProviders.put(provider.toCompanion()),
-      );
-      return;
+      return optimisticAsync(next, () async {
+        if (beforePersist == null &&
+            beforeCommit == null &&
+            finishSql == null) {
+          await database.clashProviders.put(provider.toCompanion());
+        } else {
+          await database.transaction(() async {
+            await beforePersist?.call();
+            await database.clashProviders.put(provider.toCompanion());
+            await finishSql?.call();
+            beforeCommit?.call();
+          });
+        }
+      });
     }
     final names = {renamedFrom: provider.label};
-    optimistic(
-      next,
-      () => ref.read(profilesProvider.notifier).rewriteCustom(() async {
-        final profileIds = await database.profilesDao.customIds().get();
-        await database.rulesDao.renameRuleProvider(
-          profileIds,
-          oldName: renamedFrom,
-          newName: provider.label,
-        );
-        await database.clashProviders.put(provider.toCompanion());
-        return {
-          for (final id in profileIds)
-            id: (profile) => profile.copyWith(
-              overrides: profile.overrides.renamedRuleSets(names),
-            ),
-        };
-      }),
-    );
+    return optimisticAsync(next, () {
+      Future<void> persist() => ref
+          .read(profilesProvider.notifier)
+          .rewriteCustom(
+            () async {
+              await beforePersist?.call();
+              final profileIds = await database.profilesDao.customIds().get();
+              await database.rulesDao.renameRuleProvider(
+                profileIds,
+                oldName: renamedFrom,
+                newName: provider.label,
+              );
+              await database.clashProviders.put(provider.toCompanion());
+              return {
+                for (final id in profileIds)
+                  id: (profile) => profile.copyWith(
+                    overrides: profile.overrides.renamedRuleSets(names),
+                  ),
+              };
+            },
+            beforeCommit: beforeCommit,
+            finishSql: finishSql,
+          );
+      return persist();
+    });
   }
 
-  void del(int id) {
+  Future<void> del(int id) => _ruleWrite(() => _delOwned(id));
+
+  Future<void> _delOwned(int id) {
     final next = List<ClashProvider>.from(value);
     final index = next.indexWhere((item) => item.id == id);
-    if (index == -1) return;
+    if (index == -1) return Future.value();
     next.removeAt(index);
-    optimistic(
+    return optimisticAsync(
       next,
       () => database.clashProviders.remove((t) => t.id.equals(id)),
     );
   }
 
   void order(int oldIndex, int newIndex) {
-    final next = value.copyAndReorder(oldIndex, newIndex);
+    final requested = value
+        .copyAndReorder(oldIndex, newIndex)
+        .map((item) => item.id)
+        .toList();
+    unawaited(
+      _ruleWrite(
+        () => _orderOwned(requested),
+      ).catchError(_reportOptimisticFailure),
+    );
+  }
+
+  Future<void> _orderOwned(List<int> requested) {
+    final current = {for (final item in value) item.id: item};
+    if (current.length != requested.length ||
+        requested.any((id) => !current.containsKey(id)))
+      throw const UpdateCancelledException();
+    final next = [for (final id in requested) current[id]!];
     final changed = <ClashProvidersCompanion>[];
     next.forEachIndexed((index, item) {
       if (item.order != index) {
@@ -632,7 +1072,10 @@ class ClashProviders extends _$ClashProviders
         changed.add(item.toCompanion(index));
       }
     });
-    optimistic(next, () => database.clashProvidersDao.putAll(changed));
+    return optimisticAsync(
+      next,
+      () => database.clashProvidersDao.putAll(changed),
+    );
   }
 
   @override

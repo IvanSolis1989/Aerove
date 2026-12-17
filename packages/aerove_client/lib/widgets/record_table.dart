@@ -169,6 +169,10 @@ class RecordTableFrame<T> extends ConsumerStatefulWidget {
   )
   builder;
 
+  /// Told the active column sort so a caller can suspend its own row order
+  /// or grouping while the table sorts the list.
+  final ValueChanged<RecordSort?>? onSortChanged;
+
   const RecordTableFrame({
     super.key,
     required this.tableId,
@@ -176,6 +180,7 @@ class RecordTableFrame<T> extends ConsumerStatefulWidget {
     this.reverse = false,
     required this.columnsOf,
     required this.builder,
+    this.onSortChanged,
   });
 
   @override
@@ -190,6 +195,12 @@ class _RecordTableFrameState<T> extends ConsumerState<RecordTableFrame<T>>
 
   @override
   String get tableId => widget.tableId;
+
+  void _setSort(RecordColumn<T> column) {
+    final next = nextRecordSort(_sort, column);
+    setState(() => _sort = next);
+    widget.onSortChanged?.call(next);
+  }
 
   RecordTable<T>? _tableOf(BuildContext context, double width) {
     if (width < _recordTableMinWidth) {
@@ -240,8 +251,7 @@ class _RecordTableFrameState<T> extends ConsumerState<RecordTableFrame<T>>
                     _RecordTableHeader(
                       table: table,
                       sort: _sort,
-                      onSort: (column) =>
-                          setState(() => _sort = nextRecordSort(_sort, column)),
+                      onSort: _setSort,
                       onResize: (boundary, delta) => resizeColumn(
                         table.layouts,
                         table.widths,

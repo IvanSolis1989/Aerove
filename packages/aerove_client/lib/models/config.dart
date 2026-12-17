@@ -1,4 +1,5 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/core_capabilities.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/ui/color.dart';
 import 'package:flutter/services.dart';
@@ -269,6 +270,8 @@ abstract class AppSettingProps with _$AppSettingProps {
     @Default([]) List<String> serviceOrder,
     @Default([]) List<String> disabledServices,
     @Default({}) Map<String, Map<String, double>> tableColumnWidths,
+    @Default({})
+    Map<ConnectionFilterSegment, RecordFilterProps> connectionFilters,
   }) = _AppSettingProps;
 
   factory AppSettingProps.fromJson(Map<String, Object?> json) =>
@@ -280,6 +283,50 @@ abstract class AppSettingProps with _$AppSettingProps {
     }
     return decodeSalvaging('app settings', json, AppSettingProps.fromJson);
   }
+}
+
+extension AppSettingPropsConnectionFiltersExt on AppSettingProps {
+  RecordFilterProps? savedConnectionFilters(ConnectionFilterSegment segment) =>
+      connectionFilters[segment];
+}
+
+@freezed
+abstract class RecordFilterProps with _$RecordFilterProps {
+  const factory RecordFilterProps({
+    /// The name in the segment's own status enum; null keeps all.
+    String? status,
+    @Default(ConnectionOrder.time) ConnectionOrder order,
+    @Default([]) List<ConditionProps> conditions,
+    @Default([]) List<FacetProps> facets,
+  }) = _RecordFilterProps;
+
+  factory RecordFilterProps.fromJson(Map<String, Object?> json) =>
+      _$RecordFilterPropsFromJson(json);
+}
+
+@freezed
+abstract class ConditionProps with _$ConditionProps {
+  const factory ConditionProps({
+    /// The name in the list's own field enum.
+    required String field,
+    required String value,
+    @Default(false) bool excludes,
+    @Default(ConditionMatch.contains) ConditionMatch match,
+  }) = _ConditionProps;
+
+  factory ConditionProps.fromJson(Map<String, Object?> json) =>
+      _$ConditionPropsFromJson(json);
+}
+
+@freezed
+abstract class FacetProps with _$FacetProps {
+  const factory FacetProps({
+    required RecordFacetKind kind,
+    required String value,
+  }) = _FacetProps;
+
+  factory FacetProps.fromJson(Map<String, Object?> json) =>
+      _$FacetPropsFromJson(json);
 }
 
 @freezed
@@ -481,6 +528,7 @@ abstract class ThemeProps with _$ThemeProps {
     ColorStyle colorStyle,
     @Default(false) bool pureBlack,
     @Default(true) bool sidebarBlur,
+    @Default(false) bool filledPrefixIcons,
     @Default(LiquidGlassMode.ultra)
     @JsonKey(readValue: _readLiquidGlass)
     LiquidGlassMode liquidGlass,
@@ -531,11 +579,13 @@ abstract class Config with _$Config {
   factory Config.fromJson(Map<String, Object?> json) =>
       decodeSalvaging('config', json, Config.strictFromJson);
 
-  factory Config.strictFromJson(Map<String, Object?> json) =>
-      _withLegacyOverrideDns(
-        _$ConfigFromJson(_withLegacyRouteMode(json)),
-        json,
-      );
+  factory Config.strictFromJson(
+    Map<String, Object?> json, {
+    String coreId = 'mihomo',
+  }) => _withLegacyOverrideDns(
+    _$ConfigFromJson(_withLegacyRouteMode(_withCoreTunDefaults(json, coreId))),
+    json,
+  );
 
   factory Config.realFromJson(
     Map<String, Object?>? json, {
@@ -551,8 +601,36 @@ abstract class Config with _$Config {
         ),
       );
     }
-    return Config.fromJson(json);
+    return Config.fromJson(_withCoreTunDefaults(json, coreId));
   }
+}
+
+Map<String, Object?> _withCoreTunDefaults(
+  Map<String, Object?> json,
+  String coreId,
+) {
+  if (coreId != CoreCapabilities.meow.coreId) return json;
+  final rawPatch = json['patchClashConfig'];
+  if (rawPatch is! Map<String, Object?> &&
+      json.containsKey('patchClashConfig')) {
+    return json;
+  }
+  final patch = rawPatch as Map<String, Object?>? ?? const {};
+  final rawTun = patch['tun'];
+  if (rawTun is! Map<String, Object?> && patch.containsKey('tun')) return json;
+  final tun = rawTun as Map<String, Object?>? ?? const {};
+  final defaults = newPatchClashConfig(coreId).tun.toJson();
+  return {
+    ...json,
+    'patchClashConfig': {
+      ...patch,
+      'tun': {
+        for (final key in const ['stack', 'congestion-controller', 'device'])
+          if (!tun.containsKey(key)) key: defaults[key],
+        ...tun,
+      },
+    },
+  };
 }
 
 const _legacyOverrideDnsKey = 'overrideDns';

@@ -10,6 +10,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/proxy_read.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -55,6 +56,17 @@ ExternalProvider _provider(String name, {int count = 1}) => ExternalProvider(
   updateAt: DateTime.utc(2026),
 );
 
+ProxiesData _proxyData(String name) => ProxiesData(
+  all: [name],
+  proxies: {
+    name: <String, dynamic>{
+      'name': name,
+      'type': 'Selector',
+      'all': <String>[],
+    },
+  },
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -86,14 +98,24 @@ void main() {
   ProxiesAction actionOf(ProviderContainer container) =>
       container.read(proxiesActionProvider.notifier);
 
-  ProviderContainer runningContainer() {
-    final container = buildContainer();
-    container.read(initProvider.notifier).value = true;
-    container.read(runTimeProvider.notifier).value = 1;
-    return container;
-  }
-
   group('updateGroups', () {
+    test(
+      'Standard Retry does not rebuild on an unavailable endpoint',
+      () async {
+        when(core.getProxies).thenThrow(
+          const CoreMethodException(
+            code: 'not_running',
+            message: 'No endpoint',
+          ),
+        );
+        final container = buildContainer();
+        expect(await actionOf(container).retryGroups(), isFalse);
+        expect(container.read(groupsReadFailedProvider), isTrue);
+        verify(core.getProxies).called(3);
+        verifyNoMoreInteractions(core);
+      },
+    );
+
     test('publishes the groups derived from core proxy data', () async {
       when(core.getProxies).thenAnswer(
         (_) async => ProxiesData(
@@ -162,7 +184,7 @@ void main() {
     );
 
     test(
-      'clears the groups once retry is exhausted after core throws',
+      'marks unavailable and removes stale groups after exhausted reads',
       () async {
         when(core.getProxies).thenThrow(StateError('core down'));
         final container = buildContainer();
@@ -174,9 +196,101 @@ void main() {
 
         expect(container.read(groupsProvider), isEmpty);
         expect(refreshed, isFalse);
+        expect(container.read(groupsReadFailedProvider), isTrue);
         verify(core.getProxies).called(3);
       },
     );
+
+    test(
+      'a successful empty response clears the error without retries',
+      () async {
+        when(
+          core.getProxies,
+        ).thenAnswer((_) async => const ProxiesData(proxies: {}, all: []));
+        final container = buildContainer();
+        container.read(groupsProvider.notifier).value = [
+          _group('Stale', const []),
+        ];
+        container.read(groupsReadFailedProvider.notifier).value = true;
+
+        expect(await actionOf(container).updateGroups(), isTrue);
+
+        expect(container.read(groupsProvider), isEmpty);
+        expect(container.read(groupsReadFailedProvider), isFalse);
+        verify(core.getProxies).called(1);
+      },
+    );
+
+    for (final fails in [false, true]) {
+      test(
+        'older ${fails ? 'failure' : 'success'} cannot replace a newer read',
+        () async {
+          final first = Completer<ProxiesData>();
+          var reads = 0;
+          when(core.getProxies).thenAnswer(
+            (_) => ++reads == 1
+                ? first.future
+                : Future.value(const ProxiesData(proxies: {}, all: [])),
+          );
+          final container = buildContainer();
+          final action = actionOf(container);
+          final old = action.updateGroups();
+          expect(await action.updateGroups(), isTrue);
+          if (fails) {
+            first.completeError(StateError('old endpoint'));
+          } else {
+            first.complete(_proxyData('Old'));
+          }
+
+          expect(await old, isFalse);
+          expect(container.read(groupsProvider), isEmpty);
+          expect(container.read(groupsReadFailedProvider), isFalse);
+          verify(core.getProxies).called(2);
+        },
+      );
+
+      test(
+        'profile switch discards a pending ${fails ? 'failure' : 'success'}',
+        () async {
+          final pending = Completer<ProxiesData>();
+          when(core.getProxies).thenAnswer((_) => pending.future);
+          final container = buildContainer(profile: _selectedProfile('HK-01'));
+          final action = actionOf(container);
+          container.read(groupsProvider.notifier).value = [
+            _group('Old', const []),
+          ];
+          container.read(groupsReadFailedProvider.notifier).value = true;
+          final old = action.updateGroups();
+
+          container.read(currentProfileIdProvider.notifier).value = 2;
+          expect(container.read(groupsProvider), isEmpty);
+          expect(container.read(groupsReadFailedProvider), isFalse);
+          if (fails) {
+            pending.completeError(StateError('old endpoint'));
+          } else {
+            pending.complete(_proxyData('Old'));
+          }
+
+          expect(await old, isFalse);
+          expect(container.read(groupsProvider), isEmpty);
+          expect(container.read(groupsReadFailedProvider), isFalse);
+          verify(core.getProxies).called(1);
+        },
+      );
+    }
+
+    test('a cancelled hidden read does not become a failure', () async {
+      final pending = Completer<ProxiesData>();
+      when(core.getProxies).thenAnswer((_) => pending.future);
+      final container = buildContainer();
+      final read = actionOf(container).updateGroups();
+      container.read(appVisibleProvider.notifier).value = false;
+      pending.completeError(StateError('cancelled endpoint'));
+
+      expect(await read, isFalse);
+      expect(container.read(groupsReadFailedProvider), isFalse);
+      verify(core.getProxies).called(1);
+    });
 
     test('a core status change alone does not clear the groups', () {
       final container = buildContainer();
@@ -196,7 +310,41 @@ void main() {
   });
 
   group('changeProxy', () {
-    setUp(() {
+    late db.Database selectionDatabase;
+    late db.Database previousDatabase;
+
+    Future<ProviderContainer> selectionContainer({Profile? profile}) async {
+      final seeded = profile ?? _selectedProfile('HK-00');
+      await selectionDatabase.profiles.put(seeded.toCompanion());
+      final container = ProviderContainer(
+        overrides: [
+          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+          currentProfileIdProvider.overrideWithBuild((_, _) => seeded.id),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(profilesProvider, (_, _) {});
+      await container.read(profilesStreamProvider.future);
+      await waitForDatabaseWrites();
+      return container;
+    }
+
+    Future<ProviderContainer> runningSelectionContainer() async {
+      final container = await selectionContainer();
+      container.read(initProvider.notifier).value = true;
+      container.read(runTimeProvider.notifier).value = 1;
+      return container;
+    }
+
+    tearDown(() async {
+      await waitForDatabaseWrites();
+      await selectionDatabase.close();
+      db.database = previousDatabase;
+    });
+    setUp(() async {
+      previousDatabase = db.database;
+      selectionDatabase = db.Database(NativeDatabase.memory());
+      db.database = selectionDatabase;
       when(
         () => core.changeProxy(any()),
       ).thenAnswer((_) async => const ChangeProxyResult(changed: true));
@@ -205,7 +353,7 @@ void main() {
     });
 
     test('closes connections when enabled', () async {
-      final container = runningContainer();
+      final container = await runningSelectionContainer();
       container.read(appSettingProvider.notifier).value = const AppSettingProps(
         closeConnections: true,
       );
@@ -221,10 +369,13 @@ void main() {
       ).called(1);
       verify(core.closeConnections).called(1);
       verifyNever(core.resetConnections);
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-01',
+      });
     });
 
     test('resets connections instead when the setting is off', () async {
-      final container = buildContainer();
+      final container = await selectionContainer();
       container.read(appSettingProvider.notifier).value = const AppSettingProps(
         closeConnections: false,
       );
@@ -235,6 +386,28 @@ void main() {
 
       verify(core.resetConnections).called(1);
       verifyNever(core.closeConnections);
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-01',
+      });
+    });
+
+    test('Standard still switches Core without a current profile', () async {
+      final container = buildContainer();
+      container.read(appSettingProvider.notifier).value = const AppSettingProps(
+        closeConnections: false,
+      );
+
+      await actionOf(
+        container,
+      ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
+
+      verify(
+        () => core.changeProxy(
+          const ChangeProxyParams(groupName: 'Proxy', proxyName: 'HK-01'),
+        ),
+      ).called(1);
+      verify(core.resetConnections).called(1);
+      expect(await selectionDatabase.profilesDao.query().get(), isEmpty);
     });
 
     test('a failing connection reset does not fail the switch', () async {
@@ -244,7 +417,9 @@ void main() {
           message: 'Core RPC client is closed',
         ),
       );
-      final container = buildContainer(profile: _selectedProfile('HK-00'));
+      final container = await selectionContainer(
+        profile: _selectedProfile('HK-00'),
+      );
       container.read(appSettingProvider.notifier).value = const AppSettingProps(
         closeConnections: true,
       );
@@ -257,11 +432,14 @@ void main() {
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-01',
       });
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-01',
+      });
     });
 
     test('skips the connection reset when the switch itself fails', () async {
       when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
-      final container = runningContainer();
+      final container = await runningSelectionContainer();
 
       await actionOf(
         container,
@@ -269,6 +447,9 @@ void main() {
 
       verifyNever(core.closeConnections);
       verifyNever(core.resetConnections);
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-00',
+      });
     });
 
     test(
@@ -277,7 +458,7 @@ void main() {
         when(
           () => core.changeProxy(any()),
         ).thenAnswer((_) async => const ChangeProxyResult(changed: false));
-        final container = runningContainer();
+        final container = await runningSelectionContainer();
 
         await actionOf(
           container,
@@ -285,6 +466,9 @@ void main() {
 
         verifyNever(core.closeConnections);
         verifyNever(core.resetConnections);
+        expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+          'Proxy': 'HK-01',
+        });
       },
     );
 
@@ -292,7 +476,9 @@ void main() {
       when(() => core.changeProxy(any())).thenAnswer(
         (_) async => const ChangeProxyResult(message: 'proxy not exist'),
       );
-      final container = buildContainer(profile: _selectedProfile('HK-00'));
+      final container = await selectionContainer(
+        profile: _selectedProfile('HK-00'),
+      );
 
       await actionOf(
         container,
@@ -302,10 +488,15 @@ void main() {
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-00',
       });
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-00',
+      });
     });
 
     test('commits the selection the Core accepted', () async {
-      final container = buildContainer(profile: _selectedProfile('HK-00'));
+      final container = await selectionContainer(
+        profile: _selectedProfile('HK-00'),
+      );
 
       await actionOf(
         container,
@@ -314,11 +505,16 @@ void main() {
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-01',
       });
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-01',
+      });
     });
 
     test('rolls the selection back when the switch fails', () async {
       when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
-      final container = buildContainer(profile: _selectedProfile('HK-00'));
+      final container = await selectionContainer(
+        profile: _selectedProfile('HK-00'),
+      );
 
       await actionOf(
         container,
@@ -327,13 +523,18 @@ void main() {
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-00',
       });
+      expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
+        'Proxy': 'HK-00',
+      });
     });
 
     test(
       'rolls back to the last selection the Core applied, not the last tap',
       () async {
         when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
-        final container = buildContainer(profile: _selectedProfile('HK-00'));
+        final container = await selectionContainer(
+          profile: _selectedProfile('HK-00'),
+        );
         final action = actionOf(container);
 
         action.changeProxyDebounce('Proxy', 'HK-01');
@@ -345,6 +546,9 @@ void main() {
         await action.changeProxy(groupName: 'Proxy', proxyName: 'HK-02');
 
         expect(container.read(currentProfileProvider)?.selectedMap, {
+          'Proxy': 'HK-00',
+        });
+        expect((await selectionDatabase.profilesDao.get(1))!.selectedMap, {
           'Proxy': 'HK-00',
         });
         debouncer.cancel((FunctionTag.changeProxy, 'Proxy'));

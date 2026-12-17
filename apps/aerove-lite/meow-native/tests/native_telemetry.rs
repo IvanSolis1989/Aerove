@@ -18,7 +18,7 @@ impl Fixture{
         let private=TcpListener::bind("127.0.0.1:0").await.unwrap();let private_address=private.local_addr().unwrap();
         let user=TcpListener::bind("127.0.0.1:0").await.unwrap();let user_address=user.local_addr().unwrap();
         let api=Arc::new(CoreApi::assemble_with_epoch(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),PRIVATE,Some(USER),Router::new(),501,CancellationToken::new()).unwrap());
-        tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+        tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
         let cancel=CancellationToken::new();let mut tasks=Vec::new();
         let owner=api.clone();let token=cancel.clone();tasks.push(tokio::spawn(async move{owner.serve_private(private,token).await.unwrap();}));
         let owner=api.clone();let token=cancel.clone();tasks.push(tokio::spawn(async move{owner.serve_user(user,token).await.unwrap();}));
@@ -48,7 +48,7 @@ async fn real_plain_http(tunnel:Tunnel){
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nresp").await.unwrap();stream.shutdown().await.unwrap();
     });
     let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();
-    let relay=tokio::spawn(async move{let(stream,source)=listener.accept().await.unwrap();meow_listener::http_proxy::handle_http(&tunnel,stream,source,None,None,"telemetry-test",address.port()).await;});
+    let relay=tokio::spawn(async move{let(stream,source)=listener.accept().await.unwrap();meow_listener::http_proxy::handle_http(&tunnel,stream,source,None,None,"telemetry-test",address.port(), None).await;});
     let mut client=TcpStream::connect(address).await.unwrap();client.write_all(format!("POST http://{destination}/traffic-proof HTTP/1.1\r\nHost: {destination}\r\nContent-Length: 3\r\nConnection: close\r\n\r\nreq").as_bytes()).await.unwrap();
     let mut response=Vec::new();tokio::time::timeout(Duration::from_secs(5),client.read_to_end(&mut response)).await.unwrap().unwrap();assert!(response.starts_with(b"HTTP/1.1 200"));assert!(response.ends_with(b"resp"));
     tokio::time::timeout(Duration::from_secs(5),peer).await.unwrap().unwrap();tokio::time::timeout(Duration::from_secs(5),relay).await.unwrap().unwrap();

@@ -43,6 +43,17 @@ pub fn validate_config_syntax(source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Pure source admission; resource-dependent membership and Geo contents remain runtime obligations.
+pub fn validate_source_config(source: &str, cancel: CancellationToken) -> Result<(), String> {
+    check_cancelled(&cancel)?;
+    let normalized = normalize_config_fields(source)?;
+    check_cancelled(&cancel)?;
+    let raw = meow_config::parse_raw_yaml(&normalized).map_err(|cause| format!("$: {cause}"))?;
+    let result = meow_config::validate_source_config(&raw);
+    check_cancelled(&cancel)?;
+    result
+}
+
 /// Runs the real fixed parser/converter inside an owned offline load scope; never flips CLI globals.
 pub async fn validate_config(source: &str) -> Result<(), String> {
     let normalized = normalize_config_fields(source)?;
@@ -69,6 +80,7 @@ pub fn normalize_config_fields(source: &str) -> Result<String, String> {
     normalize_proxy_options(&mut original)?;
     let normalized = serde_yaml::to_string(&original).map_err(|e| e.to_string())?;
     let raw = meow_config::parse_raw_yaml(&normalized).map_err(|e| format!("$: {e}"))?;
+    if let Some(key) = raw.extra.keys().next() { return Err(format!("$.{key}: unknown field would be discarded")); }
     if raw.strict == Some(false) { return Err("$.strict: strict native conversion cannot be disabled".into()); }
     let typed = serde_yaml::to_value(&raw).map_err(|e| e.to_string())?;
     require_preserved_keys(&original, &typed, "$")?;
@@ -259,7 +271,7 @@ fn admit_upstream_entries(reader: &rules::mrs_parser::UpstreamRuleSetReader,
         }
     };
     let result = match reader.behavior() {
-        rules::mrs_parser::TYPE_DOMAIN => reader.for_each_domain(&mut admit),
+        rules::mrs_parser::TYPE_DOMAIN => reader.for_each_domain(&mut admit).map(|_| ()),
         rules::mrs_parser::TYPE_IPCIDR => reader.for_each_net(|net| admit(&net.to_string())),
         _ => return Err(invalid_rule("$.payload.mrs", "rule_set_invalid_mrs_behavior")),
     };
@@ -846,7 +858,7 @@ impl TextAdmission {
 fn streaming_yaml_bound<R: Read>(input: &mut StreamingRuleInput<'_, R>) -> Result<Option<String>, String> {
     use unsafe_libyaml as sys;
     // 0.2.11 calls an unsafe Rust fn (not extern C); its size_t is u64 and the borrowed reader outlives parser deletion.
-    unsafe fn read<R: Read>(data: *mut libc::c_void, buffer: *mut u8, size: u64, size_read: *mut u64) -> libc::c_int {
+    unsafe fn read<R: Read>(data: *mut std::ffi::c_void, buffer: *mut u8, size: u64, size_read: *mut u64) -> std::os::raw::c_int {
         let input = unsafe { &mut *(data as *mut StreamingRuleInput<'_, R>) };
         let length = (size as usize).min(64 * 1024);
         // libyaml's malloc buffer may be uninitialized; Read requires initialized bytes, even for an output slice.
@@ -865,7 +877,7 @@ fn streaming_yaml_bound<R: Read>(input: &mut StreamingRuleInput<'_, R>) -> Resul
     let _owned = Owned(parser);
     unsafe {
         sys::yaml_parser_set_encoding(parser, sys::YAML_UTF8_ENCODING);
-        sys::yaml_parser_set_input(parser, read::<R>, input as *mut _ as *mut libc::c_void);
+        sys::yaml_parser_set_input(parser, read::<R>, input as *mut _ as *mut std::ffi::c_void);
     }
     let mut budget = YamlBudget::default();
     loop {
@@ -994,9 +1006,14 @@ mod streaming_rule_admission_tests {
 }
 
 fn yaml_payload(source: &str) -> Result<Vec<String>, String> {
+    // The event pass already bounds depth (<=128) and values before serde_yaml's recursive Value walk.
     yaml_value_bound(source)?;
-    // Reuse fixed raw parser's depth guard before serde Value recursion/merge expansion.
-    meow_config::parse_raw_yaml(source).map_err(|e| e.to_string())?;
+    // Keep the fixed parser's typed diagnostics. Its node budget is below the
+    // rule value bound, so only that one rejection may fall through.
+    if let Err(error) = meow_config::parse_raw_yaml(source) {
+        let text = error.to_string();
+        if !text.contains("budget breached") { return Err(text); }
+    }
     let mut value: Value = serde_yaml::from_str(source).map_err(|e| e.to_string())?;
     value.apply_merge().map_err(|e| e.to_string())?;
     let mut entries = Vec::new(); let mut found = false;

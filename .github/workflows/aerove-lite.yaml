@@ -5,7 +5,7 @@ defaults:
 permissions:
   contents: read
 concurrency:
-  group: ${{ inputs.publish_release && format('aerove-lite-{0}', github.ref) || format('aerove-lite-{0}-{1}-{2}', github.ref, github.sha, inputs.diagnostic_target && inputs.diagnostic_target != 'none' && format('diagnostic-{0}', inputs.diagnostic_target) || inputs.meow_host_only && 'host' || inputs.client_preflight && 'client' || inputs.qa84_only && 'qa84' || inputs.qa79_only && 'qa79' || inputs.native_preflight && 'native' || 'full') }}
+  group: ${{ inputs.publish_release && format('aerove-lite-{0}', github.ref) || format('aerove-lite-{0}-{1}-{2}', github.ref, github.sha, inputs.diagnostic_target && inputs.diagnostic_target != 'none' && format('diagnostic-{0}', inputs.diagnostic_target) || inputs.apk_only && 'apk-only' || inputs.meow_host_only && 'host' || inputs.client_preflight && 'client' || inputs.qa84_only && 'qa84' || inputs.qa79_only && 'qa79' || inputs.native_preflight && 'native' || 'full') }}
   cancel-in-progress: false
 env:
   NDK_VERSION: 28.2.13676358
@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     env:
+      APK_ONLY: ${{ inputs.apk_only }}
+      NATIVE_TEST_FILTER: ${{ inputs.native_test_filter }}
+      NATIVE_TEST_SERIAL: ${{ inputs.native_test_serial }}
+      NATIVE_UNDERLAY_TESTS: ${{ inputs.native_underlay_tests }}
+      NATIVE_TEST_STACKS: ${{ inputs.native_test_stacks }}
       ACCEPTED_BUILD_RUN: ${{ inputs.accepted_build_run }}
       PUBLISH_RELEASE: ${{ inputs.publish_release }}
       BUILD_APK: ${{ inputs.build_apk }}
@@ -34,6 +39,14 @@ jobs:
           import os, re
           e = os.environ
           accepted, publish = e.get('ACCEPTED_BUILD_RUN', ''), e.get('PUBLISH_RELEASE') == 'true'
+          if e.get('APK_ONLY') == 'true':
+              flags = ('PUBLISH_RELEASE', 'BUILD_APK', 'PREPARE_SOURCES', 'VERIFICATION_RECHECK', 'MEOW_HOST_ONLY', 'QA84_ONLY', 'QA79_ONLY', 'CLIENT_PREFLIGHT', 'NATIVE_PREFLIGHT', 'NATIVE_TEST_SERIAL', 'NATIVE_UNDERLAY_TESTS', 'NATIVE_TEST_STACKS')
+              if (e.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or e.get('GITHUB_REPOSITORY') != 'IvanSolis1989/Aerove'
+                      or e.get('GITHUB_REF') not in ('refs/heads/dot/cloud-j316-checkpoint-20261108', 'refs/heads/dot/english-public-docs-20261109', 'refs/heads/dot/fix-360-integrated-20261110')
+                      or accepted or e.get('ORIGINAL_BUILD_RUN') or e.get('NATIVE_TEST_FILTER')
+                      or e.get('DIAGNOSTIC_TARGET', '') not in ('', 'none')
+                      or any(e.get(key) == 'true' for key in flags)):
+                  raise SystemExit('APK-only requires an exclusive isolated-branch dispatch without diagnosis or promotion')
           if bool(accepted) != publish:
               raise SystemExit('Publish requires an explicit accepted_build_run; accepted_build_run cannot start a build')
           if accepted:
@@ -50,7 +63,7 @@ jobs:
 
   diagnostic_guard:
     name: Validate prebuilt Android diagnosis only
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (inputs.diagnostic_target != 'none' && (github.event_name == 'workflow_dispatch' || inputs.diagnostic_target)) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (inputs.diagnostic_target != 'none' && (github.event_name == 'workflow_dispatch' || inputs.diagnostic_target))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -75,13 +88,13 @@ jobs:
         conflicts = [key for key in ('MEOW_HOST_ONLY', 'QA84_ONLY', 'QA79_ONLY', 'CLIENT_PREFLIGHT', 'PUBLISH_RELEASE', 'NATIVE_PREFLIGHT', 'NATIVE_TEST_SERIAL', 'NATIVE_UNDERLAY_TESTS', 'NATIVE_TEST_STACKS') if os.environ[key] == 'true']
         if os.environ['NATIVE_TEST_FILTER']:
             conflicts.append('NATIVE_TEST_FILTER')
-        if value not in ('lite94-matrix', 'std40', 'both', 'beta14-profile-only', 'lite125-test-only', 'lite125-original-samples', 'lite141-prebuilt-shards', 'lite158-frame-sample', 'lite201-flutter-ui', 'lite208-flutter-ui', 'lite236-pixels', 'lite236-pixels-no-deferred-submit', 'lite236-surface', 'lite257-surface', 'gfxstream37-static') or os.environ['REQUEST_EVENT'] != 'workflow_dispatch' or conflicts:
+        if value not in ('lite94-matrix', 'std40', 'both', 'beta14-profile-only', 'lite125-test-only', 'lite125-original-samples', 'lite141-prebuilt-shards', 'lite158-frame-sample', 'lite201-flutter-ui', 'lite208-flutter-ui', 'lite236-pixels', 'lite236-pixels-no-deferred-submit', 'lite236-surface', 'lite257-surface', 'lite328-surface', 'lite343-anr', 'lite333-graphics', 'lite333-graphics-host-default', 'lite333-graphics-host-sigill', 'gfxstream37-static', 'gfxstream-zero-attachments-host', 'lite265-precheck', 'lite265-recheck', 'lite265-surface-startup', 'lite290-surface-startup') or os.environ['REQUEST_EVENT'] != 'workflow_dispatch' or conflicts:
             raise SystemExit('Invalid prebuilt Android diagnosis target/event or conflicting inputs: ' + repr((value, conflicts)))
         PY
   diagnostic_lite236_pixels:
-    name: Fixed original236/257 untouched pixels (diagnostic only)
+    name: Fixed original236/257/328/333 untouched pixels (diagnostic only)
     needs: diagnostic_guard
-    if: ${{ needs.diagnostic_guard.result == 'success' && (inputs.diagnostic_target == 'lite236-pixels' || inputs.diagnostic_target == 'lite236-pixels-no-deferred-submit' || (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface')) }}
+    if: ${{ !inputs.apk_only && (needs.diagnostic_guard.result == 'success' && (inputs.diagnostic_target == 'lite236-pixels' || inputs.diagnostic_target == 'lite236-pixels-no-deferred-submit' || (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface' || inputs.diagnostic_target == 'lite328-surface' || (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -90,7 +103,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       AEROVE_GUEST_ANGLE: '1'
-      PIXEL_ORIGINAL_NUMBER: ${{ inputs.diagnostic_target == 'lite257-surface' && '257' || '236' }}
+      PIXEL_ORIGINAL_NUMBER: ${{ (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill')) && '333' || inputs.diagnostic_target == 'lite328-surface' && '328' || inputs.diagnostic_target == 'lite257-surface' && '257' || '236' }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -104,17 +117,22 @@ jobs:
         packages: platform-tools
         log-accepted-android-sdk-licenses: false
         cmdline-tools-version: '16111833'
-    - name: Fetch the selected fixed original236/257 archive and official API row
+    - name: Fetch the selected fixed original236/257/328/333 archive and official API row
       run: |
         python3 - <<'PY'
         import json, os, stat, sys, zipfile
         from pathlib import Path, PurePosixPath
         sys.path.insert(0, 'apps/aerove-lite/tool')
         from lite_release import _gh_json, _gh_binary
-        from lite236_pixel_diagnostic import original
         from argparse import Namespace
         number = int(os.environ['PIXEL_ORIGINAL_NUMBER'])
-        artifact = {236: 13300156190, 257: 13385808111}[number]
+        if number == 333:
+            from lite333_graphics_probe import original
+        elif number == 328:
+            from lite328_surface_probe import original
+        else:
+            from lite236_pixel_diagnostic import original
+        artifact = {236: 13300156190, 257: 13385808111, 328: 13619525870, 333: 13624668964}[number]
         root = Path(os.environ['RUNNER_TEMP']) / f'lite{number}-original'
         root.mkdir()
         api = root / 'ARTIFACT-API.json'
@@ -221,16 +239,19 @@ jobs:
         test ! -e "$cleanup_archive"
         df -B1 "$ANDROID_HOME" "$runner_temp_real" "$avd_directory/test.avd" > "$sdk_install_dir/disk-after-owned-cleanup.txt"
     - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
-      if: (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface')
+      if: (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface' || inputs.diagnostic_target == 'lite328-surface' || (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill')))
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Build only the independent public-API Surface diagnostic runner
-      if: (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface')
+      if: (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface' || inputs.diagnostic_target == 'lite328-surface' || (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill')))
       env:
         KEYSTORE_BASE64: ${{ secrets.AEROVE_LITE_KEYSTORE }}
         AEROVE_LITE_KEYSTORE_PASSWORD: ${{ secrets.AEROVE_LITE_KEYSTORE_PASSWORD }}
       run: |
+        driver=surface-pixel-diagnostic
+        if [[ "$PIXEL_ORIGINAL_NUMBER" == 333 ]]; then driver=graphics-baseline-diagnostic; fi
         sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
         evidence="$RUNNER_TEMP/lite-diagnostics/lite236-surface-harness"
         mkdir -p "$evidence"
@@ -246,7 +267,7 @@ jobs:
         PY
         gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=production \
           > "$evidence/production-task-graph.txt"
-        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=surface-pixel-diagnostic \
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver="$driver" \
           > "$evidence/task-graph.txt"
         python3 - <<'PY'
         import os, re
@@ -258,10 +279,10 @@ jobs:
         production = (Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite236-surface-harness/production-task-graph.txt').read_text()
         assert re.findall(r'(?m)^(:compileReleaseKotlin) SKIPPED$', production) == [':compileReleaseKotlin']
         PY
-        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease -PqaDriver=surface-pixel-diagnostic \
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease -PqaDriver="$driver" \
           2>&1 | tee "$evidence/build.log"
         gradle --no-daemon -p apps/aerove-lite/android-qa dependencies --configuration releaseRuntimeClasspath \
-          -PqaDriver=surface-pixel-diagnostic > "$evidence/runtime-classpath.txt"
+          -PqaDriver="$driver" > "$evidence/runtime-classpath.txt"
         python3 - <<'PY'
         import hashlib, json, os, re, shutil, subprocess, sys
         import xml.etree.ElementTree as ET
@@ -282,7 +303,9 @@ jobs:
         defined = subprocess.check_output([str(analyzer), 'dex', 'packages', '--defined-only', str(apk)], text=True)
         (evidence/'defined-classes.txt').write_text(defined)
         actual_classes = classes(defined)
-        assert 'dev.aerove.lite.SurfacePixelDiagnosticTest' in actual_classes
+        graphics = os.environ['PIXEL_ORIGINAL_NUMBER'] == '333'
+        observer = 'GraphicsBaselineDiagnosticTest' if graphics else 'SurfacePixelDiagnosticTest'
+        assert 'dev.aerove.lite.' + observer in actual_classes
         assert not any(name.startswith(('kotlin.', 'kotlinx.coroutines.', 'androidx.', 'android.test.', 'junit.')) for name in actual_classes), 'Surface runner duplicated provided runtime classes'
         manifest_xml = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], text=True)
         (evidence/'manifest.xml').write_text(manifest_xml)
@@ -302,7 +325,8 @@ jobs:
         assert re.search(r"^package: name='dev.aerove.lite.test' ", badging, re.M) and 'launchable-activity:' not in badging
         assert len(re.findall(r'E: instrumentation(?: |$)', manifest, re.M)) == 1
         assert re.search(r'android:name[^=]*="android.test.InstrumentationTestRunner"', manifest)
-        assert re.search(r'android:targetPackage[^=]*="dev.aerove.lite"', manifest)
+        target = 'dev.aerove.lite.test' if graphics else 'dev.aerove.lite'
+        assert re.search(r'android:targetPackage[^=]*="' + re.escape(target) + r'"', manifest)
         assert re.search(r'android:testOnly[^=]*=\(type 0x12\)0xffffffff', manifest)
         staged = evidence/'surface-test.apk'
         shutil.copyfile(apk, staged)
@@ -312,13 +336,40 @@ jobs:
             workflowRun=os.environ['GITHUB_RUN_ID'], runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
             runNumber=int(os.environ['GITHUB_RUN_NUMBER']), apkSha256=digest(staged), signerSha256=signer,
             appCompiled=False, harnessCompiled=True, taskGraphSha256=digest(evidence/'task-graph.txt'),
-            sourceSha256=digest(Path('apps/aerove-lite/android-qa/src/main/java/dev/aerove/lite/SurfacePixelDiagnosticTest.java')))
+            sourceSha256=digest(Path('apps/aerove-lite/android-qa/src/main/java/dev/aerove/lite') / (observer + '.java')))
         (evidence/'HARNESS-INFO.json').write_text(json.dumps(info,indent=2)+'\n')
         PY
+    - name: Verify restricted owned-host signal capture before SIGILL diagnosis
+      if: inputs.diagnostic_target == 'lite333-graphics-host-sigill'
+      timeout-minutes: 8
+      working-directory: apps/aerove-lite/tool
+      env:
+        AEROVE_TEST_SIGILL_GDB: '1'
+      run: |
+        set -euo pipefail
+        ulimit -c 0
+        if ! command -v gdb >/dev/null 2>&1; then
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            timeout --signal=TERM --kill-after=10s 90s \
+            apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 \
+            -o Acquire::https::Timeout=20 update
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            timeout --signal=TERM --kill-after=10s 150s \
+            apt-get -o DPkg::Lock::Timeout=30 -o Acquire::Retries=1 \
+            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            install --yes --no-install-recommends gdb
+        fi
+        command -v gdb
+        timeout --signal=TERM --kill-after=5s 10s \
+          sudo -n -- gdb -nx -nh --batch -ex 'show version' -ex quit
+        timeout --signal=TERM --kill-after=10s 90s \
+          python3 -B -m unittest -v test_emulator_current.SigillCaptureHostTests
     - name: Capture fixed original pixels in the selected diagnostic order
       env:
         DISABLE_DEFERRED_SUBMIT: ${{ inputs.diagnostic_target == 'lite236-pixels-no-deferred-submit' }}
-        SURFACE_READBACK: ${{ (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface') }}
+        HOST_SIGILL: ${{ inputs.diagnostic_target == 'lite333-graphics-host-sigill' }}
+        GRAPHICS_MODE: ${{ (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill') && 'host-default' || 'baseline' }}
+        SURFACE_READBACK: ${{ (inputs.diagnostic_target == 'lite236-surface' || inputs.diagnostic_target == 'lite257-surface' || inputs.diagnostic_target == 'lite328-surface' || (inputs.diagnostic_target == 'lite333-graphics' || (inputs.diagnostic_target == 'lite333-graphics-host-default' || inputs.diagnostic_target == 'lite333-graphics-host-sigill'))) }}
       run: |
         extra=()
         if [[ "$DISABLE_DEFERRED_SUBMIT" == true ]]; then
@@ -330,7 +381,10 @@ jobs:
         fi
         if [[ "$PIXEL_ORIGINAL_NUMBER" == 257 ]]; then extra+=(--app-renderer skia); fi
         df -B1 "$RUNNER_TEMP" "${ANDROID_AVD_HOME:-$HOME/.android/avd}/test.avd" > "$RUNNER_TEMP/lite-diagnostics/sdk-install/disk-before-pixel-launch.txt"
-        python3 apps/aerove-lite/tool/lite236_pixel_diagnostic.py \
+        pixel_script=apps/aerove-lite/tool/lite236_pixel_diagnostic.py
+        if [[ "$PIXEL_ORIGINAL_NUMBER" == 328 ]]; then pixel_script=apps/aerove-lite/tool/lite328_surface_probe.py; fi
+        if [[ "$PIXEL_ORIGINAL_NUMBER" == 333 ]]; then pixel_script=apps/aerove-lite/tool/lite333_graphics_probe.py; extra+=(--graphics-mode "$GRAPHICS_MODE"); if [[ "$HOST_SIGILL" == true ]]; then extra+=(--host-sigill); fi; fi
+        python3 "$pixel_script" \
           --runtime-directory "$RUNNER_TEMP/lite${PIXEL_ORIGINAL_NUMBER}-original/unpacked" \
           --archive "$RUNNER_TEMP/lite${PIXEL_ORIGINAL_NUMBER}-original/official.zip" \
           --artifact-api "$RUNNER_TEMP/lite${PIXEL_ORIGINAL_NUMBER}-original/ARTIFACT-API.json" \
@@ -345,10 +399,70 @@ jobs:
         path: ${{ runner.temp }}/lite-diagnostics/
         if-no-files-found: error
 
+  diagnostic_gfxstream_zero_attachments_host:
+    name: Fixed gfxstream host RED/GREEN (not Android acceptance)
+    needs: diagnostic_guard
+    if: ${{ !inputs.apk_only && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'gfxstream-zero-attachments-host') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 215
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - name: Check host-only supervisor contracts
+      working-directory: apps/aerove-lite/tool
+      run: python3 -B -m unittest -v test_gfxstream_host_regression
+    - name: Prepare bounded official host dependencies and fixed SDK libraries
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        ulimit -c 0
+        evidence="$RUNNER_TEMP/gfxstream-host-evidence"
+        mkdir -p "$evidence"
+        df -B1 "$RUNNER_TEMP" > "$evidence/disk-before.txt"
+        python3 - "$RUNNER_TEMP" <<'PYCODE'
+        import shutil, sys
+        if shutil.disk_usage(sys.argv[1]).free < 24 * 1024**3:
+            raise SystemExit('Insufficient initial disk: require 24 GiB; no unrelated cleanup')
+        PYCODE
+        sudo -n env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10s 120s \
+          apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+        sudo -n env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10s 180s \
+          apt-get -o DPkg::Lock::Timeout=30 -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+          install --yes --no-install-recommends git binutils python3 curl unzip build-essential \
+          xvfb xauth x11-utils libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libx11-dev libpulse-dev libnss3-dev libxkbcommon-dev
+        sdk="$RUNNER_TEMP/gfxstream-fixed-sdk"
+        mkdir "$sdk"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip -o "$sdk/emulator.zip"
+        test "$(stat -c '%s' "$sdk/emulator.zip")" = 349658551
+        printf '%s  %s\n' cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd "$sdk/emulator.zip" \
+          | sha256sum --check --strict > "$evidence/sdk-archive-sha256.txt"
+        unzip -q "$sdk/emulator.zip" 'emulator/lib64/*' 'emulator/source.properties' -d "$sdk"
+        cp "$sdk/emulator/source.properties" "$evidence/sdk-source.properties"
+        sha256sum "$sdk/emulator/lib64/libgfxstream_backend.so" "$sdk/emulator/lib64/libshadertranslator.so" > "$evidence/sdk-libraries.sha256"
+        timeout --signal=TERM --kill-after=5s 20s xvfb-run -a xdpyinfo > "$evidence/xvfb-readiness.txt" 2> "$evidence/xvfb-readiness.err"
+    - name: Run fixed integrated host RED then patched GREEN without emulator or App execution
+      run: |
+        set -euo pipefail
+        ulimit -c 0
+        python3 apps/aerove-lite/tool/gfxstream_host_regression.py \
+          --base-library "$RUNNER_TEMP/gfxstream-fixed-sdk/emulator/lib64/libgfxstream_backend.so" \
+          --output "$RUNNER_TEMP/gfxstream-derived-host" --evidence "$RUNNER_TEMP/gfxstream-host-evidence"
+    - name: Preserve bounded host diagnostics only
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: AEROVE-gfxstream-zero-attachments-host-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/gfxstream-host-evidence/
+        if-no-files-found: error
+
   diagnostic_gfxstream37_static:
     name: SDK37.2.13 gfxstream fixed code pages (static diagnosis only)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'gfxstream37-static') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'gfxstream37-static')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -447,7 +561,7 @@ jobs:
   diagnostic_lite125_test_only:
     name: Lite125 test-only dry-run task graph (no APK build)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite125-test-only') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite125-test-only')) }}
     permissions:
       contents: read
       actions: read
@@ -455,7 +569,7 @@ jobs:
   diagnostic_lite125_original_samples:
     name: Three isolated Lite125 original render samples
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite125-original-samples') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite125-original-samples')) }}
     permissions:
       contents: read
       actions: read
@@ -465,7 +579,7 @@ jobs:
   diagnostic_lite94:
     name: Immutable Lite run94 matrix diagnosis
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && (inputs.diagnostic_target == 'lite94-matrix' || inputs.diagnostic_target == 'both')) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && (inputs.diagnostic_target == 'lite94-matrix' || inputs.diagnostic_target == 'both'))) }}
     permissions:
       contents: read
       actions: read
@@ -476,7 +590,7 @@ jobs:
   diagnostic_beta14_profile:
     name: Immutable beta14 render profile only (no build)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'beta14-profile-only') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'beta14-profile-only')) }}
     permissions:
       contents: read
       actions: read
@@ -487,7 +601,7 @@ jobs:
   diagnostic_lite208_flutter_ui:
     name: Lite208 original Flutter representative UI (diagnostic only)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite208-flutter-ui') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite208-flutter-ui')) }}
     permissions:
       contents: read
       actions: read
@@ -498,7 +612,7 @@ jobs:
   diagnostic_lite201_flutter_ui:
     name: Lite201 original Flutter representative UI (diagnostic only)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite201-flutter-ui') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite201-flutter-ui')) }}
     permissions:
       contents: read
       actions: read
@@ -509,7 +623,7 @@ jobs:
   diagnostic_lite158_frame_sample:
     name: Lite158 original first-frame trace (diagnostic only)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite158-frame-sample') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite158-frame-sample')) }}
     permissions:
       contents: read
       actions: read
@@ -521,7 +635,7 @@ jobs:
   diagnostic_lite141_shards:
     name: Lite141 original APK remaining shard ${{ matrix.shard_index }}/8 (diagnostic only)
     needs: diagnostic_guard
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite141-prebuilt-shards') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite141-prebuilt-shards')) }}
     permissions:
       contents: read
       actions: read
@@ -537,7 +651,7 @@ jobs:
   diagnostic_lite141_aggregate:
     name: Lite141 diagnostic-only eight-shard aggregate
     needs: [diagnostic_guard, diagnostic_lite141_shards]
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (always() && needs.diagnostic_guard.result == 'success' && needs.diagnostic_lite141_shards.result != 'skipped') }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (always() && needs.diagnostic_guard.result == 'success' && needs.diagnostic_lite141_shards.result != 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -572,7 +686,7 @@ jobs:
         path: ${{ runner.temp }}/lite141-diagnostic-aggregate.json
         if-no-files-found: warn
   qa84:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (github.event_name == 'workflow_dispatch' && inputs.qa84_only))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (github.event_name == 'workflow_dispatch' && inputs.qa84_only)))) }}
     permissions:
       contents: read
       actions: read
@@ -580,7 +694,7 @@ jobs:
     with:
       exclusive_mode: ${{ !inputs.qa79_only && !inputs.publish_release && !inputs.native_preflight && !inputs.client_preflight }}
   qa79:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (github.event_name == 'workflow_dispatch' && inputs.qa79_only)))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (github.event_name == 'workflow_dispatch' && inputs.qa79_only))))) }}
     permissions:
       contents: read
       actions: read
@@ -588,7 +702,7 @@ jobs:
     with:
       exclusive_mode: ${{ !inputs.publish_release && !inputs.native_preflight && !inputs.client_preflight }}
   legacy_native_diagnosis:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (inputs.native_preflight && !inputs.publish_release)))))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (inputs.native_preflight && !inputs.publish_release))))))) }}
     env:
       RUSTC_BOOTSTRAP: '1'
     runs-on: ubuntu-24.04
@@ -783,12 +897,16 @@ jobs:
           ${{ runner.temp }}/lite-native-preflight/
         if-no-files-found: warn
   resolve:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (inputs.meow_host_only || (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release)))))) }}
+    needs: promotion_request
+    if: ${{ needs.promotion_request.result == 'success' && inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (inputs.meow_host_only || (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release)))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       CARGO_PROFILE_DEV_DEBUG: 'line-tables-only'
       CARGO_PROFILE_TEST_DEBUG: 'line-tables-only'
+      # Debug BoringSSL frames are much larger than release; keep Rust-spawned
+      # test and runtime threads off the 2 MiB default.
+      RUST_MIN_STACK: '16777216'
     steps:
     - name: Validate exclusive full Meow host-only request
       if: ${{ inputs.meow_host_only }}
@@ -884,7 +1002,8 @@ jobs:
           apps/aerove-lite/meow-native/build/
         if-no-files-found: error
   verify:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (inputs.client_preflight || (!inputs.native_preflight && !inputs.publish_release)))))) }}
+    needs: promotion_request
+    if: ${{ needs.promotion_request.result == 'success' && inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (inputs.client_preflight || (!inputs.native_preflight && !inputs.publish_release)))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -912,8 +1031,21 @@ jobs:
       with:
         submodules: recursive
         persist-credentials: false
+    - name: Checkout the Standard source pinned by the shared UI receipt
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 89c5bf5f2bc4ca08c719446045d25ad9cffb3cbd
+        path: .ci-fixture-sources/standard-shared-ui
+        persist-credentials: false
+        fetch-depth: 1
+        sparse-checkout: |
+          packages/aerove_client/lib/ui
+          packages/aerove_client/lib/views
     - name: Source preparation and APK inspector regression tests
+      env:
+        AEROVE_REPOSITORY_FOR_TEST: ${{ github.workspace }}/.ci-fixture-sources/standard-shared-ui
       run: |-
+        python3 apps/aerove-lite/android/sync_product.py
         python3 apps/aerove-lite/meow-native/test_build.py
         python3 apps/aerove-lite/tool/test_verify_apk.py
         python3 apps/aerove-lite/tool/test_lite_release.py
@@ -921,6 +1053,11 @@ jobs:
         python3 apps/aerove-lite/tool/test_ci_artifacts.py
         python3 apps/aerove-lite/tool/test_android_acceptance.py
         python3 apps/aerove-lite/tool/test_profile_cancel_acceptance.py
+        python3 tooling/test_sqlite_hook_prefetch.py
+        python3 tooling/test_kotlin_compiler_prefetch.py
+        python3 tooling/test_owned_step.py
+        python3 -B -m unittest discover -s apps/aerove-lite/tool -p test_apk_only_workflow.py -v
+        python3 apps/aerove-lite/tool/test_flutter_host_workflow.py
     - name: Check workspace layout
       run: python3 tooling/workspace.py check
     - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
@@ -969,11 +1106,13 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Resolve the existing Standard fixture entry with production hooks enabled
       working-directory: apps/aerove
       run: |-
         flutter pub get --enforce-lockfile
         python3 tool/mihomo_source.py prepare
+        python3 ../../tooling/sqlite_hook_prefetch.py .
     - name: Produce fresh resource and source-proof inputs through the real Kotlin and Dart paths
       timeout-minutes: 25
       env:
@@ -989,13 +1128,18 @@ jobs:
           --dart-define="RESOURCE89_OUTPUT=$inputs/resource" test/common/native_lite_resource89_test.dart)
         (cd apps/aerove && flutter test --no-pub --concurrency 1 \
           --dart-define="SOURCE_PROOF89_OUTPUT=$inputs/source-proof89.json" test/common/native_lite_source_proof89_test.dart)
+        export AEROVE_TEST_NODE="$(command -v node)"
+        (cd apps/aerove && flutter test --no-pub --concurrency 1 \
+          --dart-define=AEROVE_TEST_SUITE_PRODUCT=true \
+          --dart-define=DNS99_CORE=meow-rs --dart-define="DNS99_OUTPUT=$inputs/dns-meow.json" \
+          test/common/native_lite_dns99_test.dart)
         python3 - <<'PY'
         import hashlib, json, os
         from pathlib import Path
         root = Path(os.environ['RUNNER_TEMP']) / 'lite-client-fixtures'
         for name in ('resource/ordinary-compiled.yaml', 'source-proof89.json',
                      'source-proof89.json.resources', 'source-proof89.json.producer.yaml',
-                     'source-proof89.json.empty'):
+                     'source-proof89.json.empty', 'dns-meow.json'):
             assert (root / name).is_file(), name
         receipt = dict(source=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'],
                        attempt=os.environ['GITHUB_RUN_ATTEMPT'], files={
@@ -1010,11 +1154,23 @@ jobs:
       env:
         AEROVE_FILTER_HELPER: ${{ runner.temp }}/lite-client-helper/bin/hostverify
       run: |-
-        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Daerove.age.fixtures=\"$GITHUB_WORKSPACE/apps/aerove-lite/regexp2/agebridge/testdata\" -Daerove.age.helper=\"$RUNNER_TEMP/lite-client-helper/bin/ageverify\""
+        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Daerove.age.fixtures=\"$GITHUB_WORKSPACE/apps/aerove-lite/regexp2/agebridge/testdata\" -Daerove.age.helper=\"$RUNNER_TEMP/lite-client-helper/bin/ageverify\" -Dresource.fixture=\"$RUNNER_TEMP/lite-client-fixtures/resource\" -DsourceProof89.fixture=\"$RUNNER_TEMP/lite-client-fixtures/source-proof89.json\" -Dorigin95.fixture=\"$RUNNER_TEMP/lite-client-fixtures/dns-meow.json\" -Ddns99.fixture=\"$RUNNER_TEMP/lite-client-fixtures/dns-meow.json\" -Dtun90.fixture=\"$RUNNER_TEMP/lite-client-fixtures/resource\""
         gradle --no-daemon --continue \
-          -Dresource.fixture="$RUNNER_TEMP/lite-client-fixtures/resource" \
-          -DsourceProof89.fixture="$RUNNER_TEMP/lite-client-fixtures/source-proof89.json" \
           --init-script tool/compose_ui_graphs.gradle :app:reportComposeUiResolution :app:checkReleaseAarMetadata :app:testReleaseUnitTest :app:lintRelease :app:compileReleaseAndroidTestKotlin :app:minifyReleaseWithR8
+        python3 - <<'PY'
+        from pathlib import Path
+        import xml.etree.ElementTree as ET
+        expected = {
+            ('dev.aerove.lite.data.GeoOrigin95Test', 'actualTaskProducerIsStrictlyConsumedPersistedAndRebasedWithoutCoveringProfileIntent'),
+            ('dev.aerove.lite.data.MeowDns99StageTest', 'actualGetProfileDefaultsAndSingleJsOutputPassCompleteStageForBothRootIpv6States'),
+            ('dev.aerove.lite.data.MeowTunReconciliation90Test', 'actualTaskYamlTraversesSameSealerAndStageWithoutGrantingStartAuthority'),
+        }
+        rows = [case for report in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')
+                for case in ET.parse(report).getroot().iter('testcase')]
+        for identity in sorted(expected):
+            cases = [case for case in rows if (case.get('classname'), case.get('name')) == identity]
+            assert len(cases) == 1 and not any(cases[0].find(status) is not None for status in ('skipped', 'failure', 'error')), identity
+        PY
     - name: Inspect Android tasks after verification failure
       if: ${{ always() && steps.kotlin_checks.outcome == 'failure' }}
       timeout-minutes: 3
@@ -1056,6 +1212,9 @@ jobs:
     if: ${{ needs.promotion_request.result == 'success' && (inputs.client_preflight || (!inputs.meow_host_only && !inputs.native_preflight && !inputs.qa84_only && !inputs.qa79_only)) && inputs.accepted_build_run == '' && !inputs.publish_release && !inputs.meow_host_only && !inputs.native_preflight && !inputs.qa84_only && !inputs.qa79_only && (inputs.diagnostic_target == 'none' || inputs.diagnostic_target == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -1092,6 +1251,7 @@ jobs:
       with:
         gradle-version: 9.6.0
         cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
     - name: Resolve the actual Lite Flutter plugin graph
       working-directory: apps/aerove-lite
       run: flutter pub get --enforce-lockfile
@@ -1099,6 +1259,8 @@ jobs:
       run: |-
         (cd packages/aerove_client && flutter pub get --enforce-lockfile)
         (cd apps/aerove && flutter pub get --enforce-lockfile)
+        python3 tooling/sqlite_hook_prefetch.py apps/aerove apps/aerove-lite packages/aerove_client
+        python3 tooling/sqlite_hook_prefetch.py apps/aerove-lite --target android-x64
         python3 - <<'PY'
         import re
         from pathlib import Path
@@ -1111,10 +1273,385 @@ jobs:
             for hook in hooks:
                 assert re.search(r'^    ' + hook + r':\s*\n      build_assets: true\s*$', text, re.M), (filename, hook)
         PY
+    - name: Analyze the canonical shared client and both product entries
+      run: |-
+        (cd packages/aerove_client && flutter analyze --no-pub --no-fatal-infos)
+        (cd apps/aerove && flutter analyze --no-pub --no-fatal-infos)
+        (cd apps/aerove-lite && flutter analyze --no-pub --no-fatal-infos)
     - name: Prepare the pinned Standard source required by the existing test hooks and assets
       working-directory: apps/aerove
       run: python3 tool/mihomo_source.py prepare
+    - name: Verify the fixed actual schema22 producer artifact identity
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/schema22-source-api"
+        mkdir -p "$evidence"
+        gh api repos/IvanSolis1989/Aerove/actions/artifacts/13563530260 > "$evidence/artifact.json"
+        gh api repos/IvanSolis1989/Aerove/actions/runs/42343839120 > "$evidence/producer-run.json"
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/schema22-source-api'
+        artifact = json.loads((output / 'artifact.json').read_text())
+        run = json.loads((output / 'producer-run.json').read_text())
+        source = 'b19d32b3c1ac7bc7b84da16d3a157c224b67182f'
+        assert artifact['id'] == 13563530260 and not artifact['expired']
+        assert artifact['name'] == 'AEROVE-Lite-schema22-pending-fixture-attempt-1'
+        assert artifact['size_in_bytes'] == 5952158
+        assert artifact['digest'] == 'sha256:035efecf5bae3ef9eaf6a962717e0dce6b7d2f5886c9e8857679dd547e2300ec'
+        assert artifact['workflow_run']['id'] == run['id'] == 42343839120
+        assert artifact['workflow_run']['head_sha'] == run['head_sha'] == source
+        assert run['run_attempt'] == 1 and run['conclusion'] == 'success'
+        PY
+    - name: Download the immutable old schema22 pending cases
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        github-token: ${{ github.token }}
+        repository: IvanSolis1989/Aerove
+        run-id: 42343839120
+        artifact-ids: 13563530260
+        merge-multiple: true
+        path: ${{ runner.temp }}/lite-flutter-host/schema22-frozen
+    - name: Resume actual old schema22 pending cases through the current schema
+      timeout-minutes: 10
+      working-directory: apps/aerove
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/schema22-consumer"
+        mkdir -p "$evidence"
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        parent = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host'
+        root = parent / 'schema22-frozen'
+        assert root.is_dir() and not root.is_symlink()
+        assert (root / 'pending-fixture/producer.json').is_file()
+        files = {}
+        for path in sorted(root.rglob('*')):
+            assert not path.is_symlink() and path.resolve().is_relative_to(root.resolve())
+            if path.is_file():
+                files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+            else:
+                assert path.is_dir()
+        assert files
+        (parent / 'schema22-consumer/frozen-before.json').write_text(json.dumps(files, indent=2) + '\n')
+        PY
+        set +e
+        flutter test --no-pub --concurrency 1 --machine --dart-define=AEROVE_TEST_SUITE_PRODUCT=true \
+          --dart-define="NATIVE_LITE_SCHEMA22_PENDING_FIXTURE=$RUNNER_TEMP/lite-flutter-host/schema22-frozen/pending-fixture/producer.json" \
+          test/common/native_lite_schema22_pending_fixture.dart 2>&1 | tee "$evidence/consumer.jsonl"
+        statuses=("${PIPESTATUS[@]}")
+        set -e
+        printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$evidence/consumer.status.txt"
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        parent = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host'
+        root, output = parent / 'schema22-frozen', parent / 'schema22-consumer'
+        before = json.loads((output / 'frozen-before.json').read_text())
+        after = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in sorted(root.rglob('*')) if path.is_file()}
+        assert not any(path.is_symlink() for path in root.rglob('*')) and before == after
+        log = output / 'consumer.jsonl'
+        events = []
+        for line in log.read_text().splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+        terminals = [event for event in events if event.get('type') == 'testDone']
+        visible = [event for event in terminals if event.get('hidden') is False]
+        done = [event for event in events if event.get('type') == 'done']
+        codes = list(map(int, (output / 'consumer.status.txt').read_text().split()))
+        passed = codes == [0, 0] and len(visible) == 1 and len(done) == 1 and done[0].get('success') is True
+        passed = passed and bool(terminals) and all(event.get('result') == 'success' and event.get('skipped') is False for event in terminals)
+        passed = passed and not any(event.get('type') == 'error' for event in events)
+        receipt = dict(source=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'],
+            attempt=os.environ['GITHUB_RUN_ATTEMPT'], producerRun=42343839120, producerArtifact=13563530260,
+            frozenFilesUnchanged=True, oldPendingCasesConsumed=passed, visibleCases=len(visible),
+            status=codes, logSha256=hashlib.sha256(log.read_bytes()).hexdigest(), appApkBuilt=False, acceptance=False)
+        (output / 'results.json').write_text(json.dumps(receipt, indent=2) + '\n')
+        assert passed, receipt
+        PY
+    - name: Execute the real Standard usage owner and Core RPC regressions
+      timeout-minutes: 15
+      working-directory: apps/aerove/core
+      env:
+        GOTOOLCHAIN: local
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/native-usage-go"
+        mkdir -p "$evidence"
+        go version | tee "$evidence/go-version.txt"
+        (
+          cd .mihomo
+          go test -race -json ./tunnel/statistic -run '^TestCounter' -count=1
+        ) 2>&1 | tee "$evidence/owner.jsonl"
+        CGO_ENABLED=0 go test -json . -run '^TestNativeUsageSnapshotUsesTheSameRealManagerAsLegacyTraffic$' -count=1 \
+          2>&1 | tee "$evidence/rpc.jsonl"
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/native-usage-go'
+        go_version = (output / 'go-version.txt').read_text().strip()
+        assert go_version.startswith('go version go1.27.1 '), go_version
+        expected = {
+            'owner': ['TestCounterSnapshotTracksRealManagerAndReset', 'TestCounterSnapshotCannotMixResetStores',
+                      'TestCounterSnapshotUnavailableDoesNotReturnZero', 'TestCounterProcessInstance'],
+            'rpc': ['TestNativeUsageSnapshotUsesTheSameRealManagerAsLegacyTraffic'],
+        }
+        results = {}
+        for label, required in expected.items():
+            log = output / (label + '.jsonl')
+            events = []
+            for line in log.read_text().splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict):
+                    events.append(event)
+            passes = [event.get('Test') for event in events if event.get('Action') == 'pass' and event.get('Test')]
+            complete = all(passes.count(name) == 1 for name in required)
+            complete = complete and not any(event.get('Action') in ('fail', 'skip') for event in events)
+            results[label] = dict(required=required, passed=passes, complete=complete,
+                logSha256=hashlib.sha256(log.read_bytes()).hexdigest())
+        receipt = dict(source=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'],
+            attempt=os.environ['GITHUB_RUN_ATTEMPT'], results=results,
+            goVersion=go_version, raceEnabledForOwner=True,
+            standardGoOwnerExecuted=True, androidExecuted=False, appApkBuilt=False, acceptance=False)
+        (output / 'results.json').write_text(json.dumps(receipt, indent=2) + '\n')
+        assert all(result['complete'] for result in results.values()), results
+        PY
+    - name: Execute shared script diagnostic privacy regressions
+      id: host_collection_ready
+      timeout-minutes: 15
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/script-privacy"
+        mkdir -p "$evidence"
+        cargo test --locked --manifest-path apps/aerove/plugins/rust_api/rust/Cargo.toml script::tests -- --test-threads=1 \
+          2>&1 | tee "$evidence/script-tests.log"
+        python3 - <<'PY'
+        import hashlib, json, os, re
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/script-privacy'
+        log = output / 'script-tests.log'
+        text = log.read_text()
+        required = ['console_does_not_inspect_or_serialize_its_arguments',
+            'console_never_writes_script_values_to_process_output',
+            'script_errors_never_expose_configuration_or_script_text']
+        assert all(text.count('script::tests::' + name + ' ... ok') == 1 for name in required), text
+        assert re.search(r'test result: ok\. 18 passed; 0 failed; 0 ignored;', text), text
+        (output / 'results.json').write_text(json.dumps(dict(source=os.environ['GITHUB_SHA'],
+            run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+            passed=18, required=required, logSha256=hashlib.sha256(log.read_bytes()).hexdigest(),
+            hostOnly=True, androidExecuted=False, appApkBuilt=False, acceptance=False), indent=2) + '\n')
+        PY
+    - name: Execute subscription source transactions and affected shared client regressions
+      id: subscription_tests
+      timeout-minutes: 30
+      working-directory: apps/aerove
+      shell: nice -n 19 python3 ../../tooling/run_owned_step.py "{0}"
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/subscription-behavior"
+        mkdir -p "$evidence"
+        suites=(
+          common/profile_publication_test.dart
+          common/source_application_test.dart
+          common/app_localizations_test.dart
+          common/subscription_size_limit_test.dart
+          common/download_redirect_test.dart
+          common/request_redirect_test.dart
+          common/request_test.dart
+          models/script_write_safety_test.dart
+          models/profile_save_test.dart
+          providers/setup_action_test.dart
+          providers/meow_proxy_recovery_test.dart
+          common/subscription_compatibility_test.dart
+          common/subscription_collection_test.dart
+          common/clash_provider_core_path_test.dart
+          common/rule_download_cleanup_test.dart
+          common/local_usage_ledger_test.dart
+          common/rule_sql_journal_test.dart
+          common/rule_runtime_cache_test.dart
+          common/source_plan_test.dart
+          common/source_plan_detached_test.dart
+          common/file_provider_source_test.dart
+          database/rule_sql_fence_test.dart
+          database/rule_sql_fence_units_test.dart
+          database/rule_sql_schema_test.dart
+          database/subscription_observation_storage_test.dart
+          models/profile_test.dart
+          models/subscription_observation_test.dart
+          models/native_usage_snapshot_test.dart
+          models/profile_input_transaction_test.dart
+          widgets/profile_edit_commit_test.dart
+          providers/custom_import_test.dart
+          providers/custom_state_test.dart
+          views/custom_providers_view_test.dart
+          views/clash_providers_view_test.dart
+          providers/profile_update_cancel_test.dart
+          providers/action_test.dart
+          providers/common_action_test.dart
+          providers/proxies_action_test.dart
+          providers/state_derived_test.dart
+          core/interface_message_test.dart
+          views/proxies_read_failure_test.dart
+          l10n/localization_contract_test.dart
+          l10n/product_core_copy_test.dart
+          l10n/default_locale_test.dart
+          l10n/app_localizations_test.dart
+          lint/dynamic_message_key_test.dart
+          lint/superellipse_corners_test.dart
+          features/profile_update_cancel_view_test.dart
+          features/custom_quick_edit_test.dart
+          state_storage/profile_write_test.dart
+          providers/database_test.dart
+          providers/clash_providers_action_test.dart
+          providers/meow_rule_publication_commit_test.dart
+          providers/backup_action_test.dart
+          common/backup_task_test.dart
+          providers/store_action_test.dart
+          common/task_test.dart
+          core/meow_test.dart
+          views/dashboard/foreground_test.dart
+          widgets/subscription_info_view_test.dart
+          widgets/subscription_usage_fill_modal_test.dart
+          widgets/subscription_usage_fill_test.dart
+          widgets/edit_profile_focus_test.dart
+        )
+        printf '%s\n' "${suites[@]}" > "$evidence/expected-suites.txt"
+        for suite in "${suites[@]}"; do
+          label="${suite//\//_}"
+          suite_args=()
+          suite_env=()
+          if [[ "$suite" == 'providers/meow_rule_publication_commit_test.dart' || "$suite" == 'providers/meow_proxy_recovery_test.dart' ]]; then
+            suite_args+=(--dart-define=AEROVE_TEST_SUITE_PRODUCT=true)
+          fi
+          if [[ "$suite" == 'views/dashboard/foreground_test.dart' || "$suite" == 'widgets/subscription_usage_fill_test.dart' ]]; then
+            suite_args+=(--enable-impeller)
+            suite_env+=(XCLASH_REQUIRE_IMPELLER=true "XCLASH_SCREENSHOT_DIR=$evidence/$label-pixels")
+          fi
+          printf '%q ' env "${suite_env[@]}" flutter test --no-pub --concurrency 1 --machine "${suite_args[@]}" "test/$suite" > "$evidence/$label.command.txt"
+          printf '\n' >> "$evidence/$label.command.txt"
+          set +e
+          env "${suite_env[@]}" flutter test --no-pub --concurrency 1 --machine "${suite_args[@]}" "test/$suite" 2>&1 | tee "$evidence/$label.jsonl"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$evidence/$label.status.txt"
+        done
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/subscription-behavior'
+        expected = {suite.replace('/', '_') for suite in (output / 'expected-suites.txt').read_text().splitlines()}
+        results = {}
+        for status in sorted(output.glob('*.status.txt')):
+            label = status.name.removesuffix('.status.txt')
+            command = output / (label + '.command.txt')
+            log = output / (label + '.jsonl')
+            code, tee = map(int, status.read_text().split())
+            events = []
+            for line in log.read_text().splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict):
+                    events.append(event)
+            tests = {e['test']['id']: e['test'] for e in events if e.get('type') == 'testStart'}
+            terminals = [e for e in events if e.get('type') == 'testDone']
+            visible = [e for e in terminals if e.get('hidden') is False]
+            done = [e for e in events if e.get('type') == 'done']
+            passed = bool(visible) and len(terminals) == len(tests) and {e['testID'] for e in terminals} == set(tests)
+            passed = passed and all(e.get('result') == 'success' and e.get('skipped') is False for e in terminals)
+            passed = passed and len(done) == 1 and done[0].get('success') is True and not any(e.get('type') == 'error' for e in events)
+            results[label] = dict(command=command.read_text().strip(), testExit=code, logExit=tee,
+                visibleCases=len(visible), allCasesPassed=passed, logSha256=hashlib.sha256(log.read_bytes()).hexdigest(),
+                cases=[dict(name=tests[e['testID']]['name'], result=e.get('result'), skipped=e.get('skipped')) for e in visible if e['testID'] in tests])
+            if label in ('views_dashboard_foreground_test.dart', 'widgets_subscription_usage_fill_test.dart'):
+                captures = sorted(path for path in (output / (label + '-pixels')).glob('*') if path.is_file())
+                results[label]['hostPixelArtifacts'] = [dict(file=str(path.relative_to(output)), bytes=path.stat().st_size,
+                    sha256=hashlib.sha256(path.read_bytes()).hexdigest()) for path in captures]
+                results[label]['pixelReadback'] = any(path.suffix == '.png' and path.stat().st_size > 0 for path in captures)
+                results[label]['androidVisualAccepted'] = False
+        receipt = dict(schema=1, source=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'],
+            attempt=os.environ['GITHUB_RUN_ATTEMPT'], independentProcesses=True, productionHooksEnabled=True,
+            composition='Standard and explicitly selected Lite test entries; core arguments and MeowCoreHandler fixtures retain their own identities',
+            results=results, appApkBuilt=False, acceptance=False)
+        (output / 'results.json').write_text(json.dumps(receipt, indent=2) + '\n')
+        assert len(results) == 63 and all(r['testExit'] == 0 and r['logExit'] == 0 and r['allCasesPassed'] for r in results.values()), results
+        assert set(results) == expected, 'Missing or unexpected suite receipts'
+        assert all(r.get('pixelReadback', True) for r in results.values()), 'Host shader pixels were not retained'
+        PY
+    - name: Execute owned Linux process termination and rule journal recovery
+      id: rule_recovery
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
+      timeout-minutes: 20
+      run: |-
+        set -euo pipefail
+        DART="$(command -v dart)" python3 tooling/test_process_recovery_harness.py
+        evidence="$RUNNER_TEMP/lite-flutter-host/rule-process-recovery"
+        mkdir -p "$evidence"
+        python3 tooling/test_rule_sql_process.py --flutter "$(command -v flutter)" --app "$GITHUB_WORKSPACE/apps/aerove" \
+          --evidence "$evidence/cases" \
+          2>&1 | tee "$evidence/process-recovery.log"
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/rule-process-recovery'
+        log = output / 'process-recovery.log'
+        summary = json.loads((output / 'cases/summary.json').read_text())
+        assert summary['status'] == 'PASSED' and len(summary['cases']) == 10, summary
+        assert all(case['status'] == 'PASSED' for case in summary['cases']), summary
+        (output / 'results.json').write_text(json.dumps(dict(source=os.environ['GITHUB_SHA'],
+            run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+            commandCompleted=True, logSha256=hashlib.sha256(log.read_bytes()).hexdigest(),
+            summarySha256=hashlib.sha256((output / 'cases/summary.json').read_bytes()).hexdigest(),
+            platform='Linux owned descendant process termination/reopen',
+            androidExecuted=False, powerLossTested=False, appApkBuilt=False, acceptance=False), indent=2) + '\n')
+        PY
+    - name: Execute owned profile publication process termination and recovery
+      id: profile_recovery
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
+      timeout-minutes: 30
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/profile-process-recovery"
+        mkdir -p "$evidence"
+        python3 tooling/test_profile_publication_process.py --flutter "$(command -v flutter)" --app "$GITHUB_WORKSPACE/apps/aerove" \
+          --evidence "$evidence/cases" \
+          2>&1 | tee "$evidence/process-recovery.log"
+        python3 - <<'PY'
+        import hashlib, json, os
+        from pathlib import Path
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host/profile-process-recovery'
+        summary_path = output / 'cases/summary.json'
+        summary = json.loads(summary_path.read_text())
+        expected = {'prepared', 'first-rename', 'both-renames', 'committed', 'cleanup', 'input-deleted', 'recovery-interrupted'}
+        assert summary['process_death_only'] is True and summary['passed'] is True, summary
+        assert len(summary['cases']) == len(expected) and {case['case'] for case in summary['cases']} == expected, summary
+        assert all(case['passed'] is True for case in summary['cases']), summary
+        (output / 'results.json').write_text(json.dumps(dict(source=os.environ['GITHUB_SHA'],
+            run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+            commandCompleted=True, logSha256=hashlib.sha256((output / 'process-recovery.log').read_bytes()).hexdigest(),
+            summarySha256=hashlib.sha256(summary_path.read_bytes()).hexdigest(),
+            platform='Linux owned descendant process termination/reopen',
+            androidExecuted=False, powerLossTested=False, appApkBuilt=False, acceptance=False), indent=2) + '\n')
+        PY
+    - name: Prefetch the exact official Kotlin compiler with verified checksums
+      id: kotlin_prefetch
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
+      run: python3 tooling/kotlin_compiler_prefetch.py
     - name: Compile the Flutter host and actual platform acceptance runner
+      id: host_compile
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' && steps.kotlin_prefetch.outcome == 'success' }}
       working-directory: apps/aerove-lite
       run: |-
         set -euo pipefail
@@ -1161,6 +1698,8 @@ jobs:
         test -s build/app/intermediates/androidTestAppKeepRules/release/rules.pro
         test -s build/app/intermediates/androidTestAppKeepRules/release/inputs.json
     - name: Verify native migration ownership and the real Kotlin to Dart import
+      id: migration
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' && steps.host_compile.outcome == 'success' }}
       working-directory: apps/aerove-lite
       run: |-
         set -euo pipefail
@@ -1170,6 +1709,9 @@ jobs:
           :app:testReleaseUnitTest \
           --tests dev.aerove.lite.flutter.MeowLegacyMigrationOwnerTest \
           --tests dev.aerove.lite.flutter.MeowLegacyMigrationExportTest \
+          --tests dev.aerove.lite.flutter.MeowAppPluginTest \
+          --tests dev.aerove.lite.core.MeowStartupDiagnosticTest \
+          --tests dev.aerove.lite.flutter.MeowRuleSetProtocolTest \
           --tests dev.aerove.lite.flutter.ResourceReaderFenceRegressionTest \
           --tests dev.aerove.lite.data.MeowTunReconciliation90Test \
           2>&1 | tee "$RUNNER_TEMP/lite-flutter-host/native-migration-jvm.log"
@@ -1206,12 +1748,15 @@ jobs:
         assert files(source) and files(source) == files(actual), 'Actual Gradle fixture assets differ from the real producer'
         PY
     - name: Preserve the same-run real migration fixture for both Android targets
+      id: migration_upload
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: Lite-native-migration-fixture-attempt-${{ github.run_attempt }}
         path: ${{ runner.temp }}/lite-flutter-host/native-migration/
         if-no-files-found: error
     - name: Verify DNS and Geo fixtures in eight independent Flutter processes
+      id: dns_geo
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
       timeout-minutes: 30
       working-directory: apps/aerove
       run: |-
@@ -1257,15 +1802,45 @@ jobs:
         (output / 'results.json').write_text(json.dumps(receipt, indent=2) + '\n')
         assert all(value['testExit'] == 0 and value['logExit'] == 0 for value in results.values()), results
         PY
+    - name: Produce the independent Native Builder interop fixture
+      id: builder_fixture
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' && steps.host_compile.outcome == 'success' }}
+      timeout-minutes: 10
+      working-directory: apps/aerove-lite
+      env:
+        AEROVE_FILTER_HELPER: ${{ runner.temp }}/lite-client-helper/bin/hostverify
+      run: |-
+        set -euo pipefail
+        evidence="$RUNNER_TEMP/lite-flutter-host/native-builder"
+        test ! -e "$evidence"
+        (
+          cd "$GITHUB_WORKSPACE"
+          python3 apps/aerove-lite/tool/ci_artifacts.py host-helper \
+            --go "$(go env GOROOT)/bin/go" \
+            --directory "$RUNNER_TEMP/lite-client-helper/staging" \
+            --destination "$RUNNER_TEMP/lite-client-helper/bin" \
+            --receipt "$RUNNER_TEMP/lite-flutter-host/native-builder-helper.json"
+        )
+        test -x "$AEROVE_FILTER_HELPER"
+        gradle --no-daemon -p android -Ptarget-platform=android-x64 -PliteAbi=x86_64 -PsourceSha="$GITHUB_SHA" \
+          -DnativeBuilder.fixture="$evidence" :app:prepareNativeBuilderFixture \
+          2>&1 | tee "$RUNNER_TEMP/lite-flutter-host/native-builder-fixture-jvm.log"
+        test -s "$evidence/fixture.json"
+        test -s "$evidence/producer-receipt.json"
     - name: Verify fresh Lite defaults and unchanged Standard startup paths
+      id: builder_consumer
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' && steps.builder_fixture.outcome == 'success' }}
       working-directory: apps/aerove
       run: |-
+        test -s "$RUNNER_TEMP/lite-flutter-host/native-builder/fixture.json"
         flutter test --no-pub --concurrency 1 --dart-define=AEROVE_TEST_SUITE_PRODUCT=true \
-          test/common/native_lite_builder_test.dart \
-          --plain-name 'fresh null selection uses the real Lite producer and no core profile read'
+          --dart-define="NATIVE_LITE_BUILDER_FIXTURE=$RUNNER_TEMP/lite-flutter-host/native-builder/fixture.json" \
+          test/common/native_lite_builder_test.dart
         flutter test --no-pub --concurrency 1 \
           test/common/path_test.dart test/providers/setup_action_test.dart
     - name: Verify shared-process RSS and confirmed memory cleanup in both products
+      id: memory_tests
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
       timeout-minutes: 10
       working-directory: apps/aerove
       run: |-
@@ -1277,11 +1852,16 @@ jobs:
         flutter test --no-pub --concurrency 1 --dart-define=AEROVE_TEST_SUITE_PRODUCT=true \
           test/common/native_lite_memory_info_test.dart 2>&1 | tee "$evidence/meow.log"
     - name: Verify SQL-managed source selection policy through the Standard fixture composition
+      id: selection_policy
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
       working-directory: apps/aerove
       run: |-
+        mkdir -p "$RUNNER_TEMP/lite-flutter-host/dart-closure"
         flutter test --no-pub --concurrency 1 test/common/native_lite_binding89_test.dart \
           2>&1 | tee "$RUNNER_TEMP/lite-flutter-host/dart-closure/selection-profile-policy.log"
     - name: Produce current-source profile update cancellation prerequisite (no APK)
+      id: profile_cancel
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
       run: python3 apps/aerove-lite/tool/profile_cancel_green.py --repository "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/lite-profile-cancel-green"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()
@@ -1290,6 +1870,8 @@ jobs:
         path: ${{ runner.temp }}/lite-profile-cancel-green/
         if-no-files-found: error
     - name: Inspect the independent runner task graph without packaging an APK
+      id: runner_graph
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' && steps.kotlin_prefetch.outcome == 'success' }}
       working-directory: apps/aerove-lite
       run: |
         gradle --no-daemon -p android-qa assembleRelease --dry-run \
@@ -1310,6 +1892,7 @@ jobs:
             raise SystemExit('Independent runner task graph entered a production or minification task')
         PY
     - name: Retain compile scope without claiming an application or acceptance
+      id: compile_scope
       if: always()
       run: |-
         mkdir -p "$RUNNER_TEMP/lite-flutter-host"
@@ -1358,13 +1941,55 @@ jobs:
         assert not apks, 'Compile-only preflight unexpectedly packaged an application'
         PY
     - name: Verify first-install appearance and preserve saved user choices
+      id: initial_theme
+      if: ${{ !cancelled() && steps.host_collection_ready.outcome == 'success' }}
       working-directory: apps/aerove
       run: |
         flutter test --no-pub --concurrency 1 \
           test/common/initial_theme_test.dart \
           test/common/preferences_test.dart \
           test/common/migration_test.dart \
+          test/models/config_test.dart \
           2>&1 | tee "$RUNNER_TEMP/lite-flutter-host/initial-theme-dart.log"
+    - name: Require every Flutter host verification gate to succeed
+      if: always()
+      env:
+        HOST_OUTCOMES: >-
+          {
+            "host_collection_ready": "${{ steps.host_collection_ready.outcome }}",
+            "subscription_tests": "${{ steps.subscription_tests.outcome }}",
+            "rule_recovery": "${{ steps.rule_recovery.outcome }}",
+            "profile_recovery": "${{ steps.profile_recovery.outcome }}",
+            "kotlin_prefetch": "${{ steps.kotlin_prefetch.outcome }}",
+            "host_compile": "${{ steps.host_compile.outcome }}",
+            "migration": "${{ steps.migration.outcome }}",
+            "migration_upload": "${{ steps.migration_upload.outcome }}",
+            "dns_geo": "${{ steps.dns_geo.outcome }}",
+            "builder_fixture": "${{ steps.builder_fixture.outcome }}",
+            "builder_consumer": "${{ steps.builder_consumer.outcome }}",
+            "memory_tests": "${{ steps.memory_tests.outcome }}",
+            "selection_policy": "${{ steps.selection_policy.outcome }}",
+            "profile_cancel": "${{ steps.profile_cancel.outcome }}",
+            "runner_graph": "${{ steps.runner_graph.outcome }}",
+            "compile_scope": "${{ steps.compile_scope.outcome }}",
+            "initial_theme": "${{ steps.initial_theme.outcome }}"
+          }
+      run: |-
+        python3 - <<'PYHOST'
+        import json, os
+        from pathlib import Path
+        required = "host_collection_ready subscription_tests rule_recovery profile_recovery kotlin_prefetch host_compile migration migration_upload dns_geo builder_fixture builder_consumer memory_tests selection_policy profile_cancel runner_graph compile_scope initial_theme".split()
+        steps = json.loads(os.environ['HOST_OUTCOMES'])
+        outcomes = {name: steps.get(name, 'missing') for name in required}
+        failed = {name: outcome for name, outcome in outcomes.items() if outcome != 'success'}
+        output = Path(os.environ['RUNNER_TEMP']) / 'lite-flutter-host'
+        output.mkdir(parents=True, exist_ok=True)
+        (output / 'required-gates.json').write_text(json.dumps(dict(
+            source=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'],
+            attempt=os.environ['GITHUB_RUN_ATTEMPT'], outcomes=outcomes,
+            passed=not failed, acceptance=False), indent=2) + '\n')
+        assert not failed, failed
+        PYHOST
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()
       with:
@@ -1378,7 +2003,7 @@ jobs:
         if-no-files-found: error
   reuse:
     needs: promotion_request
-    if: ${{ (inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release && !inputs.native_preflight))))) }}
+    if: ${{ !inputs.apk_only && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release && !inputs.native_preflight)))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1404,7 +2029,7 @@ jobs:
         ACCEPTED_BUILD_RUN: ${{ inputs.accepted_build_run }}
       run: python3 apps/aerove-lite/tool/lite_release.py select --root "$GITHUB_WORKSPACE" --build-run "$ACCEPTED_BUILD_RUN" --source "$GITHUB_SHA" --current-run "$GITHUB_RUN_ID" --outputs "$GITHUB_OUTPUT"
   release:
-    if: ${{ (inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release && !inputs.native_preflight && needs.reuse.result == 'success'))))) }}
+    if: ${{ !inputs.apk_only && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release && !inputs.native_preflight && needs.reuse.result == 'success')))))) }}
     needs:
     - reuse
     - promotion_request
@@ -1534,7 +2159,7 @@ jobs:
   standard_original_reference:
     name: Std 原包 Android 取图诊断（不构建）
     continue-on-error: ${{ !inputs.diagnostic_target || inputs.diagnostic_target == 'none' }}
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (github.event_name == 'workflow_dispatch' && (inputs.diagnostic_target == 'std40' || inputs.diagnostic_target == 'both')) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && (github.event_name == 'workflow_dispatch' && (inputs.diagnostic_target == 'std40' || inputs.diagnostic_target == 'both'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -1662,8 +2287,8 @@ jobs:
           if-no-files-found: warn
   flutter_ui_preview:
     name: Flutter production UI preview (representative only)
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name
-      != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release)))))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name
+      != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release))))))) }}
     needs:
     - build_x86
     runs-on: ubuntu-24.04
@@ -1761,7 +2386,7 @@ jobs:
         path: ${{ runner.temp }}/lite-diagnostics/
         if-no-files-found: error
   acceptance:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release)))))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (!inputs.native_preflight && !inputs.publish_release))))))) }}
     needs:
     - build_x86
     strategy:
@@ -1769,7 +2394,7 @@ jobs:
       matrix:
         include:
         - phase: flutter-platform
-          label: fixed 28 native/platform regressions
+          label: fixed 33 native/platform regressions
           artifact_suffix: flutter-platform
         - phase: flutter-full
           label: Flutter UI and same-session native lifecycle
@@ -1926,7 +2551,7 @@ jobs:
           ${{ runner.temp }}/lite-fixture.log
         if-no-files-found: warn
   accepted:
-    if: ${{ inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (always() && !inputs.native_preflight && !inputs.publish_release)))))) }}
+    if: ${{ !inputs.apk_only && (inputs.accepted_build_run == '' && (!inputs.publish_release || github.event_name != 'workflow_dispatch') && ((inputs.diagnostic_target == 'none' || (!inputs.diagnostic_target && github.event_name != 'workflow_dispatch')) && (!inputs.meow_host_only && (!inputs.qa84_only && (!inputs.qa79_only && (!inputs.client_preflight && (always() && !inputs.native_preflight && !inputs.publish_release))))))) }}
     needs:
     - resolve
     - verify
@@ -1962,6 +2587,957 @@ jobs:
       env:
         RESULTS: ${{ toJSON(needs) }}
       run: python3 -c 'import json,os; results=json.loads(os.environ["RESULTS"]); assert all(x["result"]=="success" for x in results.values()), results'
+  apk_only_candidate:
+    if: ${{ inputs.apk_only && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dot/cloud-j316-checkpoint-20261108' || github.ref == 'refs/heads/dot/english-public-docs-20261109' || github.ref == 'refs/heads/dot/fix-360-integrated-20261110') && needs.promotion_request.result == 'success' }}
+    needs: [promotion_request, resolve, verify, flutter_host_preflight, build_arm, build_x86]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+    - name: Record both-ABI build completion without Android or release acceptance
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        python3 - <<'PYTHON'
+        import json, os
+        from pathlib import Path
+        results = json.loads(os.environ['RESULTS'])
+        expected = {'promotion_request', 'resolve', 'verify', 'flutter_host_preflight', 'build_arm', 'build_x86'}
+        assert set(results) == expected and all(row['result'] == 'success' for row in results.values())
+        receipt = dict(schema=1, kind='apk-only-build-candidate', source=os.environ['GITHUB_SHA'],
+            run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+            abis=['arm64-v8a', 'x86_64'], prerequisiteJobs=results, androidExecuted=False,
+            accepted=False, fullAcceptance=False, releaseAccepted=False, promotionAccepted=False)
+        (Path(os.environ['RUNNER_TEMP']) / 'APK_ONLY_CANDIDATE.json').write_text(json.dumps(receipt, indent=2) + '\n')
+        PYTHON
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: AEROVE-Lite-APK-only-candidate-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/APK_ONLY_CANDIDATE.json
+        if-no-files-found: error
+
+  original343_anr:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && github.repository == 'IvanSolis1989/Aerove' && github.actor == 'IvanSolis1989' && github.ref == 'refs/heads/dot/cloud-j316-checkpoint-20261108' && needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite343-anr') }}
+    needs:
+    - diagnostic_guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - phase: flutter-ui
+          label: original343 preview ANR evidence
+          artifact_suffix: flutter-ui
+        - phase: flutter-full
+          label: original343 full ANR evidence
+          artifact_suffix: flutter-full
+    name: Original343 ANR diagnostic (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEROVE_LITE343_ANR: '1'
+      ANDROID_SERIAL: emulator-5554
+      AEROVE_GUEST_ANGLE: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - name: Validate fixed original343 tools on canonical Linux checkout
+      working-directory: apps/aerove-lite/tool
+      run: env -u AEROVE_LITE343_ANR -u AEROVE_GUEST_ANGLE -u ANDROID_SERIAL python3 -B -m unittest test_lite343_anr test_emulator_current test_ci_artifacts test_prebuilt_android_runtime test_android_acceptance test_flutter_android_qa
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '16111833'
+    - name: Prepare pinned APK signature verifier and independent owner fixture compiler
+      run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+    - name: Fetch exact prebuilt x86 runtime
+      run: python3 apps/aerove-lite/tool/lite343_anr.py fetch --directory "$RUNNER_TEMP/lite-runtime-input"
+    - name: Existing API33 emulator environment with unchanged configuration
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        sdk_install_dir="$RUNNER_TEMP/lite-diagnostics/sdk-install"
+        mkdir -p "$sdk_install_dir"
+        for sdk_attempt in 1 2; do
+          sdk_install_log="$sdk_install_dir/attempt-${sdk_attempt}.log"
+          set +e
+          timeout --signal=TERM --kill-after=10s 180s sdkmanager --install 'build-tools;37.0.0' 'system-images;android-33;google_apis;x86_64' --channel=0 2>&1 | tee "$sdk_install_log"
+          sdk_install_status=("${PIPESTATUS[@]}")
+          set -e
+          sdkmanager_rc="${sdk_install_status[0]}"
+          tee_rc="${sdk_install_status[1]}"
+          printf 'sdkmanager_exit=%s\ntee_exit=%s\n' "$sdkmanager_rc" "$tee_rc" > "$sdk_install_dir/attempt-${sdk_attempt}.status.txt"
+          if (( tee_rc != 0 )); then
+            printf 'SDK install log tee failed (exit %s)\n' "$tee_rc" >&2
+            exit "$tee_rc"
+          fi
+          if (( sdkmanager_rc == 0 )); then
+            break
+          fi
+          if (( sdkmanager_rc == 124 || sdkmanager_rc == 137 )); then
+            exit "$sdkmanager_rc"
+          fi
+          if (( sdk_attempt == 1 )) &&
+              grep -Eiq 'Failed to download package archive for (emulator|system-images/android-33/google_apis/x86_64): (closed|.*connection reset|.*read (timed out|timeout)|.*EOF(Exception)?|.*unexpected end of (file|stream))([[:space:]:.]|$)' "$sdk_install_log" &&
+              ! grep -Eiq 'LicenseNotAccepted|license.*(not accepted|not been accepted)|no space left on device|insufficient.*(space|storage)|not enough.*space|failed to find package|unknown package|package .*not (found|available)|UnsupportedClassVersionError|requires? (Java|JDK)' "$sdk_install_log"; then
+            printf 'Retrying emulator SDK install once after a diagnosed archive transport interruption\n' >&2
+            continue
+          fi
+          exit "$sdkmanager_rc"
+        done
+        mkdir -p "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        { id; stat -c 'mode=%a owner=%U group=%G type=%F' /dev/kvm; } > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/kvm-access.txt"
+        if ! test -c /dev/kvm || ! test -r /dev/kvm || ! test -w /dev/kvm; then
+          echo 'Existing /dev/kvm read/write access required; diagnosis does not change device permissions or fall back to software.' >&2
+          exit 1
+        fi
+        echo no | avdmanager create avd --force -n test --package 'system-images;android-33;google_apis;x86_64' --device pixel_6
+        avd_directory="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+        sed -i '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_directory/test.avd/config.ini"
+        printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$avd_directory/test.avd/config.ini"
+        cp "$avd_directory/test.avd/config.ini" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/avd-config.ini"
+        emulator_archive_url='https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip'
+        emulator_archive_sha256='cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd'
+        emulator_stage="$(mktemp -d "$RUNNER_TEMP/lite-emulator-16740729.XXXXXX")"
+        emulator_archive="$emulator_stage/emulator-linux_x64-16740729.zip"
+        printf 'url=%s\nsize=349658551\nsha256=%s\n' "$emulator_archive_url" "$emulator_archive_sha256" > "$sdk_install_dir/pinned-emulator-archive.txt"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          --output "$emulator_archive" "$emulator_archive_url" \
+          2> "$sdk_install_dir/pinned-emulator-download.stderr.txt"
+        test "$(stat -c '%s' "$emulator_archive")" = '349658551'
+        printf '%s  %s\n' "$emulator_archive_sha256" "$emulator_archive" | sha256sum --check --strict > "$sdk_install_dir/pinned-emulator-sha256.txt"
+        unzip -q "$emulator_archive" -d "$emulator_stage/extracted"
+        test -x "$emulator_stage/extracted/emulator/emulator"
+        test -f "$emulator_stage/extracted/emulator/source.properties"
+        cp "$emulator_stage/extracted/emulator/source.properties" "$sdk_install_dir/pinned-emulator-source.properties"
+        if test -e "$ANDROID_HOME/emulator"; then
+          mv "$ANDROID_HOME/emulator" "$emulator_stage/previous-emulator"
+        fi
+        mv "$emulator_stage/extracted/emulator" "$ANDROID_HOME/emulator"
+        "$ANDROID_HOME/emulator/emulator" -no-window -version > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt" 2>&1
+        grep -E '37\.2\.13\.0.*16740729' "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt"
+    - name: Real API 33 ${{ matrix.phase }} verification
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/emulator_current.py ${{ matrix.phase }} --runtime-directory "$RUNNER_TEMP/lite-runtime-input"
+    - name: Preserve original343 raw diagnostic evidence (never acceptance)
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Lite343-anr-${{ matrix.phase }}-attempt-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/lite-diagnostics/
+          ${{ runner.temp }}/lite-runtime-input.api.json
+          ${{ runner.temp }}/lite-runtime-input.fetch.json
+        if-no-files-found: error
+
+  original265_precheck:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && github.repository == 'IvanSolis1989/Aerove' && github.actor == 'IvanSolis1989' && github.ref == 'refs/heads/codex/lite265-original-recheck' && needs.diagnostic_guard.result == 'success' && (inputs.diagnostic_target == 'lite265-precheck' || inputs.diagnostic_target == 'lite265-recheck')) }}
+    needs:
+    - diagnostic_guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - phase: flutter-ui
+          label: original265 API33 Lavapipe capability and twelve-frame precheck
+          artifact_suffix: flutter-ui
+    name: Original265 precheck (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEROVE_LITE265_RECHECK: '1'
+      ANDROID_SERIAL: emulator-5554
+      AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CLEAR_FRAME_TRACE: '1'
+      AEROVE_GLASS_CONSUMER_RECEIPT: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - name: Validate fixed original265 tools on canonical Linux checkout
+      working-directory: apps/aerove-lite/tool
+      run: env -u AEROVE_LITE265_RECHECK -u AEROVE_GUEST_ANGLE -u AEROVE_CLEAR_FRAME_TRACE -u AEROVE_GLASS_CONSUMER_RECEIPT -u ANDROID_SERIAL python3 -B -m unittest test_lite265_recheck test_emulator_current test_ci_artifacts test_prebuilt_android_runtime
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '16111833'
+    - name: Fetch exact prebuilt x86 runtime
+      run: python3 apps/aerove-lite/tool/lite265_recheck.py fetch --directory "$RUNNER_TEMP/lite-runtime-input"
+    - name: Checkout the immutable Smart fixture sources
+      if: ${{ matrix.phase == 'flutter-platform' }}
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: IvanSolis1989/Smart-Config-Kit
+        ref: 5e28b84fa5161c67222b1b12f71732a2e7b80fae
+        path: .ci-fixture-sources/smart-config
+        persist-credentials: false
+        fetch-depth: 1
+        sparse-checkout: |
+          Meow内核系
+          rulesets/generated/fused
+          tools/lib
+    - name: Prepare and read back the pinned Smart Android fixture
+      if: ${{ matrix.phase == 'flutter-platform' }}
+      timeout-minutes: 5
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/prepare_smart_config_meow_ci_fixture.py prepare \
+          --smart-repository "$GITHUB_WORKSPACE/.ci-fixture-sources/smart-config" \
+          --app-repository "$GITHUB_WORKSPACE" \
+          --geo-cache "$RUNNER_TEMP/lite-smart-geodata" --download \
+          --output "$RUNNER_TEMP/lite-smart-config-meow" \
+          --receipt "$RUNNER_TEMP/lite-diagnostics/flutter-platform/smart-fixture-source.json"
+        echo "SMART_CONFIG_MEOW_FIXTURE_DIR=$RUNNER_TEMP/lite-smart-config-meow" >> "$GITHUB_ENV"
+        echo "SMART_CONFIG_MEOW_FIXTURE_RECEIPT=$RUNNER_TEMP/lite-diagnostics/flutter-platform/smart-fixture-source.json" >> "$GITHUB_ENV"
+    - name: Prepare the existing separate-UID fixture compiler
+      if: ${{ matrix.phase == 'flutter-full' }}
+      run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+    - name: Existing API33 emulator environment with unchanged configuration
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        sdk_install_dir="$RUNNER_TEMP/lite-diagnostics/sdk-install"
+        mkdir -p "$sdk_install_dir"
+        for sdk_attempt in 1 2; do
+          sdk_install_log="$sdk_install_dir/attempt-${sdk_attempt}.log"
+          set +e
+          timeout --signal=TERM --kill-after=10s 180s sdkmanager --install 'build-tools;37.0.0' 'system-images;android-33;google_apis;x86_64' --channel=0 2>&1 | tee "$sdk_install_log"
+          sdk_install_status=("${PIPESTATUS[@]}")
+          set -e
+          sdkmanager_rc="${sdk_install_status[0]}"
+          tee_rc="${sdk_install_status[1]}"
+          printf 'sdkmanager_exit=%s\ntee_exit=%s\n' "$sdkmanager_rc" "$tee_rc" > "$sdk_install_dir/attempt-${sdk_attempt}.status.txt"
+          if (( tee_rc != 0 )); then
+            printf 'SDK install log tee failed (exit %s)\n' "$tee_rc" >&2
+            exit "$tee_rc"
+          fi
+          if (( sdkmanager_rc == 0 )); then
+            break
+          fi
+          if (( sdkmanager_rc == 124 || sdkmanager_rc == 137 )); then
+            exit "$sdkmanager_rc"
+          fi
+          if (( sdk_attempt == 1 )) &&
+              grep -Eiq 'Failed to download package archive for (emulator|system-images/android-33/google_apis/x86_64): (closed|.*connection reset|.*read (timed out|timeout)|.*EOF(Exception)?|.*unexpected end of (file|stream))([[:space:]:.]|$)' "$sdk_install_log" &&
+              ! grep -Eiq 'LicenseNotAccepted|license.*(not accepted|not been accepted)|no space left on device|insufficient.*(space|storage)|not enough.*space|failed to find package|unknown package|package .*not (found|available)|UnsupportedClassVersionError|requires? (Java|JDK)' "$sdk_install_log"; then
+            printf 'Retrying emulator SDK install once after a diagnosed archive transport interruption\n' >&2
+            continue
+          fi
+          exit "$sdkmanager_rc"
+        done
+        mkdir -p "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        echo no | avdmanager create avd --force -n test --package 'system-images;android-33;google_apis;x86_64' --device pixel_6
+        avd_directory="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+        sed -i '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_directory/test.avd/config.ini"
+        printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$avd_directory/test.avd/config.ini"
+        cp "$avd_directory/test.avd/config.ini" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/avd-config.ini"
+        emulator_archive_url='https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip'
+        emulator_archive_sha256='cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd'
+        emulator_stage="$(mktemp -d "$RUNNER_TEMP/lite-emulator-16740729.XXXXXX")"
+        emulator_archive="$emulator_stage/emulator-linux_x64-16740729.zip"
+        printf 'url=%s\nsize=349658551\nsha256=%s\n' "$emulator_archive_url" "$emulator_archive_sha256" > "$sdk_install_dir/pinned-emulator-archive.txt"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          --output "$emulator_archive" "$emulator_archive_url" \
+          2> "$sdk_install_dir/pinned-emulator-download.stderr.txt"
+        test "$(stat -c '%s' "$emulator_archive")" = '349658551'
+        printf '%s  %s\n' "$emulator_archive_sha256" "$emulator_archive" | sha256sum --check --strict > "$sdk_install_dir/pinned-emulator-sha256.txt"
+        unzip -q "$emulator_archive" -d "$emulator_stage/extracted"
+        test -x "$emulator_stage/extracted/emulator/emulator"
+        test -f "$emulator_stage/extracted/emulator/source.properties"
+        cp "$emulator_stage/extracted/emulator/source.properties" "$sdk_install_dir/pinned-emulator-source.properties"
+        if test -e "$ANDROID_HOME/emulator"; then
+          mv "$ANDROID_HOME/emulator" "$emulator_stage/previous-emulator"
+        fi
+        mv "$emulator_stage/extracted/emulator" "$ANDROID_HOME/emulator"
+        "$ANDROID_HOME/emulator/emulator" -no-window -version > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt" 2>&1
+        grep -E '37\.2\.13\.0.*16740729' "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt"
+    - name: Real API 33 ${{ matrix.phase }} verification
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/emulator_current.py ${{ matrix.phase }} --runtime-directory "$RUNNER_TEMP/lite-runtime-input"
+        python3 apps/aerove-lite/tool/lite265_recheck.py phase --phase ${{ matrix.phase }} --directory "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        cp "$RUNNER_TEMP/original265-fetch.json" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/original265-fetch.json"
+    - name: Preserve original265 raw phase and owner evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Lite265-recheck-${{ matrix.phase }}-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/lite-diagnostics/${{ matrix.phase }}/
+        if-no-files-found: error
+
+  original265_execution:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && github.repository == 'IvanSolis1989/Aerove' && github.actor == 'IvanSolis1989' && github.ref == 'refs/heads/codex/lite265-original-recheck' && needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite265-recheck' && needs.original265_precheck.result == 'success') }}
+    needs:
+    - diagnostic_guard
+    - original265_precheck
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+        - phase: flutter-platform
+          label: fixed 31 native/platform regressions
+          artifact_suffix: flutter-platform
+        - phase: flutter-full
+          label: Flutter UI and same-session native lifecycle
+          artifact_suffix: flutter-full
+    name: Original265 execution (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEROVE_LITE265_RECHECK: '1'
+      ANDROID_SERIAL: emulator-5554
+      AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CLEAR_FRAME_TRACE: '1'
+      AEROVE_GLASS_CONSUMER_RECEIPT: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '16111833'
+    - name: Fetch exact prebuilt x86 runtime
+      run: python3 apps/aerove-lite/tool/lite265_recheck.py fetch --directory "$RUNNER_TEMP/lite-runtime-input"
+    - name: Checkout the immutable Smart fixture sources
+      if: ${{ matrix.phase == 'flutter-platform' }}
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: IvanSolis1989/Smart-Config-Kit
+        ref: 5e28b84fa5161c67222b1b12f71732a2e7b80fae
+        path: .ci-fixture-sources/smart-config
+        persist-credentials: false
+        fetch-depth: 1
+        sparse-checkout: |
+          Meow内核系
+          rulesets/generated/fused
+          tools/lib
+    - name: Prepare and read back the pinned Smart Android fixture
+      if: ${{ matrix.phase == 'flutter-platform' }}
+      timeout-minutes: 5
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/prepare_smart_config_meow_ci_fixture.py prepare \
+          --smart-repository "$GITHUB_WORKSPACE/.ci-fixture-sources/smart-config" \
+          --app-repository "$GITHUB_WORKSPACE" \
+          --geo-cache "$RUNNER_TEMP/lite-smart-geodata" --download \
+          --output "$RUNNER_TEMP/lite-smart-config-meow" \
+          --receipt "$RUNNER_TEMP/lite-diagnostics/flutter-platform/smart-fixture-source.json"
+        echo "SMART_CONFIG_MEOW_FIXTURE_DIR=$RUNNER_TEMP/lite-smart-config-meow" >> "$GITHUB_ENV"
+        echo "SMART_CONFIG_MEOW_FIXTURE_RECEIPT=$RUNNER_TEMP/lite-diagnostics/flutter-platform/smart-fixture-source.json" >> "$GITHUB_ENV"
+    - name: Prepare the existing separate-UID fixture compiler
+      if: ${{ matrix.phase == 'flutter-full' }}
+      run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+    - name: Existing API33 emulator environment with unchanged configuration
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        sdk_install_dir="$RUNNER_TEMP/lite-diagnostics/sdk-install"
+        mkdir -p "$sdk_install_dir"
+        for sdk_attempt in 1 2; do
+          sdk_install_log="$sdk_install_dir/attempt-${sdk_attempt}.log"
+          set +e
+          timeout --signal=TERM --kill-after=10s 180s sdkmanager --install 'build-tools;37.0.0' 'system-images;android-33;google_apis;x86_64' --channel=0 2>&1 | tee "$sdk_install_log"
+          sdk_install_status=("${PIPESTATUS[@]}")
+          set -e
+          sdkmanager_rc="${sdk_install_status[0]}"
+          tee_rc="${sdk_install_status[1]}"
+          printf 'sdkmanager_exit=%s\ntee_exit=%s\n' "$sdkmanager_rc" "$tee_rc" > "$sdk_install_dir/attempt-${sdk_attempt}.status.txt"
+          if (( tee_rc != 0 )); then
+            printf 'SDK install log tee failed (exit %s)\n' "$tee_rc" >&2
+            exit "$tee_rc"
+          fi
+          if (( sdkmanager_rc == 0 )); then
+            break
+          fi
+          if (( sdkmanager_rc == 124 || sdkmanager_rc == 137 )); then
+            exit "$sdkmanager_rc"
+          fi
+          if (( sdk_attempt == 1 )) &&
+              grep -Eiq 'Failed to download package archive for (emulator|system-images/android-33/google_apis/x86_64): (closed|.*connection reset|.*read (timed out|timeout)|.*EOF(Exception)?|.*unexpected end of (file|stream))([[:space:]:.]|$)' "$sdk_install_log" &&
+              ! grep -Eiq 'LicenseNotAccepted|license.*(not accepted|not been accepted)|no space left on device|insufficient.*(space|storage)|not enough.*space|failed to find package|unknown package|package .*not (found|available)|UnsupportedClassVersionError|requires? (Java|JDK)' "$sdk_install_log"; then
+            printf 'Retrying emulator SDK install once after a diagnosed archive transport interruption\n' >&2
+            continue
+          fi
+          exit "$sdkmanager_rc"
+        done
+        mkdir -p "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        echo no | avdmanager create avd --force -n test --package 'system-images;android-33;google_apis;x86_64' --device pixel_6
+        avd_directory="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+        sed -i '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_directory/test.avd/config.ini"
+        printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$avd_directory/test.avd/config.ini"
+        cp "$avd_directory/test.avd/config.ini" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/avd-config.ini"
+        emulator_archive_url='https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip'
+        emulator_archive_sha256='cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd'
+        emulator_stage="$(mktemp -d "$RUNNER_TEMP/lite-emulator-16740729.XXXXXX")"
+        emulator_archive="$emulator_stage/emulator-linux_x64-16740729.zip"
+        printf 'url=%s\nsize=349658551\nsha256=%s\n' "$emulator_archive_url" "$emulator_archive_sha256" > "$sdk_install_dir/pinned-emulator-archive.txt"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          --output "$emulator_archive" "$emulator_archive_url" \
+          2> "$sdk_install_dir/pinned-emulator-download.stderr.txt"
+        test "$(stat -c '%s' "$emulator_archive")" = '349658551'
+        printf '%s  %s\n' "$emulator_archive_sha256" "$emulator_archive" | sha256sum --check --strict > "$sdk_install_dir/pinned-emulator-sha256.txt"
+        unzip -q "$emulator_archive" -d "$emulator_stage/extracted"
+        test -x "$emulator_stage/extracted/emulator/emulator"
+        test -f "$emulator_stage/extracted/emulator/source.properties"
+        cp "$emulator_stage/extracted/emulator/source.properties" "$sdk_install_dir/pinned-emulator-source.properties"
+        if test -e "$ANDROID_HOME/emulator"; then
+          mv "$ANDROID_HOME/emulator" "$emulator_stage/previous-emulator"
+        fi
+        mv "$emulator_stage/extracted/emulator" "$ANDROID_HOME/emulator"
+        "$ANDROID_HOME/emulator/emulator" -no-window -version > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt" 2>&1
+        grep -E '37\.2\.13\.0.*16740729' "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt"
+    - name: Real API 33 ${{ matrix.phase }} verification
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/emulator_current.py ${{ matrix.phase }} --runtime-directory "$RUNNER_TEMP/lite-runtime-input"
+        python3 apps/aerove-lite/tool/lite265_recheck.py phase --phase ${{ matrix.phase }} --directory "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        cp "$RUNNER_TEMP/original265-fetch.json" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/original265-fetch.json"
+    - name: Preserve original265 raw phase and owner evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Lite265-recheck-${{ matrix.phase }}-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/lite-diagnostics/${{ matrix.phase }}/
+        if-no-files-found: error
+
+  original265_aggregate:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && inputs.diagnostic_target == 'lite265-recheck' && github.ref == 'refs/heads/codex/lite265-original-recheck' && needs.original265_execution.result == 'success' && needs.original265_precheck.result == 'success') }}
+    needs: [original265_precheck, original265_execution]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AEROVE_LITE265_RECHECK: '1'
+      AEROVE_GUEST_ANGLE: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: Lite265-recheck-flutter-ui-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/original265-evidence/precheck/flutter-ui
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: Lite265-recheck-flutter-platform-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/original265-evidence/execution/flutter-platform
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: Lite265-recheck-flutter-full-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/original265-evidence/execution/flutter-full
+    - name: Verify original APK execution and preserve remaining release gates
+      run: python3 apps/aerove-lite/tool/lite265_recheck.py aggregate --directory "$RUNNER_TEMP/original265-evidence"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: Lite265-original-recheck-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/original265-evidence/
+        if-no-files-found: error
+  original265_surface_probe:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && github.repository == 'IvanSolis1989/Aerove' && github.actor == 'IvanSolis1989' && github.ref == 'refs/heads/codex/lite37-startup-and-render' && needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite265-surface-startup') }}
+    needs:
+    - diagnostic_guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - phase: flutter-ui
+          label: original265 single Surface/Window/compositor observation
+          artifact_suffix: flutter-ui
+    name: Original265 Surface and startup metadata only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEROVE_LITE265_RECHECK: '1'
+      AEROVE_LITE265_SURFACE_PROBE: '1'
+      ANDROID_SERIAL: emulator-5554
+      AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CLEAR_FRAME_TRACE: '1'
+      AEROVE_GLASS_CONSUMER_RECEIPT: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '16111833'
+    - name: Checkout the immutable original265 source checkpoint for public-API observation
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: 4190ff45f8eedc6734fa666e2658b71abf147479
+        path: .ci-original-lite265-source
+        persist-credentials: false
+        fetch-depth: 1
+    - name: Fetch exact prebuilt x86 runtime
+      run: python3 apps/aerove-lite/tool/lite265_recheck.py fetch --directory "$RUNNER_TEMP/lite-runtime-input"
+    - name: Existing API33 emulator environment with unchanged configuration
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        sdk_install_dir="$RUNNER_TEMP/lite-diagnostics/sdk-install"
+        mkdir -p "$sdk_install_dir"
+        for sdk_attempt in 1 2; do
+          sdk_install_log="$sdk_install_dir/attempt-${sdk_attempt}.log"
+          set +e
+          timeout --signal=TERM --kill-after=10s 180s sdkmanager --install 'build-tools;37.0.0' 'system-images;android-33;google_apis;x86_64' --channel=0 2>&1 | tee "$sdk_install_log"
+          sdk_install_status=("${PIPESTATUS[@]}")
+          set -e
+          sdkmanager_rc="${sdk_install_status[0]}"
+          tee_rc="${sdk_install_status[1]}"
+          printf 'sdkmanager_exit=%s\ntee_exit=%s\n' "$sdkmanager_rc" "$tee_rc" > "$sdk_install_dir/attempt-${sdk_attempt}.status.txt"
+          if (( tee_rc != 0 )); then
+            printf 'SDK install log tee failed (exit %s)\n' "$tee_rc" >&2
+            exit "$tee_rc"
+          fi
+          if (( sdkmanager_rc == 0 )); then
+            break
+          fi
+          if (( sdkmanager_rc == 124 || sdkmanager_rc == 137 )); then
+            exit "$sdkmanager_rc"
+          fi
+          if (( sdk_attempt == 1 )) &&
+              grep -Eiq 'Failed to download package archive for (emulator|system-images/android-33/google_apis/x86_64): (closed|.*connection reset|.*read (timed out|timeout)|.*EOF(Exception)?|.*unexpected end of (file|stream))([[:space:]:.]|$)' "$sdk_install_log" &&
+              ! grep -Eiq 'LicenseNotAccepted|license.*(not accepted|not been accepted)|no space left on device|insufficient.*(space|storage)|not enough.*space|failed to find package|unknown package|package .*not (found|available)|UnsupportedClassVersionError|requires? (Java|JDK)' "$sdk_install_log"; then
+            printf 'Retrying emulator SDK install once after a diagnosed archive transport interruption\n' >&2
+            continue
+          fi
+          exit "$sdkmanager_rc"
+        done
+        mkdir -p "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        echo no | avdmanager create avd --force -n test --package 'system-images;android-33;google_apis;x86_64' --device pixel_6
+        avd_directory="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+        sed -i '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_directory/test.avd/config.ini"
+        printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$avd_directory/test.avd/config.ini"
+        cp "$avd_directory/test.avd/config.ini" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/avd-config.ini"
+        emulator_archive_url='https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip'
+        emulator_archive_sha256='cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd'
+        emulator_stage="$(mktemp -d "$RUNNER_TEMP/lite-emulator-16740729.XXXXXX")"
+        emulator_archive="$emulator_stage/emulator-linux_x64-16740729.zip"
+        printf 'url=%s\nsize=349658551\nsha256=%s\n' "$emulator_archive_url" "$emulator_archive_sha256" > "$sdk_install_dir/pinned-emulator-archive.txt"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          --output "$emulator_archive" "$emulator_archive_url" \
+          2> "$sdk_install_dir/pinned-emulator-download.stderr.txt"
+        test "$(stat -c '%s' "$emulator_archive")" = '349658551'
+        printf '%s  %s\n' "$emulator_archive_sha256" "$emulator_archive" | sha256sum --check --strict > "$sdk_install_dir/pinned-emulator-sha256.txt"
+        unzip -q "$emulator_archive" -d "$emulator_stage/extracted"
+        test -x "$emulator_stage/extracted/emulator/emulator"
+        test -f "$emulator_stage/extracted/emulator/source.properties"
+        cp "$emulator_stage/extracted/emulator/source.properties" "$sdk_install_dir/pinned-emulator-source.properties"
+        if test -e "$ANDROID_HOME/emulator"; then
+          mv "$ANDROID_HOME/emulator" "$emulator_stage/previous-emulator"
+        fi
+        mv "$emulator_stage/extracted/emulator" "$ANDROID_HOME/emulator"
+        "$ANDROID_HOME/emulator/emulator" -no-window -version > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt" 2>&1
+        grep -E '37\.2\.13\.0.*16740729' "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt"
+    - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      with:
+        gradle-version: 9.6.0
+        cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
+    - name: Build only the independent public-API Surface diagnostic runner
+      env:
+        KEYSTORE_BASE64: ${{ secrets.AEROVE_LITE_KEYSTORE }}
+        AEROVE_LITE_KEYSTORE_PASSWORD: ${{ secrets.AEROVE_LITE_KEYSTORE_PASSWORD }}
+      run: |
+        sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+        evidence="$RUNNER_TEMP/lite-diagnostics/lite265-surface-harness"
+        mkdir -p "$evidence"
+        export AEROVE_LITE_KEYSTORE_PATH="$RUNNER_TEMP/lite-surface-signer.p12"
+        trap 'rm -f -- "$AEROVE_LITE_KEYSTORE_PATH"' EXIT
+        python3 - <<'PY'
+        import base64, os
+        from pathlib import Path
+        key = Path(os.environ['AEROVE_LITE_KEYSTORE_PATH'])
+        assert not key.exists() and os.environ['KEYSTORE_BASE64'] and os.environ['AEROVE_LITE_KEYSTORE_PASSWORD']
+        key.write_bytes(base64.b64decode(os.environ['KEYSTORE_BASE64'], validate=True))
+        key.chmod(0o600)
+        PY
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=production \
+          > "$evidence/production-task-graph.txt"
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=surface-pixel-diagnostic \
+          > "$evidence/task-graph.txt"
+        python3 - <<'PY'
+        import os, re
+        from pathlib import Path
+        graph = (Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite265-surface-harness/task-graph.txt').read_text()
+        tasks = re.findall(r'(?m)^(:\S+) SKIPPED$', graph)
+        assert tasks.count(':assembleRelease') == 1 and tasks.count(':prepareDriverSource') == 1
+        assert all(task.count(':') == 1 and not re.search(r'flutter|meow|helper|r8|minify|kotlin', task, re.I) for task in tasks)
+        production = (Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite265-surface-harness/production-task-graph.txt').read_text()
+        assert re.findall(r'(?m)^(:compileReleaseKotlin) SKIPPED$', production) == [':compileReleaseKotlin']
+        PY
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease -PqaDriver=surface-pixel-diagnostic \
+          2>&1 | tee "$evidence/build.log"
+        gradle --no-daemon -p apps/aerove-lite/android-qa dependencies --configuration releaseRuntimeClasspath \
+          -PqaDriver=surface-pixel-diagnostic > "$evidence/runtime-classpath.txt"
+        python3 - <<'PY'
+        import hashlib, json, os, re, shutil, subprocess, sys
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        sys.path.insert(0, 'apps/aerove-lite/tool')
+        from verify_apk import signing_certificate
+        from seal_platform_runner import classes
+        evidence = Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite265-surface-harness'
+        output = Path('apps/aerove-lite/android-qa/build/outputs/apk/release')
+        metadata = json.loads((output/'output-metadata.json').read_text())
+        rows = metadata['elements']
+        assert metadata['variantName'] == 'release' and len(rows) == 1 and not rows[0]['filters']
+        name = rows[0]['outputFile']
+        assert Path(name).name == name and name.endswith('.apk')
+        apk = output/name
+        assert apk.is_file() and not apk.is_symlink()
+        analyzer = Path(os.environ['ANDROID_SDK_ROOT'])/'cmdline-tools/latest/bin/apkanalyzer'
+        defined = subprocess.check_output([str(analyzer), 'dex', 'packages', '--defined-only', str(apk)], text=True)
+        (evidence/'defined-classes.txt').write_text(defined)
+        actual_classes = classes(defined)
+        assert 'dev.aerove.lite.SurfacePixelDiagnosticTest' in actual_classes
+        assert not any(name.startswith(('kotlin.', 'kotlinx.coroutines.', 'androidx.', 'android.test.', 'junit.')) for name in actual_classes), 'Surface runner duplicated provided runtime classes'
+        manifest_xml = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], text=True)
+        (evidence/'manifest.xml').write_text(manifest_xml)
+        android = '{http://schemas.android.com/apk/res/android}'
+        libraries = ET.fromstring(manifest_xml).find('application').findall('uses-library')
+        assert len(libraries) == 3 and {item.get(android+'name'):item.get(android+'required') for item in libraries} == {
+            'android.test.runner':'true', 'android.test.base':'true', 'android.test.mock':'true'}
+        tools = Path(os.environ['ANDROID_HOME'])/'build-tools/37.0.0'
+        signature = subprocess.check_output([str(tools/'apksigner'),'verify','--verbose','--print-certs',str(apk)], text=True)
+        badging = subprocess.check_output([str(tools/'aapt'),'dump','badging',str(apk)], text=True)
+        manifest = subprocess.check_output([str(tools/'aapt'),'dump','xmltree',str(apk),'AndroidManifest.xml'], text=True)
+        (evidence/'signature.txt').write_text(signature)
+        (evidence/'badging.txt').write_text(badging)
+        (evidence/'manifest.txt').write_text(manifest)
+        signer = signing_certificate(signature)
+        assert signer == '09f9e021ddac36ead015d27e073b673e79fdf4e02605c402a505781963b1a4d8'
+        assert re.search(r"^package: name='dev.aerove.lite.test' ", badging, re.M) and 'launchable-activity:' not in badging
+        assert len(re.findall(r'E: instrumentation(?: |$)', manifest, re.M)) == 1
+        assert re.search(r'android:name[^=]*="android.test.InstrumentationTestRunner"', manifest)
+        assert re.search(r'android:targetPackage[^=]*="dev.aerove.lite"', manifest)
+        assert re.search(r'android:testOnly[^=]*=\(type 0x12\)0xffffffff', manifest)
+        staged = evidence/'surface-test.apk'
+        shutil.copyfile(apk, staged)
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        info = dict(schema=1, diagnosticOnly=True, sourceRevision=os.environ['GITHUB_SHA'],
+            sourceTree=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip(),
+            workflowRun=os.environ['GITHUB_RUN_ID'], runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
+            runNumber=int(os.environ['GITHUB_RUN_NUMBER']), apkSha256=digest(staged), signerSha256=signer,
+            appCompiled=False, harnessCompiled=True, taskGraphSha256=digest(evidence/'task-graph.txt'),
+            sourceSha256=digest(Path('apps/aerove-lite/android-qa/src/main/java/dev/aerove/lite/SurfacePixelDiagnosticTest.java')))
+        (evidence/'HARNESS-INFO.json').write_text(json.dumps(info,indent=2)+'\n')
+        PY
+    - name: Bind the independent diagnostic harness to the emulator owner
+      run: |
+        echo "AEROVE_LITE265_SURFACE_HARNESS=$RUNNER_TEMP/lite-diagnostics/lite265-surface-harness/surface-test.apk" >> "$GITHUB_ENV"
+        echo "AEROVE_LITE265_SURFACE_HARNESS_INFO=$RUNNER_TEMP/lite-diagnostics/lite265-surface-harness/HARNESS-INFO.json" >> "$GITHUB_ENV"
+    - name: Real API 33 ${{ matrix.phase }} verification
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/emulator_current.py ${{ matrix.phase }} --runtime-directory "$RUNNER_TEMP/lite-runtime-input"
+        test -f "$RUNNER_TEMP/lite-diagnostics/flutter-ui/surface-probe/PROBE.json"
+        cp "$RUNNER_TEMP/original265-fetch.json" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/original265-fetch.json"
+    - name: Preserve original265 raw phase and owner evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Lite265-surface-startup-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/lite-diagnostics/
+        if-no-files-found: error
+
+
+  original290_surface_probe:
+    if: ${{ !inputs.apk_only && (github.event_name == 'workflow_dispatch' && github.repository == 'IvanSolis1989/Aerove' && github.actor == 'IvanSolis1989' && github.ref == 'refs/heads/codex/lite290-same-apk-probe' && needs.diagnostic_guard.result == 'success' && inputs.diagnostic_target == 'lite290-surface-startup') }}
+    needs:
+    - diagnostic_guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - phase: flutter-ui
+          label: original290 mapped Surface/Window/compositor observation
+          artifact_suffix: flutter-ui
+    name: Original290 mapped Surface and startup only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEROVE_LITE290_SURFACE_PROBE: '1'
+      AEROVE_LITE290_BOOT_CRASH: '1'
+      AEROVE_LITE290_LAVAPIPE: '1'
+      ANDROID_SERIAL: emulator-5554
+      AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CLEAR_FRAME_TRACE: '1'
+      AEROVE_GLASS_CONSUMER_RECEIPT: '1'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: '16111833'
+    - name: Verify the owned host fault collector before SDK execution
+      timeout-minutes: 8
+      working-directory: apps/aerove-lite/tool
+      env:
+        AEROVE_TEST_SIGILL_GDB: '1'
+      run: |
+        set -euo pipefail
+        ulimit -c 0
+        if ! command -v gdb >/dev/null 2>&1; then
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            timeout --signal=TERM --kill-after=10s 90s \
+            apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 \
+            -o Acquire::https::Timeout=20 update
+          sudo -n env DEBIAN_FRONTEND=noninteractive \
+            timeout --signal=TERM --kill-after=10s 150s \
+            apt-get -o DPkg::Lock::Timeout=30 -o Acquire::Retries=1 \
+            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            install --yes --no-install-recommends gdb
+        fi
+        command -v gdb
+        timeout --signal=TERM --kill-after=5s 10s \
+          sudo -n -- gdb -nx -nh --batch -ex 'show version' -ex quit
+        timeout --signal=TERM --kill-after=10s 90s \
+          python3 -B -m unittest -v test_emulator_current.SigillCaptureHostTests
+    - name: Fetch exact prebuilt x86 runtime
+      run: python3 apps/aerove-lite/tool/lite290_surface_probe.py --fetch "$RUNNER_TEMP/lite-runtime-input"
+    - name: Existing API33 emulator environment with unchanged configuration
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        sdk_install_dir="$RUNNER_TEMP/lite-diagnostics/sdk-install"
+        mkdir -p "$sdk_install_dir"
+        for sdk_attempt in 1 2; do
+          sdk_install_log="$sdk_install_dir/attempt-${sdk_attempt}.log"
+          set +e
+          timeout --signal=TERM --kill-after=10s 180s sdkmanager --install 'build-tools;37.0.0' 'system-images;android-33;google_apis;x86_64' --channel=0 2>&1 | tee "$sdk_install_log"
+          sdk_install_status=("${PIPESTATUS[@]}")
+          set -e
+          sdkmanager_rc="${sdk_install_status[0]}"
+          tee_rc="${sdk_install_status[1]}"
+          printf 'sdkmanager_exit=%s\ntee_exit=%s\n' "$sdkmanager_rc" "$tee_rc" > "$sdk_install_dir/attempt-${sdk_attempt}.status.txt"
+          if (( tee_rc != 0 )); then
+            printf 'SDK install log tee failed (exit %s)\n' "$tee_rc" >&2
+            exit "$tee_rc"
+          fi
+          if (( sdkmanager_rc == 0 )); then
+            break
+          fi
+          if (( sdkmanager_rc == 124 || sdkmanager_rc == 137 )); then
+            exit "$sdkmanager_rc"
+          fi
+          if (( sdk_attempt == 1 )) &&
+              grep -Eiq 'Failed to download package archive for (emulator|system-images/android-33/google_apis/x86_64): (closed|.*connection reset|.*read (timed out|timeout)|.*EOF(Exception)?|.*unexpected end of (file|stream))([[:space:]:.]|$)' "$sdk_install_log" &&
+              ! grep -Eiq 'LicenseNotAccepted|license.*(not accepted|not been accepted)|no space left on device|insufficient.*(space|storage)|not enough.*space|failed to find package|unknown package|package .*not (found|available)|UnsupportedClassVersionError|requires? (Java|JDK)' "$sdk_install_log"; then
+            printf 'Retrying emulator SDK install once after a diagnosed archive transport interruption\n' >&2
+            continue
+          fi
+          exit "$sdkmanager_rc"
+        done
+        mkdir -p "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}"
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        echo no | avdmanager create avd --force -n test --package 'system-images;android-33;google_apis;x86_64' --device pixel_6
+        avd_directory="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+        sed -i '/^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/d' "$avd_directory/test.avd/config.ini"
+        printf 'hw.cpu.ncore=2\ndisk.dataPartition.size=4G\n' >> "$avd_directory/test.avd/config.ini"
+        cp "$avd_directory/test.avd/config.ini" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/avd-config.ini"
+        emulator_archive_url='https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip'
+        emulator_archive_sha256='cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd'
+        emulator_stage="$(mktemp -d "$RUNNER_TEMP/lite-emulator-16740729.XXXXXX")"
+        emulator_archive="$emulator_stage/emulator-linux_x64-16740729.zip"
+        printf 'url=%s\nsize=349658551\nsha256=%s\n' "$emulator_archive_url" "$emulator_archive_sha256" > "$sdk_install_dir/pinned-emulator-archive.txt"
+        curl --fail --location --silent --show-error --connect-timeout 20 --max-time 240 \
+          --output "$emulator_archive" "$emulator_archive_url" \
+          2> "$sdk_install_dir/pinned-emulator-download.stderr.txt"
+        test "$(stat -c '%s' "$emulator_archive")" = '349658551'
+        printf '%s  %s\n' "$emulator_archive_sha256" "$emulator_archive" | sha256sum --check --strict > "$sdk_install_dir/pinned-emulator-sha256.txt"
+        unzip -q "$emulator_archive" -d "$emulator_stage/extracted"
+        test -x "$emulator_stage/extracted/emulator/emulator"
+        test -f "$emulator_stage/extracted/emulator/source.properties"
+        cp "$emulator_stage/extracted/emulator/source.properties" "$sdk_install_dir/pinned-emulator-source.properties"
+        if test -e "$ANDROID_HOME/emulator"; then
+          mv "$ANDROID_HOME/emulator" "$emulator_stage/previous-emulator"
+        fi
+        mv "$emulator_stage/extracted/emulator" "$ANDROID_HOME/emulator"
+        "$ANDROID_HOME/emulator/emulator" -no-window -version > "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt" 2>&1
+        grep -E '37\.2\.13\.0.*16740729' "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/emulator-version.txt"
+    - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      with:
+        gradle-version: 9.6.0
+        cache-read-only: false
+    - uses: ./.github/actions/maven-central-mirror
+    - name: Build only the independent public-API Surface diagnostic runner
+      env:
+        KEYSTORE_BASE64: ${{ secrets.AEROVE_LITE_KEYSTORE }}
+        AEROVE_LITE_KEYSTORE_PASSWORD: ${{ secrets.AEROVE_LITE_KEYSTORE_PASSWORD }}
+      run: |
+        sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+        evidence="$RUNNER_TEMP/lite-diagnostics/lite290-surface-harness"
+        mkdir -p "$evidence"
+        export AEROVE_LITE_KEYSTORE_PATH="$RUNNER_TEMP/lite-surface-signer.p12"
+        trap 'rm -f -- "$AEROVE_LITE_KEYSTORE_PATH"' EXIT
+        python3 - <<'PY'
+        import base64, os
+        from pathlib import Path
+        key = Path(os.environ['AEROVE_LITE_KEYSTORE_PATH'])
+        assert not key.exists() and os.environ['KEYSTORE_BASE64'] and os.environ['AEROVE_LITE_KEYSTORE_PASSWORD']
+        key.write_bytes(base64.b64decode(os.environ['KEYSTORE_BASE64'], validate=True))
+        key.chmod(0o600)
+        PY
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=production \
+          > "$evidence/production-task-graph.txt"
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease --dry-run -PqaDriver=surface-pixel-diagnostic \
+          > "$evidence/task-graph.txt"
+        python3 - <<'PY'
+        import os, re
+        from pathlib import Path
+        graph = (Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite290-surface-harness/task-graph.txt').read_text()
+        tasks = re.findall(r'(?m)^(:\S+) SKIPPED$', graph)
+        assert tasks.count(':assembleRelease') == 1 and tasks.count(':prepareDriverSource') == 1
+        assert all(task.count(':') == 1 and not re.search(r'flutter|meow|helper|r8|minify|kotlin', task, re.I) for task in tasks)
+        production = (Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite290-surface-harness/production-task-graph.txt').read_text()
+        assert re.findall(r'(?m)^(:compileReleaseKotlin) SKIPPED$', production) == [':compileReleaseKotlin']
+        PY
+        gradle --no-daemon -p apps/aerove-lite/android-qa assembleRelease -PqaDriver=surface-pixel-diagnostic \
+          2>&1 | tee "$evidence/build.log"
+        gradle --no-daemon -p apps/aerove-lite/android-qa dependencies --configuration releaseRuntimeClasspath \
+          -PqaDriver=surface-pixel-diagnostic > "$evidence/runtime-classpath.txt"
+        python3 - <<'PY'
+        import hashlib, json, os, re, shutil, subprocess, sys
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        sys.path.insert(0, 'apps/aerove-lite/tool')
+        from verify_apk import signing_certificate
+        from seal_platform_runner import classes
+        evidence = Path(os.environ['RUNNER_TEMP'])/'lite-diagnostics/lite290-surface-harness'
+        output = Path('apps/aerove-lite/android-qa/build/outputs/apk/release')
+        metadata = json.loads((output/'output-metadata.json').read_text())
+        rows = metadata['elements']
+        assert metadata['variantName'] == 'release' and len(rows) == 1 and not rows[0]['filters']
+        name = rows[0]['outputFile']
+        assert Path(name).name == name and name.endswith('.apk')
+        apk = output/name
+        assert apk.is_file() and not apk.is_symlink()
+        analyzer = Path(os.environ['ANDROID_SDK_ROOT'])/'cmdline-tools/latest/bin/apkanalyzer'
+        defined = subprocess.check_output([str(analyzer), 'dex', 'packages', '--defined-only', str(apk)], text=True)
+        (evidence/'defined-classes.txt').write_text(defined)
+        actual_classes = classes(defined)
+        assert 'dev.aerove.lite.SurfacePixelDiagnosticTest' in actual_classes
+        assert not any(name.startswith(('kotlin.', 'kotlinx.coroutines.', 'androidx.', 'android.test.', 'junit.')) for name in actual_classes), 'Surface runner duplicated provided runtime classes'
+        manifest_xml = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], text=True)
+        (evidence/'manifest.xml').write_text(manifest_xml)
+        android = '{http://schemas.android.com/apk/res/android}'
+        libraries = ET.fromstring(manifest_xml).find('application').findall('uses-library')
+        assert len(libraries) == 3 and {item.get(android+'name'):item.get(android+'required') for item in libraries} == {
+            'android.test.runner':'true', 'android.test.base':'true', 'android.test.mock':'true'}
+        tools = Path(os.environ['ANDROID_HOME'])/'build-tools/37.0.0'
+        signature = subprocess.check_output([str(tools/'apksigner'),'verify','--verbose','--print-certs',str(apk)], text=True)
+        badging = subprocess.check_output([str(tools/'aapt'),'dump','badging',str(apk)], text=True)
+        manifest = subprocess.check_output([str(tools/'aapt'),'dump','xmltree',str(apk),'AndroidManifest.xml'], text=True)
+        (evidence/'signature.txt').write_text(signature)
+        (evidence/'badging.txt').write_text(badging)
+        (evidence/'manifest.txt').write_text(manifest)
+        signer = signing_certificate(signature)
+        assert signer == '09f9e021ddac36ead015d27e073b673e79fdf4e02605c402a505781963b1a4d8'
+        assert re.search(r"^package: name='dev.aerove.lite.test' ", badging, re.M) and 'launchable-activity:' not in badging
+        assert len(re.findall(r'E: instrumentation(?: |$)', manifest, re.M)) == 1
+        assert re.search(r'android:name[^=]*="android.test.InstrumentationTestRunner"', manifest)
+        assert re.search(r'android:targetPackage[^=]*="dev.aerove.lite"', manifest)
+        assert re.search(r'android:testOnly[^=]*=\(type 0x12\)0xffffffff', manifest)
+        staged = evidence/'surface-test.apk'
+        shutil.copyfile(apk, staged)
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        info = dict(schema=1, diagnosticOnly=True, sourceRevision=os.environ['GITHUB_SHA'],
+            sourceTree=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip(),
+            workflowRun=os.environ['GITHUB_RUN_ID'], runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
+            runNumber=int(os.environ['GITHUB_RUN_NUMBER']), apkSha256=digest(staged), signerSha256=signer,
+            appCompiled=False, harnessCompiled=True, taskGraphSha256=digest(evidence/'task-graph.txt'),
+            sourceSha256=digest(Path('apps/aerove-lite/android-qa/src/main/java/dev/aerove/lite/SurfacePixelDiagnosticTest.java')))
+        (evidence/'HARNESS-INFO.json').write_text(json.dumps(info,indent=2)+'\n')
+        PY
+    - name: Bind the independent diagnostic harness to the emulator owner
+      run: |
+        echo "AEROVE_LITE290_SURFACE_HARNESS=$RUNNER_TEMP/lite-diagnostics/lite290-surface-harness/surface-test.apk" >> "$GITHUB_ENV"
+        echo "AEROVE_LITE290_SURFACE_HARNESS_INFO=$RUNNER_TEMP/lite-diagnostics/lite290-surface-harness/HARNESS-INFO.json" >> "$GITHUB_ENV"
+    - name: Real API 33 ${{ matrix.phase }} verification
+      shell: nice -n 19 bash --noprofile --norc -eo pipefail {0}
+      run: |
+        set -euo pipefail
+        python3 apps/aerove-lite/tool/emulator_current.py ${{ matrix.phase }} --runtime-directory "$RUNNER_TEMP/lite-runtime-input"
+        test -f "$RUNNER_TEMP/lite-diagnostics/flutter-ui/surface-probe/PROBE.json"
+        cp "$RUNNER_TEMP/original290-fetch.json" "$RUNNER_TEMP/lite-diagnostics/${{ matrix.phase }}/original290-fetch.json"
+    - name: Preserve original290 raw phase and owner evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: Lite290-surface-startup-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/lite-diagnostics/
+        if-no-files-found: error
+
+
 'on':
   push:
     branches:
@@ -1973,12 +3549,16 @@ jobs:
     - .github/workflows/aerove-lite-build.yaml
   workflow_dispatch:
     inputs:
+      apk_only:
+        description: Isolated dual-ABI test APK build only; retains host/client/signing gates, no emulator or release acceptance
+        type: boolean
+        default: false
       diagnostic_target:
-        description: Fixed Android or pinned SDK static diagnosis only; no build or promotion
+        description: Fixed Android diagnosis or original265 prebuilt recheck; no app build or promotion
         type: choice
         required: false
         default: none
-        options: [none, lite94-matrix, std40, both, beta14-profile-only, lite125-test-only, lite125-original-samples, lite141-prebuilt-shards, lite158-frame-sample, lite201-flutter-ui, lite208-flutter-ui, lite236-pixels, lite236-pixels-no-deferred-submit, lite236-surface, lite257-surface, gfxstream37-static]
+        options: [none, lite94-matrix, std40, both, beta14-profile-only, lite125-test-only, lite125-original-samples, lite141-prebuilt-shards, lite158-frame-sample, lite201-flutter-ui, lite208-flutter-ui, lite236-pixels, lite236-pixels-no-deferred-submit, lite236-surface, lite257-surface, lite328-surface, lite343-anr, lite333-graphics, lite333-graphics-host-default, lite333-graphics-host-sigill, gfxstream37-static, gfxstream-zero-attachments-host, lite265-precheck, lite265-recheck, lite265-surface-startup, lite290-surface-startup]
       meow_host_only:
         description: Full fixed Meow host/Core preflight only; no Android build, APK or publication
         required: false

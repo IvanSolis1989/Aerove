@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import threading
@@ -166,13 +167,49 @@ class FixedSelectionTest(unittest.TestCase):
         self.assertEqual(producer.receipt["status"], "cancelled")
         self.assertFalse(producer.receipt["collectionComplete"])
 
-    def test_real_parser_accepts_exact_28_terminal_passes(self):
+    def test_real_parser_accepts_exact_33_terminal_passes(self):
         p = self.root / "platform.log"; p.write_text(log(self.contract["platformSelectors"]))
         self.assertEqual(v.platform_log(p)["selectors"], self.contract["platformSelectors"])
 
+    def test_original_28_proof_cannot_replace_required_jni_cases(self):
+        required = {
+            "dev.aerove.lite.NativeDnsIpv6Test#actualJniParserAcceptsDnsIpv6BooleansAndOmissionButRejectsInvalidTypes",
+            "dev.aerove.lite.NativeSourceAdmissionTest#actualJniPreservesBooleanTypesDiagnosticsAndOwnerLifetime",
+            "dev.aerove.lite.NativeSourceAdmissionTest#providerDeclarationsNeedNoDownloadButPreparedRuntimeStillNeedsRealResources",
+        }
+        selectors = self.contract["platformSelectors"]
+        self.assertTrue(required.issubset(selectors))
+        original = [case for case in selectors if case not in required and "ReleasedPortProbeTest#" not in case]
+        self.assertEqual(len(original), 28)
+        p = self.root / "platform.log"; p.write_text(log(original))
+        with self.assertRaisesRegex(ValueError, "exactly the fixed 33"):
+            v.platform_log(p)
+        for case in sorted(required):
+            p.write_text(log([case] + [other for other in selectors if other != case], skipped=True))
+            with self.assertRaisesRegex(ValueError, "Skipped"):
+                v.platform_log(p)
+
+    def test_released_port_cases_are_required_current_platform_execution(self):
+        cases = {
+            "dev.aerove.lite.platformqa.ReleasedPortProbeTest#releasedListenerTimeWaitAllowsProductionCompatibleProbe",
+            "dev.aerove.lite.platformqa.ReleasedPortProbeTest#productionCompatibleProbeRejectsLiveLoopbackAndWildcardListeners",
+        }
+        selectors = self.contract["platformSelectors"]
+        self.assertTrue(cases.issubset(selectors))
+        old = [case for case in selectors if case not in cases]
+        self.assertEqual(len(old), 31)
+        path = self.root / "platform.log"
+        path.write_text(log(old))
+        with self.assertRaisesRegex(ValueError, "exactly the fixed 33"):
+            v.platform_log(path)
+        for case in cases:
+            path.write_text(log([case] + [other for other in selectors if other != case], skipped=True))
+            with self.assertRaisesRegex(ValueError, "Skipped"):
+                v.platform_log(path)
+
     def test_two_discovered_ui_methods_cannot_satisfy_platform(self):
         p = self.root / "platform.log"; p.write_text(log(self.contract["uiSelectors"][:2]))
-        with self.assertRaisesRegex(ValueError, "exactly the fixed 28"):
+        with self.assertRaisesRegex(ValueError, "exactly the fixed 33"):
             v.platform_log(p)
 
     def test_skipped_platform_method_and_missing_terminal_are_rejected(self):
@@ -477,18 +514,26 @@ class FixedSelectionTest(unittest.TestCase):
         self.assertIn("independent-UID TUN", gaps)
 
     def test_shared_reuse_checks_exact_four_blob_bytes_and_rejects_a_changed_file(self):
-        contract=v.load(Path(seal.__file__).with_name("android_shared_ui_reuse.json"))
-        source=Path(os.environ.get("AEROVE_REPOSITORY_FOR_TEST", str(Path(__file__).resolve().parents[3])))
-        for relative, expected in contract["files"].items():
-            path=self.root/relative;path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes((source/relative).read_bytes().replace(b"\r\n",b"\n"))
-        reused=seal.shared_reuse(self.root)
-        self.assertEqual(len(reused["files"]),4)
+        contract = v.load(Path(seal.__file__).with_name("android_shared_ui_reuse.json"))
+        repository = os.environ.get("AEROVE_REPOSITORY_FOR_TEST", str(Path(__file__).resolve().parents[3]))
+        for relative in contract["files"]:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            blob = f"{contract['standardSource']}:{relative}"
+            path.write_bytes(subprocess.check_output(["git", "-C", repository, "cat-file", "blob", blob]))
+
+        reused = seal.shared_reuse(self.root)
+        self.assertEqual(reused["files"], contract["files"])
+        self.assertEqual(len(reused["files"]), 4)
         self.assertFalse(reused["liteAndroidAccepted"])
-        path=self.root/next(iter(contract["files"]))
-        path.write_bytes(path.read_bytes()+b"changed")
-        with self.assertRaisesRegex(ValueError,"canonical shared file changed"):
-            seal.shared_reuse(self.root)
+
+        for relative in contract["files"]:
+            path = self.root / relative
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "canonical shared file changed"):
+                seal.shared_reuse(self.root)
+            path.write_bytes(original)
 
     def test_same_target_sealer_rejects_wrong_signer_duplicate_app_graph_and_production_classes(self):
         app=self.root/"app.apk";app.write_bytes(b"unit parser fixture, not an APK")
@@ -508,13 +553,18 @@ class FixedSelectionTest(unittest.TestCase):
                                            '<application android:testOnly="true">' + helpers + '</application>')
         graph=":app:assembleRelease SKIPPED\n:platform-qa:assembleRelease SKIPPED\n"
         mapping="dev.aerove.lite.LiteApplication -> a.a:\n"
-        defined="C d 2 2 200 dev.aerove.lite.platformqa.AcceptanceCheckpointRunner\nC d 2 2 200 dev.aerove.lite.FlutterProductionUiTest\n"
+        defined="C d 2 2 200 dev.aerove.lite.platformqa.AcceptanceCheckpointRunner\nC d 2 2 200 dev.aerove.lite.FlutterProductionUiTest\nC d 2 2 200 dev.aerove.lite.OwnedFinalPlanCaptureTest\n"
         for signed, xml in ((signature, manifest), (modern_signature, manifest), (modern_signature, helper_manifest)):
             result=seal.seal(info,app,test,signed,xml,graph,mapping,defined,driver)
             self.assertEqual(result["productionBuildCount"],1)
             self.assertFalse(result["copiedProductionClasses"])
             self.assertFalse(result["androidExecuted"])
+        changed_driver = self.root / "other-driver.kt"
+        changed_driver.write_bytes(driver.read_bytes() + b"\n// A different, unpinned QA driver\n")
+        with self.assertRaisesRegex(ValueError, "precise coordinated Flutter UI candidate"):
+            seal.seal(info,app,test,signature,manifest,graph,mapping,defined,changed_driver)
         for changed in (
+            dict(defined=defined.replace("C d 2 2 200 dev.aerove.lite.OwnedFinalPlanCaptureTest\n", "")),
             dict(signature=signature.replace("a"*64,"b"*64)),
             dict(signature=modern_signature.replace("a"*64,"b"*64)),
             dict(signature=modern_signature+signature),
@@ -591,7 +641,7 @@ class RuntimeDeviceReplayTests(unittest.TestCase):
         self.assertEqual(contract["uiSelectors"][:7], [prefix + method for method in original])
         self.assertEqual(contract["uiSelectors"][7:], [prefix + "listenerRebindFailureRecoveryAndNotificationLifecycle",
             prefix + "independentApplicationTcpUdpNativeAttribution"])
-        self.assertEqual(contract["platformCount"], 28)
+        self.assertEqual(contract["platformCount"], 33)
         self.assertFalse(contract["fullAcceptance"])
         self.assertFalse(contract["visualApproved"])
 
@@ -755,3 +805,60 @@ class RuntimeDeviceReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LastAnrDiagnosticTests(unittest.TestCase):
+    def test_unverified_owner_cannot_read_device_anr(self):
+        with tempfile.TemporaryDirectory() as directory:
+            owner = Acceptance(Namespace(adb=Path("adb"), serial="emulator-5554", output=Path(directory), phase="flutter-full"))
+            owner.owner_verified = False
+            with patch.object(owner, "adb_command") as adb:
+                owner.capture_last_anr()
+                adb.assert_not_called()
+
+    def test_owned_capture_is_bounded_and_cannot_change_acceptance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            owner = Acceptance(Namespace(adb=Path("adb"), serial="emulator-5554", output=Path(directory), phase="flutter-full"))
+            owner.owner_verified = True
+            before = owner.receipt.get("executionPassed")
+            def response(label, *args, **kwargs):
+                if label.endswith("traces"):
+                    raise TimeoutError()
+                (Path(directory) / (label + ".err")).write_text("AEROVE_DUMPSYS_EXIT=0\n")
+                return b"x" * (1024 * 1024 + 1)
+            with patch.object(owner, "adb_command", side_effect=response) as adb:
+                owner.capture_last_anr()
+            self.assertEqual(adb.call_count, 2)
+            for call in adb.call_args_list:
+                self.assertEqual(call.kwargs, dict(timeout=10, check=False, cancelling=True))
+                self.assertIn("dumpsys -t 8 activity lastanr", call.args[-1])
+                self.assertIn("head -c 1048577", call.args[-1])
+                self.assertNotIn("root", call.args)
+            rows = owner.receipt["lastAnrDiagnostics"]
+            self.assertTrue(rows[0]["truncated"])
+            self.assertEqual((Path(directory)/"final-activity-lastanr.out").stat().st_size, 1024 * 1024)
+            self.assertFalse(rows[1]["captureCompleted"])
+            self.assertTrue(all(not row["acceptanceEvidence"] for row in rows))
+            self.assertEqual(before, owner.receipt.get("executionPassed"))
+
+    def test_real_shell_pipeline_preserves_dumpsys_failure_for_both_owners(self):
+        import subprocess
+        from flutter_android_qa import Producer
+        for kind in (Producer, Acceptance):
+            for exit_code, message in ((7, "failure"), (0, "Permission Denial"), (0, "Unknown command"), (0, "ANR diagnostic text")):
+                with self.subTest(kind=kind.__name__, exit_code=exit_code, message=message), tempfile.TemporaryDirectory() as directory:
+                    owner = kind(Namespace(adb=Path("adb"), serial="emulator-5554", output=Path(directory), phase="flutter-full"))
+                    owner.owner_verified = True
+                    def execute(label, *args, **kwargs):
+                        script = args[-1]
+                        self.assertTrue(script.startswith("'") and script.endswith("'"))
+                        completed = subprocess.run(["sh", "-c", "dumpsys() { printf '%s' '" + message + "'; return " + str(exit_code) + "; }; " + script[1:-1]], capture_output=True, timeout=2)
+                        (Path(directory)/(label+".err")).write_bytes(completed.stderr)
+                        return completed.stdout
+                    with patch.object(owner, "adb_command", side_effect=execute):
+                        owner.capture_last_anr()
+                    for row in owner.receipt["lastAnrDiagnostics"]:
+                        self.assertEqual(row["dumpsysExit"], exit_code)
+                        self.assertEqual(row["commandSucceeded"], exit_code == 0 and message == "ANR diagnostic text")
+                        self.assertFalse(row["anrContentValidated"])
+                        self.assertFalse(row["acceptanceEvidence"])

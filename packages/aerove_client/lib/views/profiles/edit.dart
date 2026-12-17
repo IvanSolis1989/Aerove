@@ -8,7 +8,6 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/editor.dart';
 import 'package:fl_clash/providers/action.dart';
-import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -33,8 +32,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   late final TextEditingController _ageSecretKeyController;
   late final TextEditingController _autoUpdateDurationController;
   late bool _autoUpdate;
+  late bool _trustInbounds;
   Uint8List? _editedData;
   bool _attempted = false;
+  bool _saving = false;
   final _fileInfoNotifier = ValueNotifier<FileInfo?>(null);
   late SetupAction _setupAction;
   Uint8List? _fileData;
@@ -48,6 +49,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       text: widget.profile.ageSecretKey,
     );
     _autoUpdate = widget.profile.autoUpdate;
+    _trustInbounds = widget.profile.trustInbounds;
     _autoUpdateDurationController = TextEditingController(
       text: widget.profile.autoUpdateDuration.inMinutes.toString(),
     );
@@ -111,12 +113,21 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   }
 
   void _handleChanged(String _) {
-    if (_attempted) {
-      setState(() {});
-    }
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _handleConfirm() async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _saveConfirmed();
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _saveConfirmed() async {
     if (_issue(context.appLocalizations) != null) {
       setState(() {
         _attempted = true;
@@ -132,6 +143,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       ageSecretKey: _ageSecretKeyController.text.trim(),
       label: _labelController.text,
       autoUpdate: _autoUpdate,
+      trustInbounds: _trustInbounds,
       autoUpdateDuration: interval != null && interval > 0
           ? Duration(minutes: interval)
           : current.autoUpdateDuration,
@@ -152,27 +164,22 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
         }
       }
       final savedProfile = await globalState.safeRun(
-        () => profile.saveFile(
-          _fileData!,
-          validate: (path, key) =>
-              ref.read(coreHandlerProvider).validateProfile(path, key),
-        ),
+        () => profilesAction.saveProfileEdit(profile, fileData: _fileData!),
       );
       if (savedProfile == null) {
         return;
       }
-      profilesAction.putProfile(savedProfile);
     } else if (!hasUpdate) {
-      profilesAction.putProfile(profile);
-    } else {
-      unawaited(
-        globalState.safeRun(() async {
-          await Future.delayed(commonDuration);
-          if (hasUpdate) {
-            await profilesAction.updateProfile(profile);
-          }
-        }),
+      final saved = await globalState.safeRun(
+        () => profilesAction.saveProfileEdit(profile),
       );
+      if (saved == null) return;
+    } else {
+      final saved = await globalState.safeRun(() async {
+        await profilesAction.updateProfile(profile);
+        return true;
+      });
+      if (saved != true) return;
     }
     if (mounted) {
       Navigator.of(context).pop();
@@ -183,6 +190,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     if (_autoUpdate == value) return;
     setState(() {
       _autoUpdate = value;
+    });
+  }
+
+  void _setTrustInbounds(bool value) {
+    if (_trustInbounds == value) return;
+    setState(() {
+      _trustInbounds = value;
     });
   }
 
@@ -270,18 +284,35 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     );
   }
 
+  bool get _hasUnsavedChanges {
+    final profile = widget.profile;
+    return _fileData != null ||
+        _labelController.text != profile.label ||
+        _urlController.text != profile.url ||
+        _ageSecretKeyController.text.trim() != profile.ageSecretKey.trim() ||
+        _autoUpdate != profile.autoUpdate ||
+        _trustInbounds != profile.trustInbounds ||
+        (_autoUpdate &&
+            _autoUpdateDurationController.text !=
+                profile.autoUpdateDuration.inMinutes.toString());
+  }
+
   Future<void> _handleBack() async {
+    if (_saving) return;
     final appLocalizations = context.appLocalizations;
     final res = await dialogs.showMessage(
       title: appLocalizations.tip,
-      message: TextSpan(text: appLocalizations.fileIsUpdate),
+      message: TextSpan(
+        text: _fileData != null
+            ? appLocalizations.fileIsUpdate
+            : appLocalizations.saveChanges,
+      ),
     );
+    if (!mounted) return;
     if (res == true) {
       unawaited(_handleConfirm());
-    } else {
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
+    } else if (res == false) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -315,7 +346,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
               invalid: issue?.field == _ProfileField.url,
               onChanged: _handleChanged,
             ),
-          _AgeSecretKeyField(controller: _ageSecretKeyController),
+          _AgeSecretKeyField(
+            controller: _ageSecretKeyController,
+            onChanged: _handleChanged,
+          ),
         ],
       ),
       if (isUrl)
@@ -337,6 +371,20 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
               ),
           ],
         ),
+      if (isUrl)
+        generateSection(
+          items: [
+            FormRow(
+              title: appLocalizations.trustSubscription,
+              onPressed: () => _setTrustInbounds(!_trustInbounds),
+              trailing: CommonSwitch(
+                value: _trustInbounds,
+                onChanged: _setTrustInbounds,
+              ),
+            ),
+          ],
+          footer: appLocalizations.trustSubscriptionDesc,
+        ),
       generateSection(
         items: [
           _ProfileFileItem(
@@ -351,10 +399,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       policy: PageTraversalPolicy(),
       child: PageFocusScope(
         child: CommonPopScope(
-          onPop: _fileData == null
+          onPop: !_hasUnsavedChanges
               ? null
               : (_) {
-                  _handleBack();
+                  unawaited(_handleBack());
                   return false;
                 },
           child: CommonScaffold(
@@ -473,9 +521,10 @@ class _ProfileUrlField extends StatelessWidget {
 }
 
 class _AgeSecretKeyField extends StatelessWidget {
-  const _AgeSecretKeyField({required this.controller});
+  const _AgeSecretKeyField({required this.controller, required this.onChanged});
 
   final TextEditingController controller;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -486,6 +535,7 @@ class _AgeSecretKeyField extends StatelessWidget {
         controller: controller,
         hintText: appLocalizations.optional,
         textInputAction: TextInputAction.next,
+        onChanged: onChanged,
       ),
     );
   }

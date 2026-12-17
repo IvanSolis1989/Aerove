@@ -1,0 +1,601 @@
+name: AEROVE Standard Mihomo source comparison
+'on':
+  push:
+    branches: [codex/standard-flclash095-logs-20261202]
+    paths: [.github/workflows/aerove-standard-mihomo-qa.yml]
+permissions:
+  contents: read
+jobs:
+  mihomo:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            version: v1.19.33
+            commit: 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+            upstream_tree: 9690917ec3c0c1f59a263452fa9ca91f4aa64b17
+            prepared_tree: c355670ac6f41d50012f5b0423ecf9465fe460c2
+            go_mod: 444c571a66165f4cc86143314e6791d06528513b7b0f546e656155310c172964
+            go_sum: 05418c19815978fa837f17749909a66a6834c4087ceb7d13901f29a9ee11dbce
+          - variant: candidate
+            version: v1.19.34
+            commit: 0455d0d28c4526937380505153e65a843d8612e8
+            upstream_tree: 5b00e24b977cab5024e872cc2c9fab1f89dc5851
+            prepared_tree: 51568d47547d718748552e2e51de9e4e303637d5
+            go_mod: 83ca6bf0ac01be6e27d867bce5e2cd88545e0109569f80918943a1a74ffae2cf
+            go_sum: 2261c66083889f247acddf9757411fa6980581bf43f009302223e2c94dcb7c3e
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify the isolated workflow delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 0b3a1a8e8567fc0dd3e20f66e09c478c216c69a8
+          test "$(git rev-parse HEAD~2)" = 74ad403829d3968d71ae5adaa77903d7fd44eb75
+          test "$(git rev-parse HEAD~3)" = 1e5de1e052014950e99125192086568ecc13a488
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
+          test "$(git diff --name-only HEAD~3 HEAD)" = .github/workflows/aerove-standard-mihomo-qa.yml
+          test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8
+          python3 tooling/workspace.py check
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - name: Replay the pinned source and run Linux Go diagnostics
+        env:
+          VARIANT: ${{ matrix.variant }}
+          MIHOMO_VERSION: ${{ matrix.version }}
+          MIHOMO_COMMIT: ${{ matrix.commit }}
+          MIHOMO_UPSTREAM_TREE: ${{ matrix.upstream_tree }}
+          MIHOMO_PREPARED_TREE: ${{ matrix.prepared_tree }}
+          MIHOMO_GO_MOD: ${{ matrix.go_mod }}
+          MIHOMO_GO_SUM: ${{ matrix.go_sum }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/mihomo-source-qa.XXXXXX")
+          evidence="$RUNNER_TEMP/mihomo-source-qa-evidence"
+          mkdir "$work/aerove" "$work/modules" "$work/cache" "$work/home" "$evidence"
+          root="$work/aerove"
+          upstream="$root/core/Clash.Meta"
+          engine="$root/core/.mihomo"
+          phase=source
+          finish() {
+            rc=$?
+            printf 'phase=%s\nexit=%d\n' "$phase" "$rc" | tee "$evidence/stage.txt"
+          }
+          trap finish EXIT
+          printf 'source=%s\nvariant=%s\nrun=%s\nattempt=%s\nscope=linux-amd64-go\n' \
+            "$GITHUB_SHA" "$VARIANT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/source.txt"
+          git archive HEAD:apps/aerove core tool/mihomo_source.py | tar -xf - -C "$root"
+          mkdir -p "$upstream"
+          git -C "$upstream" init --quiet
+          git -C "$upstream" remote add origin https://github.com/MetaCubeX/mihomo.git
+          git -C "$upstream" -c protocol.version=2 fetch --no-tags --depth=1 origin "$MIHOMO_COMMIT"
+          git -C "$upstream" checkout --quiet --detach "$MIHOMO_COMMIT"
+          test "$(git -C "$upstream" rev-parse 'HEAD^{tree}')" = "$MIHOMO_UPSTREAM_TREE"
+          python3 - "$root/core/mihomo-upstream.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          manifest = Path(sys.argv[1])
+          data = json.loads(manifest.read_bytes())
+          assert data['upstream'] == {
+              'url': 'https://github.com/MetaCubeX/mihomo.git',
+              'version': 'v1.19.33',
+              'commit': '3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8',
+              'tree': '9690917ec3c0c1f59a263452fa9ca91f4aa64b17',
+          }
+          assert data['result_tree'] == 'c355670ac6f41d50012f5b0423ecf9465fe460c2'
+          assert [(item['path'], item['sha256']) for item in data['patches']] == [
+              ('core/patches/aerove-v1.19.33.patch', '31db33f2c26f9ede8aa275916a012508f8afa6a8fc1a447092948c1da7761ac0'),
+              ('core/patches/flclash-v0.9.2-pre.1-apis.patch', '1f6aeaa6fa77cf7930d95d92271480bc01b63c6cb3d2dc94da58773e129ff9be'),
+              ('core/patches/flclash-v0.9.2-route-api.patch', '414a1c889c20aec74582f59ea05767fd4c92f9e787d92c3ea02b290dc53a6432'),
+          ]
+          if os.environ['VARIANT'] == 'candidate':
+              data['upstream'].update(version=os.environ['MIHOMO_VERSION'], commit=os.environ['MIHOMO_COMMIT'],
+                                      tree=os.environ['MIHOMO_UPSTREAM_TREE'])
+              data['result_tree'] = os.environ['MIHOMO_PREPARED_TREE']
+              manifest.write_text(json.dumps(data, sort_keys=True) + '\n', encoding='utf-8')
+          PY
+          phase=patch-replay
+          python3 apps/aerove/tool/mihomo_source.py prepare --root "$root" > "$work/prepared.json"
+          python3 - "$work/prepared.json" "$evidence/prepared.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          prepared = json.loads(Path(sys.argv[1]).read_bytes())
+          pinned = (os.environ['MIHOMO_VERSION'], os.environ['MIHOMO_COMMIT'], os.environ['MIHOMO_UPSTREAM_TREE'])
+          assert tuple(prepared['upstream'][key] for key in ('version', 'commit', 'tree')) == pinned
+          assert prepared['result_tree'] == os.environ['MIHOMO_PREPARED_TREE']
+          summary = {key: prepared[key] for key in ('upstream', 'result_tree', 'content_sha256', 'input_fingerprint')}
+          Path(sys.argv[2]).write_text(json.dumps(summary, sort_keys=True) + '\n', encoding='utf-8')
+          PY
+          verify_upstream_locks() {
+            (cd "$engine"; printf '%s  go.mod\n%s  go.sum\n' "$MIHOMO_GO_MOD" "$MIHOMO_GO_SUM" | sha256sum -c --quiet)
+          }
+          verify_locks() {
+            verify_upstream_locks
+            (cd "$root/core"; printf '%s\n' \
+              'f456538e7025cc883a3afa4a0736ee4277c8a352944beccc23c78fa0d5416f62  go.mod' \
+              '9e4c65b156976f1c0004a4ad1bf4cb3a572dfc71a7647c17b71ca2a1e896de00  go.sum' | sha256sum -c --quiet)
+          }
+          verify_locks
+          export GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0
+          export GOOS=linux GOARCH=amd64 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+          export GOMODCACHE="$work/modules" GOCACHE="$work/cache"
+          go_bin=$(command -v go)
+          test "$("$go_bin" env GOVERSION)" = go1.27.1
+          phase=upstream-locked-dependencies
+          (cd "$engine"; "$go_bin" mod download && "$go_bin" mod verify) >"$work/upstream-dependencies.log" 2>&1
+          verify_locks
+          printf 'go=go1.27.1\nupstreamGoModSha256=%s\nupstreamGoSumSha256=%s\n' \
+            "$MIHOMO_GO_MOD" "$MIHOMO_GO_SUM" > "$evidence/go.txt"
+          offline() {
+            sudo -n unshare --net -- bash -c '
+              set -euo pipefail
+              user=$1
+              shift
+              ip link set dev lo up
+              [[ $(ip -o link show | wc -l) == 1 && -z $(ip -4 route show default) && -z $(ip -6 route show default) ]]
+              exec runuser -u "$user" -- "$@"
+            ' sh "$(id -un)" env \
+              "HOME=$work/home" "GOMODCACHE=$GOMODCACHE" "GOCACHE=$GOCACHE" \
+              GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+              GOPROXY=off GOSUMDB=off "$@"
+          }
+          phase=offline-namespace
+          offline /usr/bin/true
+          printf 'interfaces=loopback-only\nipv4DefaultRoute=absent\nipv6DefaultRoute=absent\n' > "$evidence/network.txt"
+          go_test() {
+            local directory=$1 name=$2 package=$3 import_path=$4
+            shift 4
+            local pattern logfile="$work/$name.jsonl" rc=0 option=()
+            if [[ $name == http-connect ]]; then
+              option=(-overlay "$work/overlay.json")
+            fi
+            pattern=$(IFS='|'; printf '^(%s)$' "$*")
+            phase="test-$name"
+            (cd "$directory"; offline "$go_bin" test -json -count=1 -timeout=60s \
+              -run "$pattern" "${option[@]}" "$package") > "$logfile" 2>&1 || rc=$?
+            python3 - "$logfile" "$evidence/tests.jsonl" "$name" "$import_path" "$rc" "$@" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          source, output, name, package, status, *tests = sys.argv[1:]
+          log = Path(source).read_text(encoding='utf-8', errors='replace')
+          passed, failed, markers = set(), set(), set()
+          suite_passed = False
+          for line in log.splitlines():
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              if event.get('Package') != package:
+                  continue
+              test = event.get('Test')
+              action = event.get('Action')
+              if action == 'pass' and test is None:
+                  suite_passed = True
+              if test in tests:
+                  if action == 'pass':
+                      passed.add(test)
+                  if action == 'fail':
+                      failed.add(test)
+                  match = re.search(r'\bconnect-payload=(retained|absent)\s*$', event.get('Output', ''))
+                  if match and name == 'http-connect':
+                      markers.add(match[1])
+          result = dict(suite=name, package=package, goExit=int(status), expected=tests, passed=sorted(passed),
+                        failed=sorted(failed))
+          if re.search(r'updates to go.mod needed|missing go.sum entry|go mod tidy', log, re.I):
+              result['classification'] = 'locked-module-graph'
+          if name == 'http-connect':
+              result['payloadObservation'] = sorted(markers)
+          with Path(output).open('a', encoding='utf-8') as stream:
+              stream.write(json.dumps(result, sort_keys=True) + '\n')
+          if int(status) or not suite_passed or passed != set(tests) or (name == 'http-connect' and len(markers) != 1):
+              raise SystemExit(1)
+          PY
+          }
+          go_test "$engine" convert ./common/convert github.com/metacubex/mihomo/common/convert \
+            TestConvertsV2RayVlessTCPHTTPHeaderType TestConvertsV2RayVlessHTTPTransportUsesH2Opts \
+            TestConvertsV2RayVmessBase64HTTPRemappedToH2Transport
+          go_test "$engine" load-balance ./adapter/outboundgroup github.com/metacubex/mihomo/adapter/outboundgroup \
+            TestLoadBalanceHashKeyInUserSurvivesADestinationChange TestLoadBalanceHashKeyInUserKeepsUsersDistinct \
+            TestLoadBalanceHashKeyInUserFallsBackWhenUnauthenticated
+          go_test "$engine" snell-v4 ./transport/snell github.com/metacubex/mihomo/transport/snell \
+            TestSnellV4RoundTrip TestSnellV4ZeroChunk TestSnellReadReplyPreservesBufferedPayload
+          if [[ $VARIANT == candidate ]]; then
+            go_test "$engine" convert-http-upgrade ./common/convert github.com/metacubex/mihomo/common/convert \
+              TestConvertsV2RayVlessHTTPUpgrade TestConvertsV2RayVlessWSNotHTTPUpgrade \
+              TestConvertsV2RayVmessBase64HTTPUpgrade TestConvertsV2RayTrojanHTTPUpgrade
+            go_test "$engine" snell-v6 ./transport/snell github.com/metacubex/mihomo/transport/snell \
+              TestV6ProfileDeterministic TestV6SaltBlockRoundTrip TestV6ConnStream TestV6ConnPacketFrames
+          fi
+          cat > "$work/connect_test.go" <<'GO'
+          package outbound
+
+          import (
+              "bufio"
+              "context"
+              "fmt"
+              "io"
+              "net"
+              "net/http"
+              "testing"
+              "time"
+
+              C "github.com/metacubex/mihomo/constant"
+          )
+
+          func TestAeroveConnectCoalescedPayload(t *testing.T) {
+              client, peer := net.Pipe()
+              defer client.Close()
+              end := time.Now().Add(5 * time.Second)
+              for _, conn := range []net.Conn{client, peer} {
+                  if err := conn.SetDeadline(end); err != nil {
+                      t.Fatal(err)
+                  }
+              }
+              const authority = "fixture.invalid:443"
+              const payload = "aerove-connect-diagnostic"
+              done := make(chan error, 1)
+              go func() {
+                  defer peer.Close()
+                  request, err := http.ReadRequest(bufio.NewReader(peer))
+                  if err != nil {
+                      done <- err
+                      return
+                  }
+                  if request.Method != http.MethodConnect || request.Host != authority {
+                      done <- fmt.Errorf("incorrect CONNECT request")
+                      return
+                  }
+                  _, err = io.WriteString(peer, "HTTP/1.1 200 Connection established\r\n\r\n"+payload)
+                  done <- err
+              }()
+              httpProxy, err := NewHttp(HttpOption{Name: "diagnostic", Server: "127.0.0.1", Port: 1})
+              if err != nil {
+                  t.Fatal(err)
+              }
+              ctx, cancel := context.WithDeadline(context.Background(), end)
+              defer cancel()
+              stream, err := httpProxy.StreamConnContext(ctx, client, &C.Metadata{Host: "fixture.invalid", DstPort: 443})
+              if err != nil {
+                  t.Fatal(err)
+              }
+              received, err := io.ReadAll(io.LimitReader(stream, int64(len(payload)+1)))
+              if err != nil {
+                  t.Fatal(err)
+              }
+              if err := <-done; err != nil {
+                  t.Fatal(err)
+              }
+              switch string(received) {
+              case payload:
+                  t.Log("connect-payload=retained")
+              case "":
+                  t.Log("connect-payload=absent")
+              default:
+                  t.Fatal("unexpected CONNECT payload")
+              }
+          }
+          GO
+          python3 - "$engine" "$work" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          engine, work = map(Path, sys.argv[1:])
+          virtual = engine / 'adapter/outbound/aerove_connect_diagnostic_test.go'
+          assert not virtual.exists()
+          (work / 'overlay.json').write_text(json.dumps({'Replace': {str(virtual): str(work / 'connect_test.go')}}))
+          PY
+          go_test "$engine" http-connect ./adapter/outbound github.com/metacubex/mihomo/adapter/outbound \
+            TestAeroveConnectCoalescedPayload
+          phase=linux-cli-build
+          (cd "$engine"; offline "$go_bin" build -trimpath -buildvcs=false \
+            -ldflags "-X github.com/metacubex/mihomo/constant.Version=$MIHOMO_VERSION" -o "$work/mihomo" .) \
+            > "$work/build.log" 2>&1
+          phase=linux-cli-version
+          offline /usr/bin/timeout 10s "$work/mihomo" -v > "$work/version.log" 2>&1
+          grep -Fq "Mihomo Meta $MIHOMO_VERSION linux amd64 with go1.27.1" "$work/version.log"
+          printf 'version=%s\nabi=linux-amd64\nsmoke=version-command\nsha256=%s\n' \
+            "$MIHOMO_VERSION" "$(sha256sum "$work/mihomo" | cut -d' ' -f1)" > "$evidence/cli.txt"
+          phase=upstream-readback
+          verify_locks
+          python3 apps/aerove/tool/mihomo_source.py verify --root "$root" > "$work/readback.json"
+          phase=http-connect-readback
+          if [[ $VARIANT == candidate ]]; then
+            python3 - "$evidence/tests.jsonl" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+          assert [row['payloadObservation'] for row in rows if row['suite'] == 'http-connect'] == [['retained']]
+          PY
+          fi
+          phase=aerove-locked-dependencies
+          cp -- "$root/core/go.mod" "$work/original.go.mod"
+          cp -- "$root/core/go.sum" "$work/original.go.sum"
+          download_exit=0
+          verify_exit=not-run
+          (cd "$root/core"; "$go_bin" mod download) > "$work/aerove-download.log" 2>&1 || download_exit=$?
+          if [[ $download_exit == 0 ]]; then
+            verify_exit=0
+            (cd "$root/core"; "$go_bin" mod verify) > "$work/aerove-verify.log" 2>&1 || verify_exit=$?
+          fi
+          phase=aerove-lock-audit
+          verify_upstream_locks
+          cat > "$work/audit-wrapper.py" <<'PY'
+          import hashlib
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          work, wrapper, engine, evidence = map(Path, sys.argv[1:5])
+          go, variant, download_rc, verify_rc, mode = sys.argv[5:]
+          names = ('go.mod', 'go.sum')
+          before = {name: (work / ('original.' + name)).read_bytes() for name in names}
+          after = {name: (wrapper / name).read_bytes() for name in names}
+          approved = {
+              'github.com/easytier/easytier/easytier-go': ('v0.0.0-20260910071355-3d0c9c3ca5e2', 'v0.0.0-20261111015056-2abb1676b475'),
+              'github.com/enfein/mieru/v3': ('v3.38.1', 'v3.39.0'),
+              'github.com/metacubex/sing': ('v0.5.8', 'v0.5.9'),
+              'github.com/metacubex/sing-tun': ('v0.4.28', 'v0.4.29'),
+              'github.com/metacubex/tfo-go': ('v0.0.0-20260623020846-376a77860b8c', 'v0.0.0-20261026151606-08d83ec08c84'),
+              'github.com/metacubex/utls': ('v1.8.8', 'v1.9.0-alpha.1'),
+          }
+          hashes = lambda files: {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+          receipt = dict(scope='temporary-wrapper-only', original=hashes(before), observed=hashes(after),
+                         downloadExit=int(download_rc), verifyExit=None if verify_rc == 'not-run' else int(verify_rc))
+
+          def classify(result):
+              receipt['classification'] = result
+              filename = 'aerove-lock-metadata.json' if mode == 'metadata' else 'aerove-lock-audit.json'
+              (evidence / filename).write_text(json.dumps(receipt, sort_keys=True) + '\n', encoding='utf-8')
+
+          def reject(reason):
+              classify(reason)
+              raise SystemExit(1)
+
+          def mod(path):
+              data = subprocess.run([go, 'mod', 'edit', '-json', str(path)], cwd=wrapper,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=15).stdout
+              return json.loads(data)
+
+          def requirements(data):
+              values = data.pop('Require')
+              result = {entry['Path']: entry for entry in values}
+              if len(result) != len(values):
+                  reject('duplicate-requirement')
+              return result
+
+          def sums(data):
+              result = {}
+              for line in data.decode('ascii').splitlines():
+                  module, version, digest = line.split()
+                  key = (module, version)
+                  if key in result or not re.fullmatch(r'h1:[A-Za-z0-9+/]{43}=', digest):
+                      reject('invalid-checksum-record')
+                  result[key] = digest
+              return result
+
+          if download_rc != '0' or verify_rc != '0':
+              reject('download-failed' if download_rc != '0' else 'verify-failed')
+          if variant == 'baseline':
+              if before != after:
+                  reject('baseline-lock-drift')
+              classify('original-locks-preserved')
+          else:
+              try:
+                  original_mod = mod(work / 'original.go.mod')
+                  candidate_mod = mod(wrapper / 'go.mod')
+                  upstream_mod = mod(engine / 'go.mod')
+                  original_req = requirements(original_mod)
+                  candidate_req = requirements(candidate_mod)
+                  upstream_req = requirements(upstream_mod)
+                  old_sums, new_sums = sums(before['go.sum']), sums(after['go.sum'])
+                  official_sums = sums((engine / 'go.sum').read_bytes())
+              except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                  reject('lock-input-unreadable')
+              expected = dict(original_req)
+              for name, (old, new) in approved.items():
+                  if original_req.get(name, {}).get('Version') != old or upstream_req.get(name, {}).get('Version') != new:
+                      reject('unexpected-upstream-requirements')
+                  expected[name] = dict(original_req[name], Version=new)
+              receipt['expectedUpgrades'] = [dict(module=name, fromVersion=old, toVersion=new)
+                                             for name, (old, new) in sorted(approved.items())]
+              changed = {name for name in original_req.keys() | candidate_req.keys()
+                         if original_req.get(name) != candidate_req.get(name)}
+              receipt['requirementChangeCount'] = len(changed)
+              receipt['unprovenRequirementCount'] = sum(candidate_req.get(name) != expected.get(name)
+                                                        or name not in approved for name in changed)
+              receipt['observedKnownVersions'] = {
+                  name: version if version in approved[name] else 'unproven'
+                  for name in sorted(changed & approved.keys())
+                  for version in [candidate_req.get(name, {}).get('Version')]
+              }
+              added = new_sums.keys() - old_sums.keys()
+              removed = old_sums.keys() - new_sums.keys()
+              updated = {key for key in new_sums.keys() & old_sums.keys() if new_sums[key] != old_sums[key]}
+              receipt['sumChanges'] = dict(added=len(added), removed=len(removed), updated=len(updated))
+              if original_mod != candidate_mod:
+                  fields = {name for name in original_mod.keys() | candidate_mod.keys()
+                            if original_mod.get(name) != candidate_mod.get(name)}
+                  known = {'Module', 'Go', 'Toolchain', 'Replace', 'Exclude', 'Retract', 'Godebug', 'Tool', 'Ignore'}
+                  receipt['changedStructureFields'] = sorted(fields & known)
+                  receipt['unknownStructureCount'] = len(fields - known)
+                  reject('unexpected-module-structure')
+              if candidate_req != expected:
+                  reject('unexpected-requirement-delta')
+              expected_new = {(name, new + suffix) for name, (_, new) in approved.items() for suffix in ('', '/go.mod')}
+              allowed_old = {(name, old + suffix) for name, (old, _) in approved.items() for suffix in ('', '/go.mod')}
+              if mode == 'metadata':
+                  metadata = {key for key in expected_new if key[1].endswith('/go.mod')}
+                  if (added != metadata or removed or updated or any(
+                          key not in official_sums or new_sums[key] != official_sums[key] for key in metadata)):
+                      reject('unproven-metadata-delta')
+                  archives = {(name, new) for name, (_, new) in approved.items()}
+                  if not archives <= official_sums.keys():
+                      reject('authoritative-archive-checksum-missing')
+                  (work / 'wrapper-metadata.go.sum').write_bytes(after['go.sum'])
+                  plan = {
+                      'metadataHashes': receipt['observed'],
+                      'archives': {f'{name}@{new}': dict(moduleHash=official_sums[(name, new)],
+                                                        metadataHash=official_sums[(name, new + '/go.mod')])
+                                   for name, new in sorted(archives)},
+                  }
+                  (work / 'wrapper-archive-plan.json').write_text(json.dumps(plan, sort_keys=True), encoding='ascii')
+                  (work / 'wrapper-download-modules.txt').write_text(''.join(f'{key}\n' for key in plan['archives']),
+                                                                    encoding='ascii')
+                  classify('verified-upstream-metadata')
+                  raise SystemExit(0)
+              if (updated or removed - allowed_old or added - expected_new or
+                      any(key not in official_sums or new_sums.get(key) != official_sums[key] for key in expected_new)):
+                  reject('unproven-checksum-delta')
+              if receipt['observed'] != json.loads((work / 'archive-sealed-hashes.json').read_bytes()):
+                  reject('archive-lock-drift')
+              classify('verified-upstream-requirement-upgrades')
+          (work / 'wrapper-locked.sha256').write_text(
+              ''.join(f'{receipt["observed"][name]}  {name}\n' for name in names), encoding='ascii')
+          PY
+          audit_wrapper() {
+            python3 "$work/audit-wrapper.py" "$work" "$root/core" "$engine" "$evidence" \
+              "$go_bin" "$VARIANT" "$download_exit" "$verify_exit" "$1"
+          }
+          if [[ $VARIANT == candidate ]]; then
+            audit_wrapper metadata
+            phase=aerove-archive-download
+            mapfile -t modules < "$work/wrapper-download-modules.txt"
+            [[ ${#modules[@]} == 6 && -n ${modules[0]:-} ]]
+            archive_exit=0
+            (cd "$root/core"; offline "$go_bin" mod download -json "${modules[@]}") \
+              > "$work/wrapper-archives.json" 2> "$work/wrapper-archives.log" || archive_exit=$?
+            phase=aerove-archive-checksums
+            verify_upstream_locks
+            python3 - "$work" "$root/core" "$evidence" "$archive_exit" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          work, wrapper, evidence = map(Path, sys.argv[1:4])
+          receipt = dict(downloadExit=int(sys.argv[4]))
+
+          def report(status):
+              receipt['classification'] = status
+              (evidence / 'aerove-archives.json').write_text(json.dumps(receipt, sort_keys=True) + '\n', encoding='utf-8')
+
+          def reject(status):
+              report(status)
+              raise SystemExit(1)
+
+          if receipt['downloadExit'] != 0:
+              reject('offline-archive-download-failed')
+          plan = json.loads((work / 'wrapper-archive-plan.json').read_bytes())
+          expected = plan['archives']
+          response = (work / 'wrapper-archives.json').read_bytes()
+          if len(response) > 64 * 1024:
+              reject('oversized-archive-receipt')
+          payload = response.decode('utf-8', errors='replace').strip()
+          seen = set()
+          decoder = json.JSONDecoder()
+          while payload:
+              try:
+                  result, end = decoder.raw_decode(payload)
+              except ValueError:
+                  reject('invalid-archive-receipt')
+              payload = payload[end:].lstrip()
+              if not isinstance(result, dict) or result.get('Error'):
+                  reject('invalid-archive-receipt')
+              key = f'{result.get("Path")}@{result.get("Version")}'
+              if key not in expected or key in seen:
+                  reject('unexpected-archive-module')
+              if (result.get('Sum') != expected[key]['moduleHash'] or
+                      result.get('GoModSum') != expected[key]['metadataHash']):
+                  reject('archive-checksum-mismatch')
+              seen.add(key)
+          if len(seen) != 6 or seen != expected.keys():
+              reject('incomplete-archive-receipt')
+          receipt['verifiedArchives'] = len(seen)
+          digest = lambda blob: hashlib.sha256(blob).hexdigest()
+          mod = (wrapper / 'go.mod').read_bytes()
+          metadata = (work / 'wrapper-metadata.go.sum').read_bytes()
+          if {'go.mod': digest(mod), 'go.sum': digest(metadata)} != plan['metadataHashes']:
+              reject('metadata-lock-drift')
+          current = (wrapper / 'go.sum').read_bytes()
+          additions = {}
+          for key, item in expected.items():
+              module, version = key.rsplit('@', 1)
+              anchor = f'{module} {version}/go.mod {item["metadataHash"]}\n'.encode('ascii')
+              archive = f'{module} {version} {item["moduleHash"]}\n'.encode('ascii')
+              additions[anchor] = archive
+          if not additions.keys() <= set(metadata.splitlines(keepends=True)):
+              reject('metadata-lock-drift')
+          current_rows = set(current.splitlines(keepends=True))
+          recorded = {anchor: archive for anchor, archive in additions.items() if archive in current_rows}
+
+          def supplement(selected):
+              return b''.join(selected.get(line, b'') + line for line in metadata.splitlines(keepends=True))
+
+          if current != supplement(recorded):
+              reject('unexpected-archive-lock-delta')
+          sealed = supplement(additions)
+          if current != sealed:
+              (wrapper / 'go.sum').write_bytes(sealed)
+          (work / 'archive-sealed-hashes.json').write_text(json.dumps({'go.mod': digest(mod), 'go.sum': digest(sealed)}))
+          receipt['alreadyRecorded'] = len(recorded)
+          receipt['addedFromVerifiedArchives'] = len(additions) - len(recorded)
+          report('verified-upstream-archive-checksums')
+          PY
+            phase=aerove-final-dependency-verify
+            verify_exit=0
+            (cd "$root/core"; offline "$go_bin" mod verify) > "$work/aerove-final-verify.log" 2>&1 || verify_exit=$?
+          fi
+          phase=aerove-lock-audit
+          verify_upstream_locks
+          audit_wrapper final
+          chmod a-w -- "$root/core/go.mod" "$root/core/go.sum"
+          (cd "$root/core"; sha256sum -c --quiet "$work/wrapper-locked.sha256")
+          wrapper_tests=0
+          go_test "$root/core" aerove-profile-route . core \
+            TestHandleGetProfileOutboundsListsOnlyNamesAndTypes TestHandleBuildProfileWritesTheMergedConfigWhereTheHostReadsSpills \
+            TestLoadConfigWithBasePutsTheAddedRulesFirstAndTheOverlayOverTheRest TestNestedGroupSwitchPublishesEveryPick \
+            TestRouteCheckFollowsTheRulesToTheExit TestTheOutermostLoadBalancerStandsAsTheExit || wrapper_tests=$?
+          phase=locked-readback
+          verify_upstream_locks
+          (cd "$root/core"; sha256sum -c --quiet "$work/wrapper-locked.sha256")
+          python3 apps/aerove/tool/mihomo_source.py verify --root "$root" > "$work/readback.json"
+          printf 'wrapperLockHashesMatch=true\nupstreamReplayVerified=true\n' > "$evidence/aerove-lock-readback.txt"
+          if [[ $wrapper_tests != 0 ]]; then
+            phase=test-aerove-profile-route
+            exit "$wrapper_tests"
+          fi
+          phase=complete
+      - name: Save bounded Go comparison evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: standard-mihomo-${{ matrix.variant }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mihomo-source-qa-evidence/
+          retention-days: 7
+          if-no-files-found: ignore

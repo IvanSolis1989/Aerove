@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:fl_clash/common/file_provider_source.dart';
 import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/migration.dart';
@@ -43,35 +44,92 @@ void main() {
     ..writeAsStringSync(content);
 
   group('shakeOrphanFiles', () {
-    test('reports only the files whose name is not a live id', () {
-      final profiles = makeDir('profiles');
-      final scripts = makeDir('scripts');
-      final providers = makeDir('providers');
-      writeFile(join(profiles.path, '1.yaml'), 'keep');
-      writeFile(join(profiles.path, '2.yaml'), 'drop');
-      writeFile(join(scripts.path, '10.js'), 'keep');
-      writeFile(join(scripts.path, '20.js'), 'drop');
-      writeFile(join(providers.path, '1', 'proxies', 'abc'), 'keep');
-      writeFile(join(providers.path, '2', 'proxies', 'abc'), 'drop');
+    test(
+      'generic cleanup preserves Core-owned caches and registered sources',
+      () async {
+        final home = makeDir('source-owner-home');
+        final relative = fileProviderSourcePath(
+          1,
+          'proxy-providers',
+          'fixture',
+        );
+        final source = writeFile(
+          BackupEntries.resolve(home.path, relative),
+          'user source',
+        );
+        registerFileProviderSource(
+          homeDirPath: home.path,
+          profileId: 1,
+          section: 'proxy-providers',
+          name: 'fixture',
+          sourcePath: source.path,
+        );
+        final orphan = writeFile(
+          join(
+            home.path,
+            'profiles',
+            'providers',
+            '99',
+            'proxies',
+            'http-cache',
+          ),
+          'discard cache',
+        );
+        final paths = shakeOrphanFiles(
+          profileIds: [1],
+          scriptIds: const [],
+          profilesDirPath: join(home.path, 'profiles'),
+          providersDirPath: join(home.path, 'profiles', 'providers'),
+          scriptsDirPath: join(home.path, 'scripts'),
+          providerFileNames: const [],
+          providerCacheDirPath: join(home.path, 'missing'),
+        );
+        await Future.wait(paths.map(safeDeletePath));
+        expect(source.readAsStringSync(), 'user source');
+        expect(File('${source.path}.source.json').existsSync(), true);
+        expect(orphan.readAsStringSync(), 'discard cache');
+        expect(
+          paths,
+          isNot(contains(join(home.path, 'profiles', 'providers', '99'))),
+        );
+      },
+    );
+    test(
+      'reports dead profile and script files without retiring Core caches',
+      () {
+        final profiles = makeDir('profiles');
+        final scripts = makeDir('scripts');
+        final providers = makeDir('providers');
+        writeFile(join(profiles.path, '1.yaml'), 'keep');
+        writeFile(join(profiles.path, '2.yaml'), 'drop');
+        writeFile(join(scripts.path, '10.js'), 'keep');
+        writeFile(join(scripts.path, '20.js'), 'drop');
+        writeFile(join(providers.path, '1', 'proxies', 'abc'), 'keep');
+        writeFile(join(providers.path, '2', 'proxies', 'abc'), 'drop');
 
-      final orphans = shakeOrphanFiles(
-        profileIds: [1],
-        scriptIds: [10],
-        profilesDirPath: profiles.path,
-        providersDirPath: providers.path,
-        scriptsDirPath: scripts.path,
-        providerFileNames: const [],
-        providerCacheDirPath: join(root.path, 'missing'),
-      );
+        final orphans = shakeOrphanFiles(
+          profileIds: [1],
+          scriptIds: [10],
+          profilesDirPath: profiles.path,
+          providersDirPath: providers.path,
+          scriptsDirPath: scripts.path,
+          providerFileNames: const [],
+          providerCacheDirPath: join(root.path, 'missing'),
+        );
 
-      expect(orphans.map(basename), unorderedEquals(['2.yaml', '20.js', '2']));
-      expect(
-        orphans.singleWhere((path) => basename(path) == '2'),
-        join(providers.path, '2'),
-      );
-    });
+        expect(orphans.map(basename), unorderedEquals(['2.yaml', '20.js']));
+        expect(
+          File(join(providers.path, '1', 'proxies', 'abc')).readAsStringSync(),
+          'keep',
+        );
+        expect(
+          File(join(providers.path, '2', 'proxies', 'abc')).readAsStringSync(),
+          'drop',
+        );
+      },
+    );
 
-    test('reports the whole provider directory a dead profile left behind', () {
+    test('leaves absent-profile provider directories to their Core owner', () {
       final providers = makeDir('providers');
       writeFile(join(providers.path, '3', 'proxies', 'abc'), 'drop');
       writeFile(join(providers.path, '3', 'rules', 'def'), 'drop');
@@ -87,13 +145,16 @@ void main() {
         providerCacheDirPath: join(root.path, 'missing'),
       );
 
+      expect(orphans, isEmpty);
       expect(
-        orphans,
-        unorderedEquals([
-          join(providers.path, '3'),
-          join(providers.path, 'stray'),
-        ]),
+        File(join(providers.path, '3', 'proxies', 'abc')).readAsStringSync(),
+        'drop',
       );
+      expect(
+        File(join(providers.path, '3', 'rules', 'def')).readAsStringSync(),
+        'drop',
+      );
+      expect(File(join(providers.path, 'stray')).readAsStringSync(), 'drop');
     });
 
     test('treats an unparsable file name as an orphan', () {
@@ -572,6 +633,26 @@ void main() {
     test('restoring returns the rows and stages the files', () async {
       await seedDatabase();
       writeFile(join(home.path, 'profiles', '1.yaml'), 'proxies: []');
+      writeFile(
+        join(home.path, 'profiles', '1.input'),
+        'original subscription fixture',
+      );
+      final fileSource = fileProviderSourcePath(
+        1,
+        'proxy-providers',
+        'fixture',
+      );
+      writeFile(
+        BackupEntries.resolve(home.path, fileSource),
+        'managed file payload',
+      );
+      registerFileProviderSource(
+        homeDirPath: home.path,
+        profileId: 1,
+        section: 'proxy-providers',
+        name: 'fixture',
+        sourcePath: BackupEntries.resolve(home.path, fileSource),
+      );
       writeFile(join(home.path, 'scripts', '2.js'), 'body');
       writeFile(
         join(home.path, 'providers', 'rules', localProvider.fileName),
@@ -582,6 +663,16 @@ void main() {
       final data = await restore(archivePath);
 
       expect(data.profiles.single.label, 'Backed up');
+      expect(
+        File(
+          BackupEntries.resolve(staging.path, fileSource),
+        ).readAsStringSync(),
+        'managed file payload',
+      );
+      expect(fileProviderSourceBackupEntries(staging.path, [1]), [
+        fileSource,
+        '$fileSource.source.json',
+      ]);
       expect(data.scripts.single.label, 'Script');
       expect(data.rules.single.content, 'example.com');
       expect(data.rules.single.profileId, 1);
@@ -593,7 +684,7 @@ void main() {
             BackupEntries.resolve(staging.path, entry),
           ).readAsStringSync(),
         ),
-        ['proxies: []', 'body', 'payload: []'],
+        ['proxies: []', 'original subscription fixture', 'body', 'payload: []'],
       );
     });
 

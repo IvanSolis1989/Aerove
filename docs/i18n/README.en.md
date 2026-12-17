@@ -4,7 +4,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-An independently maintained proxy client with two products in one repository.
+An independently maintained proxy client with three products in one repository.
 
 ## <a name="download"></a>AEROVE Standard
 
@@ -23,8 +23,14 @@ Shared Flutter UI + native Android integration + meow-rs (in development); Andro
 
 **Source:** [apps/aerove-lite](../../apps/aerove-lite/) · **Release:** No first public release yet. Test candidates are not release or device acceptance.
 
-Shared UI, interactions and client features must remain identical in both directions. Only capabilities proven unsupported
-by the pinned Rust engine may be deferred. Keep product versions, packages, signing identities and update feeds separate.
+## AEROVE Concord
+
+Standalone Rust/Concord edition aligned with FlClash `v0.9.6-pre.4` (`8cd5c451...`); Android package `dev.aerove.concord`.
+
+**Source:** [apps/aerove-concord](../../apps/aerove-concord/) · **Release:** No public release yet. Initial baseline `0.1.0-alpha.1+2026121501`; Rust core and APK acceptance remain pending. See [AEROVE Concord documentation](../aerove-concord/README.md).
+
+For Standard and Lite, shared UI, interactions and client features must remain identical in both directions. Only capabilities proven unsupported
+by the pinned Rust engine may be deferred. Keep product versions, packages, signing identities and update feeds separate. AEROVE Concord keeps its own standalone Flutter tree with pinned `concord` and `prism_ui` submodules.
 
 - [Standard preview releases](https://github.com/IvanSolis1989/Aerove/releases) (separate from stable latest)
 - [Telegram channel](https://t.me/IvanSolis89) · [Community group](https://t.me/Olympus_Habitue)
@@ -73,7 +79,7 @@ Source: [`c2c06239555b51605a90f107ea4dc99c0845095f`](https://github.com/IvanSoli
 <!-- aerove:showcase:end -->
 
 The historical codebase comes from [FlClash](https://github.com/chen08209/FlClash); original attribution and licenses are
-preserved. AEROVE now owns its architecture and release process. Mihomo and meow-rs are independently pinned upstreams. Lite has no public release yet.
+preserved. AEROVE now owns its architecture and release process. Mihomo, meow-rs, Concord and prism_ui are independently pinned upstreams. Lite and AEROVE Concord have no public release yet.
 This repository uses [GPL-3.0](../../LICENSE); dependencies retain their original notices.
 
 ---

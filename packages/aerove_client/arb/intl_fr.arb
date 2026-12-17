@@ -1,4 +1,5 @@
 {
+  "aboutUsageNotice": "Pour un usage légal sur les réseaux auxquels vous êtes autorisé à accéder. AEROVE est un logiciel client, pas un fournisseur de serveurs proxy ou d’abonnements. La disponibilité, les performances et la sécurité ne sont pas garanties.",
   "rule": "Règle",
   "rules": "Règles",
   "global": "Global",
@@ -385,6 +386,7 @@
   "interfaceNameDesc": "Le nom de l’interface est l’interface réseau utilisée par les connexions sortantes.",
   "copyEnvVar": "Copier les variables d’environnement",
   "memoryInfo": "Infos mémoire",
+  "memoryHistory": "Historique de la mémoire",
   "total": "Total",
   "releaseMemory": "Libérer la mémoire",
   "memoryCoreHeapInuse": "Tas utilisé",
@@ -591,6 +593,7 @@
   "restoreAllData": "Restaurer toutes les données",
   "addProfile": "Ajouter un profil",
   "delayTest": "Test de délai",
+  "proxyGroupsUnavailable": "Impossible de charger les groupes de proxys",
   "proxyGroupEmpty": "Le groupe de proxys est vide",
   "confirmExitWindow": "Voulez-vous vraiment quitter la fenêtre actuelle ?",
   "optional": "Facultatif",
@@ -977,6 +980,8 @@
   "delayTestTimeout": "Délai d’expiration du test de latence",
   "sidebar": "Barre latérale",
   "backgroundBlur": "Flou d’arrière-plan",
+  "listIcons": "Icônes de liste",
+  "filledIcons": "Icônes remplies",
   "monochromeIcon": "Icône monochrome",
   "pluginPath": "Chemin du plugin",
   "pluginUsername": "Nom d’utilisateur du plugin",
@@ -1000,5 +1005,140 @@
   "outboundModeCurrent": "Mode sortant : {mode}",
   "outboundModeNext": "Passer à {mode}",
   "trafficUploadSpeed": "Vitesse montante : {speed}",
-  "trafficDownloadSpeed": "Vitesse descendante : {speed}"
+  "trafficDownloadSpeed": "Vitesse descendante : {speed}",
+  "subscriptionCompatibilitySummary": "{removed} nœuds non pris en charge par ce noyau ont été ignorés ({protocols}). {adjustments}",
+  "@subscriptionCompatibilitySummary": {
+    "description": "Compatibility summary shown only after a subscription commit succeeds.",
+    "placeholders": {
+      "protocols": {
+        "type": "String"
+      },
+      "removed": {
+        "type": "int"
+      },
+      "adjustments": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionCompatibilityTunStack": "La pile TUN lwIP prise en charge par ce noyau a été appliquée.",
+  "quotaLastReported": "Dernier rapport : {time}",
+  "@quotaLastReported": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "quotaLegacyUnverified": "Anciennes valeurs ; source non vérifiée",
+  "quotaCheckedAt": "Réponse vérifiée : {time}",
+  "@quotaCheckedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceSavedApplyUnconfirmed": "La source est enregistrée, mais son application n’est pas confirmée. Réessayez de l’appliquer ; un redémarrage peut être nécessaire.",
+  "sourceSavedApplyFailed": "La source est enregistrée, mais n’a pas pu être appliquée : {detail}",
+  "@sourceSavedApplyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustSubscription": "Faire confiance à cet abonnement",
+  "trustSubscriptionDesc": "Un abonnement approuvé conserve ses entrées, qui peuvent être ouvertes sur le réseau local sans authentification. N’approuvez que votre propre configuration ou une source fiable.",
+  "ignoredInbounds": "{count, plural, =1{1 entrée de cet abonnement a été ignorée. Vous pouvez l’approuver dans ses réglages.} other{{count} entrées de cet abonnement ont été ignorées. Vous pouvez l’approuver dans ses réglages.}}",
+  "customImportSkipped": "{count, plural, =1{1 réglage non pris en charge par l’éditeur a été ignoré} other{{count} réglages non pris en charge par l’éditeur ont été ignorés}}",
+  "importEntryInvalid": "L’entrée est invalide ou contient des champs non pris en charge",
+  "connectionRoute": "Itinéraire de connexion",
+  "timeline": "Chronologie",
+  "timelineDns": "Requête DNS",
+  "timelineRule": "Règle",
+  "timelineProxy": "Chaîne de proxy",
+  "timelineConnection": "Connexion ouverte",
+  "timelineStatus": "Statut",
+  "connectionActive": "Actif",
+  "connectionRecorded": "Requête enregistrée",
+  "connectionRuleNone": "Aucune règle correspondante",
+  "relatedConnections": "Connexions associées",
+  "relatedSameHost": "Même hôte",
+  "relatedSameTarget": "Même cible",
+  "relatedSameRule": "Même règle",
+  "relatedSameExit": "Même sortie",
+  "relatedSameDns": "Même requête DNS",
+  "dnsAssociation": "Requêtes DNS associées",
+  "filterStatusAll": "Tout",
+  "filterStatusProxied": "Via proxy",
+  "filterStatusDirect": "Direct",
+  "filterStatusFailed": "Échec",
+  "filterStatusCached": "En cache",
+  "filterOrderSpeed": "Vitesse",
+  "conditions": "Conditions",
+  "addCondition": "Ajouter une condition",
+  "conditionField": "Champ",
+  "conditionValue": "Valeur",
+  "conditionContains": "Contient",
+  "conditionEquals": "Égal",
+  "conditionExclude": "Exclure",
+  "conditionsEmpty": "Aucune condition",
+  "restoreFilters": "Restaurer les filtres enregistrés",
+  "clearFilterMemory": "Effacer la mémoire des filtres",
+  "filterMemoryCleared": "Mémoire des filtres effacée",
+  "filterMemoryRestored": "Filtres enregistrés restaurés",
+  "filterMemoryEmpty": "Aucun filtre enregistré pour cette section",
+  "usageDay": "Jour",
+  "usageWeek": "Semaine",
+  "usageMonth": "Mois",
+  "usageToday": "Aujourd'hui",
+  "usageYesterday": "Hier",
+  "usageThisWeek": "Cette semaine",
+  "usageLastWeek": "Semaine dernière",
+  "usageThisMonth": "Ce mois-ci",
+  "usageLastMonth": "Mois dernier",
+  "usageAllApps": "Toutes les applications",
+  "usageAllDomains": "Tous les domaines",
+  "usageAllHosts": "Tous les hôtes",
+  "usageAllNodes": "Tous les nœuds",
+  "usageEmptyTitle": "Aucune utilisation enregistrée",
+  "usageEmptyDescription": "Tant qu'AEROVE reste au premier plan et que le proxy fonctionne, le nouveau trafic est résumé par application, domaine, hôte et nœud. Le trafic antérieur au début de l'enregistrement ne peut pas être reconstitué.",
+  "usagePrivacyNote": "L'utilisation est conservée uniquement dans une base locale sur cet appareil. Elle n'est pas incluse dans les sauvegardes de profils et n'est jamais envoyée.",
+  "usageUnknownApp": "Application inconnue",
+  "usageUnknownDomain": "Domaine inconnu",
+  "usageUnknownHost": "Hôte inconnu",
+  "usageUnknownNode": "Nœud inconnu",
+  "usageNode": "Nœud",
+  "usageProxy": "Proxy",
+  "usageProxyShare": "{percent}% via proxy",
+  "usageShare": "{percent}% du trafic",
+  "usageNoRangeData": "Aucun trafic sur cette période",
+  "usageAllLimitNote": "Seuls les {count} premiers noms sont affichés.",
+  "usageRefresh": "Actualiser",
+  "usageDetails": "Détails de l'utilisation",
+  "usageClearHistory": "Effacer l'historique d'utilisation",
+  "usageClearConfirm": "Supprimer toutes les données d'utilisation enregistrées sur cet appareil ? Cette action est irréversible.",
+  "usageCleared": "Historique d'utilisation effacé",
+  "@usageProxyShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@usageAllLimitNote": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

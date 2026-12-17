@@ -8,6 +8,7 @@ object MeowNativeCore {
     // Caller retains tunFd; native duplicates it. -1 is required for Proxy and initially parked Tun.
     @JvmStatic external fun startOwned(planJson: String, tunFd: Int, protector: SocketProtector?, owner: ConnectionOwnerLookup?): Long
     @JvmStatic external fun status(handle: Long): String
+    @JvmStatic external fun startupDiagnostic(handle: Long): String
     @JvmStatic external fun listenerStatus(handle: Long): String
 
     // Blocking: native returns only after actual readiness/error, and stop after cancellation + join.
@@ -21,6 +22,8 @@ object MeowNativeCore {
     @JvmStatic external fun policyStatus(handle: Long): String
     @JvmStatic external fun hostPolicyCommand(handle: Long, requestJson: String): String
 
+    // Source declarations only; does not load providers/Geo or grant runtime activation.
+    @JvmStatic external fun validateSource(handle: Long, config: String): String?
     // Offline conversion only: null means valid; diagnostics preserve native parser errors.
     @JvmStatic external fun validate(handle: Long, config: String): String?
     @JvmStatic external fun validateResource(handle: Long, kind: String, path: String, behavior: String, format: String): String?
@@ -93,8 +96,8 @@ object MeowCapabilitiesCodec {
         fun hash(key: String) = raw.text(key).also { require(it.matches(Regex("[0-9a-f]{64}"))) { "Invalid Meow source hash: $key" } }
         val source = MeowCapabilitySource(raw.text("repository"), raw.text("commit"), raw.text("tag"),
             hash("rawFileManifestSha256"), hash("adaptedFileManifestSha256"), hash("overlaySha256"))
-        require(source.repository == "https://github.com/meow-rs/meow-rs" && source.commit == "727ddcd06f592e2f12c5222c4de6cce328df808c" &&
-            source.tag == "v0.26.1" && source.rawFileManifestSha256 == "a1948157edb77700f6f9152f3467907fb6a050c66cd153edfe98295bbf56e550") { "Meow capability source differs from fixed core" }
+        require(source.repository == "https://github.com/meow-rs/meow-rs" && source.commit == "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a" &&
+            source.tag == "v0.31.3" && source.rawFileManifestSha256 == "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6") { "Meow capability source differs from fixed core" }
         val compiled = row.identifiers("compiledFeatures")
         val verified = row.identifiers("verifiedFeatures")
         require(compiled.all { it in features } && compiled == verified) { "Meow compiled/factory-verified feature mismatch" }

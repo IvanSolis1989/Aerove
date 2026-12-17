@@ -90,7 +90,7 @@ impl TunDriver {
                 let handler = loaded?;
                 if cancel.is_cancelled() || network.cancelled() { return Ok(()); }
                 stack_started = true;
-                let (stack, tcp, udp) = lwip::NetStack::with_mtu(tun.mtu, 256, 64)
+                let (stack, tcp, udp) = lwip::NetStack::with_mtu_and_buffers(tun.mtu, 256, 64)
                     .map_err(|_| error("netstack construction failed"))?;
                 core_done = Some(stack.core_done());
                 network.scope(drive(fd, stack, tcp, udp, handler, tun, network.clone(), cancel.clone(), progress.clone())).await
@@ -131,8 +131,7 @@ impl TunDriver {
           Fut: Future<Output = io::Result<Arc<dyn PacketHandler>>> + Send + 'static {
         let owner = Self::start(json, caller, network, cancel, factory)?;
         if let Err(error) = owner.await_ready().await {
-            let _ = owner.stop().await;
-            return Err(error);
+            return Err(owner.stop().await.err().unwrap_or(error));
         }
         Ok(owner)
     }

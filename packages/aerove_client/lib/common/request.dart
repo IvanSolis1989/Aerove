@@ -3,22 +3,24 @@ import 'package:fl_clash/product.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/download_redirect.dart';
 import 'package:fl_clash/common/update_download.dart';
 import 'package:fl_clash/common/update_feed.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/changelog.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 class Request {
   late final Dio dio;
-  late final Dio _clashDio;
   String? userAgent;
   Future<Map<String, dynamic>?>? _pendingUpdateCheck;
 
@@ -30,58 +32,29 @@ class Request {
 
   Request() {
     dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
-    _clashDio = Dio();
-    _clashDio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        client.findProxy = (Uri uri) {
-          client.userAgent = globalState.ua;
-          final read = _read;
-          if (read == null) {
-            return 'DIRECT';
-          }
-          return FlClashHttpOverrides.findProxyForReader(read, uri);
-        };
-        return client;
-      },
-    );
   }
 
   Future<Response<T>> _download<T>(
     String url,
     ResponseType responseType, {
     CancelToken? cancellation,
-  }) {
-    if (cancellation != null) {
-      return _downloadJoined<T>(url, responseType, cancellation);
-    }
-    final target = downloadTarget(url);
-    final cancelToken = CancelToken();
-    return _clashDio
-        .getUri<T>(
-          target.uri,
-          options: Options(responseType: responseType, headers: target.headers),
-          cancelToken: cancelToken,
-        )
-        .timeout(
-          downloadTimeoutDuration,
-          onTimeout: () {
-            cancelToken.cancel();
-            throw DioException.receiveTimeout(
-              timeout: downloadTimeoutDuration,
-              requestOptions: RequestOptions(path: url),
-            );
-          },
-        );
-  }
+    int? maxBytes,
+  }) => _downloadJoined<T>(
+    url,
+    responseType,
+    cancellation ?? CancelToken(),
+    maxBytes: maxBytes,
+  );
 
   Future<Response<T>> _downloadJoined<T>(
     String url,
     ResponseType responseType,
-    CancelToken cancellation,
-  ) async {
+    CancelToken cancellation, {
+    int? maxBytes,
+  }) async {
     final target = downloadTarget(url);
     final adapter = _JoinedDownloadAdapter(
+      maxBytes: maxBytes,
       createHttpClient: () {
         final client = HttpClient();
         client.findProxy = (uri) {
@@ -122,15 +95,144 @@ class Request {
     }
   }
 
+  Future<void> downloadRuleSetToOwnedFile(
+    String url,
+    File destination, {
+    required CancelToken cancellation,
+    required bool Function() isCurrent,
+    required RuleDownloadOwner owner,
+  }) async {
+    _JoinedDownloadAdapter? adapter;
+    Dio? download;
+    Timer? timer;
+    Future<void>? cancellationClose;
+    IOSink? output;
+    StreamIterator<Uint8List>? input;
+    Object? primary;
+    StackTrace? primaryStack;
+    owner.begin();
+    try {
+      final read = _read;
+      if (read == null)
+        throw StateError('Shared request policy is not attached');
+      final userAgent = globalState.ua;
+      final checkCertificate = read(appSettingProvider).checkCertificate;
+      final proxy = FlClashHttpOverrides.findProxyForReader(
+        read,
+        Uri.https('rule-policy.invalid', '/'),
+      );
+      final target = downloadTarget(url);
+      final httpAdapter = _JoinedDownloadAdapter(
+        createHttpClient: () {
+          final client = HttpClient()..userAgent = userAgent;
+          client.badCertificateCallback = (_, _, _) => !checkCertificate;
+          client.findProxy = (uri) => uri.host == localhost ? 'DIRECT' : proxy;
+          return client;
+        },
+      );
+      adapter = httpAdapter;
+      final http = Dio()..httpClientAdapter = httpAdapter;
+      download = http;
+      timer = Timer(
+        downloadTimeoutDuration,
+        () => cancellation.cancel('Rule download timed out'),
+      );
+      cancellationClose = cancellation.whenCancel.then<void>((_) {
+        try {
+          http.close(force: true);
+        } catch (error, stack) {
+          owner.recordFailure('cancellation-http-close', error, stack);
+        }
+      });
+      if (!isCurrent() || cancellation.isCancelled)
+        throw StateError('Rule source changed');
+      final response = await http.getUri<ResponseBody>(
+        target.uri,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {...target.headers, 'User-Agent': userAgent},
+        ),
+        cancelToken: cancellation,
+      );
+      final body = response.data;
+      if (body == null) throw const FormatException('Rule response is empty');
+      final declared = int.tryParse(
+        response.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+      );
+      if (declared != null && declared > 64 * 1024 * 1024)
+        throw const FormatException('Rule response exceeds 67108864 bytes');
+      output = destination.openWrite();
+      var count = 0;
+      final reader = StreamIterator(body.stream);
+      input = reader;
+      final cancelled = cancellation.whenCancel.then<bool>((_) => false);
+      while (await Future.any([reader.moveNext(), cancelled])) {
+        final chunk = reader.current;
+        if (!isCurrent() || cancellation.isCancelled)
+          throw StateError('Rule download was superseded');
+        count += chunk.length;
+        if (count > 64 * 1024 * 1024)
+          throw const FormatException('Rule response exceeds 67108864 bytes');
+        output.add(chunk);
+        await output.flush();
+      }
+      if (count == 0) throw const FormatException('Remote rule set is empty');
+      if (!isCurrent() || cancellation.isCancelled)
+        throw StateError('Rule download was superseded');
+    } catch (error, stack) {
+      primary = error;
+      primaryStack = stack;
+    } finally {
+      await owner.closeAndJoin(
+        primary: primary,
+        primaryStack: primaryStack,
+        steps: [
+          (name: 'timer-cancel', close: () => timer?.cancel()),
+          (
+            name: 'token-cancel',
+            close: () => cancellation.cancel('Rule download finished'),
+          ),
+          (name: 'http-close', close: () => download?.close(force: true)),
+          (
+            name: 'cancellation-listener',
+            close: () async {
+              if (cancellation.isCancelled) await cancellationClose;
+            },
+          ),
+          (
+            name: 'reader-cancel',
+            close: () async {
+              await input?.cancel();
+            },
+          ),
+          (
+            name: 'http-join',
+            close: () async {
+              await adapter?.join();
+            },
+          ),
+          (
+            name: 'sink-close',
+            close: () async {
+              await output?.close();
+            },
+          ),
+        ],
+      );
+    }
+  }
+
   Future<Response<Uint8List>> getFileResponseForUrl(
     String url, {
     CancelToken? cancelToken,
+    int maxBytes = maxSubscriptionBytes,
   }) async {
     try {
       return await _download<Uint8List>(
         url,
         ResponseType.bytes,
         cancellation: cancelToken,
+        maxBytes: maxBytes,
       );
     } catch (e) {
       commonPrint.log(
@@ -141,9 +243,18 @@ class Request {
     }
   }
 
-  Future<Response<String>> getTextResponseForUrl(String url) async {
+  Future<Response<String>> getTextResponseForUrl(
+    String url, {
+    CancelToken? cancelToken,
+    int? maxBytes,
+  }) async {
     try {
-      return await _download<String>(url, ResponseType.plain);
+      return await _download<String>(
+        url,
+        ResponseType.plain,
+        cancellation: cancelToken,
+        maxBytes: maxBytes,
+      );
     } catch (e) {
       commonPrint.log(
         'getTextResponseForUrl error ${compactError(e)}',
@@ -233,8 +344,87 @@ class Request {
   );
 }
 
+typedef RuleDownloadCleanupStep = ({
+  String name,
+  FutureOr<void> Function() close,
+});
+typedef RuleDownloadCleanupError = ({
+  String step,
+  Object error,
+  StackTrace stack,
+});
+
+class RuleDownloadCleanupFailure implements Exception {
+  RuleDownloadCleanupFailure(
+    this.primary,
+    this.primaryStack,
+    this.failures, {
+    this.candidatePath,
+  });
+  final String? candidatePath;
+  final Object? primary;
+  final StackTrace? primaryStack;
+  final List<RuleDownloadCleanupError> failures;
+  @override
+  String toString() =>
+      'Rule download cleanup unconfirmed; candidate: $candidatePath; primary: $primary; '
+      'cleanup: ${failures.map((failure) => "${failure.step}: ${failure.error}").join("; ")}';
+}
+
+class RuleDownloadOwner {
+  RuleDownloadOwner({this.candidatePath});
+  final String? candidatePath;
+  bool _started = false;
+  bool _finished = false;
+  bool _quiescent = false;
+  final _failures = <RuleDownloadCleanupError>[];
+  bool get isQuiescent => !_started || _quiescent;
+
+  void begin() {
+    if (_started) throw StateError('Rule download owner is already started');
+    _started = true;
+  }
+
+  void recordFailure(String step, Object error, StackTrace stack) {
+    _failures.add((step: step, error: error, stack: stack));
+  }
+
+  Future<void> closeAndJoin({
+    Object? primary,
+    StackTrace? primaryStack,
+    required List<RuleDownloadCleanupStep> steps,
+  }) async {
+    if (!_started || _finished)
+      throw StateError('Rule download cleanup owner is not active');
+    _finished = true;
+    await Future.wait([
+      for (final step in steps)
+        Future<void>.sync(() async {
+          try {
+            await step.close();
+          } catch (error, stack) {
+            recordFailure(step.name, error, stack);
+          }
+        }),
+    ]);
+    _quiescent = _failures.isEmpty;
+    if (!_quiescent) {
+      throw RuleDownloadCleanupFailure(
+        primary,
+        primaryStack,
+        List.unmodifiable(_failures),
+        candidatePath: candidatePath,
+      );
+    }
+    if (primary != null)
+      Error.throwWithStackTrace(primary, primaryStack ?? StackTrace.current);
+  }
+}
+
 class _JoinedDownloadAdapter extends IOHttpClientAdapter {
-  _JoinedDownloadAdapter({required super.createHttpClient});
+  _JoinedDownloadAdapter({required super.createHttpClient, this.maxBytes});
+
+  final int? maxBytes;
 
   final _fetches = <Future<void>>[];
   final _bodies = <_JoinedDownloadBody>[];
@@ -248,19 +438,88 @@ class _JoinedDownloadAdapter extends IOHttpClientAdapter {
     final done = Completer<void>();
     _fetches.add(done.future);
     try {
-      final response = await super.fetch(options, requestStream, cancelFuture);
-      final body = _JoinedDownloadBody(response.stream);
-      _bodies.add(body);
-      response.stream = body.stream;
-      return response;
+      var hop = options.copyWith(followRedirects: false);
+      final policy = DownloadRedirectPolicy(
+        options.uri,
+        maxRedirects: options.maxRedirects,
+      );
+      final redirects = <RedirectRecord>[];
+      while (true) {
+        final cancelled = options.cancelToken?.cancelError;
+        if (cancelled != null) throw cancelled;
+        final response = await super.fetch(hop, requestStream, cancelFuture);
+        final body = _JoinedDownloadBody(response.stream);
+        _bodies.add(body);
+        final locations = response.headers[HttpHeaders.locationHeader];
+        final follow =
+            options.followRedirects &&
+            requestStream == null &&
+            const {'GET', 'HEAD'}.contains(options.method) &&
+            const {301, 302, 303, 307, 308}.contains(response.statusCode) &&
+            locations != null;
+        if (follow) {
+          await body.close();
+          if (locations.length != 1)
+            throw const DownloadRedirectException('invalid destination');
+          final target = policy.follow(locations.single, hop.headers);
+          redirects.add(
+            RedirectRecord(response.statusCode, hop.method, target.uri),
+          );
+          hop = hop.copyWith(
+            path: target.uri.toString(),
+            baseUrl: '',
+            queryParameters: {},
+            headers: target.headers,
+          );
+          continue;
+        }
+        final limit = maxBytes;
+        if (limit != null) {
+          final declared = int.tryParse(
+            response.headers[HttpHeaders.contentLengthHeader]?.firstOrNull ??
+                '',
+          );
+          if (declared != null && declared > limit)
+            throw DownloadSizeException(limit);
+        }
+        return ResponseBody(
+          limit == null ? body.stream : _boundedResponse(body.stream, limit),
+          response.statusCode,
+          headers: response.headers,
+          statusMessage: response.statusMessage,
+          isRedirect: response.isRedirect || redirects.isNotEmpty,
+          redirects: [...redirects, ...?response.redirects],
+        )..extra.addAll(response.extra);
+      }
     } finally {
       done.complete();
     }
   }
 
   Future<void> join() async {
-    await Future.wait(_fetches);
-    await Future.wait(_bodies.map((body) => body.close()));
+    Object? fetchFailure;
+    StackTrace? fetchStack;
+    final fetchOwner = RuleDownloadOwner()..begin();
+    try {
+      await fetchOwner.closeAndJoin(
+        steps: [
+          for (final (index, fetch) in _fetches.indexed)
+            (name: 'fetch:$index', close: () => fetch),
+        ],
+      );
+    } catch (error, stack) {
+      fetchFailure = error;
+      fetchStack = stack;
+    }
+    final bodyOwner = RuleDownloadOwner()..begin();
+    await bodyOwner.closeAndJoin(
+      primary: fetchFailure,
+      primaryStack: fetchStack,
+      steps: [
+        for (final (index, body) in _bodies.indexed)
+          (name: 'body:$index', close: body.close),
+      ],
+    );
   }
 }
 
@@ -421,19 +680,68 @@ Uri standardReleasePage(Map<String, dynamic> release) {
       : exact;
 }
 
-/// Some subscription servers send a gzip or zlib body without saying so in
-/// Content-Encoding, which is the only signal dart:io decompresses on.
-Uint8List decompressUnlabeled(Uint8List bytes) {
+const maxSubscriptionBytes = 16 * 1024 * 1024;
+const maxScriptBytes = 4 * 1024 * 1024;
+
+class DownloadSizeException implements Exception {
+  const DownloadSizeException(this.limit);
+  final int limit;
+  @override
+  String toString() => 'Download exceeds $limit bytes';
+}
+
+Stream<Uint8List> _boundedResponse(Stream<Uint8List> source, int limit) {
+  var count = 0;
+  return source.map((chunk) {
+    count += chunk.length;
+    if (count > limit) throw DownloadSizeException(limit);
+    return chunk;
+  });
+}
+
+class _BoundedBytes implements Sink<List<int>> {
+  _BoundedBytes(this.limit);
+  final int limit;
+  final bytes = BytesBuilder(copy: false);
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > limit) throw DownloadSizeException(limit);
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
+}
+
+Future<Uint8List> decompressUnlabeledTask(Uint8List bytes) =>
+    Isolate.run(() => decompressUnlabeled(bytes));
+
+/// Handles compressed subscription bodies that omitted Content-Encoding.
+Uint8List decompressUnlabeled(
+  Uint8List bytes, {
+  int maxBytes = maxSubscriptionBytes,
+}) {
+  if (bytes.length > maxBytes) throw DownloadSizeException(maxBytes);
   final codec = switch (bytes) {
     [0x1f, 0x8b, ...] => gzip,
     [0x78, final flags, ...] when (0x78 << 8 | flags) % 31 == 0 => zlib,
     _ => null,
   };
-  if (codec == null) {
-    return bytes;
-  }
+  if (codec == null) return bytes;
   try {
-    return Uint8List.fromList(codec.decode(bytes));
+    final output = _BoundedBytes(maxBytes);
+    final decoder = codec.decoder.startChunkedConversion(output);
+    for (var offset = 0; offset < bytes.length; offset += 16384) {
+      decoder.add(
+        Uint8List.sublistView(
+          bytes,
+          offset,
+          offset + 16384 < bytes.length ? offset + 16384 : bytes.length,
+        ),
+      );
+    }
+    decoder.close();
+    return output.bytes.takeBytes();
   } on FormatException {
     return bytes;
   }
@@ -456,13 +764,19 @@ Uint8List decompressUnlabeled(Uint8List bytes) {
   );
 }
 
-String _decodeUserInfo(String value) {
+/// A stray `%` throws [ArgumentError]; a valid escape of bytes that are not
+/// UTF-8, such as `%FF`, throws [FormatException].
+String? _tryDecodeComponent(String value) {
   try {
     return Uri.decodeComponent(value);
   } on ArgumentError {
-    return value;
+    return null;
+  } on FormatException {
+    return null;
   }
 }
+
+String _decodeUserInfo(String value) => _tryDecodeComponent(value) ?? value;
 
 String? getFileNameForDisposition(String? disposition) {
   if (disposition == null) return null;
@@ -474,8 +788,10 @@ String? getFileNameForDisposition(String? disposition) {
   );
   if (fileNamePointKey.isNotEmpty) {
     final res = parameters[fileNamePointKey]?.split("''") ?? [];
-    if (res.length >= 2) {
-      return Uri.decodeComponent(res[1]);
+    // RFC 6266 §3: a field that does not decode is ignored.
+    final decoded = res.length >= 2 ? _tryDecodeComponent(res[1]) : null;
+    if (decoded != null) {
+      return decoded;
     }
   }
   final fileNameKey = parameters.keys.firstWhere(

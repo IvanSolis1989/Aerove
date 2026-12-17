@@ -32,7 +32,7 @@ async fn fixture(files: &Files, yaml: &str) -> (Arc<CoreApi>, Tunnel, Arc<OwnedL
     tunnel.set_mode(config.general.mode); tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
     let api = Arc::new(CoreApi::assemble_with_plane(&config,tunnel.clone(),"127.0.0.1:12345".parse().unwrap(),
         SECRET,None,Router::new(),plane).unwrap());
-    tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+    tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
     (api,tunnel,scope)
 }
 fn file_yaml() -> &'static str {
@@ -59,7 +59,7 @@ async fn forward(tunnel: Tunnel, success: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = listener.local_addr().unwrap();
     let serving = tokio::spawn(async move {
         let (socket,peer) = listener.accept().await.unwrap();
-        meow_listener::http_proxy::handle_http(&tunnel,socket,peer,None,None,"PROVIDER-GROUP-PROOF",address.port()).await;
+        meow_listener::http_proxy::handle_http(&tunnel,socket,peer,None,None,"PROVIDER-GROUP-PROOF",address.port(), None).await;
     });
     let mut client = TcpStream::connect(address).await.unwrap();
     client.write_all(format!("GET http://{destination}/proof HTTP/1.1\r\nHost: {destination}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();

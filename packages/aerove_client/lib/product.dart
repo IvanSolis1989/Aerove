@@ -91,3 +91,14 @@ class ClientProduct {
 Future<void> runProductDataPrerequisite(ProductSpec product) async {
   await product.beforeDataBootstrap?.call();
 }
+
+/// Reads the configured product capability without turning an unconfigured
+/// test composition into a crash. A real application configures its product
+/// before any page is built.
+bool usageLedgerSupported() {
+  try {
+    return ClientProduct.current.coreCapabilities.usageLedger;
+  } on StateError {
+    return false;
+  }
+}

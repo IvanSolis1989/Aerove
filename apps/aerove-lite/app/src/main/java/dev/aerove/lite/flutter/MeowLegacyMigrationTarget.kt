@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import dev.aerove.lite.data.sha256
+import dev.aerove.lite.data.SealedFlutterResource
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -37,15 +38,22 @@ internal fun nativeLiteCanonical(value: Any?): Any? = when (value) {
     else -> value
 }
 internal fun nativeLiteJsonHash(value: Any?): String {
+    // These tokens contain only Base64 or our numeric tags, never arbitrary JSON
+    // strings. Quote them directly: Android JSONObject.quote escapes '/', while
+    // Dart jsonEncode and desktop org.json do not. Hashes must match on device.
+    fun quoteToken(token: String): String {
+        require(token.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "+/:=.-" })
+        return "\"$token\""
+    }
     fun encoded(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> encoded(nativeLiteMap(value))
         is org.json.JSONArray -> encoded(nativeLiteList(value))
-        is Map<*, *> -> value.keys.map { it as String }.sorted().joinToString(",", "{", "}") { JSONObject.quote(Base64.getEncoder().encodeToString(it.toByteArray(Charsets.UTF_8))) + ":" + encoded(value[it]) }
+        is Map<*, *> -> value.keys.map { it as String }.sorted().joinToString(",", "{", "}") { quoteToken(Base64.getEncoder().encodeToString(it.toByteArray(Charsets.UTF_8))) + ":" + encoded(value[it]) }
         is List<*> -> value.joinToString(",", "[", "]") { encoded(it) }
-        is Number -> JSONObject.quote(nativeLiteCanonical(value).toString())
+        is Number -> quoteToken(nativeLiteCanonical(value).toString())
         is Boolean -> value.toString()
-        else -> JSONObject.quote("s:" + Base64.getEncoder().encodeToString(value.toString().toByteArray(Charsets.UTF_8)))
+        else -> quoteToken("s:" + Base64.getEncoder().encodeToString(value.toString().toByteArray(Charsets.UTF_8)))
     }
     return sha256(encoded(value))
 }
@@ -76,7 +84,10 @@ internal fun nativeLiteCurrentProfileId(config: JSONObject): Long? {
     require(value is Int || value is Long) { "shared_source_selection_invalid" }
     return (value as Number).toLong()
 }
-internal fun nativeLiteSelectedRows(all: Map<String, List<Map<String, Any?>>>, id: Long?): Map<String, List<Map<String, Any?>>> {
+@JvmOverloads
+internal fun nativeLiteSelectedRows(all: Map<String, List<Map<String, Any?>>>, id: Long?,
+    proofSchema: Int = 4): Map<String, List<Map<String, Any?>>> {
+    require(proofSchema in 2..4) { "shared_source_proof_invalid" }
     if (id == null) return all.mapValues { emptyList() }
     fun same(value: Any?, id: Any?) = value is Number && id is Number && value.toLong() == id.toLong()
     val profile = all.getValue("profiles").single { same(it["id"], id) }
@@ -115,7 +126,10 @@ internal fun nativeLiteSelectedRows(all: Map<String, List<Map<String, Any?>>>, i
     val iconIds = nativeLiteObject(overrides["iconBindings"]).values.mapNotNull { (nativeLiteObject(it)["set"] as? Number)?.toLong() }.toSet()
     val script = if (profile["extend_type"] == "script" && (!custom || overrides["applyExtensionToCustom"] == true)) profile["script_id"] else null
     return linkedMapOf(
-        "profiles" to all.getValue("profiles").filter { (it["id"] as Number).toLong() in profileIds },
+        // Schema 4 excludes presentation only. Existing proofs keep their exact old projection.
+        "profiles" to all.getValue("profiles").filter { (it["id"] as Number).toLong() in profileIds }.map { row ->
+            if (proofSchema == 4) row.filterKeys { it != "current_group_name" && it != "unfold_set" } else row
+        },
         "scripts" to all.getValue("scripts").filter { same(it["id"], script) },
         "rules" to rules,
         "disabled_rules" to all.getValue("disabled_rules").filter { (custom || standard) && same(it["profile_id"], id) },
@@ -159,19 +173,123 @@ internal fun nativeLiteLiveConfig(config: Map<String, Any?>): Map<String, Any?> 
 }
 
 private fun nativeLiteCurrentConfig(context: Context): JSONObject {
-    val file = File(context.applicationInfo.dataDir, "shared_prefs/FlutterSharedPreferences.xml")
-    check(file.isFile && file.canonicalFile == file.absoluteFile && !Files.isSymbolicLink(file.toPath())) { "shared_config_missing" }
-    val parser = android.util.Xml.newPullParser()
-    file.inputStream().use { input ->
-        parser.setInput(input, "UTF-8")
-        while (parser.eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-            if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "string" && parser.getAttributeValue(null, "name") == "flutter.config") return JSONObject(parser.nextText())
-            parser.next()
+    val encoded = nativeLiteSharedConfigSnapshot(
+        disk = {
+            nativeLiteConfigInput(File(context.applicationInfo.dataDir)).use { input ->
+                val parser = android.util.Xml.newPullParser()
+                try {
+                    parser.setInput(input, "UTF-8")
+                    var value: String? = null
+                    while (parser.eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "string" && parser.getAttributeValue(null, "name") == "flutter.config") {
+                            check(value == null) { "shared_config_duplicate" }
+                            value = parser.nextText()
+                        }
+                        parser.next()
+                    }
+                    value
+                } catch (_: org.xmlpull.v1.XmlPullParserException) { null }
+            }
+        },
+    )
+    return JSONObject(encoded)
+}
+
+internal fun nativeLiteConfigInput(systemDataDir: File): java.io.InputStream {
+    val root = systemDataDir.canonicalFile
+    val directory = File(root, "shared_prefs")
+    check(Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        Files.isDirectory(directory.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        !Files.isSymbolicLink(directory.toPath()) && directory.canonicalFile == directory.absoluteFile &&
+        directory.canonicalFile.parentFile == root) { "shared_config_missing" }
+    val file = File(directory, "FlutterSharedPreferences.xml")
+    check(Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        !Files.isSymbolicLink(file.toPath()) && file.canonicalFile == file.absoluteFile &&
+        file.canonicalFile.parentFile == directory) { "shared_config_missing" }
+    return Files.newInputStream(file.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+}
+
+internal class NativeLiteVerifiedSource(val config: JSONObject, val selectedMap: Map<String,String>, val definitionSha256: String,
+    val providerBindings: Map<String, SealedFlutterResource> = emptyMap())
+
+internal fun nativeLiteProviderOwnerKey(profileId: Long?): String = nativeLiteJsonHash(
+    mapOf("schema" to 1, "scope" to "flutter-provider-owner", "profileId" to profileId))
+
+internal fun verifyNativeLiteProviderBindings(context: Context, proof: JSONObject): Map<String, SealedFlutterResource> =
+    verifyNativeLiteBusinessSourceReceipt(context, proof).providerBindings
+
+internal fun nativeLiteDetachedProviderBindings(root: File, profileId: Long?, overrides: Map<String, Any?>): Map<String, SealedFlutterResource> {
+    val bindings = nativeLiteObject(overrides["localProviderSources"])
+    if (bindings.isEmpty()) return emptyMap()
+    require(profileId != null) { "shared_provider_binding_owner_missing" }
+    val home = root.canonicalFile
+    return bindings.map { (key, value) ->
+        val section = listOf("proxy-providers", "rule-providers").singleOrNull { key.startsWith("$it/") }
+        require(section != null && key.length > section.length + 1) { "shared_provider_binding_key_invalid" }
+        val name = key.substring(section.length + 1)
+        val row = nativeLiteObject(value)
+        require(row.keys == setOf("schema", "kind", "relativePath", "sha256", "originalDefinition") &&
+            row["schema"] == 1 && row["kind"] == "detached" && row["originalDefinition"] is Map<*, *>) { "shared_provider_binding_invalid" }
+        val hash = MessageDigest.getInstance("MD5").digest("detached/$section/$name".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val directory = if (section == "proxy-providers") "proxies" else "rules"
+        val relative = "profiles/providers/$profileId/$directory/$hash"
+        val expected = row["sha256"] as? String
+        require(row["relativePath"] == relative && expected != null && expected.matches(Regex("[0-9a-f]{64}"))) { "shared_provider_binding_path_invalid" }
+        var component = home
+        for (part in relative.split('/')) {
+            component = File(component, part)
+            require(component.canonicalFile == component.absoluteFile && !Files.isSymbolicLink(component.toPath())) { "shared_provider_binding_linked" }
+        }
+        val limit = (if (section == "proxy-providers") 4L else 64L) * 1024 * 1024
+        require(Files.isRegularFile(component.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            component.length() <= limit && sha256(component) == expected) { "shared_provider_binding_file_changed" }
+        "$.${section}.${name}" to SealedFlutterResource(relative, component.absolutePath, expected)
+    }.toMap()
+}
+
+internal fun nativeLiteRegisteredProviderFiles(root: File, profileIds: Set<Long>): Set<String> {
+    val home = root.canonicalFile
+    fun checked(relative: String): File {
+        var current = home
+        for (part in relative.split('/')) {
+            require(part.isNotEmpty() && part != "." && part != "..") { "shared_provider_source_path_invalid" }
+            current = File(current, part)
+            require(current.canonicalFile == current.absoluteFile && !Files.isSymbolicLink(current.toPath())) { "shared_provider_source_linked" }
+        }
+        return current
+    }
+    val paths = linkedSetOf<String>()
+    for (id in profileIds) for (kind in listOf("proxies", "rules")) {
+        val directoryRelative = "profiles/providers/$id/$kind"
+        val directory = checked(directoryRelative)
+        if (!directory.isDirectory) continue
+        for (entry in checkNotNull(directory.listFiles())) {
+            if (!entry.name.matches(Regex("[0-9a-f]{32}\\.source\\.json"))) continue
+            val markerRelative = "$directoryRelative/${entry.name}"
+            val marker = checked(markerRelative)
+            require(Files.isRegularFile(marker.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "shared_provider_source_marker_invalid" }
+            val row = JSONObject(marker.readText())
+            val section = if (kind == "proxies") "proxy-providers" else "rule-providers"
+            require(row.keys().asSequence().toSet() == setOf("schema", "kind", "profileId", "section", "name", "relativePath") &&
+                row.get("schema") == 1 && row.getString("kind") == "file-provider-source" &&
+                row.get("profileId") is Number && row.get("profileId") !is Double && row.getLong("profileId") == id &&
+                row.getString("section") == section && row.get("name") is String && row.getString("name").isNotEmpty()) { "shared_provider_source_marker_invalid" }
+            val name = row.getString("name")
+            val allowed = listOf("$section/$name", "detached/$section/$name").map { key ->
+                val hash = MessageDigest.getInstance("MD5").digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+                "$directoryRelative/$hash"
+            }
+            val relative = row.getString("relativePath")
+            require(relative in allowed && markerRelative == "$relative.source.json") { "shared_provider_source_marker_path_invalid" }
+            val source = checked(relative)
+            if (!source.exists()) continue
+            require(Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "shared_provider_source_file_invalid" }
+            paths += relative
+            paths += markerRelative
         }
     }
-    error("shared_config_missing")
+    return paths
 }
-internal class NativeLiteVerifiedSource(val config: JSONObject, val selectedMap: Map<String,String>, val definitionSha256: String)
 
 internal fun verifyNativeLiteBusinessSource(context: Context, proof: JSONObject): JSONObject =
     verifyNativeLiteBusinessSourceReceipt(context,proof).config
@@ -186,7 +304,13 @@ internal fun verifyNativeLiteBusinessSource(context: Context, proof: JSONObject,
 internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSONObject): NativeLiteVerifiedSource {
     var selectedMap: Map<String, String>? = null
     var definitionSha256: String? = null
-    require(proof.keys().asSequence().toSet() == setOf("schema", "databaseSchema", "configSha256", "setupSha256", "liveSha256", "tables", "files") && proof.getInt("schema") == 2) { "shared_source_proof_invalid" }
+    var providerBindings: Map<String, SealedFlutterResource> = emptyMap()
+    val proofSchema = proof.getInt("schema")
+    val databaseSchema = proof.getInt("databaseSchema")
+    val proofKeys = setOf("schema", "databaseSchema", "configSha256", "setupSha256", "liveSha256", "tables", "files") +
+        if (proofSchema in 3..4) setOf("ruleSql") else emptySet()
+    require(proof.keys().asSequence().toSet() == proofKeys &&
+        (databaseSchema == 22 && proofSchema == 2 || databaseSchema in 23..24 && proofSchema in 3..4)) { "shared_source_proof_invalid" }
     val phase = NativeLiteDataAuthority.phase(context.filesDir)
     check(phase == "shared" || phase == null && listOf("profiles/index.json", "settings/settings.json", "settings/overrides.json", "settings/builder-resources.yaml", "backups/webdav.json").none { File(context.filesDir, it).exists() }) { "native_data_migration_required" }
     val config = nativeLiteCurrentConfig(context)
@@ -194,7 +318,9 @@ internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSON
     val database = File(root, "database.sqlite")
     check(database.isFile && database.canonicalFile == database.absoluteFile && !Files.isSymbolicLink(database.toPath())) { "shared_source_database_missing" }
     withNativeLiteReadOnlyDatabase(database, "shared_source_database_changed") { db ->
-        check(db.version == 22 && db.version == proof.getInt("databaseSchema")) { "shared_source_schema_changed" }
+        check(db.version == databaseSchema) { "shared_source_schema_changed" }
+        val ruleSql = verifyRuleSqlSchema(root, db)
+        if (databaseSchema >= 23) check(ruleSql != null && nativeLiteJsonHash(ruleSql) == nativeLiteJsonHash(proof.getJSONObject("ruleSql"))) { "shared_rule_infrastructure_changed" }
         val all = nativeLiteBusinessTables.associateWith { table ->
             db.rawQuery("SELECT * FROM \"$table\" ORDER BY rowid", null).use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.columnNames.mapIndexed { i, name -> name to when (cursor.getType(i)) {
@@ -203,7 +329,7 @@ internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSON
             }
         }
         val selectedId = nativeLiteCurrentProfileId(config)
-        val rows = nativeLiteSelectedRows(all, selectedId)
+        val rows = nativeLiteSelectedRows(all, selectedId, proofSchema)
         val tables = proof.getJSONObject("tables")
         check(tables.keys().asSequence().toSet() == rows.keys) { "shared_source_tables_invalid" }
         rows.forEach { (name, values) -> val expected = tables.getJSONObject(name); check(expected.getInt("rows") == values.size && expected.getString("sha256") == nativeLiteJsonHash(values)) { "shared_source_table_changed:$name" } }
@@ -215,11 +341,18 @@ internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSON
         check(nativeLiteJsonHash(runtime) == proof.getString("configSha256") && nativeLiteJsonHash(nativeLiteSetupConfig(runtime)) == proof.getString("setupSha256") && nativeLiteJsonHash(nativeLiteLiveConfig(map)) == proof.getString("liveSha256")) { "shared_source_config_changed" }
         val paths = mutableSetOf<String>()
         rows.getValue("profiles").filter { it["type"] != "custom" }.forEach { paths += "profiles/${it["id"]}.yaml" }
+        paths += nativeLiteRegisteredProviderFiles(root, rows.getValue("profiles").map { (it["id"] as Number).toLong() }.toSet())
         rows.getValue("scripts").forEach { paths += "scripts/${it["id"]}.js" }
         rows.getValue("clash_providers").forEach { val hash = MessageDigest.getInstance("MD5").digest("${it["id"]}@${it["url"]}".toByteArray()).joinToString("") { "%02x".format(it) }; paths += "providers/rules/$hash" }
         fun resources(value: Any?) {
             if (value is Map<*, *>) value.forEach { (key, child) ->
-                if (key == "nativeResourceInputs") {
+                if (key == "localProviderSources") {
+                    nativeLiteObject(child).values.forEach { input ->
+                        val relative = nativeLiteObject(input)["relativePath"]
+                        require(relative is String) { "shared_provider_binding_path_invalid" }
+                        paths += relative
+                    }
+                } else if (key == "nativeResourceInputs") {
                     nativeLiteObject(child).values.forEach { input -> listOf("file", "receiptFile").forEach { key -> (nativeLiteObject(input)[key] as? String)?.let(paths::add) } }
                 } else if (key in setOf("path", "tls-cert", "tls-key", "ca", "mmdb-path", "asn-path", "geosite-path") && child is String && child.isNotEmpty()) {
                     paths += if (File(child).isAbsolute) root.toPath().relativize(File(child).toPath()).toString().replace('\\', '/') else child
@@ -232,6 +365,7 @@ internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSON
         val files = proof.getJSONArray("files")
         check((0 until files.length()).map { files.getJSONObject(it).getString("path") }.toSet() == paths && files.length() == paths.size) { "shared_source_file_set_changed" }
         verifyNativeLiteFiles(root, files)
+        providerBindings = nativeLiteDetachedProviderBindings(root, selectedId, overrides)
         check(nativeLiteJsonHash(nativeLiteCurrentConfig(context).also { nativeLiteCurrentProfileId(it) }.let(::nativeLiteMap).let { nativeLiteRuntimeConfig(it, filters) }) == proof.getString("configSha256")) { "shared_source_config_changed" }
         selectedMap = nativeLiteObject(selected?.get("selected_map")).mapValues { (_, value) ->
             require(value is String) { "shared_source_selected_map_invalid" }
@@ -241,9 +375,10 @@ internal fun verifyNativeLiteBusinessSourceReceipt(context: Context, proof: JSON
             values.map { row -> if(table == "profiles") row.filterKeys { it != "selected_map" } else row }
         }
         definitionSha256=nativeLiteJsonHash(mapOf("schema" to proof.getInt("schema"),
-            "setupSha256" to proof.getString("setupSha256"),"tables" to definitions,"files" to nativeLiteList(files)))
+            "setupSha256" to proof.getString("setupSha256"),"tables" to definitions,"files" to nativeLiteList(files)) +
+            if(proofSchema in 3..4) mapOf("ruleSql" to nativeLiteMap(proof.getJSONObject("ruleSql"))) else emptyMap())
     }
-    return NativeLiteVerifiedSource(config,checkNotNull(selectedMap),checkNotNull(definitionSha256))
+    return NativeLiteVerifiedSource(config,checkNotNull(selectedMap),checkNotNull(definitionSha256),providerBindings)
 }
 
 private fun verifyNativeLiteFiles(root: File, files: org.json.JSONArray) {
@@ -280,9 +415,12 @@ private fun verifyNativeLiteTables(root: File, tables: JSONObject, schema: Int, 
     val database = File(root, "database.sqlite")
     require(database.isFile && database.canonicalFile == database.absoluteFile && !Files.isSymbolicLink(database.toPath())) { "migration_target_database_missing" }
     withNativeLiteReadOnlyDatabase(database, "migration_target_database_changed") { db ->
-        check(db.version == 22 && schema == db.version) { "migration_target_database_version" }
-        check(tables.keys().asSequence().toSet() == allowed) { "migration_target_table_set" }
-        for (table in allowed) {
+        check(schema in 22..24) { "migration_target_database_version" }
+        check(db.version == schema || schema == 22 && db.version in 23..24) { "migration_target_database_version" }
+        verifyRuleSqlSchema(root, db)
+        val expected = allowed + if (schema >= 23) ruleSqlInfrastructureTables else emptySet()
+        check(tables.keys().asSequence().toSet() == expected) { "migration_target_table_set" }
+        for (table in expected) {
             val columns = mutableListOf<String>()
             db.rawQuery("PRAGMA table_info(\"$table\")", null).use { cursor -> while (cursor.moveToNext()) columns += cursor.getString(cursor.getColumnIndexOrThrow("name")) }
             val hash = MessageDigest.getInstance("SHA-256")

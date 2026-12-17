@@ -31,6 +31,8 @@ void main() {
       ..writeAsStringSync('not a database');
     final profilesDir = Directory(join(await appPath.profilesPath, '1'))
       ..createSync(recursive: true);
+    final usageFile = File(await appPath.usageDatabasePath)
+      ..writeAsStringSync('local usage history');
     final broken = db.Database(
       LazyDatabase(() async => throw const FileSystemException('corrupt')),
     );
@@ -50,5 +52,10 @@ void main() {
           'the file most likely to be why startup failed',
     );
     expect(profilesDir.parent.existsSync(), isFalse);
+    expect(
+      usageFile.existsSync(),
+      isFalse,
+      reason: 'usage history is local and must not survive clear-all-data',
+    );
   });
 }

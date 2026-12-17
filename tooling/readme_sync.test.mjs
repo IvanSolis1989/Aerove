@@ -90,6 +90,7 @@ test('imports twelve original PNGs and provenance bytes, is idempotent, and emit
   assert.deepEqual(readFileSync(join(dest, CASE_IDS[0] + '.png')), f.bytes);
   assert.deepEqual(readFileSync(join(dest, 'render-info.json')), readFileSync(join(f.dir, 'render-info.json')));
   assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /offline/);
+  assert.match(readFileSync(join(root, 'docs/i18n/README.zh-CN.md'), 'utf8'), /离线/);
   assert.ok(readFileSync(join(root, 'docs/i18n/README.zh-CN.md'), 'utf8').includes(block('showcase')));
   assert.match(readFileSync(join(root, 'docs/i18n/README.en.md'), 'utf8'), /not Android device or Lite acceptance/);
   const mtime = statSync(join(dest, CASE_IDS[0] + '.png')).mtimeMs;

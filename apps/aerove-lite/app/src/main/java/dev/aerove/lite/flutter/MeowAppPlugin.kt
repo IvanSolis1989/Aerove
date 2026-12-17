@@ -24,6 +24,7 @@ import dev.aerove.lite.appaccess.InstalledApplication
 import dev.aerove.lite.appaccess.InstalledApplicationSnapshot
 import dev.aerove.lite.appaccess.validAccessPackage
 import dev.aerove.lite.platform.LauncherAction
+import dev.aerove.lite.platform.LauncherActions
 import dev.aerove.lite.updates.LITE_APK_NAME
 import dev.aerove.lite.updates.ProductVersion
 import dev.aerove.lite.updates.trustedAssetUrl
@@ -55,6 +56,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Client platform operations only; engine/activity detachment does not stop the owned VPN. */
 class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+    private var ledgerBinding: dev.aerove.usage.LocalUsageLedgerBinding? = null
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
     private lateinit var scope: CoroutineScope
@@ -83,6 +85,9 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        ledgerBinding?.close()
+        val attachment = dev.aerove.usage.LocalUsageLedgerStore.bind(binding.applicationContext)
+        ledgerBinding = attachment
         check(!attached) { "App platform plugin is already attached" }
         context = binding.applicationContext
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -91,7 +96,14 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
         packageGeneration++
         channel = MethodChannel(binding.binaryMessenger, "com.follow.clash/app")
         attached = true
-        channel.setMethodCallHandler(this)
+        channel.setMethodCallHandler { call, result ->
+            if (call.method == "localUsageLedger") {
+                val reply = Reply(result).also(replies::add)
+                val activation = attachment.capture()
+                val arguments = call.arguments
+                background(reply) { attachment.handle(arguments, activation) }
+            } else onMethodCall(call, result)
+        }
         packageChanges = applications.observeChanges {
             packageGeneration++
             onMain { if (attached) channel.invokeMethod("packagesChanged", null) }
@@ -103,8 +115,15 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
         if (!attached) return reply.error("detached", "App platform engine is detached")
         try {
             when (call.method) {
+                "localUsageLedger" -> {
+                    reply.error("activation_required", "Ledger calls require the bound engine channel")
+                }
                 "moveTaskToBack" -> reply.success(activityBinding?.activity?.moveTaskToBack(true) ?: false)
                 "getSupportedAbis" -> reply.success(Build.SUPPORTED_ABIS.toList())
+                "getBuildIdentity" -> background(reply) {
+                    context.assets.open("aerove/candidate_identity.json").use(::meowBuildIdentity)
+
+                }
                 "getPackages" -> background(reply) { meowPackagesJson(installed().applications) }
                 "getChinaPackageNames" -> background(reply) {
                     JSONArray(applications.chinaPackages(installed().applications).sorted()).toString()
@@ -138,9 +157,13 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
                     requireNotNull(call.argument<Boolean>("value")) { "Missing value" },
                 ))
                 "initShortcuts" -> {
-                    meowShortcutLabels(call.arguments)
-                    reply.error("platform_integration_required",
-                        "Lite quick actions still read the retired Kotlin profile/settings stores; runtime-handoff dispatch must be connected before publishing")
+                    val labels = meowShortcutLabels(call.arguments)
+                    try {
+                        reply.success(LauncherActions.publishDynamicShortcuts(context,
+                            labels.mapValues { (_, label) -> label to label }))
+                    } catch (error: Exception) {
+                        reply.error("platform_error", error.message ?: error.toString())
+                    }
                 }
                 "downloadUpdate" -> {
                     val url = requireNotNull(call.argument<String>("url")) { "Missing url" }
@@ -302,6 +325,7 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         detachActivity()
         activityBinding = binding
+        ledgerBinding?.attachActivity(binding.activity)
         binding.addRequestPermissionsResultListener(permissionListener)
         if (isTelevision()) ViewCompat.setOnApplyWindowInsetsListener(binding.activity.window.decorView, imeListener)
     }
@@ -314,6 +338,7 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     private fun detachActivity() {
+        ledgerBinding?.detachActivity()
         activityBinding?.let { binding ->
             binding.removeRequestPermissionsResultListener(permissionListener)
             if (isTelevision()) ViewCompat.setOnApplyWindowInsetsListener(binding.activity.window.decorView, null)
@@ -340,6 +365,8 @@ class MeowAppPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        ledgerBinding?.close()
+        ledgerBinding = null
         if (!attached) return
         attached = false
         channel.setMethodCallHandler(null)
@@ -389,4 +416,10 @@ internal fun meowUpdateAsset(raw: String, fileName: String): String {
     ProductVersion.parse(parts.groupValues[1])
     require(parts.groupValues[2].toLong() <= 2_100_000_000L) { "Invalid Lite install version code" }
     return trustedAssetUrl(raw, tag, fileName)
+}
+
+internal fun meowBuildIdentity(input: java.io.InputStream): String {
+    val bytes = input.readNBytes(4097)
+    require(bytes.size <= 4096) { "Build identity is too large" }
+    return String(bytes, Charsets.UTF_8)
 }

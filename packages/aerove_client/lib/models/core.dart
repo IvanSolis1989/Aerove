@@ -1,6 +1,7 @@
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'provider_compatibility.dart';
 
 part 'generated/core.freezed.dart';
 part 'generated/core.g.dart';
@@ -15,6 +16,8 @@ abstract class SetupParams with _$SetupParams {
     Map<String, dynamic>? dataSourceProof,
     @JsonKey(includeIfNull: false) SetupBase? base,
     @JsonKey(includeIfNull: false) SetupRecord? applied,
+    @JsonKey(name: 'provider-update', includeIfNull: false)
+    Map<String, dynamic>? providerUpdate,
   }) = _SetupParams;
 
   factory SetupParams.fromJson(Map<String, dynamic> json) =>
@@ -377,12 +380,18 @@ extension CoreMemoryStatsExt on CoreMemoryStats {
 
 SubscriptionInfo? subscriptionInfoFormCore(Map<String, Object?>? json) {
   if (json == null) return null;
-  return SubscriptionInfo(
-    upload: (json['Upload'] as num?)?.toInt() ?? 0,
-    download: (json['Download'] as num?)?.toInt() ?? 0,
-    total: (json['Total'] as num?)?.toInt() ?? 0,
-    expire: (json['Expire'] as num?)?.toInt() ?? 0,
-  );
+  // Core adapters may already have replaced absent header fields with zero.
+  return SubscriptionInfo.formHString(
+    [
+      for (final entry in const {
+        'Upload': 'upload',
+        'Download': 'download',
+        'Total': 'total',
+        'Expire': 'expire',
+      }.entries)
+        if (json[entry.key] case final num value) '${entry.value}=$value',
+    ].join(';'),
+  ).copyWith(observationVersion: 0);
 }
 
 @freezed
@@ -391,7 +400,9 @@ abstract class ExternalProvider with _$ExternalProvider {
     required String name,
     required String type,
     String? path,
+    String? runtimeRevision,
     required int count,
+    ProviderCompatibility? compatibility,
     @JsonKey(name: 'subscription-info', fromJson: subscriptionInfoFormCore)
     SubscriptionInfo? subscriptionInfo,
     @JsonKey(name: 'vehicle-type') required String vehicleType,

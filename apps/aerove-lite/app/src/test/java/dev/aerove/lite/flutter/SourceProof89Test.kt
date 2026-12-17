@@ -11,6 +11,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SourceProof89Test {
+    @Test fun canonicalProofDoesNotEscapeBase64SlashOnAndroid() {
+        if (System.getProperty("aerove.test.androidJson") == "true") {
+            assertEquals("\"a\\/b\"", JSONObject.quote("a/b"))
+        }
+        // Dart jsonEncode of the canonical token is exactly "s:5LiT57q/".
+        // Android JSONObject.quote escapes '/', unlike the desktop org.json substitute.
+        assertEquals("fc39ea0670f02c52119d3cee45a9c5173cabe621dc2f6546b6523cf7c5bae3b5", nativeLiteJsonHash("专线"))
+        assertEquals("efa0b01208868aba8dbb6c59e31bd9670966da88c60141f638744d879d0646ab",
+            nativeLiteJsonHash("https://example.com/?target=ClashMeta"))
+        assertNotEquals(nativeLiteJsonHash("https://example.com/?target=ClashMeta"),
+            nativeLiteJsonHash("https://example.com/?target=Other"))
+    }
+
     private fun map(value: JSONObject): Map<String, Any?> = value.keys().asSequence().associateWith { key -> convert(value.get(key)) }
     private fun convert(value: Any?): Any? = when(value) { JSONObject.NULL -> null; is JSONObject -> map(value); is JSONArray -> (0 until value.length()).map { convert(value.get(it)) }; else -> value }
     @Test fun independentNativeProjectionMatchesRealDartSqliteAndIgnoresUnrelatedEdits() {
@@ -20,7 +33,7 @@ class SourceProof89Test {
         val fixture = JSONObject(content)
         val all = map(fixture.getJSONObject("all")).mapValues { (_, value) -> @Suppress("UNCHECKED_CAST") (value as List<Map<String, Any?>>) }
         val config = map(fixture.getJSONObject("config")); val proof = fixture.getJSONObject("proof")
-        val rows = nativeLiteSelectedRows(all, 1)
+        val rows = nativeLiteSelectedRows(all, 1, proof.getInt("schema"))
         rows.forEach { (name, values) -> assertEquals(proof.getJSONObject("tables").getJSONObject(name).getString("sha256"), nativeLiteJsonHash(values)) }
         val selected = rows.getValue("profiles").single { (it["id"] as Number).toLong() == 1L }
         val bindings = JSONObject(selected["overrides"] as String).optJSONObject("filterBindings") ?: JSONObject()
@@ -30,9 +43,9 @@ class SourceProof89Test {
         assertEquals(proof.getString("setupSha256"), nativeLiteJsonHash(nativeLiteSetupConfig(runtime)))
         assertEquals(proof.getString("liveSha256"), nativeLiteJsonHash(nativeLiteLiveConfig(config)))
         val edited = all + ("profiles" to all.getValue("profiles").map { if ((it["id"] as Number).toLong() == 2L) it + ("label" to "other-edit") else it })
-        assertEquals(nativeLiteJsonHash(rows), nativeLiteJsonHash(nativeLiteSelectedRows(edited, 1)))
+        assertEquals(nativeLiteJsonHash(rows), nativeLiteJsonHash(nativeLiteSelectedRows(edited, 1, proof.getInt("schema"))))
         val node = all + ("custom_proxies" to all.getValue("custom_proxies").map { if ((it["id"] as Number).toLong() == 10L) it + ("definition" to "changed") else it })
-        assertNotEquals(nativeLiteJsonHash(rows), nativeLiteJsonHash(nativeLiteSelectedRows(node, 1)))
+        assertNotEquals(nativeLiteJsonHash(rows), nativeLiteJsonHash(nativeLiteSelectedRows(node, 1, proof.getInt("schema"))))
         }
     }
     @Test fun explicitNullSelectionBindsEmptyClosureAndStillRejectsInvalidSelections() {

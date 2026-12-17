@@ -25,6 +25,13 @@ import '../helpers/test_profiles.dart';
 
 class _MockCore extends Mock implements CoreHandlerInterface {}
 
+// This widget supplies a mocked provider list, so its metadata reader belongs to
+// that view fixture too. The production SQL/source owner is exercised separately.
+class _FileMetadataAction extends ClashProvidersAction {
+  @override
+  Future<FileInfo?> sourceFileInfo(ClashProvider provider) => provider.fileInfo;
+}
+
 class _TestClashProviders extends ClashProviders {
   _TestClashProviders(this.initial);
 
@@ -65,7 +72,8 @@ class _RecordingClashProvidersAction extends ClashProvidersAction {
   }
 
   @override
-  void delProvider(ClashProvider provider) => deleted.add(provider);
+  Future<void> delProvider(ClashProvider provider) async =>
+      deleted.add(provider);
 
   @override
   Future<List<Profile>> profilesUsing(ClashProvider provider) async => usedBy;
@@ -136,6 +144,7 @@ void main() {
         clashProvidersProvider.overrideWith(
           () => _TestClashProviders(const [cached]),
         ),
+        clashProvidersActionProvider.overrideWith(() => _FileMetadataAction()),
       ],
     );
 

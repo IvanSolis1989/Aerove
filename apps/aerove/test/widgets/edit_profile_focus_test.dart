@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
+import 'package:fl_clash/database/database.dart' as db;
+
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -24,6 +29,45 @@ class _NoopSetupAction extends SetupAction {
   void autoApplyProfile() {}
 }
 
+class _MemoryEditProfiles extends TestProfiles {
+  _MemoryEditProfiles(super.initial);
+  @override
+  Future<void> putCommitted(
+    Profile profile, {
+    PreparedProfileFile? preparedFile,
+    void Function()? publishFile,
+    void Function()? rollbackFile,
+  }) async {
+    expect(
+      preparedFile,
+      isNull,
+      reason: 'This focus fixture only supports metadata edits.',
+    );
+    publishFile?.call();
+    put(profile);
+  }
+}
+
+class _ObservedEdit extends ProfilesAction {
+  final completed = Completer<void>();
+  Object? failure;
+
+  @override
+  Future<Profile> saveProfileEdit(
+    Profile profile, {
+    Uint8List? fileData,
+  }) async {
+    try {
+      return await super.saveProfileEdit(profile, fileData: fileData);
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      completed.complete();
+    }
+  }
+}
+
 Profile _urlProfile() =>
     Profile.normal(label: 'test', url: 'https://example.com/sub');
 
@@ -33,18 +77,21 @@ Future<FocusNode> pumpEditProfile(
   WidgetTester tester, {
   Profile? profile,
   List<Override> overrides = const [],
+  ProviderContainer? preparedContainer,
 }) async {
   tester.view.physicalSize = const Size(900, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
-  final container = ProviderContainer(
-    overrides: [
-      setupActionProvider.overrideWith(() => _NoopSetupAction()),
-      ...overrides,
-    ],
-  );
+  final container =
+      preparedContainer ??
+      ProviderContainer(
+        overrides: [
+          setupActionProvider.overrideWith(() => _NoopSetupAction()),
+          ...overrides,
+        ],
+      );
   addTearDown(container.dispose);
   // Unmount the widget tree before the container is disposed so State.dispose
   // (which reads a provider) runs against a live container. Teardowns run LIFO,
@@ -179,12 +226,41 @@ void main() {
     tester,
   ) async {
     final profile = _urlProfile();
+    final fixture = (await tester.runAsync(() async {
+      final previous = db.database;
+      final sql = db.Database(NativeDatabase.memory());
+      db.database = sql;
+      await sql.profiles.put(profile.toCompanion());
+      final action = _ObservedEdit();
+      final container = ProviderContainer(
+        overrides: [
+          setupActionProvider.overrideWith(() => _NoopSetupAction()),
+          profilesProvider.overrideWith(() => _MemoryEditProfiles([profile])),
+          profilesActionProvider.overrideWith(() => action),
+        ],
+      );
+      globalState.container = container;
+      await container
+          .read(setupActionProvider.notifier)
+          .withProviderSourceWrite(() async {});
+      return (
+        previous: previous,
+        sql: sql,
+        action: action,
+        container: container,
+      );
+    }))!;
+    final action = fixture.action;
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        db.database = fixture.previous;
+        await fixture.sql.close();
+      });
+    });
     await pumpEditProfile(
       tester,
       profile: profile,
-      overrides: [
-        profilesProvider.overrideWith(() => TestProfiles([profile])),
-      ],
+      preparedContainer: fixture.container,
     );
     final interval = find.byWidgetPredicate(
       (widget) =>
@@ -192,12 +268,22 @@ void main() {
           widget.controller?.text == '${profile.autoUpdateDuration.inMinutes}',
     );
 
+    final autoUpdateSwitch = find.descendant(
+      of: find.widgetWithText(FormRow, currentAppLocalizations.autoUpdate),
+      matching: find.byType(CommonSwitch),
+    );
+
     await tester.enterText(interval, '');
-    await tester.tap(find.byType(CommonSwitch));
+    expect(autoUpdateSwitch, findsOneWidget);
+    await tester.tap(autoUpdateSwitch);
     await tester.pump();
-    await tester.tap(find.byTooltip('Save'));
+    await tester.runAsync(() async {
+      await tester.tap(find.byTooltip('Save'));
+      await action.completed.future.timeout(const Duration(seconds: 10));
+    });
     await tester.pump();
 
+    expect(action.failure, isNull);
     expect(tester.takeException(), isNull);
     final saved = globalState.container.read(profilesProvider).single;
     expect(saved.autoUpdate, isFalse);

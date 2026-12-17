@@ -148,9 +148,10 @@ mod tests {
                 else { "rules: ['PROCESS-NAME,app.test,DIRECT', 'MATCH,REJECT']" };
             let config = meow_config::load_config_from_str(rules).await.unwrap();
             let tunnel = meow_tunnel::Tunnel::new_with_slot(config.dns.resolver_slot.clone());
+            tunnel.set_process_lookup_mode(meow_common::ProcessLookupMode::Strict);
             tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
             tunnel.set_mode(config.general.mode);
-            tunnel.update_routing(config.proxies,config.rules,config.dialer_registry);
+            tunnel.update_routing(config.proxies,config.rules,config.sub_rules, config.dialer_registry);
             let lookup=Arc::new(Lookup(AtomicUsize::new(0)));
             let policy=ProcessPolicy::new(9,Some(lookup.clone()),CancellationToken::new(),FindProcessMode::Strict).unwrap();
             let (src,dst)=pair(); let mut meta=Metadata { host:"early.test".into(),src_ip:Some(src.ip()),src_port:src.port(),dst_ip:Some(dst.ip()),dst_port:dst.port(),..Default::default() };

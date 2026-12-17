@@ -1,6 +1,7 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -29,14 +30,30 @@ String _endpointText(String ip, String port) {
 void showTrackerInfoDetail(
   BuildContext context,
   TrackerInfo trackerInfo,
-  String title,
-) {
+  String title, {
+  bool isLive = false,
+}) {
   showInSheet<void>(
     context,
     builder: (_) {
-      return CommonScaffold(
-        body: TrackerInfoDetailView(trackerInfo: trackerInfo),
-        title: title,
+      return Consumer(
+        builder: (context, ref, _) {
+          final requests = ref.watch(
+            requestsProvider.select((state) => state.list),
+          );
+          final dnsQueries = ref.watch(
+            dnsQueriesProvider.select((state) => state.list),
+          );
+          return CommonScaffold(
+            body: TrackerInfoDetailView(
+              trackerInfo: trackerInfo,
+              requests: requests,
+              dnsQueries: dnsQueries,
+              isLive: isLive,
+            ),
+            title: title,
+          );
+        },
       );
     },
   );
@@ -67,7 +84,12 @@ class TrackerInfoItem extends ConsumerWidget {
       ),
     );
     return RecordListItem(
-      onTap: () => showTrackerInfoDetail(context, trackerInfo, detailTitle),
+      onTap: () => showTrackerInfoDetail(
+        context,
+        trackerInfo,
+        detailTitle,
+        isLive: isLive,
+      ),
       header: _buildHeader(context),
       body: _TrackerInfoBody(
         trackerInfo: trackerInfo,
@@ -218,8 +240,17 @@ class _TrackerInfoBody extends StatelessWidget {
 
 class TrackerInfoDetailView extends StatelessWidget {
   final TrackerInfo trackerInfo;
+  final List<TrackerInfo> requests;
+  final List<DnsQuery> dnsQueries;
+  final bool isLive;
 
-  const TrackerInfoDetailView({super.key, required this.trackerInfo});
+  const TrackerInfoDetailView({
+    super.key,
+    required this.trackerInfo,
+    this.requests = const [],
+    this.dnsQueries = const [],
+    this.isLive = false,
+  });
 
   Widget _buildChains(BuildContext context) {
     return DetailRow(
@@ -251,10 +282,122 @@ class TrackerInfoDetailView extends StatelessWidget {
     ];
   }
 
+  List<Widget> _buildLinkedDns(BuildContext context, List<DnsQuery> linkedDns) {
+    final appLocalizations = context.appLocalizations;
+    return [
+      for (final (index, query) in linkedDns.indexed)
+        DetailRow(
+          key: ValueKey(
+            'linkedDns_${query.type}_${query.domain}_${query.time.microsecondsSinceEpoch}_$index',
+          ),
+          title: '${query.type}  ${query.domain}',
+          value: GlassText(
+            [
+              if (query.summary.isNotEmpty) query.summary,
+              if (query.cached) appLocalizations.cache,
+              '${query.delay} ms',
+            ].join(' · '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _buildTimeline(
+    BuildContext context,
+    List<ConnectionTimelineEvent> events,
+  ) {
+    final appLocalizations = context.appLocalizations;
+    String kindLabel(ConnectionTimelineKind kind) => switch (kind) {
+      ConnectionTimelineKind.dns => appLocalizations.timelineDns,
+      ConnectionTimelineKind.rule => appLocalizations.timelineRule,
+      ConnectionTimelineKind.route => appLocalizations.timelineProxy,
+      ConnectionTimelineKind.connection => appLocalizations.timelineConnection,
+      ConnectionTimelineKind.status => appLocalizations.timelineStatus,
+    };
+    return [
+      for (final (index, event) in events.indexed)
+        DecorationListItem(
+          key: ValueKey('timeline_${event.kind.name}_$index'),
+          title: GlassText(
+            '${kindLabel(event.kind)}: ${event.title}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: event.notes.isEmpty
+              ? null
+              : GlassText(
+                  event.notes.join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(
+                        color: event.tone == RecordTone.error
+                            ? context.colorScheme.error
+                            : context.colorScheme.onSurfaceVariant,
+                      ),
+                ),
+          trailing: event.at == null ? null : GlassText(event.at!.showFull),
+        ),
+    ];
+  }
+
+  List<Widget> _buildRelated(
+    BuildContext context,
+    List<RelatedConnection> related,
+  ) {
+    final appLocalizations = context.appLocalizations;
+    String reasonLabel(RelatedConnectionReason reason) => switch (reason) {
+      RelatedConnectionReason.sameHost => appLocalizations.relatedSameHost,
+      RelatedConnectionReason.sameTarget => appLocalizations.relatedSameTarget,
+      RelatedConnectionReason.sameDns => appLocalizations.relatedSameDns,
+      RelatedConnectionReason.sameRule => appLocalizations.relatedSameRule,
+      RelatedConnectionReason.sameExit => appLocalizations.relatedSameExit,
+    };
+    return [
+      for (final entry in related)
+        DecorationListItem(
+          key: ValueKey('relatedConnection_${entry.trackerInfo.id}'),
+          title: GlassText(
+            entry.trackerInfo.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final reason in entry.reasons)
+                RecordLabel(label: reasonLabel(reason)),
+            ],
+          ),
+          trailing: entry.trackerInfo.start.showTime.trim().isEmpty
+              ? null
+              : GlassText(entry.trackerInfo.start.showTime.trim()),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final metadata = trackerInfo.metadata;
+    final rule = _ruleText(trackerInfo);
+    final linkedDns = linkedDnsQueriesOf(trackerInfo, dnsQueries);
+    final related = relatedConnectionsOf(
+      trackerInfo,
+      requests,
+      dnsQueries: dnsQueries,
+    );
+    final timeline = connectionTimelineEvents(
+      appLocalizations: appLocalizations,
+      trackerInfo: trackerInfo,
+      dnsQueries: dnsQueries,
+      linkedQueries: linkedDns,
+      isLive: isLive,
+    );
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
         bottom: 20 + context.bottomInset,
@@ -267,7 +410,7 @@ class TrackerInfoDetailView extends StatelessWidget {
             (appLocalizations.creationTime, trackerInfo.start.showFull),
             (appLocalizations.networkType, metadata.network),
             (appLocalizations.process, trackerInfo.progressText),
-            (appLocalizations.rule, _ruleText(trackerInfo)),
+            (appLocalizations.rule, rule),
             (appLocalizations.upload, trafficAmount(trackerInfo.upload)),
             (appLocalizations.download, trafficAmount(trackerInfo.download)),
           ]),
@@ -292,17 +435,33 @@ class TrackerInfoDetailView extends StatelessWidget {
             (appLocalizations.remoteDestination, metadata.remoteDestination),
           ]),
         ),
+        if (trackerInfo.chains.isNotEmpty)
+          generateSection(
+            title: appLocalizations.connectionRoute,
+            items: [_buildChains(context)],
+          ),
+        if (linkedDns.isNotEmpty)
+          generateSection(
+            title: appLocalizations.dnsAssociation,
+            items: _buildLinkedDns(context, linkedDns),
+          ),
+        generateSection(
+          title: appLocalizations.timeline,
+          items: _buildTimeline(context, timeline),
+        ),
         generateSection(
           title: appLocalizations.proxies,
-          items: [
-            ..._buildRows([
-              (appLocalizations.specialProxy, metadata.specialProxy),
-              (appLocalizations.specialRules, metadata.specialRules),
-              (appLocalizations.dnsMode, metadata.dnsMode?.name ?? ''),
-            ]),
-            _buildChains(context),
-          ],
+          items: _buildRows([
+            (appLocalizations.specialProxy, metadata.specialProxy),
+            (appLocalizations.specialRules, metadata.specialRules),
+            (appLocalizations.dnsMode, metadata.dnsMode?.name ?? ''),
+          ]),
         ),
+        if (related.isNotEmpty)
+          generateSection(
+            title: appLocalizations.relatedConnections,
+            items: _buildRelated(context, related),
+          ),
       ],
     );
   }

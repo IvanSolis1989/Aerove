@@ -29,6 +29,18 @@ class _RecordingSetupAction extends SetupAction {
 
   int get applies => forced.length;
 
+  Completer<bool>? confirmation;
+
+  @override
+  Future<bool> applyProfileConfirmed({
+    bool silence = false,
+    bool force = false,
+    bool Function()? isCurrent,
+  }) async {
+    forced.add(force);
+    return await confirmation?.future ?? true;
+  }
+
   @override
   void applyProfileDebounce({bool silence = false, bool force = false}) {
     forced.add(force);
@@ -66,21 +78,17 @@ void main() {
   late RuleSetInfo compiled;
   late Exception? compileError;
   late Completer<void>? compileGate;
+  Completer<void>? compileEntered;
   late List<({String name, String url})> compiles;
   late List<String> reloads;
   late Exception? reloadError;
 
-  setUpAll(() async {
+  setUp(() async {
     home = Directory.systemTemp.createTempSync('flclash-providers-action-');
     await useAppPaths(home);
-  });
-
-  tearDownAll(() {
-    if (home.existsSync()) home.deleteSync(recursive: true);
-  });
-
-  setUp(() async {
-    testDatabase = db.Database(NativeDatabase.memory());
+    testDatabase = db.Database(
+      NativeDatabase(File('${home.path}/database.sqlite')),
+    );
     db.database = testDatabase;
     setup = _RecordingSetupAction();
     const profile = Profile(
@@ -109,6 +117,7 @@ void main() {
     );
     compileError = null;
     compileGate = null;
+    compileEntered = null;
     compiles = [];
     reloads = [];
     reloadError = null;
@@ -127,6 +136,9 @@ void main() {
     ) async {
       final name = invocation.positionalArguments.single as String;
       final url = invocation.namedArguments[#url] as String;
+      if (compileEntered case final entered?) {
+        if (!entered.isCompleted) entered.complete();
+      }
       await compileGate?.future;
       compiles.add((name: name, url: url));
       if (compileError case final error?) throw error;
@@ -162,6 +174,7 @@ void main() {
   tearDown(() async {
     container.dispose();
     await testDatabase.close();
+    await home.delete(recursive: true);
   });
 
   ClashProvidersAction action() =>
@@ -197,6 +210,53 @@ void main() {
           .single
           .ruleProvider;
 
+  test(
+    'a rule write awaiting source admission is not an in-flight database write',
+    () async {
+      await testDatabase.clashProviders.put(rules.toCompanion());
+      await pumpEventQueue();
+      final callerZone = Zone.current;
+      final entered = Completer<void>(), release = Completer<void>();
+      Future<void>? queued;
+      final holding = setup.withProviderSourceWrite(() async {
+        entered.complete();
+        await release.future;
+      });
+      addTearDown(() async {
+        if (!release.isCompleted) release.complete();
+        await holding;
+        await queued;
+      });
+      await entered.future;
+      var finished = false;
+      queued = callerZone
+          .run(
+            () => container
+                .read(clashProvidersProvider.notifier)
+                .put(rules.copyWith(label: 'Queued')),
+          )
+          .whenComplete(() => finished = true);
+      await pumpEventQueue();
+      await waitForDatabaseWrites();
+      expect(finished, isFalse);
+      expect(
+        (await testDatabase.clashProvidersDao.query().get()).single.label,
+        rules.label,
+      );
+      release.complete();
+      await holding;
+      await queued;
+      expect(
+        (await testDatabase.clashProvidersDao.query().get()).single.label,
+        'Queued',
+      );
+      expect(
+        container.read(clashProvidersProvider).requireValue.single.label,
+        'Queued',
+      );
+    },
+  );
+
   test('a rule set a rule references reapplies', () async {
     await ruleSetIn(profileId, 'Ad block', id: 30);
 
@@ -217,6 +277,7 @@ void main() {
 
   test('renaming a used rule set reapplies under its old name', () async {
     await ruleSetIn(profileId, 'Ad block', id: 30);
+    await testDatabase.clashProvidersDao.putAll([rules.toCompanion()]);
 
     await action().putProvider(
       rules.copyWith(label: 'Renamed'),
@@ -232,7 +293,7 @@ void main() {
     await testDatabase.clashProvidersDao.putAll([rules.toCompanion()]);
     await pumpEventQueue();
 
-    action().delProvider(rules);
+    await action().delProvider(rules);
     await pumpEventQueue();
 
     expect(await testDatabase.clashProvidersDao.query().get(), isEmpty);
@@ -418,13 +479,17 @@ void main() {
     await action().putProvider(local, content: 'IP-CIDR,10.0.0.0/8'.codeUnits);
     await pumpEventQueue();
 
-    expect(compiles.single, (name: '${local.fileName}.new', url: ''));
+    expect(compiles.single.url, '');
+    expect(
+      compiles.single.name,
+      matches(RegExp('^' + RegExp.escape(local.fileName) + r'\.[0-9]+\.new$')),
+    );
     final saved = await stored(local.id);
     expect(saved.behavior, RuleProviderBehavior.ipcidr);
     expect(saved.format, RuleProviderFormat.yaml);
     expect(await read(saved.path), 'IP-CIDR,10.0.0.0/8');
     expect(await read(saved.compiledPath), 'mrs of IP-CIDR,10.0.0.0/8');
-    final staged = await appPath.getProviderCachePath('${local.fileName}.new');
+    final staged = await appPath.getProviderCachePath(compiles.single.name);
     expect(File(staged).existsSync(), isFalse);
     expect(File('$staged.mrs').existsSync(), isFalse);
   });
@@ -448,7 +513,7 @@ void main() {
     expect(await read(rules.path), 'example.com');
     expect(await testDatabase.clashProvidersDao.query().get(), isEmpty);
     expect(setup.applies, 0);
-    final staged = await appPath.getProviderCachePath('${rules.fileName}.new');
+    final staged = await appPath.getProviderCachePath(compiles.single.name);
     expect(File(staged).existsSync(), isFalse);
   });
 
@@ -482,7 +547,11 @@ void main() {
     await action().putProvider(remote);
     await pumpEventQueue();
 
-    expect(compiles.single, (name: remote.fileName, url: remote.url));
+    expect(compiles.single.url, remote.url);
+    expect(
+      compiles.single.name,
+      matches(RegExp('^' + RegExp.escape(remote.fileName) + r'\.[0-9]+\.new$')),
+    );
     expect(setup.forced, [true]);
     final saved = await stored(remote.id);
     expect(saved.behavior, RuleProviderBehavior.domain);
@@ -597,6 +666,10 @@ void main() {
         url: 'https://example.com/automatic.list',
       );
       compileGate = Completer<void>();
+      compileEntered = Completer<void>();
+      addTearDown(() {
+        if (!compileGate!.isCompleted) compileGate!.complete();
+      });
       var current = true;
       final updating = container
           .read(resourcesActionProvider.notifier)
@@ -605,7 +678,7 @@ void main() {
         updating,
         throwsA(isA<UpdateCancelledException>()),
       );
-      await pumpEventQueue();
+      await compileEntered!.future;
       current = false;
       compileGate!.complete();
       await rejected;
@@ -631,12 +704,12 @@ void main() {
       );
       await ruleSetIn(profileId, remote.label, id: 31);
       final target = File(await remote.path);
+      var visible = true;
+      action().meowRulePublicationBarrier = (phase) async {
+        if (phase == 'before-commit-readback') visible = false;
+      };
       await expectLater(
-        action().putProvider(
-          remote,
-          refresh: true,
-          isCurrent: () => !target.existsSync(),
-        ),
+        action().putProvider(remote, refresh: true, isCurrent: () => visible),
         throwsA(isA<UpdateCancelledException>()),
       );
       expect(await target.readAsString(), 'downloaded');
@@ -646,6 +719,30 @@ void main() {
       await action().resumeAutomaticUpdates(isCurrent: () => true);
       await action().resumeAutomaticUpdates(isCurrent: () => true);
       expect(setup.forced, [true]);
+    },
+  );
+
+  test(
+    'a discarded remote sync suppresses both in-place reload and reapply',
+    () async {
+      const remote = ClashProvider(
+        id: 941,
+        label: 'Discarded sync',
+        url: 'https://example.com/discard.list',
+      );
+      await ruleSetIn(profileId, remote.label, id: 943);
+      final saved = await action().putProvider(remote);
+      setup.forced.clear();
+      reloads.clear();
+      compileGate = Completer<void>();
+      final syncing = action().syncRemote(saved);
+      await pumpEventQueue();
+      await action().delProvider(saved);
+      compileGate!.complete();
+      expect(await syncing, isFalse);
+      expect(setup.forced, isEmpty);
+      expect(reloads, isEmpty);
+      expect(await testDatabase.clashProvidersDao.query().get(), isEmpty);
     },
   );
 
@@ -675,7 +772,7 @@ void main() {
     }
 
     test('stays deleted, its cache too', () async {
-      action().delProvider(saved);
+      await action().delProvider(saved);
       await pumpEventQueue();
 
       await download();
@@ -689,7 +786,7 @@ void main() {
     test('finishes discarding a deleted download before returning', () async {
       final source = File(await saved.path);
       final cache = File(await saved.compiledPath);
-      action().delProvider(saved);
+      await action().delProvider(saved);
       await pumpEventQueue();
 
       compileGate!.complete();
@@ -701,7 +798,7 @@ void main() {
     });
 
     test('keeps its new name', () async {
-      container
+      await container
           .read(clashProvidersProvider.notifier)
           .put(saved.copyWith(label: 'Renamed'));
       await pumpEventQueue();
@@ -714,7 +811,7 @@ void main() {
 
     test('drops the download of the url it no longer has', () async {
       final moved = saved.copyWith(url: 'https://example.com/moved.list');
-      container.read(clashProvidersProvider.notifier).put(moved);
+      await container.read(clashProvidersProvider.notifier).put(moved);
       await pumpEventQueue();
 
       await download();
@@ -725,7 +822,7 @@ void main() {
 
     test('keeps the cache downloaded for its replacement url', () async {
       final moved = saved.copyWith(url: 'https://example.com/moved.list');
-      container.read(clashProvidersProvider.notifier).put(moved);
+      await container.read(clashProvidersProvider.notifier).put(moved);
       await pumpEventQueue();
       final gate = compileGate!;
       compileGate = null;
@@ -756,7 +853,11 @@ void main() {
 
     final prepared = await action().prepare(rules);
 
-    expect(compiles.single, (name: rules.fileName, url: ''));
+    expect(compiles.single.url, '');
+    expect(
+      compiles.single.name,
+      matches(RegExp('^' + RegExp.escape(rules.fileName) + r'\.[0-9]+\.new$')),
+    );
     expect(prepared.behavior, RuleProviderBehavior.ipcidr);
     expect((await stored(rules.id)).behavior, RuleProviderBehavior.ipcidr);
     expect(await read(prepared.compiledPath), 'mrs of 10.0.0.0/8');
@@ -774,17 +875,28 @@ void main() {
       format: RuleProviderFormat.text,
     );
 
+    await testDatabase.clashProviders.put(remote.toCompanion());
     final prepared = await action().prepare(remote);
 
-    expect(compiles.single, (name: remote.fileName, url: remote.url));
+    expect(compiles.single.url, remote.url);
+    expect(
+      compiles.single.name,
+      matches(RegExp('^' + RegExp.escape(remote.fileName) + r'\.[0-9]+\.new$')),
+    );
     expect(prepared, remote);
-    expect(await read(remote.corePath), 'mrs of downloaded');
+    expect(await read(remote.corePath('mihomo')), 'mrs of downloaded');
   });
 
   test('prepare leaves a set the Core cannot build to the Core', () async {
     compileError = const CoreMethodException(code: 'core_error', message: '');
 
+    await testDatabase.clashProviders.put(rules.toCompanion());
+    final source = File(await rules.path)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('example.test');
     expect(await action().prepare(rules), rules);
+    expect(source.readAsStringSync(), 'example.test');
+    expect(compiles, hasLength(1));
   });
 
   test('a remote sync reloads in place unless the set changed shape', () async {
@@ -840,17 +952,17 @@ void main() {
     );
 
     expect(
-      await action().remoteProviderOf(await loaded(remote.corePath)),
+      await action().remoteProviderOf(await loaded(remote.corePath('mihomo'))),
       remote,
     );
     expect(await action().remoteProviderOf(await loaded(remote.path)), isNull);
     expect(
-      await action().remoteProviderOf(await loaded(rules.corePath)),
+      await action().remoteProviderOf(await loaded(rules.corePath('mihomo'))),
       isNull,
     );
     expect(
       await action().remoteProviderOf(
-        await loaded(remote.corePath, vehicleType: 'HTTP'),
+        await loaded(remote.corePath('mihomo'), vehicleType: 'HTTP'),
       ),
       isNull,
     );
@@ -898,6 +1010,38 @@ void main() {
 
       expect(setup.forced, [true]);
     });
+
+    test('source refresh awaits the selected runtime receipt', () async {
+      setup.confirmation = Completer<bool>();
+      var completed = false;
+      final pending = action()
+          .applyIfReferenced(
+            ProviderKind.proxy,
+            {'Home'},
+            force: true,
+            confirmApplication: true,
+          )
+          .then((_) => completed = true);
+      await pumpEventQueue();
+      expect(setup.forced, [true]);
+      expect(completed, isFalse);
+      setup.confirmation!.complete(true);
+      await pending;
+      expect(completed, isTrue);
+    });
+
+    test(
+      'source refresh reports saved but not applied on a false receipt',
+      () async {
+        setup.confirmation = Completer<bool>()..complete(false);
+        await expectLater(
+          action().applyIfReferenced(ProviderKind.proxy, {
+            'Home',
+          }, confirmApplication: true),
+          throwsA(isA<SourceSavedNotAppliedException>()),
+        );
+      },
+    );
 
     test(
       'a group taking in every provider or proxy reapplies only on the named',

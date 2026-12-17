@@ -297,8 +297,8 @@ class HostLockResolutionPlanTests(unittest.TestCase):
         for name, data in [('Cargo.toml', b'fixture manifest'), ('Cargo.lock', b'approved fixture seed'),
                            ('core-tests.lock', b'approved fixture Core lock'), ('fixed.patch', b'fixture overlay patch')]:
             (self.root / name).write_bytes(data)
-        source = dict(repository='https://github.com/meow-rs/meow-rs', commit=ci.MEOW_SOURCE, tag='v0.26.1',
-                      archiveSha256='4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a')
+        source = dict(repository='https://github.com/meow-rs/meow-rs', commit=ci.MEOW_SOURCE, tag='v0.31.3',
+                      archiveSha256='611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052')
         (self.root / 'source.json').write_text(json.dumps(source))
         overlay = dict(schema=1, patch='fixed.patch', patchSha256=ci.digest(self.root / 'fixed.patch'),
                        rawFileManifestSha256='1' * 64, adaptedFileManifestSha256=ci.hashlib.sha256(b'{}').hexdigest(), files={}, changes={})
@@ -346,7 +346,7 @@ class HostLockResolutionPlanTests(unittest.TestCase):
     def test_current_geo_source_cannot_enter_historical_pending_resolution(self):
         import shutil
         source=ci.MEOW_ROOT;policy=json.loads((source/'build-policy.json').read_text())
-        if policy['coreTests'] not in ('policy-runtime-geo-owned-v1','policy-runtime-geo-empty-v1','policy-runtime-selection-stale-v1'):self.skipTest('historical source identity')
+        if policy['coreTests'] not in ('policy-runtime-geo-owned-v1','policy-runtime-geo-empty-v1','policy-runtime-selection-stale-v1','policy-runtime-counter-epoch-v1'):self.skipTest('historical source identity')
         overlay=json.loads((source/policy['overlay']).read_text())
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -526,7 +526,7 @@ class HostLockResolutionPlanTests(unittest.TestCase):
                        metadataCommand=['cargo', 'metadata', '--format-version', '1'], metadataExit=0,
                        resolvedLockSha256=resolved, lockSha256After=resolved, lockUnchangedDuringLockedCommand=True,
                        featureBoundaryCommand=feature_boundary_command(self.policy), featureBoundaryExit=0,
-                       source=dict(commit=ci.MEOW_SOURCE, tag='v0.26.1', archiveSha256='4273e027c5db3f7c052b255730f29165908772bf417ec89d9ab54478f81dcd9a',
+                       source=dict(commit=ci.MEOW_SOURCE, tag='v0.31.3', archiveSha256='611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052',
                                    overlaySha256=self.policy['overlaySha256'], patchSha256=overlay['patchSha256'], fileManifestSha256=overlay['adaptedFileManifestSha256']),
                        coreTests=provider_core or dict(mode=self.policy['coreTests'], accepted=True, upstreamLockRestored=True,
                                       seedSha256=self.policy['coreTestLockSha256'], resolvedLockSha256=self.policy['coreTestLockSha256'],
@@ -603,7 +603,7 @@ class SelectionStaleDelegateTests(unittest.TestCase):
     def test_new_locked_source_uses_the_same_independent_78_and_36_guards(self):
         from test_verify_apk import ApkInspectionTests
         policy,state,receipt=ApkInspectionTests()._selection_owner_proof()
-        self.assertEqual('policy-runtime-selection-stale-v1',policy['coreTests'])
+        self.assertIn(policy['coreTests'],('policy-runtime-selection-stale-v1','policy-runtime-counter-epoch-v1'))
         self.assertEqual(ci.native_identity(),ci.validate_native_receipt(receipt))
         ci._validate_core_test_proof(state,policy,ci.MEOW_ROOT)
         bad=copy.deepcopy(receipt);bad['addedNativeTests']['general_groups'].pop()
@@ -611,3 +611,17 @@ class SelectionStaleDelegateTests(unittest.TestCase):
         for mode in ['policy-runtime-geo-empty-v1','policy-runtime-geo-owned-v1','policy-runtime-selection-owner-v1']:
             bad=copy.deepcopy(state);bad['mode']=mode
             with self.subTest(mode=mode),self.assertRaises(ValueError):ci._validate_core_test_proof(bad,policy,ci.MEOW_ROOT)
+
+class CounterEpochDelegateTests(unittest.TestCase):
+    def test_counter_receipt_delegation_keeps_new_real_owner_passes_mandatory(self):
+        from test_verify_apk import ApkInspectionTests
+        policy,state,receipt=ApkInspectionTests()._selection_owner_proof()
+        self.assertEqual('policy-runtime-counter-epoch-v1',policy['coreTests'])
+        self.assertEqual(ci.native_identity(),ci.validate_native_receipt(receipt))
+        ci._validate_core_test_proof(state,policy,ci.MEOW_ROOT)
+        for name in ['real_scopes_keep_counter_epoch_across_policy_and_observer_rebind',
+                'retired_or_invalid_counter_owner_is_unavailable_not_zero',
+                'native_process_nonce_does_not_restart_at_generation_one']:
+            bad=copy.deepcopy(receipt);bad['addedNativeTests']['lib'].remove(name)
+            with self.subTest(missing=name),self.assertRaisesRegex(ValueError,'Native test proof'):
+                ci.validate_native_receipt(bad)

@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'button.dart';
 import 'card.dart';
+import 'list_leading.dart';
 import 'navigation_dock.dart';
 import 'open_container.dart';
 import 'popup.dart';
@@ -274,12 +275,13 @@ class ListItem<T> extends StatelessWidget {
     Widget? trailing,
     Widget? leading,
   }) {
+    final resolvedLeading = styleListLeading(context, leading ?? this.leading);
     if (position != null) {
       // OpenContainer reparents the closed tile out of the section's provider.
       return ItemPositionProvider(
         position: position,
         child: DecorationListItem(
-          leading: leading ?? this.leading,
+          leading: resolvedLeading,
           title: title,
           subtitle: subtitle,
           trailing: trailing ?? this.trailing,
@@ -294,7 +296,7 @@ class ListItem<T> extends StatelessWidget {
       tileColor: color,
       titleTextStyle: context.listTitleStyle,
       subtitleTextStyle: context.listSubtitleStyle,
-      leading: leading ?? this.leading,
+      leading: resolvedLeading,
       horizontalTitleGap: horizontalTitleGap,
       title: title,
       minTileHeight: minTileHeight ?? listRowMinHeight,

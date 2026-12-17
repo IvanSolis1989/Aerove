@@ -18,6 +18,22 @@ Aerove 独立管理产品需求、版本和发布。FlClash 是保留版权与�
 
 ### 来源条目
 
+#### [JetBrains/kotlin](https://github.com/JetBrains/kotlin)
+
+**固定版本 / revision：** Flutter Gradle 编译路径请求的 `kotlin-compiler-embeddable:2.3.21`，官方 release asset `598615460`。
+
+**用途与采用方式：** CI 通过官方资产 API 或 Maven Central 有界预取同一 JAR，按固定 SHA-256 及 Maven SHA-1 双校验后保留缓存，并强校验原官方 POM，建立本任务 Gradle 用户目录内的本地 Maven 仓库。通过 `exclusiveContent` 仅绑定该模块的该版本，阻止其远端 HEAD 再次命中 504；保留原 POM 传递依赖，其他坐标仍走原仓库。初始化脚本再次校验两文件，不替换全局镜像、不更改 Kotlin 版本、不跳过编译。
+
+**许可证、署名与证据：** Apache-2.0；[官方发布与资产](https://github.com/JetBrains/kotlin/releases/tag/v2.3.21)、[许可证](https://github.com/JetBrains/kotlin/blob/v2.3.21/license/LICENSE.txt)。未复制上游代码，保留依赖版权与许可。
+
+#### [simolus3/sqlite3.dart](https://github.com/simolus3/sqlite3.dart)
+
+**固定版本 / revision：** 锁定包与官方 release tag `sqlite3-3.7.0`。
+
+**用途与采用方式：** CI 优先通过官方 GitHub API 的固定资产 ID `600688886`、`600688868`、`600688808` 分别预取 Linux x64、Android x64、Android arm64 SQLite 动态库，官方 release 下载地址作为传输失败备用；两条路径都有界重试，避开 GitHub 504 错误响应；沿用包内原 SHA-256，原子写入该版本的内容寻址 hook 缓存，原 hook 使用前再次校验。不替换系统 SQLite、不修改依赖锁、不跳过原生资源构建或完整性校验。升级依赖时须重验缓存契约。
+
+**许可证、署名与证据：** MIT，保留现有依赖许可；[官方 hook 与哈希](https://github.com/simolus3/sqlite3.dart/tree/sqlite3-3.7.0/sqlite3/lib/src/hook)、[官方资产](https://github.com/simolus3/sqlite3.dart/releases/tag/sqlite3-3.7.0)。未复制上游代码，仅读取并核对版本、官方资产哈希与缓存路径约定。
+
 #### [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk)
 
 **固定版本 / revision：** `f8d157532fbfaeda587e826d4cd5b21a49186f7c`
@@ -30,13 +46,15 @@ Aerove 独立管理产品需求、版本和发布。FlClash 是保留版权与�
 
 **固定版本 / revision：** 现有锁定依赖 `5.11.1`，官方 tag `dio_v5.11.1`；不推测未记录的提交 SHA。
 
-**用途与采用方式：** 共享订阅更新取消复用 `CancelToken` 与 `IOHttpClientAdapter`，只读参照官方取消、请求中止和响应流释放路径。调用方取消 Future 的完成不等于底层请求已经结束；本项目在现有下载入口持有该请求专用 adapter，并等待 fetch 与响应流清理。未复制上游实现、未新增依赖；普通请求继续复用原路径。
+**用途与采用方式：** 共享订阅更新取消复用 `CancelToken` 与 `IOHttpClientAdapter`，只读参照官方取消、请求中止和响应流释放路径。调用方取消 Future 的完成不等于底层请求已经结束；本项目在现有下载入口持有该请求专用 adapter，并等待 fetch 与响应流清理。未复制上游实现、未新增依赖；发布信息等普通请求继续复用原路径。订阅和脚本下载同时复用固定版本 IO adapter 的响应流，在聚合字节前检查声明长度与实际流量预算；只读核对 `transformers/fused_transformer.dart` 的 `ResponseType.bytes` / `plain` 聚合行为。
 
 **许可证、署名与证据：** MIT，保留现有依赖许可与版权；[固定取消实现](https://github.com/cfug/dio/blob/dio_v5.11.1/dio/lib/src/cancel_token.dart)、[固定 IO adapter](https://github.com/cfug/dio/blob/dio_v5.11.1/dio/lib/src/adapters/io_adapter.dart)、[固定请求分发](https://github.com/cfug/dio/blob/dio_v5.11.1/dio/lib/src/dio_mixin.dart)、[原许可证](https://github.com/cfug/dio/blob/dio_v5.11.1/dio/LICENSE)。本项目 socket、文件及 SQL 取消验证不代替 Android 实际验收。
 
 #### [chen08209/FlClash](https://github.com/chen08209/FlClash)
 
 **固定版本 / revision：** 历史整合 `v0.9.2-pre.1` / `7220961f7c5e494df831ca196ab53ef08a17e926`；2026-10-25 按用户授权选择性整合 `v0.9.2` / `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`（以第二父提交保留血缘，合并树不整套采用）；只读参照 `8d4f9744948751f1273fe871e1d05276fac09b0e`
+
+2026-11-15 依据用户指定的 `v0.9.4-rs.1+3` / `5b6a6d38d4fb4449bfa3cf0ca03315baf1b58021` 核对新版，选择性移植其历史提交 [`63aaf6d8cfc501f57b0da53603a35a7f85a990ec`](https://github.com/chen08209/FlClash/commit/63aaf6d8cfc501f57b0da53603a35a7f85a990ec) 的访问控制修复：保存保留隐藏选择、智能选择失败不改列表、仅重选可见应用、计数不随搜索过滤、缓存应用列表仍提示权限。适配共享 `packages/aerove_client` 的现有导航与玻璃样式，Standard 与 Lite 共用同一实现；未整套覆盖上游页面，未替换 Mihomo 或 meow-rs，未移植剪贴板解析部分。检索词为 `FlClash access hidden selection`，实际依据为固定提交差异及相邻测试。保留 GPL-3.0 许可与历史版权。同时选择性移植 [`e750293088633b33a536d4eb20b43ee238ae45ca`](https://github.com/chen08209/FlClash/commit/e750293088633b33a536d4eb20b43ee238ae45ca) 的配置页首帧选中项定位，保留本项目页面与滚动所有权，并移植对应回归测试。另适配 [`1a0ab61df1936a691c57f09fcbf806353e3ee7e2`](https://github.com/chen08209/FlClash/commit/1a0ab61df1936a691c57f09fcbf806353e3ee7e2) 的首页与工具页独立滚动控制器，保留 AEROVE 自有仪表盘融合布局及工具页设置顺序。固定候选 `55546a87f97a540948168ff92fb479429810da3a` 的 [CI 验证](https://github.com/IvanSolis1989/Aerove/actions/runs/43775110668) 已完成共享包与宿主分析及 4 个测试文件的 74 项回归测试；必要 provider hash 从实际生成产物回填。验证范围仅上述三项客户端移植，不构成全量特性同步、APK 或真机验收。
 
 **用途与采用方式：** 标准版历史源码选择性整合；另只读核对 `lib/common/request.dart` 的 `latestRelease` / `checkForUpdate` 现有检查路径，未复制新算法或新增依赖。v0.9.2 实际采用：路由命中复核（`8176ccef`，仅核心与数据层）、规则集原地重载与新配置排序插入（`eaaf3e3b`）、全局规则变化后重新应用与规则页闭包（`5d6552dc`）、拖动返回门槛与焦点恢复（`0d98a9da`，保留 `pageResult`）、编辑器与动画释放修复（`7035edda`、`ae902edd`）。未采用：iOS 27 视觉、仪表盘简化、通用覆写可选化、测试地址强制应用、自适应防抖、编辑页保存语义、添加配置菜单、玻璃截取改动、上游图标、文案增删与版本号
 
@@ -46,13 +64,25 @@ Aerove 独立管理产品需求、版本和发布。FlClash 是保留版权与�
 
 Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d05276fac09b0e` 的 [`ServicePlugin.syncState`](https://github.com/chen08209/FlClash/blob/8d4f9744948751f1273fe871e1d05276fac09b0e/android/app/src/main/kotlin/com/follow/clash/plugins/ServicePlugin.kt) 与 [`ServiceState`](https://github.com/chen08209/FlClash/blob/8d4f9744948751f1273fe871e1d05276fac09b0e/android/app/src/main/kotlin/com/follow/clash/ServiceState.kt)。复用本项目标准版已保留的离线同步合同，在 Lite 原 owner 与严格解码器中适配；未复制上游整段实现或引入依赖，保留既有版权和许可。
 
+代理组读取失败与导航修复检索 `updateGroups`，只读核对 FlClash `be84736605527034689c95bf27828ff27d912c5e` 的 [`providers/actions/proxies.dart`](https://github.com/chen08209/FlClash/blob/be84736605527034689c95bf27828ff27d912c5e/lib/providers/actions/proxies.dart)。该实现同样将读取错误转为空列表，没有可直接复用的修复；本项目在已有共享状态与重试入口区分失败、成功空结果和过期请求，未复制新上游代码或引入依赖。
+
+2026-12-15 核对官方最新稳定版 `v0.9.5` / `deba70d80d2af509171f9c6465de9d14719f0399` 与预览版 `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486`（官方仓库现为 [concord-net/FlClash](https://github.com/concord-net/FlClash)），并按单个提交适配预览客户端改动：[`3aa9739e`](https://github.com/concord-net/FlClash/commit/3aa9739efeba8777dcfc268547909ff9abd125f7) 的订阅文件名 `filename*` 非法转义回退与 URL 凭据原样发送、[`2753b313`](https://github.com/concord-net/FlClash/commit/2753b313c3af24626d8a6cfd5d77ff6d8661ceb3) 的设置/密钥/链接字段键盘不纠错不学习、[`0fd5a454`](https://github.com/concord-net/FlClash/commit/0fd5a454067107174fbf95ebf8cbb793b53eb709) 的 AppGlyphs 新图标、GlyphTone 色调/徽标、`filledPrefixIcons` 列表图标设置、导航页面顺序与工具/关于/主题设置项布局、[`c7b27778`](https://github.com/concord-net/FlClash/commit/c7b27778) 的内存历史采样与图表、[`7e648b0c`](https://github.com/concord-net/FlClash/commit/7e648b0c) 的未保存配置退出确认，以及正式版 `v0.9.5` 的 [`0db670d4`](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330) 日志等级筛选。图标与色调由 AEROVE 自有 `material_ui`/自定义 painter 实现，不引入 `prism_ui` 子模块，不替换品牌图标与产品能力；用量页另按 [`58bf395f`](https://github.com/concord-net/FlClash/commit/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08) 单独适配，见下段；未合并 Concord 核心、MITM、Tailscale 或其他预览 UI。检索、采用与阻断见[双版本上游采纳表](UPSTREAM_ADOPTION.md)。保留 GPL-3.0 许可证与历史版权。
+
+2026-12-15 按用户指定吸收 FlClash `v0.9.6-pre.4` 提交 [`58bf395f`](https://github.com/concord-net/FlClash/commit/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08) 的 Usage 账本与排行页：以固定提交的 [`lib/database/usage.dart`](https://github.com/concord-net/FlClash/blob/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08/lib/database/usage.dart)、[`lib/models/usage_period.dart`](https://github.com/concord-net/FlClash/blob/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08/lib/models/usage_period.dart) 和 `lib/providers/{usage,actions/usage}.dart`、`lib/views/usage/*.dart` 为行为与数据结构参照，适配为共享 `packages/aerove_client` 的独立 `usage.sqlite` Drift 数据库、日/周/月区间、应用/域名/主机/节点四维排行、详情摘要、中文界面与工具入口。采集复用 AEROVE 现有 Core `request`/`requestTraffic` 事件与 `getConnections` 快照，按连接累计计数差值批量入库；未导入 FlClash Android `UsageCollector`/`UsageSpool` 后台采集链，应用不可见期间不记录，未提供的进程、域名或节点字段保持未知而不伪造。GPL-3.0 许可与历史版权保留；文件级改动、测试与设备缺口见[双版本上游采纳表](UPSTREAM_ADOPTION.md)。
+
+2026-12-15 另按用户要求以 FlClash `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486` 完整导入独立第三应用根 `apps/aerove-concord/`（AEROVE Concord）：保留其独立 Flutter 源码树、Concord 与 prism_ui 固定子模块、GPL-3.0 许可证与上游版权声明，与 Standard/Lite 的选择性移植和共享 `packages/aerove_client` 边界分开。身份、导入范围与验证缺口见 [AEROVE Concord 文档](../aerove-concord/README.md)和[上游采纳表](UPSTREAM_ADOPTION.md)。
+
 #### [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 
-**固定版本 / revision：** `v1.19.33` / `3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8`
+**固定版本 / revision：** `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（集成分支；v1.19.33 及旧补丁链历史保留）
 
 **用途与采用方式：** 标准版 Go 代理核心，来源代码及本项目适配。Lite MRS 读取另只读参照固定 [`component/cidr/ipcidr_set_bin.go`](https://github.com/MetaCubeX/mihomo/blob/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8/component/cidr/ipcidr_set_bin.go)，核对闭区间端点编码；未复制 Go 实现或新增依赖
 
+累计快照另在同一固定源码的 `tunnel/statistic/manager.go` 上追加可重放适配：只在真实 ResetStatistic 与新累计快照间互斥，保留 Push atomic 热路径；原生进程身份与 reset 周期独立于 Flutter/监听器重绑。来源为上述官方版本与本项目既有分类计数补丁，不宣称四个方向/范围是同一原子时刻。
+
 **许可证、署名与证据：** GPL-3.0；`apps/aerove/core/mihomo-upstream.json`、`apps/aerove/core/Clash.Meta/LICENSE`、该目录源码及其原始版权头
+
+2026-12-15 另核对最新官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`；集成分支已固定 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8` 并保留旧补丁链重放，v1.19.35 尚未升级，Android 设备回归待执行。
 
 #### [go4org/netipx](https://github.com/go4org/netipx)
 
@@ -254,7 +284,7 @@ Lite Flutter Android 黑盒 API 候选 QA93 另只读核对 AndroidX 固定 `c86
 
 **用途与采用方式：** 读取 `CoroutineScope.kt`、`Job.kt`、`Builders.common.kt`，复用结构化并发取消语义，并确认 `withContext` 的prompt cancellation可能在IO提交后丢失返回值；导入/文件写入沿用项目既有 `onCommitted` 回执处理；未复制实现代码、未新增依赖
 
-取消诊断另只读核对同版 [`StackTraceRecovery.kt`](https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/jvm/src/internal/StackTraceRecovery.kt) 的异常副本与原始 cause 关系，生产只使用公开 `ensureActive()` 取得当前 Job 的权威取消原因，测试在严格识别恢复边界后保留原对象及附加诊断断言；未调用内部恢复 API或新增依赖。debug 开／关的 JVM 复现与真实 Gradle、Android 验收分别记录。
+取消诊断核对同版 [`StackTraceRecovery.kt`](https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/jvm/src/internal/StackTraceRecovery.kt)、`ExceptionsConstructor.kt` 与 `JobSupport.kt` 的异常副本、原始 cause 及子协程失败聚合关系。生产使用公开 `ensureActive()` 取得当前 Job 的权威取消原因；启动收尾参考 `unwrapImpl` 的同实际类 cause 与人工恢复栈标记识别规则，将 cleanup suppressed 附到原始失败对象，避免 scope 选回原异常时丢失附加诊断。该小范围适配保留源文件版权与 Apache-2.0 说明，不调用内部恢复 API、不新增依赖。真实 async/await、withContext、普通同类 cause 与外部取消测试保留原对象身份断言；源码复核、JVM 执行及 Android 验收分别记录。
 
 **许可证、署名与证据：** Apache-2.0；`apps/aerove-lite/app/build.gradle.kts`、[CoroutineScope.kt](https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/common/src/CoroutineScope.kt)、[Job.kt](https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/common/src/Job.kt)、[Builders.common.kt](https://github.com/Kotlin/kotlinx.coroutines/blob/1.10.2/kotlinx-coroutines-core/common/src/Builders.common.kt)
 
@@ -302,6 +332,10 @@ Lite Flutter Android 黑盒 API 候选 QA93 另只读核对 AndroidX 固定 `c86
 
 **固定版本 / revision：** SDK `3.47.6` / framework `5fc346839b5d0eef006ed8404392afb4dfae428d`
 
+原 Lite265 的首帧诊断只读参考同固定版本的 [`FlutterView`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/embedding/android/FlutterView.java) 公开首帧状态及监听接口，以及 [`FlutterJNI.onFirstFrame`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/embedding/engine/FlutterJNI.java) 的原生通知来源。独立测试宿主仅在原 R8 产物公开接口可访问时观察，缺失如实记录；不访问私有成员、不修改原 APK，不把通知当作像素或材质验收。仅调用公开 API、未复制实现或新增依赖，原 BSD-3-Clause 与 Flutter Authors 署名保持。
+
+固定原 Lite290 APK 的分层诊断另按同包封存 R8 映射，只读观察实际 renderSurface、viewport 与首帧状态；并参考同版本 [`FlutterJNI.getBitmap`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/embedding/engine/FlutterJNI.java) 与 [`Rasterizer::ScreenshotLastLayerTree`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/common/rasterizer.cc)，在原 Surface／Window／显示截图后单次读取最后 layer tree 的离屏位图。该路径仍共用 Impeller，会改变调度且不是原显示同帧；只调用已保留 API，不复制 Flutter 实现、不引入依赖或修改原 App。位图、语义与字段观察仍须实际运行和像素核对，不作为十二图、性能或应用验收；原许可与 Flutter Authors 署名保持。
+
 两版内存清理另复用同固定版本的 [ImageCache.clear](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/packages/flutter/lib/src/painting/image_cache.dart#L162)，移除 pending／keepAlive 图片缓存引用，保留仍被使用的 live 引用；未采用不能减轻内存压力的 clearLiveImages，也不把清缓存等同于已降低 RSS。只使用现成 API，未复制框架实现或新增依赖，原 BSD-3-Clause 与 Flutter Authors 署名保持。
 
 首次内存采样前的布局复用同版本 [`Visibility`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/packages/flutter/lib/src/widgets/indexed_stack.dart) 的保尺寸模式，并用现有 `TickerMode` 停止隐藏动画；未取得的指标不绘制、不播报、不接收交互。固定原 Lite257 的单次渲染诊断另参考 [`FlutterEngineFlags`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/embedding/engine/FlutterEngineFlags.java) 和 [`FlutterShellArgs`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/embedding/engine/FlutterShellArgs.java)，通过官方 release 允许的 `enable-impeller=false` Launcher extra 请求 GPU Skia 对照，明确区分请求与实际后端确认；该诊断不改变正式材质、生产默认或验收门。仅调用公开接口、只读参考源码，无复制或新增依赖，原许可与署名保持。
@@ -311,6 +345,8 @@ Lite Flutter Android 黑盒 API 候选 QA93 另只读核对 AndroidX 固定 `c86
 仪表盘速度局部布局另只读参考同固定 SDK 的 `BuildScope`、`BuildOwner.buildScope`、`parentUsesSize` 与 `invokeLayoutCallback`；继承环境在当前帧 build 阶段变化时，由卡片布局入口同步刷新局部构建作用域，正常采样保留布局前合并。复用公开 API，未复制框架实现或新增依赖。
 
 Lite Android 复制验收驱动另只读参考同固定 SDK 的 [`AccessibilityBridge.performAction`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/view/AccessibilityBridge.java)、`SemanticsOwner.performAction`、`RenderEditable` 与 `SelectableText`：只执行节点实际声明的焦点、选择和复制动作，等待读回真实选择或菜单，保留完整剪贴板等值验收。未复制框架实现、改变生产控件或新增依赖。
+
+同一固定 SDK 的 [`BaseRoleConfigurator.configureLabelAndValue`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/engine/src/flutter/shell/platform/android/io/flutter/view/BaseRoleConfigurator.java) 另用于核对普通文字的 Android 语义：文本框与普通节点分别使用 text 和 contentDescription。Lite 光学锚点复用驱动既有两者匹配口径，保留可见性、唯一性、区域、几何及像素断言；仅修正测试定位，不把语义存在视为像素或材质验收通过。未复制框架实现或新增依赖。
 
 组织名单行适配复用公开 `TextPainter`、`TextScaler`、`GlassText` 和项目既有 `DashboardFitText` 测量方式；连续圆角背景裁剪另只读参考同固定 SDK 的 [`RenderClipPath.paint`](https://github.com/flutter/flutter/blob/5fc346839b5d0eef006ed8404392afb4dfae428d/packages/flutter/lib/src/rendering/proxy_box.dart) 与 `PaintingContext.pushClipPath` 的图层复用行为，采用现有 `AppShape.getOuterPath`。未复制框架实现或新增依赖，BSD-3-Clause 与 Flutter Authors 署名保持。
 
@@ -368,6 +404,8 @@ Lite 共享进程内存另复用既有 [ProcessInfo.currentRss](https://api.dart
 
 **用途与采用方式：** TLS、字体、Socket API及 `Isolate.kill` 生命周期只读核验；kill不保证挂起socket立即EOF/FD清理，因此未以隔离区退出替代逐请求取消。另只读核对 DateTime 相等与 UTC/local 转换语义，用于数据库往返测试夹具，不改变生产时间存储。 I4 固定历史环形缓冲另只读参照同固定 SDK [`sdk/lib/collection/queue.dart`](https://github.com/dart-lang/sdk/blob/04bcd1036cdc799ac6564988f159ee454d42c822/sdk/lib/collection/queue.dart) 的 ListQueue 头偏移与环形索引思路；其 API 不支持按逻辑下标替换，未直接采用或复制实现、未新增依赖。Aerove 保留固定容量、共享代际、按实例缓存的不可变快照及冻结副本契约。
 
+下载重定向另只读核对同固定 SDK `sdk/lib/_http/http.dart` 与 `http_impl.dart` 的跳转、敏感请求头和逐请求取消契约。采用本项目显式逐跳策略，拒绝 HTTPS 降级、跨 origin 剥离凭据，保留主动 HTTP 和合法 HTTPS 跳转；未复制 SDK 实现、未新增依赖。
+
 **许可证、署名与证据：** BSD-3-Clause；[Isolate.kill API](https://api.dart.dev/dart-isolate/Isolate/kill.html)、固定Dart SDK版本/source
 
 Lite 私有数据迁移另只读参考 Dart `3.10.0` 的 [`FileSystemEntity.resolveSymbolicLinks`](https://github.com/dart-lang/sdk/blob/3.10.0/sdk/lib/io/file_system_entity.dart)：只解析由平台提供的可信私有根，保留内部输入路径的链接拒绝与异常传播。使用现有 `dart:io` API，未复制实现或新增依赖；保留 Dart project authors 2013 署名及该版本根 [BSD-3-Clause LICENSE](https://github.com/dart-lang/sdk/blob/3.10.0/LICENSE) 的 2012 署名。此参考版本不代表实际运行时版本。 同一既有 API 也用于 Lite Android 共享 Flutter 启动的可信 support 根，供后续 home 与派生文件复用；标准版和外来文件路径保护保持。
@@ -385,6 +423,12 @@ Lite 私有数据迁移另只读参考 Dart `3.10.0` 的 [`FileSystemEntity.reso
 **固定版本 / revision：** `2.35.1` / tag `drift-2.35.1` / `f7e4c72bd10d92b9e1a8bfb768730ca1096b1341`；现有 Pub 锁定包 SHA256 `a21a6a7a9e6a0bcabdf47a9af4247c556d38dc9bfe9f05c4fdf72a488bb57eab`
 
 **用途与采用方式：** 标准版已有数据库依赖。内置脚本旧 URL 迁移只读核对 [`connection_user.dart`](https://github.com/simolus3/drift/blob/f7e4c72bd10d92b9e1a8bfb768730ca1096b1341/drift/lib/src/runtime/api/connection_user.dart) 事务、[`insert.dart`](https://github.com/simolus3/drift/blob/f7e4c72bd10d92b9e1a8bfb768730ca1096b1341/drift/lib/src/runtime/query_builder/statements/insert.dart) 显式冲突目标的 `DoNothing`，以及 [`mapping.dart`](https://github.com/simolus3/drift/blob/f7e4c72bd10d92b9e1a8bfb768730ca1096b1341/drift/lib/src/runtime/types/mapping.dart) 的 INTEGER 时间映射；未复制实现或新增依赖。测试保留严格模型、并发编辑、正文与事务回滚断言。 I5 并发持久化回归只读核对 [`runtime/executor/interceptor.dart`](https://github.com/simolus3/drift/blob/f7e4c72bd10d92b9e1a8bfb768730ca1096b1341/drift/lib/src/runtime/executor/interceptor.dart) 的 `QueryInterceptor` 接口，用于真实内存 SQLite 写入的暂停、计数与拒绝测试；未复制实现或引入新依赖。
+
+规则发布的连接门另核对同提交 `runtime/executor/helpers/engines.dart`、`runtime/executor/delegates.dart`、`runtime/api/db_base.dart` 的真实事务终止、rollback finally 释放与 beforeOpen 接线；使用公开 QueryExecutor/TransactionExecutor 包装，完整排空事务及 exclusive 单元，在终态未确认时拒绝后续 SQL。不将逻辑释放标志视为物理连接终止，未复制 Drift 内部实现或新增依赖。该基础不等于 durable journal 或进程崩溃恢复已经实现。
+
+规则发布日志继续复用同版公共 transaction、custom SQL 与 schema migration API：持久数据库身份与条件 INSERT 仲裁、业务写入和终态 token 同事务提交、旧22/新23严格接纳及文件 CAS 恢复。仅参考已固定源码的事务与迁移行为，没有复制内部实现或新增数据库依赖；真实旧版本中断迁移、进程退休及各平台运行资格另行验证。
+
+配置文件发布继续使用同版事务与公开执行器接口，复用仓库内现有文件／SQL 发布日志，不新增数据库依赖或复制上游实现。开发前 GitHub 检索 `transaction commit beforeOpen`（`simolus3/drift`），再核对锁定 `2.35.1` 的 `connection_user.dart`：提交完成后 Future 才成功，提交失败需等待 rollback。配置 YAML、原始输入与元数据通过同一终态 token 恢复，日志只保留文件标识与哈希，不复制订阅地址或解密密钥到元数据。
 
 **许可证、署名与证据：** MIT，Copyright © 2021 Simon Binder；保留安装包原 `LICENSE` 与 Pub 锁。固定映射源码副本 SHA256 `25f2fdcf64585e763f32a07f6c1b6b67be69a902202ed3a9b78ef7db02f174eb`。
 
@@ -564,19 +608,53 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 
 #### [meow-rs/meow-rs](https://github.com/meow-rs/meow-rs)
 
-**固定版本 / revision：** `v0.26.1` / `727ddcd06f592e2f12c5222c4de6cce328df808c`；原始 Git 文件 map `a1948157edb77700f6f9152f3467907fb6a050c66cd153edfe98295bbf56e550`
+**固定版本 / revision：** `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a`；原始 Git 文件 map `67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6`（归档 SHA256 `611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052`）
 
 **用途与采用方式：** Lite 选定 Rust 核心，迁移中；[Run17](https://github.com/IvanSolis1989/Aerove/actions/runs/39994659739) 的历史证据为 56 项宿主测试及双 Android ABI 链接。[Run94](https://github.com/IvanSolis1989/Aerove/actions/runs/40117349063) 后续已产出双 ABI APK 并实际执行 Android 测试，但启动及清透帧验收仍失败，整体尚未接受或首发。保留此前公开基准、DNS 与官方 Android FFI/Cargo 参考记录。
 
 大规则元数据、独立资源验证与准备预检共用该固定 Core 的严格 MRS matcher 工厂；Lite 三个官方 MRS 宿主上下文现均接线按用户决定执行 250,000 条设备保护准入（USER-DECISIONS 4–9；handoff §83、§216），并执行单条 2,048 字节、每条 128 个逻辑标签、总逻辑标签 500,000 限制。host123（run 40320087571，源 `bd83a3f5`）的 Core 32 命令/179 命中全部 exit 0，Native 42 targets 全部通过；整次 run 唯一失败为两道 rustfmt 门，真实 formatter 输出的三文件修正已进入 pref9，host124原run/job仍因旧consumer表31/32不匹配失败；独立修复已在 `d1c0c47d` 整合，保留原31批准项并追加明确批准项。44项Python测试通过；原sealed receipt（SHA-256 `391719e99f0bd00632139990dc6d9d8779a984d834c8c938cecd28134000323c`）已在修复后consumer下只读重放并接受，receipt/source/run/attempt未修改，Core 32/179、format/compile/feature/source/lock证明与原receipt匹配。该原run回放不改写host124 job失败，也不是新source验收；新source完整App CI仍待运行。411,634 和 345,000 条旧样本现为 Core-only 阳性、App 四入口精确拒绝；另有 100,000 条长文本/300,000 标签 fixture 通过 Core strict matcher 后被 App 四入口按 64 MiB 拒绝。Core 官方 MRS 解压输出上限 256 MiB 是解码字节边界，不替代宿主准入，也不同于历史 `MRS!` 格式的 64 MiB 展开预算；Core 二进制表借用、两个采样索引合计最多 1,000,001 `usize`；这是解析器分配边界，不证明整 FD 逐条流式处理，也不证明 RSS 或 Android 设备内存行为。宿主回归另原样复用[固定 MRS 测试编码器](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/crates/meow-rules/src/mrs_parser.rs)的六个 helper 至 `apps/aerove-lite/meow-native/tests/support/upstream_mrs.rs`，只调整模块导入与两个测试入口可见性；保留 Max Lv 的完整 MIT 通知。测试运行时生成受控 `.test` 域名数据，不把第三方聚合规则作为本仓二进制夹具。生产解析仍由真实 Core 完成；新增精确 zstd 依赖仅用于测试，实际锁解析和 Android 资源验收分别记录。 Lite 路由/provider 来源复核另只读核对同一固定 Core 的 Tunnel、NetworkContext、internal HTTP 与 TLS 接口契约（[固定源码树](https://github.com/meow-rs/meow-rs/tree/727ddcd06f592e2f12c5222c4de6cce328df808c)）；Aerove overlay 的 `dial_tcp_observed` 与所有权 hook 属本项目适配，不宣称为上游 API。
 
-**许可证、署名与证据：** MIT；[固定 LICENSE](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/LICENSE) 原始 SHA256 `b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5`；[固定 Cargo.toml](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/Cargo.toml)。
+累计快照在同一固定 `727ddcd06f592e2f12c5222c4de6cce328df808c` / MIT 来源的 Statistics owner 增加一次性 counter UUID；通过现有 Native 私有控制端与共享 Core API 读取 all/proxy 两种持续累计 scope。没有复制未发布 Android ledger、没有新增轮询或把可变 coreEpoch 当计数周期；不承诺已退休 session 的最终尾值。
+
+启动 DNS 适配继续维护在 `meow-native/patches/full-runtime.patch`：保留 `proxy-server-nameserver` 的 typed bootstrap cause；Android owned loader 在缺省 bootstrap 时使用捕获的物理 DNS（保留端口与 IPv6 scope ID），断网不查询系统或公共回退。显式默认解析器与 policy 的既有 IP 主解析器优先级不变；IP 字面量 DoH/DoT bootstrap 复用固定 Core 的协议客户端，不降级 UDP/53。离线验证沿用仅结构检查的不可路由占位，真实运行不使用该占位。Kotlin provider 依赖捕获按同版 `NameServerEntry::parse` 区分 plain `#proxy` 与加密 `#SNI`，并保留列表 policy 和完整代理名称。以上为 Aerove 宿主适配，不新增依赖或升级上游版本；宿主回归与完整 Android 验收分别记录。
+
+**许可证、署名与证据：** MIT；[固定 LICENSE](https://github.com/meow-rs/meow-rs/blob/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a/LICENSE) 原始 SHA256 `b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5`；[固定 Cargo.toml](https://github.com/meow-rs/meow-rs/blob/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a/Cargo.toml)。
+
+固定核心订阅处理另核对 `crates/meow-config/src/subscription.rs` 的贡献追踪与移除语义。其同名远端覆盖及远端规则前插不适合保留合集主配置；本项目复用既有客户端命名与引用处理，不接入核心另一套定时刷新，也不使用 `strict=false` 跳过一般解析错误。
+
+2026-12-15 核对最新稳定版 `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a` 与滚动预览 `Prerelease-Alpha` / `e82adf4b195a90fce43a7742de7eb059953a9744`（含 v0.27.0–v0.31.3 的 WireGuard、Gecko、流量账本、DNS/TUN/嗅探与性能修复）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心及 `source.json`、`source-metadata/full-runtime.json`、`patches/full-runtime.patch`、`build-policy.json`、锁与证明模式常量升级到 v0.31.3；三方合并逐块保留 AEROVE 覆盖层并吸收上游 v0.27–v0.31 改动，宿主与 Kotlin 源身份检查已同步。Host-only Linux CI 与真实 Android 验收分别记录，不把源码合并表述为设备验收；轮询预览 3 项修复未冒充稳定源。
+
+#### [mihomo-party-org/clash-party](https://github.com/mihomo-party-org/clash-party)
+
+**固定版本 / revision：** `v2.0.4` / `ac294fed972c0c25c641abe603c3a6fe709dfdb3`
+
+**用途与采用方式：** 只读参照 `scripts/prepare.mjs` 与 `src/main/resolve/server.ts` 的 Sub-Store 集成。该版构建下载上游 latest，没有锁定实际捆绑的 Sub-Store；其 Node Worker 后端不直接引入 Android，未复制源码或新增依赖。
+
+**许可证、署名与证据：** GPL-3.0；[固定 LICENSE](https://github.com/mihomo-party-org/clash-party/blob/ac294fed972c0c25c641abe603c3a6fe709dfdb3/LICENSE)。
+
+#### [sub-store-org/Sub-Store](https://github.com/sub-store-org/Sub-Store)
+
+**固定版本 / revision：** `2.44.4` / `ae85aa63b0c1699dafde0894a0a1c29d24d5af51`
+
+**用途与采用方式：** 只读参照节点过滤、字段操作，以及 `scripts/demo.js` 的 `produceArtifact` / `includeRaw` 来源保留与合集流水线。其 Mihomo 能力表包含 Mieru，不能作为 Meow 能力表。未复制 AGPL 代码、执行外部脚本或引入 Node 服务；本项目沿用已有配置解析和引用重写。
+
+**许可证、署名与证据：** AGPL-3.0；[固定 LICENSE](https://github.com/sub-store-org/Sub-Store/blob/ae85aa63b0c1699dafde0894a0a1c29d24d5af51/LICENSE)。
+
+#### [MetaCubeX/ClashMetaForAndroid](https://github.com/MetaCubeX/ClashMetaForAndroid)
+
+**固定版本 / revision：** `v2.11.36` / `043a6072225405b285a73e3d7b7e53431ccfc04`
+
+**用途与采用方式：** 只读参照 `ProfileProcessor.kt` 的暂存、抓取校验与成功后提交顺序。其单配置更新不能替代静态节点清洗和多订阅合集；未复制源码或引入依赖。
+
+**许可证、署名与证据：** GPL-3.0；[固定 LICENSE](https://github.com/MetaCubeX/ClashMetaForAndroid/blob/043a6072225405b285a73e3d7b7e53431ccfc04/LICENSE)。
 
 #### [meow-rs/meow-android](https://github.com/meow-rs/meow-android)
 
 **固定版本 / revision：** `4740012bf0efdb8bae8fbeeefaf4937dfa309f26`；该参考自身 Meow 依赖仍为 `v0.26.0`
 
 **用途与采用方式：** 已逐 Git blob 核查 14 份原文件；Lite Android JNI、socket protect、TUN FD、配置装配、网络切换、订阅及 NDK/CMake 实现参照；不照搬删监听/sniffer、公共 DNS fallback 或未等待退出的路径，不作为已验收实现
+
+订阅与计量另只读参照未发布主线 `6012d3a3bee2440c62a172c0cdc74c08081c5839` 的 `SubscriptionService.kt`、`DailyTrafficRecorder.kt` 和 `VpnStateRepository.kt`：下载校验后替换单条订阅，核心累计值经串行差分写入设备日账本。其没有多订阅合集或明确的核心 epoch，设备日累计不能当作机场账单或订阅归因。未复制源码、未引入 Room 或额外轮询。
 
 **许可证、署名与证据：** MIT；[固定提交 LICENSE](https://github.com/meow-rs/meow-android/blob/4740012bf0efdb8bae8fbeeefaf4937dfa309f26/LICENSE)，SHA256 `9efa36b633149025223074bc471560d9aec5111d31a874d133cb1e1eec38f59e`；实际采用桥接另保原始署名与许可
 
@@ -625,6 +703,8 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 **固定版本 / revision：** `a32df0ba845d706659cb531aa9250e769011f651`
 
 **用途与采用方式：** 官方客户端检索参考：核查仓库结构、平台和许可；未移植 iOS 网络扩展或称其为 Android SDK
+
+订阅转换另核对 `v2.0.0` / `fe288b1eea60fb9a2da18a0749cce1ca0bd538f7` 的 `core/rust/meow-ios-ffi/src/subscription.rs`。其 URI 转 YAML 可作格式转换参考，Clash YAML 原样验证不能替代 Lite 的协议过滤与合集；未复制源码。
 
 **许可证、署名与证据：** MIT，Max Lv；[固定 LICENSE](https://github.com/meow-rs/meow-ios/blob/a32df0ba845d706659cb531aa9250e769011f651/LICENSE)；未复制源码
 
@@ -1091,6 +1171,8 @@ Lite Flutter test-only packaging 候选 94 另只读核对 AOSP [`ActivityManage
 
 **许可证、署名与证据：** BSD-style text and Flutter Authors copyright in both fixed-tag package/root `LICENSE` files: [`url_launcher` LICENSE](https://github.com/flutter/packages/blob/url_launcher-v6.3.3/packages/url_launcher/url_launcher/LICENSE) blob `29b709dac6c7a8ce696d35c375f603afd808d205`; [`url_launcher_platform_interface` LICENSE](https://github.com/flutter/packages/blob/url_launcher_platform_interface-v2.3.2/packages/url_launcher/url_launcher_platform_interface/LICENSE) blob `c6823b81eb845db89cee59cbbc7ee0b0b63d86ec`. GitHub repo metadata response did not expose a repository-level license field; these fixed-file texts are the evidence.
 
+本机用量账本另只读核对实际锁定包 `shared_preferences 2.5.6`、Android `2.4.28`、Windows/Linux `2.4.1`、Foundation `2.5.7` 的已安装源码及 pubspec.lock hosted SHA：legacy Android 的 commit Boolean不能抹去先更新缓存的边界，Windows/Linux `_writePreferences` 直接 writeAsStringSync、Foundation UserDefaults.set 也不提供本任务所需的跨 engine CAS/独立 fsync receipt。因此账本不复制这些写包装或借其 cache读回伪证落盘；Android走上面的专用 no_backup 原生 owner，桌面持久支持保持明确未资格，未复制代码/新增依赖。包来源与原 Flutter Authors BSD-style 许可不变。
+
 #### [dart-lang/native](https://github.com/dart-lang/native)
 
 **固定版本 / revision：** `0aa672fed0b26aff83440d939da14ee3bab13969`；native_toolchain_c `0.17.6`
@@ -1147,6 +1229,8 @@ Lite Flutter test-only packaging 候选 94 另只读核对 AOSP [`ActivityManage
 **用途与采用方式：** 仅对原 #208 APK 的 owned emulator 宿主 SIGILL 诊断。复用现有 native-preflight 的 GDB 准备能力，attach owner 的原 Popen PID，通过 SignalEvent 只读记录 PC、无参数栈和映射，再 continue 并传递原 SIGILL。首次 continue 事件后才发布 ready；取消时仅在 owner 请求身份及实际信号发送者均匹配时，以 `queue-signal 0` 清除本次控制 SIGINT，外部 SIGINT 与原 SIGILL 继续传递。按 [Linux ptrace](https://man7.org/linux/man-pages/man2/ptrace.2.html) 的实际解除跟踪状态等待 tracer 退出及本次目标恢复，再完成 sidecar 清理。未复制 GDB 实现，未新增 APP 依赖；取证会影响时序，不作为性能或应用验收证据。
 
 **许可证、署名与证据：** GNU GDB / GPLv3+，官方手册 / GNU FDL；[Attach](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Attach.html)、[Signals](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Signals.html)、[Signaling](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Signaling.html)、[Events In Python](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Events-In-Python.html)。
+
+固定原 #290 APK 的启动前宿主取证另参考 [Forks / exec](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Forks.html)及 [GNU 维护者对内部 SIGTRAP 透传的说明](https://sourceware.org/pipermail/gdb/2007-March/029094.html)。同 job 已读回 Ubuntu GDB `15.1-1ubuntu1~24.04.1`；新增候选用专属 exec catchpoint 区分映像切换；另核对 GNU `gdb-15.1-release` 的 [py-stopevent.c](https://gnu.googlesource.com/binutils-gdb/+/refs/tags/gdb-15.1-release/gdb/python/py-stopevent.c) 与 [py-inferior.c](https://gnu.googlesource.com/binutils-gdb/+/refs/tags/gdb-15.1-release/gdb/python/py-inferior.c)：该版将 SIGTRAP 排除在 SignalEvent 外，候选对普通 StopEvent 读取当前 siginfo，仅精确认定本轮 SI_USER 外部 SIGTRAP，再用 `signal SIGTRAP` 转交；未知事件保留原始数值并失败，保留原有控制信号鉴权。只参考官方机制，不复制 GDB 源码；真实跨 exec、外部 SIGTRAP 及 Android 观察尚须分别验证，不能将调试器事件当作原宿主崩溃根因。
 
 取消信号路由另核对 [GDB 15.1 `inflow.c`](https://gnu.googlesource.com/binutils-gdb/+/refs/tags/gdb-15.1-release/gdb/inflow.c) 与 [sudo 1.9.15p5 `exec_nopty.c`](https://github.com/sudo-project/sudo/blob/SUDO_1_9_15p5/src/exec_nopty.c)、[`exec.c`](https://github.com/sudo-project/sudo/blob/SUDO_1_9_15p5/src/exec.c)：包装层可能转发信号，向整个组发送 INT 存在重复命中 debugger 的路径。原 #229 只保存了一个已认证信号，未保存目标最终退出码，不能据此认定第二个信号已发生。取消命令复用现有 Python 的 [`os.pidfd_open`](https://docs.python.org/3.12/library/os.html#os.pidfd_open) 与 [`signal.pidfd_send_signal`](https://docs.python.org/3.12/library/signal.html#signal.pidfd_send_signal)，先绑定进程对象并核对记录的 starttime，再向实际 GDB 单次发送 INT；[Linux man-pages 6.19 的 pidfd 语义](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)用于核对 PID 复用边界。sudo 源码为 Todd C. Miller / ISC，Python 与文档为 PSF License 2；仅参考源码机制与标准库 API，未复制实现或新增 APP 依赖。真实 Linux 取消、外部信号、正常退出及 Android 验收仍须分别执行。
 
@@ -1211,6 +1295,8 @@ LLVM/libc++ 的 ABI1 与容器硬化开关参照 [LLVM 18.1.8 __config](https://
 **许可证、署名与证据：** [固定LICENSE](https://gerrit.googlesource.com/git-repo/+/1afe96a7e997ce7748f066b206a85ac648f7a87c/LICENSE)，Apache-2.0；工具revision/版权与notice随来源记录保留。
 
 #### [Android Emulator Guest ANGLE](https://android.googlesource.com/platform/external/qemu/)
+
+固定原 Lite290 APK 的对照沿用同一 SDK 选择机制，以独立诊断 opt-in 仅改变 Host Vulkan 实现为 Lavapipe。保持同一原 App、Java 观察源、1080×2400、Impeller GLES、材质及原准入门；先记录 SDK 内实际 ICD、所指库摘要与依赖探测，再核对同次 host／guest 设备及完整 renderer 证明。该请求不能替代驱动现场可用性、像素或正式验收，失败不自动回退；不安装新驱动或更换原 App。
 
 原258在App安装前因guest SurfaceFlinger/EGL失败及host SIGSEGV停止。固定257 Surface诊断只做一次官方SDK内置 Lavapipe 对照，依据[官方图形选项](https://developer.android.com/studio/run/emulator-acceleration#accel-graphics)与同下述QEMU提交的 [emugl_config.cpp](https://android.googlesource.com/platform/external/qemu/+/cf0f40a0aad1aa3fca68f2f89372525c8d28ca68/android/android-ui/modules/aemu-gl-init/src/android/opengl/emugl_config.cpp)选择逻辑：`-gpu lavapipe` 保持GLES为SwANGLE，Host Vulkan改为Mesa Lavapipe；必须由同次Host设备选择及SurfaceFlinger实际ANGLE/Vulkan同设备、GLES≥3.1读回验证。API33、官方37.2.13原archive、原APK、分辨率、刷新率、Impeller及材质均不改变，236与正式SwiftShader校验保持。此为未接受诊断，不代表真实启动、像素或性能已通过；不复制驱动源码、不新增依赖或自动回退，保留原QEMU GPL与SDK NOTICE。
 
@@ -1447,6 +1533,10 @@ Lite 独立平台 runner 的 runtime 另与目标 App 对齐现有 Lifecycle 2.1
 
 同一 API33 固定来源的 [`ContextImpl.getFilesDir`](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-13.0.0_r1/core/java/android/app/ContextImpl.java#L731-L737) 另用于核对平台私有路径由 dataDir 构造、没有 canonical 保证。Lite 仅规范化可信 Context 根，复用现有私域门；不复制 AOSP 实现或将参考版本冒充手机系统来源。
 
+原生只读 Flutter 偏好入口同样复用项目已验证的可信根规范化规则：先解析系统 dataDir，再对 shared_prefs 和 XML 保持普通目录／文件、无链接、规范路径与归属检查，并以 NOFOLLOW_LINKS 打开。系统用户零别名另只读参照固定 [`Zygote.cpp`（efa0fa985d6ee60ef00b3e14bca8c2a95ef8dc57）](https://android.googlesource.com/platform/frameworks/base/+/efa0fa985d6ee60ef00b3e14bca8c2a95ef8dc57/core/jni/com_android_internal_os_Zygote.cpp) 的数据目录链接建立逻辑；仅作平台行为参考，不复制实现、不放宽子路径边界，也不把参考提交当作实际设备源码。实际首次启动仍须由 Android 读回验证。
+
+同一 Android 13 tag 的实际 peeled commit `0d3ff311e6e80dee7fe88a2a2cfa272ce231c3c6`（tag object `a4cd7977df1c42b7c215acc47a34227fff06a7a2`，只读 ls-remote 核对）另用于本机已记录用量存储边界：核对 [AtomicFile.java](https://github.com/aosp-mirror/platform_frameworks_base/blob/0d3ff311e6e80dee7fe88a2a2cfa272ce231c3c6/core/java/android/util/AtomicFile.java) 的显式调用者互斥及 finishWrite 部分失败仅日志行为，和 [BackupAgent.java](https://github.com/aosp-mirror/platform_frameworks_base/blob/0d3ff311e6e80dee7fe88a2a2cfa272ce231c3c6/core/java/android/app/backup/BackupAgent.java) 对 noBackupFilesDir 的强制排除。两版通过同一共享 Android 实现调用公开 AtomicFile/Os.fsync，在 app-private no_backup 内写专用账本，补显式 fd sync、目录 fsync、checksum/readback 和单 writer lease/CAS；未复制 AOSP 类、未改其它配置备份规则、未引入新库。此 tag 是设计来源，不冒充实际手机系统版本或已测物理落盘。保留 AOSP 2009 版权与 Apache-2.0 许可。
+
 #### [AOSP libcore](https://android.googlesource.com/platform/libcore/)
 
 **固定来源：** Android 13/API 33 的 `android-13.0.0_r1`，提交 `7267082c39a25fb5afbc4eeb5752c1b276d29344`；[JSONObject.java](https://android.googlesource.com/platform/libcore/+/7267082c39a25fb5afbc4eeb5752c1b276d29344/json/src/main/java/org/json/JSONObject.java) SHA256 `4d3ce46839c56c6b4ec650aa983ed40fbda9fdf07895372f6c27bcc8cf0cca85`。
@@ -1473,6 +1563,27 @@ Lite 独立平台 runner 的 runtime 另与目标 App 对齐现有 Lifecycle 2.1
 
 **许可证、署名与证据：** MIT；固定提交中的小写 [`license`](https://github.com/sindresorhus/github-markdown-css/blob/265b22aa79815418195f453352456d5784bb7580/license) 文件。
 
+#### [dtolnay/anyhow](https://github.com/dtolnay/anyhow)
+
+- 固定版本：[`1.0.104`](https://github.com/dtolnay/anyhow/tree/1.0.104)，许可 `MIT OR Apache-2.0`（[该版本 Cargo 元数据](https://github.com/dtolnay/anyhow/blob/1.0.104/Cargo.toml)）。复用现有锁内版本为桥接层显式依赖，不替换 Core 版本或解析器。
+- 用途与采用方式：CI312 ConfigLoad 私有诊断保留原 `anyhow::Error` 本体，按该版本公开 [`chain` / `as_ref` / `downcast_ref`](https://docs.rs/anyhow/1.0.104/anyhow/struct.Error.html) 借用真实 typed 根和 context/backtrace；不使用 `into_boxed_dyn_error` 冒充无损根 downcast。公共错误继续采用有限安全投影，私有原因不写公共日志。仅参照并调用 API，未复制上游实现；实际 Native 运行验证单独记录。
+
+#### [concord-net/concord](https://github.com/concord-net/concord)
+
+**固定版本 / revision：** `e101dffb2720249b6a16b13cc63cc4629a67289f`（2026-12-15 核对；作为 `apps/aerove-concord/concord` 子模块 gitlink）。
+
+**用途与采用方式：** AEROVE Concord 第三版本的 Rust/Concord 核心与桌面/Android 嵌入源码；以根仓库子模块原样接入独立应用根，不复制进共享客户端，不修改上游许可证或源码。基线包含 MITM、Tailscale、smart 组、Requests/HTTP 捕获、Usage 等能力；实际核心构建与设备验收另记。
+
+**许可证、署名与证据：** GPL-3.0-or-later；[固定提交](https://github.com/concord-net/concord/tree/e101dffb2720249b6a16b13cc63cc4629a67289f)、[LICENSE](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/LICENSE)、[Cargo.toml](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/Cargo.toml)（`license = "GPL-3.0-or-later"`）、[README](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/README.md)。保留上游版权、`THIRD_PARTY_NOTICES.md` 与子模块原许可证。
+
+#### [chen08209/prism_ui](https://github.com/chen08209/prism_ui)
+
+**固定版本 / revision：** `be311026e8951345a39a9152559aa924fd9dc021`（2026-12-15 核对；作为 `apps/aerove-concord/plugins/prism_ui` 子模块 gitlink，pubspec 版本 `0.1.3`）。
+
+**用途与采用方式：** AEROVE Concord 第三版本的 Flutter 组件库与 shader，随独立 Flutter 源码树以子模块原样接入；Standard 与 Lite 不引入该子模块，继续使用 `packages/aerove_client` 的自有界面实现。保留原许可证、版权、`NOTICE` 及其中列明的第三方代码许可（包括 material_color_utilities 的 Apache-2.0、material_new_shapes / super_sliver_list / navigator_resizable 的 MIT、Flutter 的 BSD-3-Clause 等）。
+
+**许可证、署名与证据：** GPL-3.0；[固定提交](https://github.com/chen08209/prism_ui/tree/be311026e8951345a39a9152559aa924fd9dc021)、[LICENSE](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/LICENSE)、[NOTICE](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/NOTICE)、[pubspec.yaml](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/pubspec.yaml)。未在本仓库修改子模块源码。
+
 ### 来源登记边界
 
 版本、commit、许可证分别按表中对应证据记录；缺失信息不从仓库名或最新上游状态推定。`Cargo.lock`/Maven/Pub锁定值标识依赖时，若未核实源码commit，版本列仅陈述已固定的发行版本与锁校验值。`russh`、`shadowquic`、`boring-noise`等peer测试读取上游API但未复制其实现；只读调查也与实际运行依赖分开。Cargo、Dart SDK和网络库的只读研究来源不代表被复制进产品。
@@ -1482,7 +1593,9 @@ Lite 独立平台 runner 的 runtime 另与目标 App 对齐现有 Lifecycle 2.1
 
 | 来源 | 职责 | 纳入规则 |
 | --- | --- | --- |
-| FlClash | 历史来源及可选择的客户端实现参考 | 按 Aerove 实际问题选择相关变更，保留来源和许可证，不自动整套合并 |
+| FlClash | Standard/Lite 历史来源及可选择的客户端实现参考；AEROVE Concord 第三版本的整树基线 | 按 Aerove 实际问题选择相关变更，保留来源和许可证，不自动整套合并；第三版本独立对齐 `v0.9.6-pre.4`，不改变前两版选择 |
+| concord-net/concord | AEROVE Concord 第三版本 Rust/Concord 核心 | 固定 `e101dffb2720249b6a16b13cc63cc4629a67289f`，以子模块原样接入，GPL-3.0-or-later；核心构建与设备验收独立记录 |
+| chen08209/prism_ui | AEROVE Concord 第三版本 Flutter 界面组件库 | 固定 `be311026e8951345a39a9152559aa924fd9dc021`，以子模块原样接入，GPL-3.0；Standard/Lite 不引入 |
 | MetaCubeX/mihomo | 标准版代理核心 | 直接核验官方已公开发布的稳定版本，固定源码提交，在本仓库维护可重放适配补丁，不等待 FlClash |
 | meow-rs/meow-rs | Lite 选定代理核心（迁移中） | 固定公开版本、宿主接入与配置/协议/平台契约；真实验收前不冒充已发行 APK |
 | ibigbug/clash-rs | Lite 历史核心检查点 | 保留源码、许可、测试和实测证据，不继续扩展或复用成 Meow 的验收结论 |

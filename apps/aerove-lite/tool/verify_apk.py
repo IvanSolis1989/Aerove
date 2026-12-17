@@ -16,7 +16,8 @@ import zlib
 HELPER_LIBRARIES = ("libaerove_filter_helper.so", "libaerove_filter_jni.so")
 HELPER_LICENSE_PREFIX = "assets/licenses/client-helper/"
 ANDROID_MAX_PAGE_SIZE = 16 * 1024
-MEOW_SOURCE = "727ddcd06f592e2f12c5222c4de6cce328df808c"
+CORE_TEST_MEOW_0313_SOURCE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
+MEOW_SOURCE = CORE_TEST_MEOW_0313_SOURCE
 CORE_LIBRARY = "libaerove_meow_core.so"
 MEOW_ROOT = Path(__file__).resolve().parents[1] / "meow-native"
 _ORIGINAL19_CORE_JNI_SYMBOLS = tuple("Java_dev_aerove_lite_core_MeowNativeCore_" + name for name in
@@ -38,7 +39,7 @@ GEO_EMPTY_CASES['lib'].extend(['empty_geo_assets_commit_host_auto_off_metadata_w
     'empty_geo_assets_reject_hidden_provider_subrule_and_dns_dependencies_before_geo_read',
     'empty_geo_assets_cancelled_prepare_joins_empty_scopes_preserving_old_graph'])
 
-CORE_JNI_SYMBOLS = _ORIGINAL19_CORE_JNI_SYMBOLS + RESOURCE_JNI_SYMBOLS
+CORE_JNI_SYMBOLS = _ORIGINAL19_CORE_JNI_SYMBOLS + ("Java_dev_aerove_lite_core_MeowNativeCore_validateSource", "Java_dev_aerove_lite_core_MeowNativeCore_startupDiagnostic") + RESOURCE_JNI_SYMBOLS
 
 
 HOST_NO_FAIL_FAST_TARGETS = (
@@ -230,11 +231,29 @@ CORE_POLICY_TEST_PACKAGES = tuple(sorted({package for package, _, _ in CORE_POLI
 
 SELECTION_STALE_CASES = {target:list(cases) for target,cases in GEO_EMPTY_CASES.items()}
 SELECTION_STALE_CASES['general_groups'].append('startup_stale_urltest_raw_fixed_survives_auto_and_unknown_user_put_is_rejected')
+
+COUNTER_EPOCH_CASES = {target:list(cases) for target,cases in SELECTION_STALE_CASES.items()}
+COUNTER_EPOCH_CASES.setdefault('lib', []).extend([
+    'real_scopes_keep_counter_epoch_across_policy_and_observer_rebind',
+    'retired_or_invalid_counter_owner_is_unavailable_not_zero',
+    'native_process_nonce_does_not_restart_at_generation_one'])
+
 CORE_POLICY_TEST_CASES_SELECTION_STALE = CORE_POLICY_TEST_CASES_SELECTION_OWNER + (('meow-proxy', 'group::urltest::tests::startup_stale_raw_fixed_uses_auto_without_flush_then_provider_reappearance_restores_pin', 1, 'lib', (), True),)
 
 GEO_EMPTY_MODE = "policy-runtime-geo-empty-v1"
 SELECTION_STALE_MODE = "policy-runtime-selection-stale-v1"
-SELECTION_STALE_OVERLAY_SHA256 = "36e4a70e59f542ee130fd4c9de572639a51d060b2bd5075aca0a1e4ab052370d"
+COUNTER_EPOCH_MODE = "policy-runtime-counter-epoch-v1"
+CORE_TEST_MEOW_0313_COUNTS = {
+    ('meow-rules', 'mrs_parser::tests::'): 40,
+    ('meow-rules', 'rule_set::tests::'): 25,
+    ('meow-config', 'rule_provider::tests::'): 53,
+}
+CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313 = tuple(
+    (package, name, CORE_TEST_MEOW_0313_COUNTS.get((package, name), count), target, features, exact)
+    for package, name, count, target, features, exact in CORE_POLICY_TEST_CASES_SELECTION_STALE
+)
+COUNTER_EPOCH_OVERLAY_SHA256 = "7889e9d6958c8680f68ea1857ce20dc5193ceef272247bc14192fb26e2e6a501"
+SELECTION_STALE_OVERLAY_SHA256 = "e50a4506fe54197b97e14a34b038fed7663697cc1ef72924061377f219082dac"
 GEO_EMPTY_OVERLAY_SHA256 = "9ccf9c84fa296b7ea837251837d66ebbb327894929931f001cacb6ee9af63a8f"
 GEO_OWNER_MODE = "policy-runtime-geo-owned-v1"
 GEO_OWNER_OVERLAY_SHA256 = "9c9e799f482814e6b8276ef2749efb483d142f0e537ad418529dcd617c8dd655"
@@ -243,6 +262,8 @@ SELECTION_OWNER_OVERLAY_SHA256 = "ed52066f30c5067b1a95f78e4dfd2a4bd69ac10f4fc882
 
 def validate_selection_owner_source(policy):
     """The fixed selection overlay and its stronger proof mode must travel together."""
+    if (policy.get("coreTests") == COUNTER_EPOCH_MODE) != (policy.get("overlaySha256") == COUNTER_EPOCH_OVERLAY_SHA256):
+        raise ValueError("Counter epoch source requires its exact approved proof mode/overlay")
     if (policy.get("coreTests") == SELECTION_STALE_MODE) != (policy.get("overlaySha256") == SELECTION_STALE_OVERLAY_SHA256):
         raise ValueError("Stale selection source requires its exact approved proof mode/overlay")
     if (policy.get("coreTests") == GEO_EMPTY_MODE) != (policy.get("overlaySha256") == GEO_EMPTY_OVERLAY_SHA256):
@@ -260,7 +281,7 @@ def native_identity(root=MEOW_ROOT):
     policy = json.loads((root / "build-policy.json").read_text())
     if "featureBoundary" in policy and policy["featureBoundary"] != "capabilities-no-default":
         raise ValueError("Unknown Meow feature boundary check")
-    if (spec.get("commit") != MEOW_SOURCE or spec.get("tag") != "v0.26.1"
+    if (spec.get("commit") != MEOW_SOURCE or spec.get("tag") != "v0.31.3"
             or not re.fullmatch(r"[0-9a-f]{64}", str(spec.get("archiveSha256", "")))
             or policy.get("resolveLock") is not False):
         raise ValueError("Meow requires a pinned source and accepted committed lock policy")
@@ -276,7 +297,8 @@ def native_identity(root=MEOW_ROOT):
             "policy-runtime-selection-owner-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS,
             "policy-runtime-geo-owned-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS,
             "policy-runtime-geo-empty-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS,
-            "policy-runtime-selection-stale-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS}.get(policy["coreTests"])
+            "policy-runtime-selection-stale-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS,
+            "policy-runtime-counter-epoch-v1": HOST_POLICY_RUNTIME_RESOURCE_HEALTH_TARGETS}.get(policy["coreTests"])
         if (not approved_targets
                 or tuple(policy.get("targets", ())) != approved_targets
                 or policy.get("featureBoundary") != "capabilities-no-default"
@@ -297,7 +319,7 @@ def native_identity(root=MEOW_ROOT):
     if "coreTests" in policy and sha256(owned("core-tests.lock")) != policy["coreTestLockSha256"]:
         raise ValueError("Meow Core unit test lock identity changed")
     validate_selection_owner_source(policy)
-    return dict(meow_source=MEOW_SOURCE, meow_version="v0.26.1", core_library=CORE_LIBRARY, meow_source_spec_sha256=sha256(root / "source.json"),
+    return dict(meow_source=MEOW_SOURCE, meow_version="v0.31.3", core_library=CORE_LIBRARY, meow_source_spec_sha256=sha256(root / "source.json"),
         meow_lock_sha256=sha256(root / "Cargo.lock"), meow_manifest_sha256=sha256(root / "Cargo.toml"),
         meow_policy_sha256=sha256(root / "build-policy.json"), meow_overlay_sha256=policy["overlaySha256"],
         meow_patch_sha256=overlay["patchSha256"], meow_archive_sha256=spec["archiveSha256"],
@@ -313,7 +335,7 @@ def validate_native_receipt(receipt_path, abi=None, image=None, root=MEOW_ROOT, 
             or receipt.get("bootstrapRequested") is not False or receipt.get("resolveLockRequested") is not False
             or receipt.get("lockUnchangedDuringLockedCommand") is not True
             or not str(receipt.get("toolchain", "")).startswith("rustc 1.98.1 ")
-            or source.get("commit") != MEOW_SOURCE or source.get("tag") != "v0.26.1"
+            or source.get("commit") != MEOW_SOURCE or source.get("tag") != "v0.31.3"
             or source.get("archiveHashBootstrapped") is not False):
         raise ValueError("Meow receipt is not an accepted locked build")
     fields = {"declaredSourceSpecSha256": "meow_source_spec_sha256", "bridgeManifestSha256": "meow_manifest_sha256",
@@ -339,7 +361,7 @@ def validate_native_receipt(receipt_path, abi=None, image=None, root=MEOW_ROOT, 
         command += ["--", "--test-threads=1", "--nocapture"]
         if receipt.get("command") != command or receipt.get("androidTarget") is not None or receipt.get("representativeTargets") != targets:
             raise ValueError("Meow host receipt did not run the complete approved suite")
-        if policy.get("coreTests") in ("policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1") and receipt.get("addedNativeTests") != (SELECTION_STALE_CASES if policy.get("coreTests") == SELECTION_STALE_MODE else GEO_EMPTY_CASES if policy.get("coreTests") == GEO_EMPTY_MODE else GEO_OWNER_CASES if policy.get("coreTests") == "policy-runtime-geo-owned-v1" else SELECTION_OWNER_CASES if policy.get("coreTests") == "policy-runtime-selection-owner-v1" else RESOURCE_HEALTH_CASES):
+        if policy.get("coreTests") in ("policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") and receipt.get("addedNativeTests") != (COUNTER_EPOCH_CASES if policy.get("coreTests") == COUNTER_EPOCH_MODE else SELECTION_STALE_CASES if policy.get("coreTests") == SELECTION_STALE_MODE else GEO_EMPTY_CASES if policy.get("coreTests") == GEO_EMPTY_MODE else GEO_OWNER_CASES if policy.get("coreTests") == "policy-runtime-geo-owned-v1" else SELECTION_OWNER_CASES if policy.get("coreTests") == "policy-runtime-selection-owner-v1" else RESOURCE_HEALTH_CASES):
             raise ValueError("Meow host receipt lacks authored resource/health Native test proof")
         if "featureBoundary" in policy:
             boundary_command = ["cargo", "test", "--locked", "--no-default-features", "--lib",
@@ -383,19 +405,21 @@ def _validate_core_test_proof(state, policy, root):
     overlay = json.loads((root / policy["overlay"]).read_text())
     upstream_lock = overlay.get("files", {}).get("Cargo.lock")
     mode = policy["coreTests"]
-    if mode not in ("policy-runtime-v1", "policy-runtime-v2", "policy-runtime-traffic-v1", "policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):
+    if mode not in ("policy-runtime-v1", "policy-runtime-v2", "policy-runtime-traffic-v1", "policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):
         reject()
     cases = (tuple((package, name, count, "lib", ()) for package, name, count in CORE_POLICY_TEST_CASES)
         if mode == "policy-runtime-v1" else CORE_POLICY_TEST_CASES_OBSERVABILITY
         if mode == "policy-runtime-observability-v1" else CORE_POLICY_TEST_CASES_V2)
-    if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):cases = CORE_POLICY_TEST_CASES_PROVIDER_GENERAL
+    if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):cases = CORE_POLICY_TEST_CASES_PROVIDER_GENERAL
     if mode == "policy-runtime-mrs-reader-v1":cases = CORE_POLICY_TEST_CASES_MRS_READER
     if mode == "policy-runtime-provider-reader-v1":cases = CORE_POLICY_TEST_CASES_PROVIDER_READER
-    if mode in ("policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1") :cases = CORE_POLICY_TEST_CASES_SELECTION_OWNER
+    if mode in ("policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") :cases = CORE_POLICY_TEST_CASES_SELECTION_OWNER
     cases = tuple(r if len(r)==6 else r+(False,) for r in cases)
-    if mode == SELECTION_STALE_MODE:cases = CORE_POLICY_TEST_CASES_SELECTION_STALE
-    packages = CORE_PROVIDER_GENERAL_PACKAGES if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1") else CORE_OBSERVABILITY_PACKAGES if mode == "policy-runtime-observability-v1" else CORE_POLICY_TEST_PACKAGES
-    if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):packages = tuple(sorted(set(CORE_PROVIDER_GENERAL_PACKAGES)|{"meow-rules"}))
+    if mode in (SELECTION_STALE_MODE, COUNTER_EPOCH_MODE):cases = CORE_POLICY_TEST_CASES_SELECTION_STALE
+    if mode == COUNTER_EPOCH_MODE and json.loads((root / 'source.json').read_text()).get('commit') == CORE_TEST_MEOW_0313_SOURCE:
+        cases = CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313
+    packages = CORE_PROVIDER_GENERAL_PACKAGES if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") else CORE_OBSERVABILITY_PACKAGES if mode == "policy-runtime-observability-v1" else CORE_POLICY_TEST_PACKAGES
+    if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):packages = tuple(sorted(set(CORE_PROVIDER_GENERAL_PACKAGES)|{"meow-rules"}))
     if (state.get("mode") != mode or state.get("accepted") is not True
             or state.get("upstreamLockRestored") is not True or not is_hash(upstream_lock)
             or state.get("upstreamLockBeforeSha256") != upstream_lock
@@ -430,17 +454,17 @@ def _validate_core_test_proof(state, policy, root):
             command += [name]
         command += ["--", "--test-threads=1", "--nocapture"]
         if exact:command += ["--exact"]
-        if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1") and (not isinstance(entry, dict) or type(entry.get("exact")) is not bool or entry["exact"] != exact):
+        if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") and (not isinstance(entry, dict) or type(entry.get("exact")) is not bool or entry["exact"] != exact):
             reject()
         if (not isinstance(entry, dict) or entry.get("package") != package or entry.get("filter") != name
-                or (mode in ("policy-runtime-v2", "policy-runtime-traffic-v1", "policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1") and (entry.get("target") != target or "filter" not in entry))
+                or (mode in ("policy-runtime-v2", "policy-runtime-traffic-v1", "policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") and (entry.get("target") != target or "filter" not in entry))
                 or entry.get("command") != command or not exited(entry.get("exit"))
                 or type(entry.get("expectedPass")) is not int or entry["expectedPass"] != count
                 or type(entry.get("passed")) is not int or entry["passed"] != count
                 or not is_hash(entry.get("stdoutSha256")) or not is_hash(entry.get("stderrSha256"))):
             reject()
 
-    if mode in ("policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):
+    if mode in ("policy-runtime-observability-v1", "policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):
         compile_check = state.get("compileCheck")
         if (not isinstance(compile_check, dict)
                 or compile_check.get("command") != CORE_OBSERVABILITY_COMPILE_COMMAND
@@ -449,7 +473,7 @@ def _validate_core_test_proof(state, policy, root):
                 or not is_hash(compile_check.get("stderrSha256"))):
             reject()
 
-    if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):
+    if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):
         format_check = state.get("formatCheck")
         if (not isinstance(format_check, dict)
                 or format_check.get("command") != CORE_MRS_READER_FORMAT_COMMAND
@@ -458,7 +482,7 @@ def _validate_core_test_proof(state, policy, root):
                 or not is_hash(format_check.get("stderrSha256"))):
             reject()
 
-    if mode in ("policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1"):
+    if mode in ("policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):
         provider_format = state.get("providerFormatCheck")
         if (not isinstance(provider_format, dict)
                 or provider_format.get("command") != CORE_PROVIDER_READER_FORMAT_COMMAND
@@ -986,6 +1010,30 @@ def validate_helper_provenance(source_root, receipt_path, abi):
     return {"source_sha256": source_sha256, "outputs": matching}
 
 
+def verify_candidate_identity(apk, abi, source, tree, workflow, run_number, run_attempt):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("candidate_identity", Path(__file__).with_name("candidate_identity.py"))
+    producer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(producer)
+    with zipfile.ZipFile(apk) as archive:
+        entries = [entry for entry in archive.infolist() if entry.filename == producer.ASSET]
+        if len(entries) != 1 or entries[0].file_size > 4096:
+            raise ValueError("APK requires one bounded candidate identity")
+        def unique_pairs(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate candidate identity field")
+                result[key] = value
+            return result
+        identity = producer.validate(json.loads(archive.read(entries[0]), object_pairs_hook=unique_pairs))
+    expected = dict(schema=1, product="aerove-lite", source=source, tree=tree,
+        runId=workflow.rsplit("/", 1)[-1], runNumber=str(run_number), attempt=str(run_attempt), abi=abi)
+    if identity != expected:
+        raise ValueError("Installed candidate identity differs from source or original build")
+    return identity
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apk", required=True, type=Path)
@@ -1018,6 +1066,8 @@ def main():
     badging = args.badging.read_text(encoding="utf-8")
     try:
         identity = verify_identity(badging, args.signature.read_text(encoding="utf-8"), product_version(args.version_file), args.channel)
+        result["candidate_identity"] = verify_candidate_identity(args.apk, args.abi, args.source, args.tree,
+            args.workflow, args.run_number, args.run_attempt)
     except ValueError as error:
         parser.error(str(error))
     args.output.mkdir(parents=True, exist_ok=True)

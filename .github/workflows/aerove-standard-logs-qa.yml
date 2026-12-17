@@ -1,0 +1,660 @@
+name: AEROVE Standard Logs Android API 33 compatibility QA
+'on':
+  push:
+    branches: [codex/standard-flclash095-logs-20261202, codex/three-edition-20261215]
+    paths:
+      - .github/workflows/aerove-standard-logs-qa.yml
+      - apps/aerove/tool/standard_logs_android_qa.py
+      - apps/aerove/tool/standard_logs_observer/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  logs-qa:
+    if: github.repository == 'IvanSolis1989/Aerove' && (github.ref == 'refs/heads/codex/three-edition-20261215' || github.ref == 'refs/heads/codex/standard-flclash095-logs-20261202')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      AEROVE_LOGS_MIHOMO_VERSION: v1.19.34
+      AEROVE_LOGS_MIHOMO_COMMIT: 0455d0d28c4526937380505153e65a843d8612e8
+      AEROVE_LOGS_MIHOMO_UPSTREAM_TREE: 5b00e24b977cab5024e872cc2c9fab1f89dc5851
+      AEROVE_LOGS_MIHOMO_PREPARED_TREE: 51568d47547d718748552e2e51de9e4e303637d5
+      AEROVE_LOGS_MIHOMO_GO_MOD: de131cc9aa4ae5affddca369f4220953258c4eaf63df8894bc1ce11117b90ebf
+      AEROVE_LOGS_MIHOMO_GO_SUM: 1a78b7160af9a02ee4697de6d4b10a63be18023fd047ba38ca0283897a1b83f6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+          fetch-depth: 32
+          persist-credentials: false
+      - name: Verify the Standard product and QA source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:apps/aerove/core/Clash.Meta)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
+          test "$(git -C apps/aerove/core/Clash.Meta rev-parse HEAD)" = "$AEROVE_LOGS_MIHOMO_COMMIT"
+          test "$(git -C apps/aerove/core/Clash.Meta rev-parse 'HEAD^{tree}')" = "$AEROVE_LOGS_MIHOMO_UPSTREAM_TREE"
+          grep -Fxq "core_version: $AEROVE_LOGS_MIHOMO_VERSION" apps/aerove/build_config.yaml
+          test -f apps/aerove/tool/standard_logs_observer/SnapshotInstrumentation.java
+          test -f apps/aerove/tool/standard_logs_android_qa.py
+          mkdir -p "$RUNNER_TEMP/standard-logs-evidence"
+          printf 'source=%s\ntree=%s\nrun=%s\nattempt=%s\nabi=x86_64\napi=33\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/standard-logs-evidence/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          python3 tooling/workspace.py check
+      - uses: ./.github/actions/flutter
+        with:
+          channel: stable
+          flutter-version: '3.47.6'
+          cache: true
+          cache-read-only: true
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.99.0'
+          targets: x86_64-linux-android
+      - name: Prepare the pinned Android build and ephemeral signer
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-37.1' 'platforms;android-33' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          ndk="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+          grep -Eq '^Pkg.Revision\s*=\s*28\.2\.13676358\s*$' "$ndk/source.properties"
+          printf 'ANDROID_NDK_HOME=%s\n' "$ndk" >> "$GITHUB_ENV"
+          test ! -e apps/aerove/android/app/keystore.jks
+          install -d -m 700 "$HOME/.android"
+          key="$HOME/.android/debug.keystore"
+          test ! -e "$key"
+          keytool -genkeypair -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Ephemeral AEROVE Standard QA' -keystore "$key" \
+            -storepass android -keypass android >/dev/null 2>&1
+          keytool -exportcert -alias androiddebugkey -keystore "$key" -storepass android \
+            | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/standard-logs-signer.txt"
+      - name: Build the isolated self-target accessibility observer
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=prepare
+          trap 'rc=$?; printf "stage=%s\nexit=%s\n" "$stage" "$rc" | tee "$RUNNER_TEMP/standard-logs-evidence/observer-build.txt"' EXIT
+          fixture=apps/aerove/tool/standard_logs_observer
+          work=$(mktemp -d "$RUNNER_TEMP/standard-logs-observer.XXXXXX")
+          tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+          android="$ANDROID_SDK_ROOT/platforms/android-33/android.jar"
+          mkdir "$work/classes" "$work/dex"
+          stage=compile-java
+          javac --release 8 -cp "$android" -d "$work/classes" "$fixture/SnapshotInstrumentation.java"
+          stage=class-files
+          mapfile -d '' bytecode < <(find "$work/classes" -type f -name '*.class' -print0 | sort -z)
+          (( ${#bytecode[@]} > 0 ))
+          stage=compile-dex
+          "$tools/d8" --min-api 33 --lib "$android" --output "$work/dex" "${bytecode[@]}"
+          test -s "$work/dex/classes.dex"
+          test ! -e "$work/dex/classes2.dex"
+          stage=link-manifest
+          "$tools/aapt2" link -I "$android" --manifest "$fixture/AndroidManifest.xml" \
+            --version-code 1 --version-name qa-1 -o "$work/unsigned.apk"
+          stage=archive-dex
+          zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
+          stage=align-apk
+          "$tools/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+          stage=create-observer-signer
+          export AEROVE_OBSERVER_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -alias observer -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=AEROVE Standard isolated accessibility observer' -keystore "$work/observer.p12" \
+            -storetype PKCS12 -storepass:env AEROVE_OBSERVER_PASSWORD >/dev/null 2>&1
+          observer="$work/observer.apk"
+          stage=sign-observer-apk
+          "$tools/apksigner" sign --ks "$work/observer.p12" --ks-key-alias observer \
+            --ks-pass env:AEROVE_OBSERVER_PASSWORD --out "$observer" "$work/aligned.apk"
+          stage=read-observer-certificate
+          keytool -exportcert -alias observer -keystore "$work/observer.p12" \
+            -storepass:env AEROVE_OBSERVER_PASSWORD -file "$work/observer.cer" >/dev/null 2>&1
+          observer_signer=$(sha256sum "$work/observer.cer" | cut -d' ' -f1)
+          rm -- "$work/observer.p12"
+          unset AEROVE_OBSERVER_PASSWORD
+          stage=verify-observer-apk-signature
+          "$tools/apksigner" verify --min-sdk-version 33 --max-sdk-version 33 \
+            --print-certs-pem "$observer" > "$work/signature.txt"
+          stage=verify-observer-signer
+          python3 - "$work/signature.txt" "$work/observer.cer" <<'PY'
+          import base64, binascii, re, sys
+          from pathlib import Path
+          signature, expected = map(Path, sys.argv[1:])
+          blocks = re.findall(
+              rb"(?m)^-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)^-----END CERTIFICATE-----\r?$",
+              signature.read_bytes(),
+          )
+          if len(blocks) != 1:
+              raise SystemExit("Observer APK has an unexpected certificate count")
+          try:
+              signer = base64.b64decode(b"".join(blocks[0].splitlines()), validate=True)
+          except binascii.Error:
+              raise SystemExit("Invalid observer certificate encoding") from None
+          if not signer or signer != expected.read_bytes():
+              raise SystemExit("Observer certificate bytes differ from the fixture keystore")
+          PY
+          stage=verify-signer-separation
+          test "$observer_signer" != "$(cat "$RUNNER_TEMP/standard-logs-signer.txt")"
+          stage=read-observer-manifest
+          manifest=$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$observer")
+          stage=verify-observer-package
+          grep -Eq 'A: package="dev\.aerove\.qa\.standardlogtree"' <<< "$manifest"
+          stage=verify-test-only
+          grep -Eq 'android:testOnly[^=]*=(true|\(type 0x12\)0xffffffff)([[:space:]]|$)' <<< "$manifest"
+          stage=verify-observer-sdk33
+          observer_badging=$("$tools/aapt" dump badging "$observer")
+          grep -Fxq "sdkVersion:'33'" <<< "$observer_badging"
+          printf 'androidJarApi=33\nobserverMinSdk=33\n' > "$RUNNER_TEMP/standard-logs-evidence/observer-sdk.txt"
+          stage=verify-instrumentation-count
+          test "$(grep -Ec '^[[:space:]]*E: instrumentation([[:space:]]|$)' <<< "$manifest")" = 1
+          stage=verify-instrumentation-name
+          grep -Eq 'android:name[^=]*="dev\.aerove\.qa\.standardlogtree\.SnapshotInstrumentation"' <<< "$manifest"
+          stage=verify-self-target
+          grep -Eq 'android:targetPackage[^=]*="dev\.aerove\.qa\.standardlogtree"' <<< "$manifest"
+          stage=verify-observer-permissions
+          if grep -Eq 'android:sharedUserId|^[[:space:]]*E: (uses-permission[^[:space:]]*|activity(-alias)?|service|receiver|provider)([[:space:]]|$)' <<< "$manifest"; then
+            exit 1
+          fi
+          stage=ready
+          printf 'STANDARD_LOGS_OBSERVER_APK=%s\n' "$observer" >> "$GITHUB_ENV"
+      - name: Build the stock Standard x86_64 APK once
+        working-directory: apps/aerove
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/standard-logs-gradle
+        run: |
+          set -euo pipefail
+          : "${FLUTTER_ROOT:?missing pinned Flutter SDK path}"
+          export AEROVE_FLUTTER_GRADLE_DIR
+          AEROVE_FLUTTER_GRADLE_DIR=$(realpath "$FLUTTER_ROOT/packages/flutter_tools/gradle")
+          test -f "$AEROVE_FLUTTER_GRADLE_DIR/settings.gradle.kts"
+          find "$AEROVE_FLUTTER_GRADLE_DIR" -name '*.gradle.kts' -print0 |
+            xargs -0 sed -i 's#mavenCentral()#maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }#g'
+          export AEROVE_GRADLE_SELECTOR_EVIDENCE="$RUNNER_TEMP/standard-logs-evidence/gradle-selector.txt"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/aerove-logs-kotlin.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+          def rewrite = { repos ->
+              repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+                  def text = repo.url.toString()
+                  if (central.any { text.startsWith(it) }) repo.url = URI.create(mirror)
+              }
+          }
+          gradle.beforeSettings { settings ->
+              rewrite(settings.pluginManagement.repositories)
+              rewrite(settings.buildscript.repositories)
+          }
+          gradle.allprojects { project ->
+              rewrite(project.buildscript.repositories)
+              rewrite(project.repositories)
+          }
+          def flutterBuild = new File(System.getenv('AEROVE_FLUTTER_GRADLE_DIR')).canonicalFile
+          gradle.beforeSettings { settings ->
+              if (settings.settingsDir.canonicalFile != flutterBuild) return
+              def repos = settings.pluginManagement.repositories
+              def direct = repos.maven {
+                  name = 'AeroveFlutterKotlinCentral'
+                  url = URI.create(mirror)
+                  content {
+                      includeVersionByRegex('org[.]jetbrains[.]kotlin', '.+', '2[.]2[.]20|2[.]4[.]10')
+                  }
+              }
+              def portal = repos.gradlePluginPortal()
+              new File(System.getenv('AEROVE_GRADLE_SELECTOR_EVIDENCE')).setText(
+                  "selector=reached\nscope=flutter_tools/gradle\nrepository=${direct.url.host}\n" +
+                  "versions=2.2.20,2.4.10\nplugin_portal=${portal.url.host}\n", 'UTF-8')
+          }
+          GRADLE
+          printf '%s\n' selector=configured scope=flutter_tools/gradle repository=maven-central.storage-download.googleapis.com \
+            versions=2.2.20,2.4.10 plugin_portal=plugins.gradle.org > "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
+          verify_go_locks() {
+            printf '%s  core/go.mod\n%s  core/go.sum\n' "$AEROVE_LOGS_MIHOMO_GO_MOD" "$AEROVE_LOGS_MIHOMO_GO_SUM" \
+              | sha256sum --check --strict --quiet
+          }
+          verify_go_locks
+          flutter pub get --enforce-lockfile
+          python3 tool/mihomo_source.py prepare >/dev/null
+          setup=../../.github/actions/flutter/setup.sh
+          test "$(git ls-tree HEAD ../../.github/actions/flutter/setup.sh | cut -d' ' -f1)" = 100644
+          test "$(git hash-object --no-filters "$setup")" = "$(git rev-parse HEAD:.github/actions/flutter/setup.sh)"
+          chmod a-x "$setup"
+          git diff --exit-code HEAD --ignore-submodules=dirty
+          flutter build apk --no-pub --release --target-platform android-x64
+          grep -Fxq selector=reached "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
+          git diff --exit-code HEAD --ignore-submodules=dirty
+          verify_go_locks
+          python3 tool/mihomo_source.py verify \
+            | jq -ce --arg version "$AEROVE_LOGS_MIHOMO_VERSION" --arg commit "$AEROVE_LOGS_MIHOMO_COMMIT" \
+                --arg upstream "$AEROVE_LOGS_MIHOMO_UPSTREAM_TREE" --arg prepared "$AEROVE_LOGS_MIHOMO_PREPARED_TREE" \
+                --arg mod "$AEROVE_LOGS_MIHOMO_GO_MOD" --arg sum "$AEROVE_LOGS_MIHOMO_GO_SUM" '
+              select(.upstream.version == $version and .upstream.commit == $commit and
+                     .upstream.tree == $upstream and .result_tree == $prepared) |
+              {version: .upstream.version, upstreamCommit: .upstream.commit, upstreamTree: .upstream.tree,
+               preparedTree: .result_tree, preparedContentSha256: .content_sha256,
+               wrapperGoModSha256: $mod, wrapperGoSumSha256: $sum}
+            ' > "$RUNNER_TEMP/standard-logs-evidence/mihomo-build.json"
+      - name: Verify the APK and the packaged Go, Rust and Flutter libraries
+        run: |
+          set -euo pipefail
+          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose "$apk" > "$RUNNER_TEMP/standard-logs-signature.txt"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/standard-logs-cert.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/standard-logs-badging.txt"
+          python3 - "$apk" "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, re, sys
+          from pathlib import Path
+          from tooling.standard_x86_qa import native_libraries
+          sys.path.insert(0, str(Path("apps/aerove/tool").resolve()))
+          from aerove_artifact import _verify_original_signer
+          apk, temp = map(Path, sys.argv[1:])
+          badging = (temp / "standard-logs-badging.txt").read_text()
+          signature = (temp / "standard-logs-signature.txt").read_text()
+          signer = (temp / "standard-logs-signer.txt").read_text().strip()
+          if not re.fullmatch(r"[0-9a-f]{64}", signer):
+              raise SystemExit("Invalid ephemeral certificate digest")
+          if not re.search(r"^Verified using v(?:2|3(?:\.1)?) scheme[^:\n]*: true\s*$", signature, re.M):
+              raise SystemExit("APK lacks a verified v2 or v3 signature")
+          _verify_original_signer((temp / "standard-logs-cert.txt").read_text(), signer)
+          package = re.search(r"^package: name='com\.follow\.clash\.dev' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
+          version = re.search(r"^version: ([^+\s]+)\+([0-9]+)$",
+                              Path("apps/aerove/pubspec.yaml").read_text(), re.M)
+          if not package or not version or (package[2], package[1]) != version.groups():
+              raise SystemExit("The isolated Standard package or version differs from the source")
+          sdk = re.findall(r"^sdkVersion:'([0-9]+)'$", badging, re.M)
+          if len(sdk) != 1 or not 1 <= int(sdk[0]) <= 33:
+              raise SystemExit("The isolated Standard APK does not declare API 33 compatibility")
+          libraries = native_libraries(apk, "x86_64", badging)
+          with apk.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          row = dict(package="com.follow.clash.dev", versionCode=int(package[1]), version=package[2],
+                     apkSha256=digest, apkBytes=apk.stat().st_size, signerSha256=signer, abi="x86_64",
+                     nativeLibraries=libraries, minSdk=int(sdk[0]), releaseAccepted=False)
+          (temp/"standard-logs-evidence"/"apk.json").write_text(json.dumps(row, sort_keys=True)+"\n")
+          PY
+      - name: Exercise the stock Logs screen on an isolated offline Android emulator
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=emulator-setup
+          work=$(mktemp -d "$RUNNER_TEMP/standard-logs-avd.XXXXXX")
+          evidence="$RUNNER_TEMP/standard-logs-evidence"
+          pid=
+          avd_attempt=0
+          observe_avd_failure() {
+            local console=unavailable reply proc host=unknown wait_rc=0
+            if reply=$(timeout --kill-after=1s 3s "$adb" -s "$serial" emu avd status 2>/dev/null | tr -d '\r'); then
+              case "$reply" in
+                'virtual device is running'|$'virtual device is running\nOK') console=running ;;
+                'virtual device is stopped'|$'virtual device is stopped\nOK') console=stopped ;;
+                *) console=unrecognized ;;
+              esac
+            elif [[ $? == 124 ]]; then
+              console=timeout
+            fi
+            if proc=$(ps -o state= -p "$pid" 2>/dev/null); then
+              read -r proc <<< "$proc"
+              case "$proc" in
+                R|S|D|I) host=alive ;;
+                T|t) host=stopped ;;
+                Z|X) host=exited ;;
+              esac
+            elif ! kill -0 "$pid" 2>/dev/null; then
+              host=exited
+            fi
+            printf 'hostProcess=%s\nconsoleAvdStatus=%s\n' "$host" "$console" > "$evidence/avd-liveness.txt"
+            if [[ $host == exited ]]; then
+              wait "$pid" 2>/dev/null || wait_rc=$?
+              printf 'hostWaitExit=%d\n' "$wait_rc" >> "$evidence/avd-liveness.txt"
+              pid=
+            fi
+          }
+          cleanup() {
+            rc=$?
+            if [[ $stage == logs-ui && $rc != 0 && -n "$pid" ]]; then
+              observe_avd_failure
+            fi
+            if [[ -n "$pid" ]]; then
+              kill "$pid" 2>/dev/null || true
+              for i in {1..8}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+              kill -KILL "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            printf 'stage=%s\nexit=%s\nattempt=%d\n' "$stage" "$rc" "$avd_attempt" | tee "$evidence/avd-stage.txt"
+          }
+          trap cleanup EXIT
+          stage=sealed-candidate
+          apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
+          apk_sha=$(jq -er '.apkSha256 | select(test("^[0-9a-f]{64}$"))' "$evidence/apk.json")
+          test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$apk_sha"
+          observer_sha=$(sha256sum "$STANDARD_LOGS_OBSERVER_APK" | cut -d' ' -f1)
+          [[ "$observer_sha" =~ ^[0-9a-f]{64}$ ]]
+          receipt="$evidence/api33-preflight.txt"
+          printf 'referenceSource=eae5fd17c5ed5553c004ec34fdea74c7fa647f5a\nreferenceRun=46900197214\nappInstalled=false\n' > "$receipt"
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm >"$work/kvm.log" 2>&1
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          stage=host-sdk-tools
+          host_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          adb="$host_sdk/platform-tools/adb"
+          [[ -x "$adb" ]]
+
+          stage=official-archives
+          curl -fLsS --retry 2 --max-time 180 -o "$work/emulator.zip" \
+            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip 2>"$work/download.log"
+          curl -fLsS --retry 2 --max-time 300 -o "$work/image.zip" \
+            https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip 2>>"$work/download.log"
+          test "$(stat -c %s "$work/emulator.zip")" = 349658551
+          test "$(stat -c %s "$work/image.zip")" = 1707857511
+          (
+            cd "$work"
+            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' | sha256sum -c --status
+            printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum -c --status
+          )
+          printf '%s\n' 'image=system-images;android-33;google_apis;x86_64' 'imageRevision=17' \
+            'imageSha1=2b96f5bd5c79bfe1cc645e70b3e630b5755d9711' \
+            'emulatorArchiveSha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd' >> "$receipt"
+
+          stage=isolated-sdk
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-33/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/sdk-home" "$work/sdk-avd"
+          unzip -q "$work/emulator.zip" -d "$sdk" >"$work/unzip.log" 2>&1
+          unzip -q "$work/image.zip" -d "$work/unpacked" >>"$work/unzip.log" 2>&1
+          mv "$work/unpacked/x86_64" "$img"
+          rm -f "$work/emulator.zip" "$work/image.zip"
+          test -f "$img/system.img" && test -f "$img/source.properties"
+          grep -Eq '^Pkg\.Revision=17[[:space:]]*$' "$img/source.properties"
+          export ANDROID_AVD_HOME="$work/sdk-avd" ANDROID_USER_HOME="$work/sdk-home"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          ln -s "$host_sdk/platform-tools" "$sdk/platform-tools"
+          emu="$sdk/emulator/emulator"
+
+          stage=emulator-identity
+          timeout 10 "$emu" -no-window -version >"$work/emulator-version.log" 2>&1
+          grep -Eq '37\.2\.13\.0.*16740729' "$work/emulator-version.log"
+          printf 'emulator=37.2.13.0\nemulatorBuild=16740729\n' >> "$receipt"
+          stage=emulator-accel-check
+          timeout 10 "$emu" -accel-check >"$work/accel.log" 2>&1
+
+          cp "$receipt" "$work/preflight-base.txt"
+          start_avd() {
+            stage=avd-metadata
+            attempt_work=$(mktemp -d "$work/attempt-$avd_attempt.XXXXXX")
+            export ANDROID_AVD_HOME="$attempt_work/avd" ANDROID_USER_HOME="$attempt_work/home"
+            mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME/probe.avd"
+            cp "$work/preflight-base.txt" "$receipt"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/probe.avd\ntarget=android-33\n' \
+              "$ANDROID_AVD_HOME/probe.avd" > "$ANDROID_AVD_HOME/probe.ini"
+            # Pixel 6 display fields from sdk tools/base 0452e9c nexus.xml. Keep the CI fixture RAM explicit.
+            cat > "$ANDROID_AVD_HOME/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          avd.ini.displayname=probe
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.height=2400
+          hw.lcd.width=1080
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          PlayStore.enabled=false
+          AVD
+            printf 'avdProfile=manual-pixel6-display-fixture\navdDisplay=1080x2400-420dpi\navdRamMiB=4096\n' >> "$receipt"
+            printf 'graphicsRequested=swangle-guest-angle-vulkan\n' >> "$receipt"
+
+            stage=adb-ownership
+            timeout 10 "$adb" kill-server >/dev/null 2>&1 || true
+            timeout 10 "$adb" start-server >"$attempt_work/adb.log" 2>&1
+            devices=$(timeout 10 "$adb" devices 2>>"$attempt_work/adb.log")
+            test -z "$(tail -n +2 <<<"$devices" | tr -d '[:space:]')"
+            serial=emulator-5560
+            guest() { timeout 7 "$adb" -s "$serial" shell "$@" 2>>"$attempt_work/adb.log" | tr -d '\r'; }
+            stage=emulator-start
+            "$emu" -avd probe -port 5560 -accel on -no-window -gpu swangle -no-snapshot -noaudio \
+              -no-boot-anim -feature GuestAngle,Vulkan >"$attempt_work/emu.log" 2>&1 &
+            pid=$!
+            deadline=$((SECONDS+600))
+
+            stage=adb-shell
+            until [[ $(guest getprop ro.kernel.qemu || true) == 1 ]]; do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                stage=process-exit-before-shell
+                return 0
+              fi
+              (( SECONDS < deadline )) || exit 1
+              sleep 2
+            done
+            boot_id=$(guest cat /proc/sys/kernel/random/boot_id)
+            [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            stage=guest-angle-compatibility
+            [[ $(guest id -u) == 2000 && $(guest getprop ro.debuggable) == 1 && $(guest getprop ro.build.version.sdk) == 33 ]]
+            guest setprop debug.angle.feature_overrides_disabled supportsHostQueryReset >/dev/null
+            [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+            printf 'guestAngleOverride=supportsHostQueryReset\n' >> "$receipt"
+
+            stage=android-boot
+            until [[ $(guest getprop sys.boot_completed || true) == 1 ]]; do
+              if ! kill -0 "$pid" 2>/dev/null; then
+                stage=process-exit-after-shell
+                return 0
+              fi
+              (( SECONDS < deadline )) || exit 1
+              sleep 2
+            done
+          }
+
+          # Replacement is only for an observed emulator process exit in the startup polls.
+          for avd_attempt in 1 2; do
+            start_avd
+            case "$stage" in
+              process-exit-before-shell|process-exit-after-shell)
+                host_wait_exit=0
+                wait "$pid" 2>/dev/null || host_wait_exit=$?
+                pid=
+                restart=false
+                if [[ $avd_attempt == 1 ]]; then
+                  case "$host_wait_exit" in
+                    126|127|130|143) ;;
+                    *) restart=true ;;
+                  esac
+                fi
+                printf 'attempt=%d\nstage=%s\nhostWaitExit=%d\nappInstalled=false\nretryAllowed=%s\n' \
+                  "$avd_attempt" "$stage" "$host_wait_exit" "$restart" > "$evidence/avd-attempt-$avd_attempt.txt"
+                cp "$attempt_work/emu.log" "$evidence/avd-emu-$avd_attempt.log" 2>/dev/null || true
+                if [[ "$restart" == true ]]; then
+                  pkill -f 'qemu-system-x86_64' 2>/dev/null || true
+                  pkill -f "$emu" 2>/dev/null || true
+                  sleep 2
+                  timeout 10 "$adb" kill-server >/dev/null 2>&1 || true
+                fi
+                test "$restart" = true
+                ;;
+              android-boot) break ;;
+              *) exit 1 ;;
+            esac
+          done
+          stage=guest-identity
+          [[ $(guest getprop ro.build.version.sdk) == 33 && $(guest getprop ro.product.cpu.abi) == x86_64 ]]
+          fingerprint=$(guest getprop ro.build.fingerprint)
+          [[ "$fingerprint" == google/sdk_gphone64_x86_64/emu64x:13/* ]]
+          size=$(guest wm size)
+          density=$(guest wm density)
+          grep -Fxq 'Physical size: 1080x2400' <<< "$size"
+          grep -Fxq 'Physical density: 420' <<< "$density"
+          printf 'guestApi=33\nguestPrimaryAbi=x86_64\n' >> "$receipt"
+          printf 'guestDisplayVerified=true\n' >> "$receipt"
+          stage=stable-shell
+          for i in {1..10}; do
+            sleep 3
+            kill -0 "$pid"
+            [[ $(guest getprop sys.boot_completed) == 1 && $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" ]]
+          done
+          printf 'stableBootSeconds=30\n' >> "$receipt"
+
+          stage=graphics-route
+          [[ $(guest getprop ro.boot.hardwareegl) == angle && $(guest getprop ro.hardware.egl) == angle ]]
+          python3 - "$adb" "$serial" "$attempt_work/emu.log" <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          adb, serial, log = sys.argv[1:]
+          device = b"SwiftShader Device (Subzero)"
+          try:
+              with Path(log).open("rb") as stream:
+                  startup = stream.read(262144)
+              result = subprocess.run(
+                  [adb, "-s", serial, "shell", "dumpsys", "-t", "30", "SurfaceFlinger"],
+                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=35,
+              )
+          except (OSError, subprocess.TimeoutExpired):
+              raise SystemExit(1)
+          if result.returncode or not 0 < len(result.stdout) <= 1048576 or b"DUMP TIMEOUT" in result.stdout:
+              raise SystemExit(1)
+          host = {line.split(b"Selecting Vulkan device:", 1)[1].split(b", Version:", 1)[0].strip()
+                  for line in startup.splitlines()
+                  if re.match(rb"^(?:INFO\s*\|\s*)?Selecting Vulkan device:", line)}
+          gles = [line.strip() for line in result.stdout.splitlines() if line.lstrip().startswith(b"GLES:")]
+          if host != {device} or not gles or any(
+              device not in line or not re.search(rb"\bANGLE\b.*\bVulkan\b", line, re.I)
+              or (version := re.search(rb"\bOpenGL ES ([0-9]{1,2})\.([0-9]{1,2})\b", line)) is None
+              or tuple(map(int, version.groups())) < (3, 1) for line in gles
+          ):
+              raise SystemExit(1)
+          PY
+          printf 'graphicsRoute=guest-angle-vulkan-swiftshader\n' >> "$receipt"
+
+          stage=system-launcher
+          guest wm dismiss-keyguard >/dev/null
+          launcher=$(guest cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1)
+          [[ "$launcher" =~ ^(com\.google\.android\.apps\.nexuslauncher|com\.android\.launcher3)/[A-Za-z0-9_.$]+$ ]]
+          launcher_pkg="${launcher%/*}"
+          launcher_activity="${launcher#*/}"
+          if [[ "$launcher_activity" == .* ]]; then launcher_activity="$launcher_pkg$launcher_activity"; fi
+          launcher_full="$launcher_pkg/$launcher_activity"
+          launcher_short="$launcher_pkg/${launcher_activity#"$launcher_pkg"}"
+          launcher_focused() { [[ "$1" == *" $launcher_full}"* || "$1" == *" $launcher_short}"* ]]; }
+          for i in {1..10}; do
+            focus=$(guest dumpsys window | sed -n '/mCurrentFocus=/p')
+            if launcher_focused "$focus"; then break; fi
+            sleep 1
+          done
+          launcher_focused "$focus"
+          printf 'launcherFocused=true\n' >> "$receipt"
+
+          stage=vpn-component
+          component=$(guest cmd package resolve-activity --brief -n com.android.vpndialogs/.ConfirmDialog | tail -n 1)
+          [[ "$component" == com.android.vpndialogs/.ConfirmDialog ||
+             "$component" == com.android.vpndialogs/com.android.vpndialogs.ConfirmDialog ]]
+          printf 'vpnConfirmComponent=true\n' >> "$receipt"
+
+          stage=final-guest-identity
+          kill -0 "$pid"
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          [[ $(guest getprop debug.angle.feature_overrides_disabled) == supportsHostQueryReset ]]
+          printf 'sameBoot=true\nshellUid=2000\npreflightReady=true\n' >> "$receipt"
+          guest() { timeout 15 "$adb" -s "$serial" shell "$@" 2>>"$attempt_work/adb.log" | tr -d '\r'; }
+          stage=offline-services
+          offline_receipt="$evidence/offline-transitions.txt"
+          service_deadline=$((SECONDS+30))
+          for service in connectivity wifi phone; do
+            ready=false
+            while (( SECONDS < service_deadline )); do
+              kill -0 "$pid"
+              remaining=$((service_deadline-SECONDS))
+              (( remaining > 0 )) || break
+              limit=$((remaining < 3 ? remaining : 3))
+              if state=$(timeout --kill-after=1s "${limit}s" "$adb" -s "$serial" shell -T service check "$service" \
+                    2>>"$attempt_work/adb.log" | tr -d '\r') && [[ $state == "Service $service: found" ]]; then
+                ready=true
+                break
+              fi
+              sleep 1
+            done
+            printf 'service.%s.ready=%s\n' "$service" "$ready" >> "$offline_receipt"
+            test "$ready" = true
+          done
+          offline_transition() {
+            stage=$1
+            shift
+            local rc=0
+            guest "$@" >/dev/null || rc=$?
+            printf '%s.exit=%d\n' "$stage" "$rc" >> "$offline_receipt"
+            return "$rc"
+          }
+          offline_transition offline-airplane-enable cmd connectivity airplane-mode enable
+          offline_transition offline-wifi-disable svc wifi disable
+          offline_transition offline-data-disable svc data disable
+          stage=offline-readback
+          disconnected=false
+          for i in {1..12}; do
+            if routes=$(guest dumpsys connectivity) &&
+                grep -Eqi '^[[:space:]]*Active default network:[[:space:]]*(none|null)[[:space:]]*$' <<<"$routes"; then
+              disconnected=true
+              break
+            fi
+            sleep 1
+          done
+          test "$disconnected" = true
+          airplane=$(guest settings get global airplane_mode_on)
+          [[ $airplane == 1 ]]
+          [[ $(guest cat /proc/sys/kernel/random/boot_id) == "$boot_id" && $(guest id -u) == 2000 ]]
+          printf 'network=offline\napi=33\nabi=x86_64\n' > "$evidence/guest.txt"
+          stage=install-candidate
+          packages=$(guest cmd package list packages com.follow.clash.dev)
+          test -z "$packages"
+          timeout 120 "$adb" -s "$serial" install --abi x86_64 "$apk"
+          installed=$(guest pm path com.follow.clash.dev)
+          [[ $installed =~ ^package:/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk$ ]]
+          installed_sha=$(guest sha256sum "${installed#package:}" | cut -d' ' -f1)
+          test "$installed_sha" = "$apk_sha"
+          stage=install-observer
+          packages=$(guest cmd package list packages dev.aerove.qa.standardlogtree)
+          test -z "$packages"
+          timeout 30 "$adb" -s "$serial" install -t "$STANDARD_LOGS_OBSERVER_APK"
+          observer_installed=$(guest pm path dev.aerove.qa.standardlogtree)
+          [[ $observer_installed =~ ^package:/data/app/[A-Za-z0-9_./=~+@-]+/base\.apk$ ]]
+          test "$observer_sha" = "$(guest sha256sum "${observer_installed#package:}" | cut -d' ' -f1)"
+          guest cmd locale set-app-locales com.follow.clash.dev --user 0 --locales en-US >/dev/null
+          guest wm dismiss-keyguard >/dev/null
+          stage=logs-ui
+          python3 apps/aerove/tool/standard_logs_android_qa.py \
+            --adb "$adb" --serial "$serial" --out "$evidence/logs-ui" --observer-sha256 "$observer_sha" --expected-api 33
+          jq -e --arg sha "$installed_sha" --arg observer "$observer_sha" \
+            '.apkSha256 == $sha and .apiLevel == 33 and .status == "passed" and .logsRouteObserved == true
+             and .consentPrompted == true and .restatementVerified == true and .realConsentCompleted == true
+             and .observerApkSha256 == $observer and .uiTreeTransport == "observer-session"
+             and .observerSessionCount == 1 and .observerHierarchyCount > 0 and .logcatEnabledSemantic == true
+             and .stockFilterInteractionPassed == true and .filterEffectVerified == true' \
+            "$evidence/logs-ui/RESULT.json" >/dev/null
+          stage=logs-ui-verified
+      - name: Save bounded APK and emulator evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: standard-logs-api33-qa-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/standard-logs-evidence/
+          retention-days: 7
+          if-no-files-found: ignore

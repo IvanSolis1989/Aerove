@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -26,7 +28,11 @@ data class VpnPlan(val profileId: String, val settings: LiteSettings,
     val vpnNetwork: NetworkSettings? = null, val vpnIpv6: Boolean? = null,
     val vpnSettings: LiteSettings? = null, val vpnReservedFakeIpRanges: List<String>? = null,
     val vpnDnsEnabled: Boolean? = null, val ownerIntentToken: Long? = null,
-    val runtimeSessionGeneration: Long? = null)
+    val runtimeSessionGeneration: Long? = null) {
+    internal var providerSourcePermit: dev.aerove.lite.flutter.ProviderSourcePermit? = null
+        private set
+    internal fun withProviderSourcePermit(permit: dev.aerove.lite.flutter.ProviderSourcePermit?): VpnPlan = apply { providerSourcePermit = permit }
+}
 class CoreEndpoint @JvmOverloads constructor(
     val port: Int,
     val secret: String,
@@ -101,6 +107,7 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
     private val latestNetworkDns: () -> dev.aerove.lite.data.SystemDnsSnapshot? = { null },
     private val onSessionReady: (VpnSnapshot) -> Unit = {},
     private val nanoTime: () -> Long = System::nanoTime,
+    private val onIdentityChanged: suspend (CoreEndpoint, suspend () -> Unit) -> Unit = { _, invalidate -> invalidate() },
 ) {
     private data class Request(val generation: Long, val plan: VpnPlan?, val internalReconnect: Boolean = false, val startedAtNanos: Long = 0,
         val failureReason: String? = null, val networkApplyFailure: dev.aerove.lite.networksettings.NetworkApplyFailure? = null)
@@ -143,7 +150,7 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
                 withContext(NonCancellable) {
                     // Read after the previous session's join barrier, immediately before opening its successor.
                     openedPlan = if (request.internalReconnect) reconnectPlan(requestedPlan) else requestedPlan
-                    openedPlan = openedPlan.copy(runtimeSessionGeneration = request.generation)
+                    openedPlan = openedPlan.copy(runtimeSessionGeneration = request.generation).withProviderSourcePermit(openedPlan.providerSourcePermit)
                     session = try { backend.open(openedPlan) }
                     catch (failure: Throwable) { openingFailure = failure; throw failure }
                 }
@@ -172,11 +179,15 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
                 if (request.generation == generation.get()) onSessionReady(ready)
                 publish(request, ready)
                 if (desiredListening != ready.listening) convergeListenerPolicy { request.generation == generation.get() }
-                running.awaitExit()
+                if (running is MeowTunnelBackend.Session) running.awaitExit { invalidate ->
+                    onIdentityChanged(running.endpoint) {
+                        check(request.generation == generation.get() && synchronized(this@VpnCoordinator) { activeSession?.session === running }) { "Meow identity owner was superseded" }
+                        invalidate()
+                    }
+                } else running.awaitExit()
                 error("The core exited while the VPN was requested")
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
                 publish(request, VpnSnapshot(VpnPhase.Failed, error = failure.message ?: failure.javaClass.simpleName,
                     sessionGeneration = request.generation))
             } finally {
@@ -219,12 +230,13 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
     }
 
     @Synchronized
-    fun stop() {
-        if (closed) return
+    fun stop(): Long? {
+        if (closed) return null
         val next = generation.incrementAndGet()
         if (mutableState.value.phase != VpnPhase.Stopped)
             mutableState.value = VpnSnapshot(VpnPhase.Stopping, sessionGeneration = next)
         requests.value = Request(next, null)
+        return next
     }
 
     /** Captures only work admitted before this stop, even if a newer start replaces its command. */

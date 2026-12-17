@@ -56,7 +56,7 @@ class MeowProfileValidatorTest {
         for (field in listOf("dns", "hosts", "tun", "mode", "port", "external-controller", "secret", "sniffer")) assertEquals(original[field], actual[field])
         assertTrue((actual["rules"] as List<*>).any { (it as String).startsWith("AND,") })
         assertTrue((actual["rule-providers"] as Map<*, *>).values.all { (it as Map<*, *>)["proxy"] == "🚫 受限网站" })
-        assertTrue(validator.coreVersion.startsWith("meow-rs/0.26.1/727ddcd"))
+        assertEquals("meow-rs/0.31.3/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a", validator.coreVersion)
     }
 
     @Test fun finalPreparedConversionReceivesActualRootAndExactNativeFieldFailure() {
@@ -80,6 +80,49 @@ class MeowProfileValidatorTest {
         val escaped = assertThrows(ConfigValidationException::class.java) { validator.preparedBlocking(outside, bundle) }
         assertEquals("$.rule-providers.r.path", escaped.issues.single().path)
         assertEquals(1, calls)
+    }
+
+    @Test fun sourceTunAdmissionDefersOnlyTheRuntimeBuilderReceipt() = runBlocking {
+        var nativeCalls = 0
+        val validator = MeowProfileValidator(NativeConfigValidator { yaml ->
+            nativeCalls++
+            assertEquals(mapOf("enable" to false, "auto-route" to false), ConfigYaml.parse(yaml)["tun"])
+            null
+        }, NativePreparedConfigValidator { _, _ -> fail("Unreconciled runtime reached prepared Native"); null },
+            temporary.root, { emptySet() })
+        val source = "tun: {enable: true, stack: lwip, mtu: 1500, auto-route: true, dns-hijack: ['any:53']}"
+        validator.validate(source, false, null, sourceAdmission = true)
+        assertEquals(1, nativeCalls)
+        for ((managed, bundle, admission) in listOf(
+            Triple(false, null, false), Triple(true, null, true),
+            Triple(true, temporary.root, true), Triple(false, temporary.root, true))) {
+            try {
+                validator.validate(source, managed, bundle, sourceAdmission = admission)
+                fail("Runtime accepted source TUN without a Builder receipt")
+            } catch (error: ConfigValidationException) { assertEquals("$.tun.enable", error.issues.first().path) }
+        }
+        assertEquals(1, nativeCalls)
+    }
+
+    @Test fun sourceTunAdmissionKeepsCapabilityFieldAndNetworkValidation() = runBlocking {
+        val validator = MeowProfileValidator(NativeConfigValidator { fail("Invalid source reached Native"); null },
+            NativePreparedConfigValidator { _, _ -> fail("Invalid source reached prepared Native"); null },
+            temporary.root, { emptySet() })
+        for ((tun, path) in listOf(
+            "stack: system" to "$.tun.stack",
+            "stack: gvisor" to "$.tun.stack",
+            "stack: mixed" to "$.tun.stack",
+            "stack: lwip, unknown: true" to "$.tun.unknown",
+            "stack: lwip, mtu: 1" to "$.tun.mtu",
+            "stack: lwip, route-address: [invalid]" to "$.tun.route-address",
+            "stack: lwip, dns-hijack: ['invalid']" to "$.tun.dns-hijack")) {
+            try { validator.validate("tun: {$tun}", false, null, sourceAdmission = true); fail("Invalid TUN accepted") }
+            catch (error: ConfigValidationException) { assertEquals(path, error.issues.first().path) }
+        }
+        try { validator.validate("sourceAdmission: true\ntun: {stack: lwip}", false, null); fail("Input flag bypassed runtime gate") }
+        catch (error: ConfigValidationException) { assertEquals("$.tun.stack", error.issues.first().path) }
+        try { validator.validate("sourceAdmission: true\ntun: {stack: lwip}", false, null, sourceAdmission = true); fail("Input admission flag accepted") }
+        catch (error: ConfigValidationException) { assertEquals("$.sourceAdmission", error.issues.first().path) }
     }
 
     @Test fun sourceTunEnableRequiresHostReconciliation() {

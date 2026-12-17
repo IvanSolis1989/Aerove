@@ -49,6 +49,87 @@ impl std::fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
+// Session keeps its legacy error contract; the owner retains precise loader provenance.
+fn owned_failure_for_session(failure: Option<Failure>) -> Failure {
+    match failure {
+        Some(failure) if failure.code != "configLoadFailed" => failure,
+        _ => Failure::new("ownedRuntimeFailed"),
+    }
+}
+
+/// Native-only provenance. Neither the source nor its reason is serialized or logged.
+struct FailureSource {
+    public: Failure,
+    context: Failure,
+    source: anyhow::Error,
+}
+
+impl std::fmt::Debug for FailureSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FailureSource").field("code", &self.public.code).finish_non_exhaustive()
+    }
+}
+impl std::fmt::Display for FailureSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.public, f)
+    }
+}
+impl std::error::Error for FailureSource {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(self.source.as_ref()) }
+}
+
+pub(crate) fn failure_with_source(
+    context: Failure,
+    source: anyhow::Error,
+) -> std::io::Error {
+    let kind = source.chain().take(32).find_map(|error| {
+        error.downcast_ref::<std::io::Error>().map(std::io::Error::kind)
+    }).unwrap_or(std::io::ErrorKind::Other);
+    // Safe startup logs separately serialize only stage/code/ioKind/cleanup.
+    let public = match (context.code, context.field.as_deref()) {
+        ("providerConfigRejected", Some("engineYaml"))
+        | ("managedConfigRejected", Some("engineYaml"))
+        | ("managedDialerProxyGraphRejected", Some("proxies.dialer-proxy")) => context.clone(),
+        _ => {
+            let field = match context.field.as_deref() {
+                Some("engineYaml" | "proxies.dialer-proxy") => context.field.clone(),
+                _ => None,
+            };
+            Failure { code: context.code, field, reason: None }
+        }
+    };
+    std::io::Error::new(kind, FailureSource { public, context, source })
+}
+
+pub(crate) fn failure_detail(error: &std::io::Error) -> Option<&Failure> {
+    let cause = error.get_ref()?;
+    cause.downcast_ref::<Failure>().or_else(|| cause.downcast_ref::<FailureSource>().map(|e| &e.public))
+}
+
+// Classify types only; do not inspect Display text, YAML, paths or dynamic context.
+pub(crate) fn startup_cause_type(error: &std::io::Error) -> crate::startup_diagnostic::CauseType {
+    use crate::startup_diagnostic::CauseType;
+    let Some(source) = error.get_ref().and_then(|e| e.downcast_ref::<FailureSource>()) else {
+        return if error.get_ref().is_some_and(|e| e.is::<Failure>()) { CauseType::Unknown } else { CauseType::Io };
+    };
+    for cause in source.source.chain().take(32) {
+        if matches!(cause.downcast_ref::<meow_dns::resolver::BootstrapError>(),
+            Some(meow_dns::resolver::BootstrapError::CannotResolve { .. })) {
+            return CauseType::DnsBootstrapResolve;
+        }
+        if cause.is::<serde_yaml::Error>() { return CauseType::SerdeYaml; }
+        if cause.is::<std::io::Error>() { return CauseType::Io; }
+        if cause.is::<tokio::task::JoinError>() { return CauseType::Join; }
+    }
+    CauseType::Unknown
+}
+
+pub(crate) fn retained_failure_context(error: &std::io::Error) -> Option<&Failure> {
+    let cause = error.get_ref()?;
+    cause.downcast_ref::<FailureSource>().map(|e| &e.context)
+        .or_else(|| cause.downcast_ref::<Failure>())
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -68,6 +149,7 @@ pub struct Snapshot {
 
 pub struct Session {
     generation: u64,
+    startup: crate::startup_diagnostic::Shared,
     cancel: CancellationToken,
     state: watch::Sender<Snapshot>,
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
@@ -127,7 +209,7 @@ impl Registry {
             upload_bytes: "0".into(), download_bytes: "0".into(),
             proxy_traffic: BTreeMap::new(),
         });
-        let session = Arc::new(Session { generation, cancel: cancel.unwrap_or_default(), state,
+        let session = Arc::new(Session { generation, startup: crate::startup_diagnostic::Diagnostic::shared(), cancel: cancel.unwrap_or_default(), state,
             task: tokio::sync::Mutex::new(None), stop_gate: tokio::sync::Mutex::new(()),
             tunnel: Mutex::new(None), control: Mutex::new(None),
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
@@ -155,6 +237,10 @@ impl Session {
     }
 
     pub fn generation(&self) -> u64 { self.generation }
+    pub(crate) fn startup_diagnostic(&self) -> crate::startup_diagnostic::Diagnostic { self.startup.lock().clone() }
+    pub(crate) fn record_ready_failure(&self, code: &'static str) {
+        self.startup.lock().record_code(crate::startup_diagnostic::Stage::ReadyWait, code);
+    }
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     pub fn owned_runtime(&self) -> Option<Arc<crate::owned_runtime::OwnedRuntime>> { self.owned.lock().clone() }
 
@@ -168,10 +254,10 @@ impl Session {
             if session.cancel.is_cancelled() { control.cancel(); return false; }
             *admission = Some(control); *session.tunnel.lock() = Some(tunnel); true
         });
-        let owner = match crate::owned_runtime::OwnedRuntime::start(json, fd, network, self.generation, self.cancel.clone(), register, lookup,
-            |owner| { *self.owned.lock() = Some(owner); }) {
+        let owner = match crate::owned_runtime::OwnedRuntime::start_observed(json, fd, network, self.generation, self.cancel.clone(), register, lookup,
+            |owner| { *self.owned.lock() = Some(owner); }, self.startup.clone()) {
             Ok(owner) => owner,
-            Err(_) => { self.state.send_modify(|state| { state.phase = Phase::Failed; state.failure = Some(Failure::new("ownedStartFailed")); }); return; },
+            Err(cause) => { self.startup.lock().record_io(&cause); self.state.send_modify(|state| { state.phase = Phase::Failed; state.failure = Some(Failure::new("ownedStartFailed")); }); return; },
         };
         let mut updates = owner.subscribe();
         loop {
@@ -188,7 +274,7 @@ impl Session {
         self.state.send_modify(|state| {
             state.phase = if result.is_err() || status.state == "Failed" { Phase::Failed } else { Phase::Stopped };
             state.failure = if state.phase == Phase::Failed {
-                Some(owner.failure().unwrap_or_else(|| Failure::new("ownedRuntimeFailed")))
+                Some(owned_failure_for_session(owner.failure()))
             } else { None };
             state.api_ready = false; state.tun_ready = false; state.user_listeners_ready = false;
             state.api_address = None; state.mixed_address = None;
@@ -326,8 +412,12 @@ impl Session {
             code: "resolverObservationBindingFailed", field: Some("dns".into()), reason: Some(cause.to_string()),
         })?;
         tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
+        tunnel.set_dns_outbound_cell(Arc::clone(&config.provider_dns_cell));
+        tunnel.set_selection_backing(Arc::clone(&config.selection));
         tunnel.set_mode(config.general.mode);
         tunnel.set_connection_notes(config.general.connection_notes);
+        tunnel.set_tcp_idle_timeout(config.general.tcp_idle_timeout);
+        tunnel.set_process_lookup_mode(config.general.find_process_mode);
         let api = TcpListener::bind(options.private_api).await
             .map_err(|_| Failure::new("privateApiBindFailed"))?;
         let mixed = TcpListener::bind(options.mixed).await
@@ -346,7 +436,7 @@ impl Session {
             *control = Some(core_api.control.clone());
         }
         core_api.install_log_sink().map_err(|error| Failure::new(error.0))?;
-        tunnel.update_routing(config.proxies, config.rules, config.dialer_registry);
+        tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         *self.tunnel.lock() = Some(tunnel.clone());
         let router = core_api.private_router();
         {
@@ -410,9 +500,9 @@ async fn mixed_connection(tunnel: Tunnel, stream: TcpStream, peer: SocketAddr, p
     if !matches!(tokio::time::timeout(meow_listener::DEFAULT_HANDSHAKE_TIMEOUT,
         stream.peek(&mut first)).await, Ok(Ok(1))) { return; }
     if first[0] == 5 {
-        meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port).await;
+        meow_listener::socks5::handle_socks5(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port, None, None).await;
     } else {
-        meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port).await;
+        meow_listener::http_proxy::handle_http(&tunnel, stream, peer, None, Some(&auth), "AEROVE-MIXED", port, None).await;
     }
 }
 
@@ -488,7 +578,7 @@ mod tests {
             proxy_traffic: BTreeMap::new(),
         });
         let session = Session {
-            generation: 1, cancel: CancellationToken::new(), state,
+            generation: 1, startup: crate::startup_diagnostic::Diagnostic::shared(), cancel: CancellationToken::new(), state,
             task: tokio::sync::Mutex::new(None), stop_gate: tokio::sync::Mutex::new(()),
             tunnel: Mutex::new(None), control: Mutex::new(None),
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
@@ -616,5 +706,146 @@ mod tests {
         let successor_control = successor.control.lock().as_ref().unwrap().clone();
         assert_eq!(successor_control.snapshot().await.unwrap().route_version, "0");
         tokio::time::timeout(Duration::from_secs(5), successor.stop()).await.unwrap().unwrap();
+    }
+}
+
+
+#[cfg(test)]
+mod retained_config_load_failure_tests {
+    use super::*;
+    use std::error::Error;
+
+    #[tokio::test]
+    async fn real_core_yaml_error_keeps_its_type_but_never_enters_safe_output() {
+        // An error-preservation regression, NOT a reconstruction of CI312's missing input.
+        let scope = meow_config::owned_load::OwnedLoadScope::new();
+        let input = "strict: true\ndns: password=private-fixture\n";
+        let original = match meow_config::load_config_from_str_owned(input, &scope).await {
+            Err(cause) => cause,
+            Ok(_) => panic!("invalid DNS shape unexpectedly parsed"),
+        };
+        let root = original.chain().last().map(ToString::to_string).unwrap_or_default();
+        assert!(!root.is_empty());
+        let reason = format!("{original:#}");
+        let error = failure_with_source(Failure { code: "configLoadFailed",
+            field: Some("engineYaml.dns".into()), reason: Some(reason.clone()) }, original);
+        let mut current: Option<&(dyn Error + 'static)> = Some(&error);
+        let mut found = false;
+        for _ in 0..32 {
+            let Some(cause) = current else { break };
+            found |= cause.to_string() == root; current = cause.source();
+        }
+        assert!(found, "actual Core serde error was flattened or discarded");
+        let private = retained_failure_context(&error).unwrap();
+        assert_eq!(private.field.as_deref(), Some("engineYaml.dns"));
+        assert_eq!(private.reason.as_deref(), Some(reason.as_str()));
+        let public = failure_detail(&error).unwrap();
+        assert!(public.field.is_none() && public.reason.is_none());
+        assert_eq!(error.to_string(), "configLoadFailed");
+        let mut safe = crate::startup_diagnostic::Diagnostic::default();
+        safe.advance(crate::startup_diagnostic::Stage::ConfigLoad); safe.record_io(&error);
+        safe.cleaned(true, true);
+        let json = serde_json::to_string(&safe).unwrap();
+        assert!(json.contains("configLoadFailed") && json.contains("complete"));
+        for secret in ["private-fixture", "password", "engineYaml.dns"] { assert!(!json.contains(secret)); }
+        scope.close().await.unwrap();
+    }
+
+    #[test]
+    fn source_io_kind_and_typed_context_survive_without_exposing_path_or_reason() {
+        let original = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "/private/fixture password=secret");
+        let error = failure_with_source(Failure { code: "providerConfigRejected",
+            field: Some("/private/provider".into()), reason: Some("https://private.invalid".into()) }, anyhow::Error::new(original));
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(retained_failure_context(&error).unwrap().field.as_ref().unwrap().contains("/private/"));
+        let retained = &error.get_ref().unwrap().downcast_ref::<FailureSource>().unwrap().source;
+        let original = retained.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>()).unwrap();
+        assert_eq!(original.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(error.to_string(), "providerConfigRejected");
+        assert!(!format!("{error:?}").contains("secret"));
+    }
+
+    #[test]
+    fn anyhow_context_backtrace_and_root_identity_remain_owned() {
+        let source = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, "private root"))
+            .context("controlled private context https://private.invalid");
+        let root = source.downcast_ref::<std::io::Error>().unwrap() as *const std::io::Error;
+        let backtrace = source.backtrace() as *const std::backtrace::Backtrace;
+        let error = failure_with_source(Failure { code: "configLoadFailed", field: Some("engineYaml".into()), reason: None }, source);
+        let retained = &error.get_ref().unwrap().downcast_ref::<FailureSource>().unwrap().source;
+        assert!(std::ptr::eq(root, retained.downcast_ref::<std::io::Error>().unwrap()));
+        assert!(std::ptr::eq(backtrace, retained.backtrace()));
+        assert!(retained.chain().any(|cause| cause.to_string().contains("controlled private context")));
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(error.to_string(), failure_detail(&error).unwrap().to_string());
+        assert_eq!(error.to_string(), "configLoadFailed: engineYaml");
+        assert!(!format!("{error:?}").contains("private"));
+    }
+
+
+    #[test]
+    fn managed_user_reason_remains_exact_while_safe_startup_never_serializes_it() {
+        for (code, field) in [
+            ("providerConfigRejected", "engineYaml"),
+            ("managedConfigRejected", "engineYaml"),
+            ("managedDialerProxyGraphRejected", "proxies.dialer-proxy"),
+        ] {
+            let context = Failure { code, field: Some(field.into()),
+                reason: Some("fixture managed rejection: MISSING".into()) };
+            let source = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::InvalidInput,
+                "private source password=secret https://private.invalid"));
+            let error = failure_with_source(context.clone(), source);
+            let public = failure_detail(&error).unwrap();
+            assert_eq!(public, &context);
+            let json = serde_json::to_value(public).unwrap();
+            assert_eq!(json["field"], field);
+            assert_eq!(json["reason"], context.reason.as_deref().unwrap());
+            assert_eq!(error.to_string(), public.to_string());
+            let mut safe = crate::startup_diagnostic::Diagnostic::default();
+            safe.advance(crate::startup_diagnostic::Stage::ConfigLoad);
+            safe.record_io(&error); safe.cleaned(true, true);
+            let log = serde_json::to_string(&safe).unwrap();
+            assert!(log.contains(code));
+            for private in ["MISSING", "secret", "https", field] { assert!(!log.contains(private)); }
+        }
+        for (code, field) in [("configLoadFailed", "engineYaml"), ("providerConfigRejected", "/private/provider")] {
+            let error = failure_with_source(Failure { code, field: Some(field.into()), reason: Some("password=secret".into()) },
+                anyhow::Error::msg("private loader context"));
+            assert!(failure_detail(&error).unwrap().reason.is_none());
+            assert!(!error.to_string().contains("secret"));
+            assert!(retained_failure_context(&error).unwrap().reason.as_ref().unwrap().contains("secret"));
+        }
+    }
+
+
+    #[test]
+    fn session_facade_keeps_ordinary_legacy_code_and_managed_payload_without_mutating_owner() {
+        let error = failure_with_source(Failure { code: "configLoadFailed", field: Some("engineYaml".into()),
+            reason: Some("private ordinary loader cause".into()) }, anyhow::Error::msg("private source"));
+        let owner = failure_detail(&error).unwrap().clone();
+        let session = owned_failure_for_session(Some(owner.clone()));
+        assert_eq!(session.code, "ownedRuntimeFailed");
+        assert!(session.field.is_none() && session.reason.is_none());
+        assert!(serde_json::to_value(&session).unwrap().get("reason").is_none());
+        assert_eq!(owner.code, "configLoadFailed");
+        assert_eq!(retained_failure_context(&error).unwrap().reason.as_deref(), Some("private ordinary loader cause"));
+        let mut diagnostic = crate::startup_diagnostic::Diagnostic::default();
+        diagnostic.advance(crate::startup_diagnostic::Stage::ConfigLoad); diagnostic.record_io(&error);
+        assert_eq!(diagnostic.primary.as_ref().unwrap().code, "configLoadFailed");
+        assert_eq!(diagnostic.primary.as_ref().unwrap().stage, crate::startup_diagnostic::Stage::ConfigLoad);
+        for (code, field) in [
+            ("providerConfigRejected", "engineYaml"),
+            ("managedConfigRejected", "engineYaml"),
+            ("managedDialerProxyGraphRejected", "proxies.dialer-proxy"),
+        ] {
+            let context = Failure { code, field: Some(field.into()), reason: Some("actual managed target MISSING".into()) };
+            let error = failure_with_source(context.clone(), anyhow::Error::msg("private source"));
+            let session = owned_failure_for_session(Some(failure_detail(&error).unwrap().clone()));
+            assert_eq!(session, context);
+            assert_eq!(serde_json::to_value(&session).unwrap()["reason"], "actual managed target MISSING");
+        }
+        let cleanup = Failure { code: "ownedRuntimeCleanupFailed", field: None, reason: Some("cleanup receipt".into()) };
+        assert_eq!(owned_failure_for_session(Some(cleanup.clone())), cleanup);
+        assert_eq!(owned_failure_for_session(None), Failure::new("ownedRuntimeFailed"));
     }
 }
