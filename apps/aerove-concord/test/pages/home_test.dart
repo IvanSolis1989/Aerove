@@ -1271,9 +1271,9 @@ void main() {
       }
 
       Future<int> centerRed() async {
-        final boundary =
-            tester.renderObject(find.byKey(boundaryKey))
-                as RenderRepaintBoundary;
+        final boundary = tester.renderObject(
+          find.byKey(boundaryKey),
+        ) as RenderRepaintBoundary;
         return (await tester.runAsync(() async {
           final image = await boundary.toImage();
           try {
@@ -2278,6 +2278,14 @@ void main() {
         final save = tester.getCenter(find.byTooltip(l.save));
         await tester.tapAt(save);
         await tester.tapAt(save);
+        // Advance both real file I/O and widget continuations until Core validation.
+        final waitForValidation = Stopwatch()..start();
+        while (calls == 0 &&
+            waitForValidation.elapsed < const Duration(seconds: 10)) {
+          await tester.runAsync(() => Future<void>(() {}));
+          await tester.pump();
+        }
+        expect(calls, 1, reason: 'The pending save must enter Core validation');
         await tester.tapAt(tester.getCenter(find.text(l.profile)));
         await settle(tester, 12);
         expect(calls, 1);
