@@ -358,14 +358,14 @@ class UsageBars extends StatelessWidget {
                 selected: selected == index,
                 button: onSelect != null,
                 child: InkWell(
-                  borderRadius: AppRadius.sm,
+                  customBorder: AppShape.sm,
                   onTap: onSelect == null ? null : () => onSelect!(index),
                   child: Column(
                     children: [
                       Expanded(
                         child: Align(
                           alignment: Alignment.bottomCenter,
-                          child: ClipRRect(
+                          child: ClipRSuperellipse(
                             borderRadius: AppRadius.top(AppCorner.sm),
                             child: SizedBox(
                               width: double.infinity,
@@ -564,7 +564,7 @@ class UsageAppMark extends StatelessWidget {
     final initial = shownName.characters.isEmpty
         ? '?'
         : shownName.characters.first.toUpperCase();
-    return ClipRRect(
+    return ClipRSuperellipse(
       borderRadius: AppRadius.sm,
       child: SizedBox.square(
         dimension: size,
