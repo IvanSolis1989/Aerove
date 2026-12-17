@@ -3,7 +3,6 @@ import 'package:fl_clash/common/core_capabilities.dart';
 import 'package:fl_clash/common/subscription_compatibility.dart';
 import 'package:fl_clash/common/file_provider_source.dart';
 import 'package:fl_clash/common/source_plan.dart';
-import 'package:fl_clash/common/rule_runtime_cache.dart';
 import 'package:fl_clash/common/tun_policy.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -17,6 +16,9 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
+
+export 'rule_runtime_cache.dart'
+    show SqlRuleRuntimePlan, SqlRuleRuntimeSeed, withSqlRuleRuntimeCaches;
 
 bool _hasNativeProxyProviderEdits(ProxyProviderOptions value) =>
     value.sourceDefinition != null &&
@@ -438,10 +440,18 @@ typedef RealProfile = ({
   ConfigCounts counts,
   ProfileSelectionPolicy selectionPolicy,
   List<String> providerSourceWitness,
+  Map<String, SqlRuleRuntimeSeed> sqlRuleRuntimeBindings,
+  List<SqlRuleRuntimeSeed> sqlRuleRuntimeSeeds,
   int ignoredInbounds,
 });
 
-Map<String, String> sqlRuleRuntimePathsFromYaml(String content) {
+Map<String, String> sqlRuleRuntimePathsFromYaml(
+  String content, {
+  String? appliedYamlMd5,
+}) {
+  if (appliedYamlMd5 != null && content.toMd5() != appliedYamlMd5) {
+    return const {};
+  }
   try {
     final root = loadPlainYaml(content);
     if (root is! Map) return const {};
@@ -711,25 +721,43 @@ Future<RealProfile> makeRealProfileTask(
   Map<String, ({int providerId, String sha256})> ruleSourceRevisions = const {},
   Map<String, dynamic> ruleSourceDefinitions = const {},
   Map<String, String> sqlRuleRuntimePaths = const {},
+  SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   ({Map<String, String> proxies, Map<String, String> rules})
   providerFileReferences = const (
     proxies: {},
     rules: {},
   ),
-}) => compute(_makeRealProfileTask, (
-  data: data,
-  coreId: coreId,
-  selectionBinding: selectionBinding,
-  providerFileReferences: providerFileReferences,
-  ruleSourceRevisions: ruleSourceRevisions,
-  sqlRuleRuntimePaths: Map<String, String>.from(sqlRuleRuntimePaths),
-  ruleSourceDefinitions: Map<String, dynamic>.from(
-    jsonDecode(
-          jsonEncode({...data.injectedRuleProviders, ...ruleSourceDefinitions}),
-        )
-        as Map,
-  ),
-));
+}) async {
+  final result = await compute(_makeRealProfileTask, (
+    data: data,
+    coreId: coreId,
+    selectionBinding: selectionBinding,
+    providerFileReferences: providerFileReferences,
+    ruleSourceRevisions: ruleSourceRevisions,
+    sqlRuleRuntimePaths: Map<String, String>.from(sqlRuleRuntimePaths),
+    reusableSqlRuleCaches: sqlRuleRuntimePlan?.reusable ?? const {},
+    ruleSourceDefinitions: Map<String, dynamic>.from(
+      jsonDecode(
+            jsonEncode({
+              ...data.injectedRuleProviders,
+              ...ruleSourceDefinitions,
+            }),
+          )
+          as Map,
+    ),
+  ));
+  if (sqlRuleRuntimePlan != null) {
+    sqlRuleRuntimePlan.bindings = result.sqlRuleRuntimeBindings;
+    sqlRuleRuntimePlan.pending = result.sqlRuleRuntimeSeeds;
+  } else if (result.sqlRuleRuntimeSeeds.isNotEmpty) {
+    await withSqlRuleRuntimeCaches(
+      home: Directory(dirname(data.profilesPath)),
+      seeds: result.sqlRuleRuntimeSeeds,
+      use: (handoff) async => handoff(),
+    );
+  }
+  return result;
+}
 
 Future<RealProfile> _makeRealProfileTask(
   ({
@@ -740,12 +768,15 @@ Future<RealProfile> _makeRealProfileTask(
     providerFileReferences,
     Map<String, ({int providerId, String sha256})> ruleSourceRevisions,
     Map<String, String> sqlRuleRuntimePaths,
+    Map<String, SqlRuleRuntimeSeed> reusableSqlRuleCaches,
     Map<String, dynamic> ruleSourceDefinitions,
   })
   payload,
 ) async {
   final data = payload.data;
   final providerSourceWitness = <String>[];
+  final sqlRuleRuntimeBindings = <String, SqlRuleRuntimeSeed>{};
+  final sqlRuleRuntimeSeeds = <SqlRuleRuntimeSeed>[];
   final capabilities = CoreCapabilities.forCore(payload.coreId);
   final inputConfig = switch (data.rawConfigJson) {
     final text? => decodeScriptResult(text),
@@ -935,33 +966,36 @@ Future<RealProfile> _makeRealProfileTask(
                 sqlSource,
                 from: dirname(profilesPath),
               ).replaceAll('\\', '/'),
-            ))
+            )) {
           throw StateError(
             'Cold HTTP rule cache lacks its SQL source identity',
           );
+        }
         sourceDigest = witness.sha256;
         cacheKey =
             'sql-rule/${witness.providerId}/$sourceDigest/$runtimeGeneration/$name@$url';
-        final candidate = payload.sqlRuleRuntimePaths[name];
+        final reusable = payload.reusableSqlRuleCaches[name];
+        final candidate =
+            reusable?.source == sqlSource && reusable?.digest == sourceDigest
+            ? reusable?.path
+            : payload.sqlRuleRuntimePaths[name];
         if (candidate != null &&
             RegExp(r'^[0-9a-f]{32}$').hasMatch(basename(candidate)) &&
-            isWithin(
+            equals(
               dirname(getProvidersFilePathInner(type, 'probe')),
-              candidate,
+              dirname(candidate),
             ) &&
-            File(candidate).existsSync()) {
+            FileSystemEntity.typeSync(candidate, followLinks: false) ==
+                FileSystemEntityType.file) {
           appliedSqlPath = candidate;
         }
       }
       final path = appliedSqlPath ?? getProvidersFilePathInner(type, cacheKey);
-      if (sqlLibrary && appliedSqlPath == null)
-        await seedSqlRuleRuntimeCache(
-          home: Directory(dirname(profilesPath)),
-          source: sqlSource!,
-          target: path,
-          digest: sourceDigest!,
-        );
-      if (isFile && hasUrl) {
+      if (sqlLibrary) {
+        final seed = (source: sqlSource!, path: path, digest: sourceDigest!);
+        sqlRuleRuntimeBindings[name] = seed;
+        if (appliedSqlPath == null) sqlRuleRuntimeSeeds.add(seed);
+      } else if (isFile && hasUrl) {
         final legacy = getProvidersFilePathInner(type, '$name@$url');
         if (File(legacy).existsSync() || File(path).existsSync()) {
           final home = dirname(profilesPath);
@@ -1371,6 +1405,8 @@ Future<RealProfile> _makeRealProfileTask(
     counts: configCountsOf(projected),
     selectionPolicy: selectionPolicy,
     providerSourceWitness: providerSourceWitness,
+    sqlRuleRuntimeBindings: sqlRuleRuntimeBindings,
+    sqlRuleRuntimeSeeds: sqlRuleRuntimeSeeds,
     ignoredInbounds: ignoredInbounds,
   );
 }

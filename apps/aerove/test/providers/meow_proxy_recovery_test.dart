@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:fl_clash/common/common.dart' show SqlRuleRuntimePlan;
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
@@ -152,6 +153,7 @@ class _BuiltSetup extends SetupAction {
     required SetupState setupState,
     required PatchClashConfig patchConfig,
     Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   }) async {
     if (building?.isCompleted == false) building!.complete();
     await buildGate?.future;

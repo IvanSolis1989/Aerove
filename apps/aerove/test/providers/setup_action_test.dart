@@ -2240,8 +2240,20 @@ void main() {
                 return config;
               };
           final core = _MockCoreHandlerInterface();
+          late SetupState state;
+          SetupRecord? applied;
+          when(() => core.setupConfig(any())).thenAnswer((call) async {
+            applied = (call.positionalArguments.single as SetupParams).applied;
+            return '';
+          });
+          when(
+            () => core.getAppliedSetup(),
+          ).thenAnswer((_) async => AppliedSetup(init: true, applied: applied));
           final scoped = ProviderContainer(
             overrides: [
+              profilesProvider.overrideWith(() => TestProfiles([profile])),
+              currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+              setupStateProvider.overrideWith((_, _) => state),
               coreHandlerProvider.overrideWithValue(
                 CoreController.scoped(core),
               ),
@@ -2262,8 +2274,9 @@ void main() {
           };
           Future<({String path, File raw})> cold(
             int sourceId,
-            String body,
-          ) async {
+            String body, {
+            bool preview = false,
+          }) async {
             final provider = ClashProvider(
               id: sourceId,
               label: 'SqlHttp',
@@ -2283,7 +2296,7 @@ void main() {
                 await provider.compiledPath,
               ).writeAsString('existing Core MRS fixture');
             });
-            final state = nullProfileSetupState.copyWith(
+            state = nullProfileSetupState.copyWith(
               profileId: profile.id,
               profileType: ProfileType.custom,
               extendType: scripted ? ExtendType.script : ExtendType.standard,
@@ -2292,12 +2305,19 @@ void main() {
               rules: [Rule.parse('RULE-SET,SqlHttp,DIRECT', id: 9191)],
               clashProviders: [provider],
             );
-            final result = await setup.getProfile(
-              setupState: state,
-              patchConfig: const PatchClashConfig(),
-            );
+            scoped.invalidate(setupStateProvider(profile.id));
+            if (preview) {
+              final yaml = await setup.getProfileWithId(profile.id);
+              final projected = sqlRuleRuntimePathsFromYaml(yaml)['SqlHttp'];
+              expect(projected, isNotNull);
+              expect(await File(projected!).exists(), isFalse);
+            }
+            expect(await setup.applyProfile(), isTrue);
+            final yaml = await File(
+              await appPath.configFilePath,
+            ).readAsString();
             final actual =
-                (loadYaml(result.yaml) as YamlMap)['rule-providers']['SqlHttp'];
+                (loadYaml(yaml) as YamlMap)['rule-providers']['SqlHttp'];
             expect(actual['url'], url);
             expect(actual['format'], 'text');
             expect(actual['behavior'], 'domain');
@@ -2310,10 +2330,20 @@ void main() {
           }
 
           try {
-            final first = await cold(9111, 'first.example\n');
+            final first = await cold(9111, 'first.example\n', preview: true);
+            verify(() => core.setupConfig(any())).called(1);
             await File(first.path).writeAsString('active Core cache\n');
+            expect(await setup.applyProfile(), isTrue);
+            verifyNever(() => core.setupConfig(any()));
+            expect(
+              sqlRuleRuntimePathsFromYaml(
+                await File(await appPath.configFilePath).readAsString(),
+              )['SqlHttp'],
+              first.path,
+            );
             final revised = await cold(9111, 'revised.example\n');
             final replaced = await cold(9112, 'replacement.example\n');
+            verify(() => core.setupConfig(any())).called(2);
             expect(revised.path, isNot(first.path));
             expect(replaced.path, isNot(revised.path));
             expect(
@@ -2321,7 +2351,7 @@ void main() {
               'active Core cache\n',
             );
             expect(await revised.raw.readAsString(), 'revised.example\n');
-            expect(evaluations, scripted ? 3 : 0);
+            expect(evaluations, scripted ? 5 : 0);
           } finally {
             scriptEvaluator = previousEvaluator;
             scoped.dispose();

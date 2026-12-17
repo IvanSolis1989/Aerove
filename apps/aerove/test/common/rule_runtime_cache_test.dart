@@ -161,7 +161,10 @@ void main() {
         final provider =
             (loadYaml(result.yaml) as YamlMap)['rule-providers']['Library'];
         expect(provider['header']['Authorization'], ['script third']);
-        expect(provider['path'], cache.path);
+        expect(
+          p.normalize(provider['path'] as String),
+          p.normalize(cache.path),
+        );
         expect(await cache.readAsString(), 'third script cache\n');
         expect(await source.readAsString(), 'sql.example\n');
       } finally {
@@ -169,11 +172,14 @@ void main() {
       }
     },
   );
-  test('config YAML exposes applied rule-provider cache paths', () {
-    final paths = sqlRuleRuntimePathsFromYaml(
-      'rule-providers:\n  Library:\n    type: http\n    path: /tmp/rules/0123456789abcdef0123456789abcdef\n  Other:\n    type: file\n',
-    );
+  test('rule-cache paths on disk must match the live applied YAML', () {
+    const yaml =
+        'rule-providers:\n  Library:\n    type: http\n    path: /tmp/rules/0123456789abcdef0123456789abcdef\n  Other:\n    type: file\n';
+    final live = yaml.toMd5();
+    final paths = sqlRuleRuntimePathsFromYaml(yaml, appliedYamlMd5: live);
     expect(paths, {'Library': '/tmp/rules/0123456789abcdef0123456789abcdef'});
+    final ahead = yaml.replaceFirst('0123456789abcdef', '123456789abcdef0');
+    expect(sqlRuleRuntimePathsFromYaml(ahead, appliedYamlMd5: live), isEmpty);
   });
   test(
     'metadata render reuses the applied SQL cache path without reseeding',
@@ -210,23 +216,34 @@ void main() {
             },
           },
         );
-        Future<RealProfile> build({Map<String, String> paths = const {}}) =>
-            makeRealProfileTask(
-              state,
-              providerFileReferences: (
-                proxies: const {},
-                rules: {'Library': source.path},
-              ),
-              ruleSourceRevisions: {
-                'Library': (providerId: 11, sha256: digest),
-              },
-              sqlRuleRuntimePaths: paths,
-            );
-        final first = await build();
+        Future<RealProfile> build({
+          Map<String, String> paths = const {},
+          SqlRuleRuntimePlan? runtimePlan,
+          String? sourceDigest,
+        }) => makeRealProfileTask(
+          state,
+          providerFileReferences: (
+            proxies: const {},
+            rules: {'Library': source.path},
+          ),
+          ruleSourceRevisions: {
+            'Library': (providerId: 11, sha256: sourceDigest ?? digest),
+          },
+          sqlRuleRuntimePaths: paths,
+          sqlRuleRuntimePlan: runtimePlan,
+        );
+        final firstPlan = SqlRuleRuntimePlan();
+        final first = await build(runtimePlan: firstPlan);
         final path =
             ((loadYaml(first.yaml)
                     as YamlMap)['rule-providers']['Library']['path'])
                 as String;
+        expect(await File(path).exists(), isFalse);
+        await withSqlRuleRuntimeCaches(
+          home: home,
+          seeds: firstPlan.pending,
+          use: (handoff) async => handoff(),
+        );
         await File(path).writeAsString('core automatic refresh\n', flush: true);
         final reused = await build(paths: {'Library': path});
         expect(reused.md5, first.md5);
@@ -237,9 +254,78 @@ void main() {
           path,
         );
         expect(await File(path).readAsString(), 'core automatic refresh\n');
+        final secondPlan = SqlRuleRuntimePlan(reusable: firstPlan.bindings);
+        final second = await build(runtimePlan: secondPlan);
+        expect(second.yaml, first.yaml);
+        expect(secondPlan.pending, isEmpty);
+        final changedPlan = SqlRuleRuntimePlan(reusable: firstPlan.bindings);
+        final changed = await build(
+          runtimePlan: changedPlan,
+          sourceDigest: sha256.convert(utf8.encode('new revision')).toString(),
+        );
+        expect(changed.yaml, isNot(first.yaml));
+        expect(changedPlan.pending.single.path, isNot(path));
+        expect(await File(changedPlan.pending.single.path).exists(), isFalse);
       } finally {
         await home.delete(recursive: true);
       }
     },
   );
+
+  test('an unpublished seed batch releases only files it created', () async {
+    final home = await Directory.systemTemp.createTemp('rule-seed-owner-');
+    addTearDown(() => home.delete(recursive: true));
+    final source = File(p.join(home.path, 'providers', 'rules', 'a' * 32));
+    await source.parent.create(recursive: true);
+    const body = 'seed.example\n';
+    await source.writeAsString(body);
+    final digest = sha256.convert(utf8.encode(body)).toString();
+    SqlRuleRuntimeSeed seed(String name) => (
+      source: source.path,
+      path: p.join(
+        home.path,
+        'profiles',
+        'providers',
+        '17',
+        'rules',
+        name * 32,
+      ),
+      digest: digest,
+    );
+    final abandoned = seed('b');
+    final running = seed('c');
+    await File(running.path).parent.create(recursive: true);
+    await File(running.path).writeAsString('running Core refresh\n');
+    await expectLater(
+      withSqlRuleRuntimeCaches(
+        home: home,
+        seeds: [abandoned, running],
+        use: (_) async => fail('Duplicate target must fail before use'),
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await File(abandoned.path).exists(), isFalse);
+    expect(await File(running.path).readAsString(), 'running Core refresh\n');
+    expect(await source.readAsString(), body);
+    await withSqlRuleRuntimeCaches(
+      home: home,
+      seeds: [abandoned],
+      use: (_) async {
+        expect(await File(abandoned.path).readAsString(), body);
+      },
+    );
+    expect(await File(abandoned.path).exists(), isFalse);
+    await expectLater(
+      withSqlRuleRuntimeCaches(
+        home: home,
+        seeds: [abandoned],
+        use: (handoff) async {
+          handoff();
+          throw StateError('Native response lost after publication');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(await File(abandoned.path).readAsString(), body);
+  });
 }

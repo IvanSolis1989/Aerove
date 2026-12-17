@@ -562,11 +562,13 @@ class _DigestFailureSetupAction extends SetupAction {
     required SetupState setupState,
     required PatchClashConfig patchConfig,
     Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   }) async {
     final result = await super.getProfile(
       setupState: setupState,
       patchConfig: patchConfig,
       sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+      sqlRuleRuntimePlan: sqlRuleRuntimePlan,
     );
     builtProfile = true;
     digestValues.add(double.nan);

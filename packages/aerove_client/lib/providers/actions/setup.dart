@@ -221,6 +221,7 @@ class SetupAction extends _$SetupAction {
   ValueNotifier<bool>? _proxyRecoveryCancellation;
   DateTime? _startTime;
   _SetupInputs? _appliedInputs;
+  (String, Map<String, SqlRuleRuntimeSeed>)? _appliedSqlRuleCaches;
   var _pendingForceApply = false;
   Completer<bool>? _lanEnableReceipt;
   ProviderSubscription<CoreController>? _lanCoreSubscription;
@@ -1138,11 +1139,16 @@ class SetupAction extends _$SetupAction {
     );
   }
 
-  Future<Map<String, String>> _appliedSqlRuleRuntimePaths() async {
+  Future<Map<String, String>> _appliedSqlRuleRuntimePaths(
+    String appliedYamlMd5,
+  ) async {
     try {
       final file = File(await appPath.configFilePath);
       if (!await file.exists()) return const {};
-      return sqlRuleRuntimePathsFromYaml(await file.readAsString());
+      return sqlRuleRuntimePathsFromYaml(
+        await file.readAsString(),
+        appliedYamlMd5: appliedYamlMd5,
+      );
     } catch (_) {
       return const {};
     }
@@ -1928,11 +1934,13 @@ class SetupAction extends _$SetupAction {
     required SetupState setupState,
     required PatchClashConfig patchConfig,
     Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   }) => withProviderSourceWrite(
     () => _getProfileSource(
       setupState: setupState,
       patchConfig: patchConfig,
       sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+      sqlRuleRuntimePlan: sqlRuleRuntimePlan,
     ),
   );
 
@@ -1940,6 +1948,7 @@ class SetupAction extends _$SetupAction {
     required SetupState setupState,
     required PatchClashConfig patchConfig,
     Map<String, String> sqlRuleRuntimePaths = const {},
+    SqlRuleRuntimePlan? sqlRuleRuntimePlan,
   }) async {
     final profileId = setupState.profileId;
     if (profileId == null &&
@@ -2098,6 +2107,7 @@ class SetupAction extends _$SetupAction {
       ruleSourceRevisions: injected.revisions,
       ruleSourceDefinitions: injected.rules,
       sqlRuleRuntimePaths: sqlRuleRuntimePaths,
+      sqlRuleRuntimePlan: sqlRuleRuntimePlan,
       selectionBinding:
           profileId != null &&
               ClientProduct.current.expectedCoreId == 'meow-rs' &&
@@ -2252,6 +2262,7 @@ class SetupAction extends _$SetupAction {
       final res = await getProfile(
         setupState: setupState,
         patchConfig: patchClashConfig,
+        sqlRuleRuntimePlan: SqlRuleRuntimePlan(),
       );
       return switch (res.base) {
         final base? => await _core.buildProfile(base),
@@ -2458,15 +2469,63 @@ class SetupAction extends _$SetupAction {
     final realPatchConfig = _effectivePatchConfig(patchConfig);
     final networkSetting = ref.read(networkSettingProvider);
     SetupState? setupState;
+    var sqlRuleRuntimePlan = SqlRuleRuntimePlan();
     Future<BuiltProfile> buildProfile() async {
       final state = await ref.read(setupStateProvider(profile?.id).future);
       setupState = state;
+      final appliedCaches = _appliedSqlRuleCaches;
+      final appliedInputs = _appliedInputs;
+      final canCheckNoop =
+          !producerOnly &&
+          !force &&
+          appliedCaches?.$2.isNotEmpty == true &&
+          appliedInputs != null &&
+          (
+                appliedInputs.$1,
+                appliedInputs.$2,
+                appliedInputs.$3,
+                appliedInputs.$4.copyWith(dataSourceProof: null),
+              ) ==
+              (state, realPatchConfig, networkSetting, _appliedParams);
+      final liveYamlMd5 = metadataOnly || canCheckNoop
+          ? (await _readAppliedSetup())?.applied?.yamlMd5
+          : null;
+      final matchesLive =
+          liveYamlMd5 != null && liveYamlMd5 == globalState.lastConfigMd5;
+      final known = matchesLive && appliedCaches?.$1 == liveYamlMd5;
+      if (known) {
+        sqlRuleRuntimePlan = SqlRuleRuntimePlan(reusable: appliedCaches!.$2);
+      }
+      final built = await getProfile(
+        setupState: state,
+        patchConfig: realPatchConfig,
+        sqlRuleRuntimePaths: metadataOnly && matchesLive && !known
+            ? await _appliedSqlRuleRuntimePaths(liveYamlMd5)
+            : const {},
+        sqlRuleRuntimePlan: sqlRuleRuntimePlan,
+      );
+      if (metadataOnly ||
+          !sqlRuleRuntimePlan.borrowed ||
+          built.md5 == globalState.lastConfigMd5 ||
+          !setupCurrent()) {
+        return built;
+      }
+      sqlRuleRuntimePlan = SqlRuleRuntimePlan();
       return getProfile(
         setupState: state,
         patchConfig: realPatchConfig,
-        sqlRuleRuntimePaths: metadataOnly
-            ? await _appliedSqlRuleRuntimePaths()
-            : const {},
+        sqlRuleRuntimePlan: sqlRuleRuntimePlan,
+      );
+    }
+
+    Future<T> withPendingRuleCaches<T>(
+      Future<T> Function(void Function() handoff) use,
+    ) async {
+      if (sqlRuleRuntimePlan.pending.isEmpty) return use(() {});
+      return withSqlRuleRuntimeCaches(
+        home: Directory(await appPath.homeDirPath),
+        seeds: sqlRuleRuntimePlan.pending,
+        use: use,
       );
     }
 
@@ -2582,28 +2641,34 @@ class SetupAction extends _$SetupAction {
       try {
         if (!(metadataIsCurrent?.call() ?? false))
           return _SetupTaskResult.failed;
-        MeowGeoReply reply;
-        try {
-          reply = await owner.updateGeoPrepared(
-            MeowGeoRequest.update(
-              transactionId: geoTransactionId,
-              type: geoType,
-              source: source,
-              setupParams: setupParams.copyWith(applied: record),
-            ),
-          );
-        } catch (failure, stack) {
-          // A lost observer is not evidence that the Core rolled back. Recover
-          // a confirmed commit, but never replace the original preparation
-          // failure with an unknown transaction or a second transport error.
+        final reply = await withPendingRuleCaches<MeowGeoReply?>((
+          handoff,
+        ) async {
+          if (!(metadataIsCurrent?.call() ?? false)) return null;
+          handoff();
           try {
-            reply = await owner.updateGeoPrepared(
-              MeowGeoRequest.status(transactionId: geoTransactionId),
+            return await owner.updateGeoPrepared(
+              MeowGeoRequest.update(
+                transactionId: geoTransactionId,
+                type: geoType,
+                source: source,
+                setupParams: setupParams.copyWith(applied: record),
+              ),
             );
-          } catch (_) {
-            Error.throwWithStackTrace(failure, stack);
+          } catch (failure, stack) {
+            // A lost observer is not evidence that the Core rolled back. Recover
+            // a confirmed commit, but never replace the original preparation
+            // failure with an unknown transaction or a second transport error.
+            try {
+              return await owner.updateGeoPrepared(
+                MeowGeoRequest.status(transactionId: geoTransactionId),
+              );
+            } catch (_) {
+              Error.throwWithStackTrace(failure, stack);
+            }
           }
-        }
+        });
+        if (reply == null) return _SetupTaskResult.failed;
         if (reply.state != 'committed' ||
             !reply.active ||
             reply.applied != record ||
@@ -2629,6 +2694,7 @@ class SetupAction extends _$SetupAction {
           return _SetupTaskResult.failed;
         }
         _appliedInputs = inputs;
+        _appliedSqlRuleCaches = (yamlMd5, sqlRuleRuntimePlan.bindings);
         globalState.lastConfigMd5 = yamlMd5;
         _publishAppliedCounts(realProfile.counts);
         return _SetupTaskResult.completed;
@@ -2697,36 +2763,42 @@ class SetupAction extends _$SetupAction {
             return;
           }
           if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
-          if (setupParams.base == null) {
-            final configFilePath = await appPath.configFilePath;
-            await File(configFilePath).writeAsStringAtomically(yamlString);
-          }
           final profileId = profile?.id;
           if (profileId != null) {
             await appPath.ensureProviderDirs(profileId);
           }
-          if (!setupCurrent()) {
-            setupFailed = true;
-            return;
-          }
-          final message = providerSourceApply != null
-              ? await (() async {
-                  await providerSourceApply(
-                    setupParams.copyWith(applied: record),
+          final message = await withPendingRuleCaches<String?>((handoff) async {
+            if (!setupCurrent()) return null;
+            if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
+            if (setupParams.base == null) {
+              final configFilePath = await appPath.configFilePath;
+              if (!setupCurrent()) return null;
+              if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
+              await File(configFilePath).writeAsStringAtomically(yamlString);
+              // The persisted YAML is also read by a Core that starts independently.
+              handoff();
+            }
+            if (!setupCurrent()) return null;
+            handoff();
+            return providerSourceApply != null
+                ? await (() async {
+                    await providerSourceApply(
+                      setupParams.copyWith(applied: record),
+                    );
+                    return '';
+                  })()
+                : await _core.setupConfig(
+                    params: setupParams.copyWith(
+                      applied: record,
+                      providerUpdate: providerUpdate,
+                    ),
+                    sharedState: producerOnly ? null : sharedState,
+                    preloadInvoke: preloadInvoke,
+                    cancellation: cancellation,
+                    observeQuiescence: observeQuiescence,
                   );
-                  return '';
-                })()
-              : await _core.setupConfig(
-                  params: setupParams.copyWith(
-                    applied: record,
-                    providerUpdate: providerUpdate,
-                  ),
-                  sharedState: producerOnly ? null : sharedState,
-                  preloadInvoke: preloadInvoke,
-                  cancellation: cancellation,
-                  observeQuiescence: observeQuiescence,
-                );
-          if (!setupCurrent()) {
+          });
+          if (message == null || !setupCurrent()) {
             setupFailed = true;
             return;
           }
@@ -2749,6 +2821,7 @@ class SetupAction extends _$SetupAction {
           rethrow;
         }
         globalState.lastConfigMd5 = yamlMd5;
+        _appliedSqlRuleCaches = (yamlMd5, sqlRuleRuntimePlan.bindings);
         _publishAppliedCounts(realProfile?.counts ?? configCountsOf(const {}));
         _appliedInputs = inputs;
         await onUpdated?.call();
