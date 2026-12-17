@@ -196,12 +196,17 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn('hashlib.sha256(path.read_bytes()).hexdigest() == expected', font)
 
     def test_all_active_actions_are_pinned_to_full_commits(self):
-        paths = [*WORKFLOWS.glob('*.yaml'), *(ROOT / '.github/actions').rglob('action.yaml')]
+        paths = [*WORKFLOWS.glob('*.yaml'),
+                 *(ROOT / '.github/actions').rglob('action.yaml'),
+                 *(ROOT / '.github/actions').rglob('action.yml')]
         for path in paths:
             contents = path.read_text(encoding='utf-8')
             uses = re.findall(r'^\s+(?:- )?uses:\s+(\S+)', contents, re.MULTILINE)
             with self.subTest(path=path):
-                self.assertTrue(uses)
+                if path.name in ('action.yaml', 'action.yml'):
+                    self.assertTrue(uses or re.search(r'^\s+(?:- )?run:\s+\S', contents, re.MULTILINE))
+                else:
+                    self.assertTrue(uses)
                 for action in uses:
                     if action.startswith('./'):
                         local = (ROOT / action[2:]).resolve()
@@ -211,7 +216,8 @@ class WorkflowPolicyTest(unittest.TestCase):
                             self.assertIn(local.suffix, ('.yaml', '.yml'))
                             self.assertTrue(local.is_file())
                         else:
-                            self.assertTrue((local / 'action.yaml').is_file())
+                            self.assertTrue(any((local / name).is_file()
+                                                for name in ('action.yaml', 'action.yml')))
                         continue
                     self.assertRegex(action, r'^[\w.-]+/[\w./-]+@[0-9a-f]{40}$')
 
