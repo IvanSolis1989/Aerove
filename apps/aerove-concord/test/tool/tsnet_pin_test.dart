@@ -44,6 +44,11 @@ void main() {
 
       expect(verifyTsnetPin(_context(root, ReleaseOs.android)), isNull);
 
+      const dmgConfig = 'macos/packaging/dmg/make_config.yaml';
+      final fixtureConfig = File(p.join(root.path, dmgConfig));
+      fixtureConfig.parent.createSync(recursive: true);
+      File(dmgConfig).copySync(fixtureConfig.path);
+
       final cases = [
         (
           os: ReleaseOs.linux,
@@ -59,8 +64,7 @@ void main() {
         ),
         (
           os: ReleaseOs.macos,
-          bundle:
-              'build/macos/Build/Products/Release/FlClash.app/Contents/MacOS',
+          bundle: 'build/macos/Build/Products/Release/AEROVE Concord.app/Contents/MacOS',
           core: 'FlClashCore',
           library: 'libconcord_tsnet.dylib',
         ),
