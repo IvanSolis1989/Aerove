@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "42c152764058c6c208bafaf9ca986c4754bfc2c406f2ce1aaa07ca0ab3c43d02",
+  "patchSha256": "285595a230c1317f28cfc79fdfa0e39d2da4f6ed767fdf1b05b610933c431406",
   "rawFileManifestSha256": "67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6",
-  "adaptedFileManifestSha256": "21a55746d48ec6e87cc54f784cc3f071bf97958836e645a02dad3fe1eac6adba",
+  "adaptedFileManifestSha256": "1b7d34246e45fd90c0f75bae2b132a855b18a273509d9f55fe8d70806ed0dfb0",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "53ecf32e34b0aa6cdf37fe02396f41a0fd621c97ed652ba00f39b6223775becd",
@@ -131,7 +131,7 @@
     },
     "crates/meow-config/src/ech_dns.rs": {
       "beforeSha256": "d69e94250ddeed52b8b13d319305911486824919c92027fa8b1e2717cf81a969",
-      "afterSha256": "3168b1745e933cbb67d57cf2bd91bc45a44ba5e47d611bc4d1287e3432cb123f"
+      "afterSha256": "45f9b73fb0c9282019198aff4ae07e2ee4e5859f70b23aa132af22c457bf4e62"
     },
     "crates/meow-config/src/internal_http.rs": {
       "beforeSha256": "05048229e65ca3e5c2b0ec283c44eb1bf77279e2625f40b6620a5c2c7d5870bf",
@@ -945,7 +945,7 @@
     "crates/meow-config/src/dns_proxy.rs": "8d4457dee4ef734da501150c370ac610c8adf0d2f09565c6f0fc70390ccb7c41",
     "crates/meow-config/src/dns_response_rules.rs": "9c2e99499b1e0caa98e47ee58a625c92eba0992494a67eec589a89a2ed1d3abf",
     "crates/meow-config/src/dropped_providers.rs": "aaf246eabbf6341266cad89bb090c3c2d9acc68be371941ed91e8cc36eb5beb1",
-    "crates/meow-config/src/ech_dns.rs": "3168b1745e933cbb67d57cf2bd91bc45a44ba5e47d611bc4d1287e3432cb123f",
+    "crates/meow-config/src/ech_dns.rs": "45f9b73fb0c9282019198aff4ae07e2ee4e5859f70b23aa132af22c457bf4e62",
     "crates/meow-config/src/external_ui.rs": "6d4b0eb0add3b2b52ec429f23eacfad417927e941c2b25a8a9e3492b53ab13f6",
     "crates/meow-config/src/geodata.rs": "9bbf64e06ef1fe3f5218d541c52cc5a0aeb9055638c9ebcc5fbc2ba4148e3a92",
     "crates/meow-config/src/internal_http.rs": "e00e2822737d9d701af5d9353d493e10398e7a390d9a18aaa48c59872101a96f",

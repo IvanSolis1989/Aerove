@@ -48,7 +48,7 @@
   "user_request_context"
  ],
  "overlay": "source-metadata/full-runtime.json",
- "overlaySha256": "0a167e18525087156461d906c0825c55534841f30d5524c91ce5926b32adcae1",
+ "overlaySha256": "dcaba42aee42e3c87832b58ad1ff17928baaa76b93cfd6f2451d1e977dbcd0f9",
  "featureBoundary": "capabilities-no-default",
  "coreTests": "policy-runtime-counter-epoch-v1",
  "coreTestLockSha256": "0c9c028ad8b67746f5c941a57c28af10b92cde8a3251076c9d479fb73956f4dc"

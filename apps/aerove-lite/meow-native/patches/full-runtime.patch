@@ -4080,6 +4080,14 @@
  pub fn check_ech_defects(proxies: &[HashMap<String, Value>], strict: bool) -> Result<(), String> {
      for proxy in proxies {
          let Some(has_query_source) = ech_dns_status(proxy) else {
+@@ -337,6 +332,7 @@
+ mod tests {
+     use super::*;
+     use meow_dns::parse_system_nameserver_token as parse_nameserver_token;
++    use std::{net::SocketAddr, time::Duration};
+ 
+     /// Issue #974 review: a `type: dns` node owns no transport — every
+     /// option key on it is ignored — so `ech-opts` there is neither a
 --- a/crates/meow-config/src/internal_http.rs
 +++ b/crates/meow-config/src/internal_http.rs
 @@ -290,17 +290,18 @@
