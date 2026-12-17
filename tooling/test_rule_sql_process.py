@@ -420,7 +420,7 @@ def verify_fixture(home, spec, record):
     with closing(sqlite3.connect(file.as_uri() + '?mode=ro', uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
         db.execute('BEGIN')
-        equal('user_version', db.execute('PRAGMA user_version').fetchone()[0], 23)
+        equal('user_version', db.execute('PRAGMA user_version').fetchone()[0], 24)
         identity = db.execute('SELECT slot,incarnation FROM rule_sql_identity').fetchall()
         record['identity'] = identity
         equal('identity_count', len(identity), 1)
