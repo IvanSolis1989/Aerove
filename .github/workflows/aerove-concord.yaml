@@ -185,6 +185,7 @@ jobs:
           cache-read-only: true
 
       - name: Resolve dependencies
+        if: env.BUILD_CANDIDATE != 'true'
         working-directory: apps/aerove-concord
         run: flutter pub get
 
@@ -239,7 +240,7 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
-          flutter build apk --no-pub --release --target-platform android-arm64
+          flutter build apk --release --target-platform android-arm64
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
           git diff --exit-code --ignore-submodules=untracked HEAD -- .
           git submodule foreach --recursive 'git diff --exit-code --ignore-submodules=untracked HEAD --'
