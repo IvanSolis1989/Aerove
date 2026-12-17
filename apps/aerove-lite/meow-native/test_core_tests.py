@@ -149,7 +149,7 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 with self.subTest(package=spec['package'],filter=spec['filter']):
                     with self.assertRaisesRegex(ValueError,'authored Core test feature'):core_tests.entry_command(spec,[])
 
-    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None,source_commit=None):
+    def run_fixture(self,mode,contract=core_tests.MODE,command_runner=None,source_commit=None,rule_provider_child_output=b''):
         specs = core_tests.entries(contract, source_commit)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);up=root/'.upstream/meow-rs';up.mkdir(parents=True);(root/'build').mkdir()
@@ -203,7 +203,10 @@ class CoreTestAdmissionTests(unittest.TestCase):
                 count=0 if mode=='empty' else spec['expectedPass']
                 if host_admission and mode=='empty-host-admission':count=0
                 if host_admission and mode=='extra-host-admission':count=3
-                return subprocess.CompletedProcess(args,0,f'test result: ok. {count} passed; 0 failed;\n'.encode(),b'')
+                output = f'test result: ok. {count} passed; 0 failed;\n'.encode()
+                if spec['filter'] == 'rule_provider::tests::':
+                    output = rule_provider_child_output + output
+                return subprocess.CompletedProcess(args, 0, output, b'')
             error=None
             def logged(args,cwd,environment,out,err,*,entry=None,update=None,**kwargs):
                 active=json.loads((root/'build/core-tests/receipt.json').read_bytes())
@@ -716,6 +719,12 @@ class SelectionStaleProofTests(unittest.TestCase):
 
 
 class CounterEpochProofTests(unittest.TestCase):
+    RULE_PROVIDER_CHILD_OUTPUT = (
+        b'running 1 test\n'
+        b'test rule_provider::tests::strict_corrupt_cache_degrades ... ok\n\n'
+        b'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 908 filtered out; finished in 0.00s\n\n'
+    )
+
     def test_counter_mode_preserves_stale_commands_and_requires_three_new_real_owner_tests(self):
         import build
         mode=core_tests.MODE_COUNTER_EPOCH
@@ -750,11 +759,41 @@ class CounterEpochProofTests(unittest.TestCase):
         self.assertEqual((36, 183), (len(old), sum(row['expectedPass'] for row in old)))
         self.assertEqual((36, 215), (len(current), sum(row['expectedPass'] for row in current)))
         self.assertEqual(old, core_tests.entries(core_tests.MODE_SELECTION_STALE, source))
-        self.assertEqual(old, [dict(row, expectedPass=previous['expectedPass']) for previous, row in zip(old, current)])
+        for previous, row in zip(old, current):
+            original = dict(row, expectedPass=previous['expectedPass'])
+            original.pop('childTest', None)
+            self.assertEqual(previous, original)
         self.assertEqual([('mrs_parser::tests::', 30, 40), ('rule_set::tests::', 15, 25), ('rule_provider::tests::', 41, 53)],
             [(row['filter'], previous['expectedPass'], row['expectedPass']) for previous, row in zip(old, current) if previous != row])
-        proof = CoreTestAdmissionTests().run_fixture('locked', mode, source_commit=source)['coreTests']
+        self.assertEqual([('rule_provider::tests::', 'rule_provider::tests::strict_corrupt_cache_degrades')],
+            [(row['filter'], row['childTest']) for row in current if 'childTest' in row])
+        proof = CoreTestAdmissionTests().run_fixture('locked', mode, source_commit=source,
+            rule_provider_child_output=self.RULE_PROVIDER_CHILD_OUTPUT)['coreTests']
+        provider = next(row for row in proof['commands'] if row['filter'] == 'rule_provider::tests::')
+        self.assertEqual((53, 53), (provider['expectedPass'], provider['passed']))
         self.assertEqual(215, sum(row['passed'] for row in proof['commands']))
+
+    def test_rule_provider_rejects_missing_extra_reordered_and_wrong_child_summaries(self):
+        def provider_case(source):
+            return next(row for row in core_tests.entries(core_tests.MODE_COUNTER_EPOCH, source)
+                if row['filter'] == 'rule_provider::tests::')
+
+        child = self.RULE_PROVIDER_CHILD_OUTPUT
+        parent = b'test result: ok. 53 passed; 0 failed;\n'
+        current = provider_case('2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a')
+        historical = provider_case('727ddcd06f592e2f12c5222c4de6cce328df808c')
+        for bad_output in (parent, child, parent + child, child + child + parent,
+                child.replace(b'1 passed', b'2 passed') + parent,
+                child.replace(b'strict_corrupt_cache_degrades', b'wrong_child') + parent,
+                child + parent.replace(b'53 passed', b'52 passed'),
+                child + parent.replace(b'53 passed', b'54 passed')):
+            with self.subTest(output=bad_output), self.assertRaisesRegex(ValueError, 'authored (child test|test count)'):
+                core_tests.validate_test_count(bad_output, current)
+
+        historical_parent = parent.replace(b'53 passed', b'41 passed')
+        core_tests.validate_test_count(historical_parent, historical)
+        with self.assertRaisesRegex(ValueError, 'authored test count'):
+            core_tests.validate_test_count(child + historical_parent, historical)
 
     def test_counter_mode_reuses_all_failure_and_lock_format_fixtures(self):
         fixture=CoreTestAdmissionTests()

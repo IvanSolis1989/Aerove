@@ -241,13 +241,14 @@ CASES_SELECTION_OWNER = CASES_PROVIDER_READER + [{'package': 'meow-proxy', 'filt
 CASES_SELECTION_STALE = CASES_SELECTION_OWNER + [dict(package='meow-proxy',filter='group::urltest::tests::startup_stale_raw_fixed_uses_auto_without_flush_then_provider_reappearance_restores_pin',expectedPass=1,target='lib',requiredFeatures=[],exact=True)]
 
 # The fixed v0.31.3 Core added tests within these existing module filters.
-MEOW_0313_CORE_COUNTS = {
-    ('meow-rules', 'mrs_parser::tests::'): 40,
-    ('meow-rules', 'rule_set::tests::'): 25,
-    ('meow-config', 'rule_provider::tests::'): 53,
+MEOW_0313_CORE_CASE_OVERRIDES = {
+    ('meow-rules', 'mrs_parser::tests::'): dict(expectedPass=40),
+    ('meow-rules', 'rule_set::tests::'): dict(expectedPass=25),
+    ('meow-config', 'rule_provider::tests::'): dict(
+        expectedPass=53, childTest='rule_provider::tests::strict_corrupt_cache_degrades'),
 }
 CASES_COUNTER_EPOCH_MEOW_0313 = [
-    dict(entry, expectedPass=MEOW_0313_CORE_COUNTS.get((entry['package'], entry['filter']), entry['expectedPass']))
+    dict(entry, **MEOW_0313_CORE_CASE_OVERRIDES.get((entry['package'], entry['filter']), {}))
     for entry in CASES_SELECTION_STALE
 ]
 
@@ -350,6 +351,20 @@ def entry_command(entry,features):
     if features:result+=['--features',','.join(entry['package']+'/'+f for f in features)]
     return result+['--','--test-threads=1','--nocapture']
 
+def validate_test_count(stdout, spec):
+    expected = [str(spec['expectedPass']).encode()]
+    child = spec.get('childTest')
+    if child is not None:
+        # The provider test forks itself to isolate the one-way offline-validation flag.
+        child_output = (rb'(?m)^running 1 test\r?\ntest ' + re.escape(child.encode())
+            + rb' \.\.\. ok\r?\n\r?\ntest result: ok\. 1 passed; 0 failed;')
+        if not re.search(child_output, stdout):
+            raise ValueError('Core unit filter did not execute its authored child test')
+        expected.insert(0, b'1')
+    if re.findall(rb'test result: ok\. (\d+) passed; 0 failed;', stdout) != expected:
+        raise ValueError('Core unit filter did not execute its exact authored test count')
+
+
 def execute(root,policy,environment,receipt):
     """Resolve a separately recorded test graph, then restore the source lock even after interruption."""
     if not validate_policy(policy):return
@@ -418,8 +433,7 @@ def execute(root,policy,environment,receipt):
             result=logged(args,directory/(stem+'.stdout.log'),directory/(stem+'.stderr.log'),entry,index)
             entry.update(exit=result.returncode,stdoutSha256=digest(result.stdout),stderrSha256=digest(result.stderr))
             if result.returncode:raise subprocess.CalledProcessError(result.returncode,args)
-            count=re.findall(rb'test result: ok\. (\d+) passed; 0 failed;',result.stdout)
-            if count!=[str(entry['expectedPass']).encode()]:raise ValueError('Core unit filter did not execute its exact authored test count')
+            validate_test_count(result.stdout, spec)
             entry['passed']=entry['expectedPass']
             if source_lock.read_bytes()!=locked:raise ValueError('Locked Core unit command changed its lock')
         if policy['coreTests'] in (MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):
