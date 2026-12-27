@@ -389,6 +389,33 @@ def startup_app(directory, report):
     return 0
 
 
+def avd_ram_settings(path):
+    return re.findall(r"^hw\.ramSize[ \t]*=[ \t]*([^\n]+)$", path.read_text(), re.M)
+
+
+def preflight_ram(directory, report):
+    ram = int(os.environ["AVD_RAM_MIB"])
+    avd = Path(os.environ["ANDROID_AVD_HOME"]) / "probe.avd"
+    config = avd / "config.ini"
+    require(ram in (2048, 4096) and [v.strip() for v in avd_ram_settings(config)] == [str(ram)],
+            "Wrong configured AVD RAM before emulator launch")
+    require(config.read_bytes() == (directory / "avd-config.ini").read_bytes(), "Preserved AVD configuration differs")
+    report["guestRam"] = dict(configuredMiB=ram, configSha256=ci_artifacts.digest(config))
+    return avd
+
+
+def read_guest_ram(directory, avd, report):
+    report["phase"] = "guest-ram-readback"
+    meminfo = save_read(directory / "guest-meminfo.txt", "shell", "cat", "/proc/meminfo")
+    match = re.search(r"^MemTotal:\s+(\d+) kB", meminfo, re.M)
+    require(match is not None and int(match[1]) > 0, "Guest memory read-back is missing")
+    devices = {}
+    for name in ("config.ini", "hardware-qemu.ini"):
+        path = avd / name
+        devices[name] = [v.strip() for v in avd_ram_settings(path)] if path.is_file() else None
+    report["guestRam"].update(memTotalKiB=int(match[1]), ramSettingsAfterBoot=devices)
+
+
 def compare(mode, source, directory, theme12=False):
     require(not theme12 or mode == "official-swiftshader", "Theme12 replay requires official SwiftShader")
     identity = json.loads((directory / "input-identity.json").read_text(encoding="utf-8"))
@@ -407,10 +434,16 @@ def compare(mode, source, directory, theme12=False):
     apks = (APP_APK, PLATFORM_APK if theme12 else TEST_APK)
     result = 1
     try:
+        if theme12:
+            avd = preflight_ram(directory, report)
         apk_identity(source, directory, identity, apks)
-        (directory / "emulator-version.txt").write_bytes(checked([command[0], "-no-window", "-version"]))
-        require(re.search(r"37\.2\.13\.0.*16740729", (directory / "emulator-version.txt").read_text()),
-                "Wrong emulator version")
+        version = os.environ.get("EMULATOR_VERSION", "37.2.13")
+        build = os.environ.get("EMULATOR_BUILD", "16740729")
+        version_log = directory / "emulator-version.txt"
+        version_log.write_bytes(checked([command[0], "-no-window", "-version"]))
+        require(re.search(rf"\bversion {re.escape(version)}(?:\.0)?\s+\(build_id {re.escape(build)}\)", version_log.read_text()),
+                "Wrong pinned emulator version/build")
+        report["emulatorVersion"] = dict(version=version, build=build)
         report["phase"] = "emulator-boot"
         with (directory / "emulator.stdout.log").open("wb") as out, (directory / "emulator.stderr.log").open("wb") as err:
             emulator = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -423,14 +456,7 @@ def compare(mode, source, directory, theme12=False):
         require(report["fingerprint"].startswith("google/sdk_gphone64_x86_64/emu64x:13/"),
                 "Wrong pinned Google APIs guest")
         if theme12:
-            ram = int(os.environ["AVD_RAM_MIB"])
-            config = (Path(os.environ["ANDROID_AVD_HOME"]) / "probe.avd/config.ini").read_text()
-            require(ram in (2048, 4096) and re.findall(r"^hw\.ramSize=(\d+)$", config, re.M) == [str(ram)],
-                    "Wrong configured AVD RAM for comparison")
-            meminfo = save_read(directory / "guest-meminfo.txt", "shell", "cat", "/proc/meminfo")
-            match = re.search(r"^MemTotal:\s+(\d+) kB", meminfo, re.M)
-            require(match is not None and int(match[1]) > 0, "Guest memory read-back is missing")
-            report["guestRam"] = dict(configuredMiB=ram, memTotalKiB=int(match[1]))
+            read_guest_ram(directory, avd, report)
         size = save_read(directory / "display-size.txt", "shell", "wm", "size")
         density = save_read(directory / "display-density.txt", "shell", "wm", "density")
         require("Physical size: 1080x2400" in size and "Physical density: 420" in density, "Unexpected guest display")

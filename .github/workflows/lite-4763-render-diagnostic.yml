@@ -16,9 +16,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ram_mib: [2048, 4096]
+        include:
+          - emulator: '37.2.13'
+            ram_mib: 2048
+          - emulator: '37.2.13'
+            ram_mib: 4096
+          - emulator: '37.3.10'
+            ram_mib: 4096
     env:
       AVD_RAM_MIB: ${{ matrix.ram_mib }}
+      EMULATOR_VERSION: ${{ matrix.emulator }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -54,15 +61,35 @@ jobs:
           fi
           timeout 180 sdkmanager --install 'build-tools;37.0.0' --channel=0
           work=$(mktemp -d "$RUNNER_TEMP/lite-4763-api33.XXXXXX")
+          case "$EMULATOR_VERSION" in
+            37.2.13)
+              emulator_build=16740729
+              emulator_bytes=349658551
+              emulator_sha1=f41f9e31eb5ca64926603c03265c50bbc0ff4172
+              emulator_sha256=cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd
+              ;;
+            37.3.10)
+              emulator_build=16970787
+              emulator_bytes=350068887
+              emulator_sha1=5f7314368fc6c05c937f6991bb4106214dc389e7
+              emulator_sha256=a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26
+              ;;
+            *) exit 1 ;;
+          esac
+          printf 'version=%s\nbuild=%s\narchive=emulator-linux_x64-%s.zip\nsize=%s\nsha1=%s\nsha256=%s\n' \
+            "$EMULATOR_VERSION" "$emulator_build" "$emulator_build" "$emulator_bytes" \
+            "$emulator_sha1" "$emulator_sha256" > "$EVIDENCE/emulator-archive-pin.txt"
           curl -fLsS --retry 2 --max-time 300 \
-            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip -o "$work/emulator.zip"
+            "https://dl.google.com/android/repository/emulator-linux_x64-$emulator_build.zip" -o "$work/emulator.zip"
           curl -fLsS --retry 2 --max-time 300 \
             https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip -o "$work/image.zip"
           (
             cd "$work"
-            test "$(stat -c %s emulator.zip)" = 349658551
+            test "$(stat -c %s emulator.zip)" = "$emulator_bytes"
             test "$(stat -c %s image.zip)" = 1707857511
-            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' |
+            printf '%s  emulator.zip\n' "$emulator_sha1" |
+              sha1sum --check --strict > "$EVIDENCE/emulator-index-check.txt"
+            printf '%s  emulator.zip\n' "$emulator_sha256" |
               sha256sum --check --strict > "$EVIDENCE/emulator-archive-check.txt"
             printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' |
               sha1sum --check --strict > "$EVIDENCE/system-image-archive-check.txt"
@@ -101,8 +128,8 @@ jobs:
           AVD
           printf 'hw.ramSize=%s\n' "$AVD_RAM_MIB" >> "$work/avd/probe.avd/config.ini"
           cp "$work/avd/probe.avd/config.ini" "$EVIDENCE/avd-config.ini"
-          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' \
-            "$sdk" "$sdk" "$work/android-user" "$work/avd" >> "$GITHUB_ENV"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\nEMULATOR_BUILD=%s\n' \
+            "$sdk" "$sdk" "$work/android-user" "$work/avd" "$emulator_build" >> "$GITHUB_ENV"
       - name: Run the original Lite Theme12 consent, navigation and Dock scenario
         run: |
           /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py compare \
@@ -111,7 +138,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lite-4763-theme12-official-swiftshader-ram-${{ matrix.ram_mib }}-attempt-${{ github.run_attempt }}
+          name: lite-4763-theme12-swiftshader-${{ matrix.emulator }}-ram-${{ matrix.ram_mib }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lite-4763-render-evidence
           if-no-files-found: error
           retention-days: 7
