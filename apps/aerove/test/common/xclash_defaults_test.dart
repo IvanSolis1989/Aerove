@@ -246,13 +246,13 @@ void main() {
                 ).readAsString(),
               )
               as Map<String, dynamic>;
-      expect(source['revision'], '5e28b84fa5161c67222b1b12f71732a2e7b80fae');
-      expect(source['version'], 'v6.0.21-flclash.26');
+      expect(source['revision'], '12044db5201fce989f6d23afa417ad50c20b6289');
+      expect(source['version'], 'v6.0.36-flclash.43');
       expect(source['sourcePath'], 'Mihomo内核系/FlClash/FlClash(mihomo).js');
       expect(source['updateUrl'], xclashDefaultScriptUrl);
       expect(source['sha256'], xclashDefaultScriptSha256);
       expect(sha256.convert(bundledScript).toString(), source['sha256']);
-      expect(bundledScript.length, 158060);
+      expect(bundledScript.length, 194227);
       expect(
         sha1.convert([
           ...utf8.encode('blob ${bundledScript.length}\u0000'),
@@ -260,7 +260,7 @@ void main() {
         ]).toString(),
         source['gitBlob'],
       );
-      expect(source['gitBlob'], '038fa343693daa4519755e3e723d9ee0eeef291a');
+      expect(source['gitBlob'], '5ae08717e295ba7710ee908d6006787bfba58fbb');
       expect(
         utf8.decode(bundledScript),
         contains('// 版本：${source['version']} '),

@@ -30,7 +30,7 @@ final standardProduct = ProductSpec(
   resources: ProductResources(
     defaultScriptAsset: 'assets/data/smart-config-kit-flclash.js',
     defaultScriptSha256:
-        '1c692381d0069d89edab73a31a43afa13e1d2079e2c58eb0852597e498df1e14',
+        'fd3d0de2ce9d3aa334a26078fe7d84cb45406db8fbcece5ee8dcfa48c237cf21',
     defaultScriptUrl: standardDefaultScriptUrl,
     legacyScriptUrls: standardLegacyScriptUrls,
     iconAsset: 'assets_source/images/icon/aerove-ribbon.png',

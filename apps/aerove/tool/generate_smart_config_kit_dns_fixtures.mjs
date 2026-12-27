@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 export const fixedSource = Object.freeze({
-  revision: '5e28b84fa5161c67222b1b12f71732a2e7b80fae',
-  gitBlob: '038fa343693daa4519755e3e723d9ee0eeef291a',
-  scriptSha256: '1c692381d0069d89edab73a31a43afa13e1d2079e2c58eb0852597e498df1e14',
+  revision: '12044db5201fce989f6d23afa417ad50c20b6289',
+  gitBlob: '5ae08717e295ba7710ee908d6006787bfba58fbb',
+  scriptSha256: 'fd3d0de2ce9d3aa334a26078fe7d84cb45406db8fbcece5ee8dcfa48c237cf21',
 });
 
 export function syntheticInput(kind) {
@@ -70,9 +70,9 @@ export function fixtureSource() {
     networkRequests: 0,
     baseline: 'Two synthetic FQDN nodes; no source DNS.',
     private: 'Same nodes; exact node resolver hints, an unused node hint and unrelated global DNS. Only active-node proxy-server-nameserver-policy survives.',
-    previousRevision: '3971964b4089b38c6a1233537e1cf2e44bf2be4d',
-    previousGitBlob: '9dc3bb723779f835f94d0267aac401c735a2ac71',
-    previousScriptSha256: '8bbbe11ca809c1c49e56919e4aef4d4480683a7c9d843bd8875947d6c4cd9d9e',
+    previousRevision: '5e28b84fa5161c67222b1b12f71732a2e7b80fae',
+    previousGitBlob: '038fa343693daa4519755e3e723d9ee0eeef291a',
+    previousScriptSha256: '1c692381d0069d89edab73a31a43afa13e1d2079e2c58eb0852597e498df1e14',
   };
 }
 
@@ -93,7 +93,7 @@ function main() {
   assert.equal(metadata.revision, fixedSource.revision);
   assert.equal(metadata.gitBlob, fixedSource.gitBlob);
   assert.equal(metadata.sha256, fixedSource.scriptSha256);
-  assert.equal(metadata.version, 'v6.0.21-flclash.26');
+  assert.equal(metadata.version, 'v6.0.36-flclash.43');
   const outputs = new Map();
   for (const kind of ['baseline', 'private']) {
     outputs.set(`dns-${kind}.json`, runDns(source.toString('utf8'), syntheticInput(kind)));

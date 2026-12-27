@@ -2430,7 +2430,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: IvanSolis1989/Smart-Config-Kit
-        ref: 5e28b84fa5161c67222b1b12f71732a2e7b80fae
+        ref: 12044db5201fce989f6d23afa417ad50c20b6289
         path: .ci-fixture-sources/smart-config
         persist-credentials: false
         fetch-depth: 1
@@ -2789,7 +2789,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: IvanSolis1989/Smart-Config-Kit
-        ref: 5e28b84fa5161c67222b1b12f71732a2e7b80fae
+        ref: 12044db5201fce989f6d23afa417ad50c20b6289
         path: .ci-fixture-sources/smart-config
         persist-credentials: false
         fetch-depth: 1
@@ -2940,7 +2940,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: IvanSolis1989/Smart-Config-Kit
-        ref: 5e28b84fa5161c67222b1b12f71732a2e7b80fae
+        ref: 12044db5201fce989f6d23afa417ad50c20b6289
         path: .ci-fixture-sources/smart-config
         persist-credentials: false
         fetch-depth: 1

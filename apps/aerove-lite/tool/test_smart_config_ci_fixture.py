@@ -65,9 +65,9 @@ class SmartCiFixtureTest(unittest.TestCase):
     def test_current_and_legacy_fixture_owners_keep_distinct_fixed_identities(self):
         import prepare_smart_config_meow_ci_fixture as current
         import prepare_smart_config_meow_legacy_ci_fixture as legacy
-        self.assertEqual(current.COMMIT, "5e28b84fa5161c67222b1b12f71732a2e7b80fae")
-        self.assertEqual(current.SCRIPT_SHA, "e6e451d7f85bd7a7151e9048daa5294ebaea8b65dda73d38d6af1d150941c6fc")
-        self.assertEqual(current.MANIFEST_SHA, "79b8d1807f6963600e1137d9ab032693b3659a1ac1248de1486834b858efcd72")
+        self.assertEqual(current.COMMIT, "12044db5201fce989f6d23afa417ad50c20b6289")
+        self.assertEqual(current.SCRIPT_SHA, "dcd3357a446516713dd5d0b5625badaa3dad531b4e84ed4cfd84ae2299fa63da")
+        self.assertEqual(current.MANIFEST_SHA, "630e75f079706f4d9af2d44953dd9de50ff37b2b6fe1653481f3618680ee0110")
         self.assertEqual(legacy.COMMIT, "89abb221a157acc98d6b52c85583e6b5a5b2742b")
         self.assertEqual(legacy.SCRIPT_SHA, "217a4d7ecfb56d99cbb79148159ee636b882af5520c4ad7b6c6c870405f938cb")
         self.assertEqual(legacy.MANIFEST_SHA, "cdf3e8c05f59555b2ef8f711aafa212d963160779e9a1eb1592fd038269fc70b")

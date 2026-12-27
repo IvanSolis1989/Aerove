@@ -125,7 +125,9 @@ class SmartConfigMeowScriptAndroidTest {
             val providers = output["rule-providers"] as Map<String, Map<String, Any?>>
             assertEquals(expected.getInt("providerCount"), providers.size)
             assertEquals(expected.getInt("ruleCount"), rules.size)
-            assertEquals(expected.getInt("businessCount"), groups.count { it["type"] == "select" })
+            assertEquals("select", groups[0]["type"])
+            assertEquals("url-test", groups[1]["type"])
+            assertEquals(expected.getInt("businessCount"), groups.drop(1).count { it["type"] == "select" })
             assertEquals(expected.getInt("regionCount"), groups.count { it["type"] == "url-test" })
             assertEquals(expected.getJSONArray("groupOrder").let { a -> List(a.length()) { a.getString(it) } }, groups.map { it["name"] })
             assertEquals(expected.getJSONArray("rules").let { a -> List(a.length()) { a.getString(it) } }, rules)
@@ -396,9 +398,9 @@ class SmartConfigMeowScriptAndroidTest {
         }
     }
     companion object {
-        private const val COMMIT = "5e28b84fa5161c67222b1b12f71732a2e7b80fae"
-        private const val SCRIPT_SHA = "e6e451d7f85bd7a7151e9048daa5294ebaea8b65dda73d38d6af1d150941c6fc"
-        private const val MANIFEST_SHA = "79b8d1807f6963600e1137d9ab032693b3659a1ac1248de1486834b858efcd72"
+        private const val COMMIT = "12044db5201fce989f6d23afa417ad50c20b6289"
+        private const val SCRIPT_SHA = "dcd3357a446516713dd5d0b5625badaa3dad531b4e84ed4cfd84ae2299fa63da"
+        private const val MANIFEST_SHA = "630e75f079706f4d9af2d44953dd9de50ff37b2b6fe1653481f3618680ee0110"
         private const val PRIVATE_SECRET = "0123456789abcdef0123456789abcdef"
     }
 }

@@ -8,10 +8,10 @@ object BundledMeowScript {
     const val ID = "smart-config-kit-aerove-lite"
     const val NAME = "Smart-Config-Kit (AEROVE Lite)"
     const val ASSET = "scripts/smart-config-kit-meow.js"
-    const val VERSION = "v6.0.21-meow.8"
-    const val COMMIT = "5e28b84fa5161c67222b1b12f71732a2e7b80fae"
-    const val SHA256 = "e6e451d7f85bd7a7151e9048daa5294ebaea8b65dda73d38d6af1d150941c6fc"
-    const val BYTES = 117854
+    const val VERSION = "v6.0.36-meow.24"
+    const val COMMIT = "12044db5201fce989f6d23afa417ad50c20b6289"
+    const val SHA256 = "dcd3357a446516713dd5d0b5625badaa3dad531b4e84ed4cfd84ae2299fa63da"
+    const val BYTES = 149783
     const val UPDATE_URL = "https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Meow%E5%86%85%E6%A0%B8%E7%B3%BB/Aerove%20Lite/AeroveLite(meow).js"
 
     fun resource(bytes: ByteArray): ScriptResource {

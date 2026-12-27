@@ -8,8 +8,8 @@ from urllib.parse import unquote, urlsplit
 
 from prepare_smart_config_meow_fixture import SCRIPT, MAX_FILE, MAX_TOTAL, sha, mmdb_metadata
 
-COMMIT = "5e28b84fa5161c67222b1b12f71732a2e7b80fae"
-SCRIPT_SHA = "e6e451d7f85bd7a7151e9048daa5294ebaea8b65dda73d38d6af1d150941c6fc"
+COMMIT = "12044db5201fce989f6d23afa417ad50c20b6289"
+SCRIPT_SHA = "dcd3357a446516713dd5d0b5625badaa3dad531b4e84ed4cfd84ae2299fa63da"
 NODE_PROJECTION = r"""
 const vm=require('node:vm'),assert=require('node:assert/strict');
 let text='';process.stdin.on('data',b=>text+=b);process.stdin.on('end',()=>{
@@ -26,17 +26,20 @@ process.stdout.write(JSON.stringify(actual));});
 
 def projected_routing(script, projection, adapter):
     text = script.decode("utf-8", errors="strict")
-    def constant(name):
+    def constant(name, decode=True):
         match = re.search(r"const " + name + r" = (.+)\n", text)
         if not match:
             raise ValueError("Pinned source anchor missing: " + name)
-        return json.loads(match[1].rstrip(";"))
+        value = match[1].rstrip(";")
+        return json.loads(value) if decode else value
     def names(name):
         match = re.search(r"const " + name + r" = \{(.*?)\n\}", text, re.S)
         if not match:
             raise ValueError("Pinned group anchor missing")
         return [ast.literal_eval(item) for item in re.findall(r":\s*('(?:[^'\\]|\\.)*')", match[1])]
     regions, business = names("SMART"), names("BIZ")
+    auto_group = ast.literal_eval(constant("GLOBAL_AUTO", decode=False))
+    group_order = regions[:1] + [auto_group] + business + regions[1:]
     config = {"proxies": [dict(name=name, type="ss", server=f"192.0.2.{index + 1}", port=443,
                 cipher="aes-128-gcm", password="synthetic-only") for index, name in enumerate([
                 "香港 HKG 家宽", "台湾 TWN 家宽", "狮城 SGP 家宽", "日本 JPN 家宽", "美国 USA 家宽",
@@ -53,9 +56,9 @@ def projected_routing(script, projection, adapter):
             routing["provider_count"], routing["rule_count"],
             adapter["routing"]["business_group_count"], adapter["routing"]["maximum_region_group_count"]):
         raise ValueError("Current projected routing identity mismatch")
-    if [group["name"] for group in actual["proxy-groups"]] != regions[:1] + business + regions[1:]:
+    if [group["name"] for group in actual["proxy-groups"]] != group_order:
         raise ValueError("Current projected group order mismatch")
-    return providers, rules, regions, business
+    return providers, rules, regions, business, group_order
 
 
 def prepare(output, repository, reuse_fixture, geo_files):
@@ -86,7 +89,7 @@ def prepare(output, repository, reuse_fixture, geo_files):
     projection = source(projection_path)
     if sha(projection) != adapter_inputs[projection_path]:
         raise ValueError("Pinned projection module mismatch")
-    providers, rules, regions, business = projected_routing(script, projection, adapter)
+    providers, rules, regions, business, group_order = projected_routing(script, projection, adapter)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     (output / "script.js").write_bytes(script)
@@ -131,7 +134,7 @@ def prepare(output, repository, reuse_fixture, geo_files):
     manifest = dict(schemaVersion=2, smartCommit=COMMIT, geo=geo_entries,
         script=dict(file="script.js", sha256=SCRIPT_SHA, bytes=len(script)),
         expected=dict(providerCount=len(providers), ruleCount=len(rules), businessCount=len(business),
-            regionCount=len(regions), groupOrder=regions[:1] + business + regions[1:], rules=rules),
+            regionCount=len(regions), groupOrder=group_order, rules=rules),
         providers=entries, totalBytes=total)
     encoded = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
     (output / "manifest.json").write_bytes(encoded)

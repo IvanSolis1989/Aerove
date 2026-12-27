@@ -17,9 +17,8 @@ HELPER_LIBRARIES = ("libaerove_filter_helper.so", "libaerove_filter_jni.so")
 HELPER_LICENSE_PREFIX = "assets/licenses/client-helper/"
 ANDROID_MAX_PAGE_SIZE = 16 * 1024
 CORE_TEST_MEOW_0313_SOURCE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
-CORE_TEST_MEOW_0333_STABLE_SOURCE = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
-MEOW_SOURCE = "965877fa7674d28e8d6c1ffee05103c20b54ca12"
-MEOW_TAG = "Prerelease-Alpha"
+MEOW_SOURCE = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
+MEOW_TAG = "v0.33.3"
 CORE_LIBRARY = "libaerove_meow_core.so"
 MEOW_ROOT = Path(__file__).resolve().parents[1] / "meow-native"
 _ORIGINAL19_CORE_JNI_SYMBOLS = tuple("Java_dev_aerove_lite_core_MeowNativeCore_" + name for name in
@@ -254,8 +253,7 @@ CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313 = tuple(
     (package, name, CORE_TEST_MEOW_0313_COUNTS.get((package, name), count), target, features, exact)
     for package, name, count, target, features, exact in CORE_POLICY_TEST_CASES_SELECTION_STALE
 )
-COUNTER_EPOCH_OVERLAY_SHA256 = "14cf1ea98445cb990af65d43a798e77d28ac642af0efed90feea9a095ff3f049"
-COUNTER_EPOCH_MEOW_0333_STABLE_OVERLAY_SHA256 = "2b0683e96079efd0315b6a331649b647ab56fb4f60154725330aff59ab6f7bd2"
+COUNTER_EPOCH_OVERLAY_SHA256 = "2b0683e96079efd0315b6a331649b647ab56fb4f60154725330aff59ab6f7bd2"
 COUNTER_EPOCH_MEOW_0313_OVERLAY_SHA256 = "7889e9d6958c8680f68ea1857ce20dc5193ceef272247bc14192fb26e2e6a501"
 SELECTION_STALE_OVERLAY_SHA256 = "e50a4506fe54197b97e14a34b038fed7663697cc1ef72924061377f219082dac"
 GEO_EMPTY_OVERLAY_SHA256 = "9ccf9c84fa296b7ea837251837d66ebbb327894929931f001cacb6ee9af63a8f"
@@ -266,7 +264,7 @@ SELECTION_OWNER_OVERLAY_SHA256 = "ed52066f30c5067b1a95f78e4dfd2a4bd69ac10f4fc882
 
 def validate_selection_owner_source(policy):
     """The fixed selection overlay and its stronger proof mode must travel together."""
-    if (policy.get("coreTests") == COUNTER_EPOCH_MODE) != (policy.get("overlaySha256") in (COUNTER_EPOCH_OVERLAY_SHA256, COUNTER_EPOCH_MEOW_0333_STABLE_OVERLAY_SHA256, COUNTER_EPOCH_MEOW_0313_OVERLAY_SHA256)):
+    if (policy.get("coreTests") == COUNTER_EPOCH_MODE) != (policy.get("overlaySha256") in (COUNTER_EPOCH_OVERLAY_SHA256, COUNTER_EPOCH_MEOW_0313_OVERLAY_SHA256)):
         raise ValueError("Counter epoch source requires its exact approved proof mode/overlay")
     if (policy.get("coreTests") == SELECTION_STALE_MODE) != (policy.get("overlaySha256") == SELECTION_STALE_OVERLAY_SHA256):
         raise ValueError("Stale selection source requires its exact approved proof mode/overlay")
@@ -420,7 +418,7 @@ def _validate_core_test_proof(state, policy, root):
     if mode in ("policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") :cases = CORE_POLICY_TEST_CASES_SELECTION_OWNER
     cases = tuple(r if len(r)==6 else r+(False,) for r in cases)
     if mode in (SELECTION_STALE_MODE, COUNTER_EPOCH_MODE):cases = CORE_POLICY_TEST_CASES_SELECTION_STALE
-    if mode == COUNTER_EPOCH_MODE and json.loads((root / 'source.json').read_text()).get('commit') in (CORE_TEST_MEOW_0313_SOURCE, CORE_TEST_MEOW_0333_STABLE_SOURCE, MEOW_SOURCE):
+    if mode == COUNTER_EPOCH_MODE and json.loads((root / 'source.json').read_text()).get('commit') in (CORE_TEST_MEOW_0313_SOURCE, MEOW_SOURCE):
         cases = CORE_POLICY_TEST_CASES_COUNTER_EPOCH_MEOW_0313
     packages = CORE_PROVIDER_GENERAL_PACKAGES if mode in ("policy-runtime-provider-general-v1", "policy-runtime-resource-health-v1", "policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1") else CORE_OBSERVABILITY_PACKAGES if mode == "policy-runtime-observability-v1" else CORE_POLICY_TEST_PACKAGES
     if mode in ("policy-runtime-mrs-reader-v1", "policy-runtime-provider-reader-v1", "policy-runtime-selection-owner-v1", "policy-runtime-geo-owned-v1", "policy-runtime-geo-empty-v1", "policy-runtime-selection-stale-v1", "policy-runtime-counter-epoch-v1"):packages = tuple(sorted(set(CORE_PROVIDER_GENERAL_PACKAGES)|{"meow-rules"}))
@@ -631,9 +629,9 @@ def verify_identity(badging, signature, product, channel):
 
 BUNDLED_SCRIPT_ROOT = Path(__file__).resolve().parents[1]
 BUNDLED_SCRIPT_FILES = {
-    "smart-config-kit-meow.js": (117854, "e6e451d7f85bd7a7151e9048daa5294ebaea8b65dda73d38d6af1d150941c6fc"),
-    "smart-config-kit-meow.source.json": (3653, "e3eea778fb91186115d04e93dec9e530d18dbdbbf9e5c95265da3976b5f76c1f"),
-    "smart-config-kit-meow.upstream-README.md": (6493, "886f312178aea697990c1a7d1a9076afa4a7ded154a896624cdc1870c15a8344"),
+    "smart-config-kit-meow.js": (149783, "dcd3357a446516713dd5d0b5625badaa3dad531b4e84ed4cfd84ae2299fa63da"),
+    "smart-config-kit-meow.source.json": (3715, "fa2c1454e822c00f2a0d5122edcce2b2860472e7efe4252e41619bb3c798c4cc"),
+    "smart-config-kit-meow.upstream-README.md": (7484, "fbdfc2eb2e745af769ef689f8480227ba913c659d961bc92a11480963981c623"),
 }
 
 
@@ -643,15 +641,15 @@ def validate_bundled_script(archive, source_root=None):
     source = root / "app/src/main"
     constants = (source / "java/dev/aerove/lite/overrides/BundledMeowScript.kt").read_text(encoding="utf-8")
     expected_constants = {
-        "ASSET": "scripts/smart-config-kit-meow.js", "VERSION": "v6.0.21-meow.8",
-        "COMMIT": "5e28b84fa5161c67222b1b12f71732a2e7b80fae",
+        "ASSET": "scripts/smart-config-kit-meow.js", "VERSION": "v6.0.36-meow.24",
+        "COMMIT": "12044db5201fce989f6d23afa417ad50c20b6289",
         "SHA256": BUNDLED_SCRIPT_FILES["smart-config-kit-meow.js"][1],
         "UPDATE_URL": "https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Meow%E5%86%85%E6%A0%B8%E7%B3%BB/Aerove%20Lite/AeroveLite(meow).js",
     }
     for key, value in expected_constants.items():
         if re.findall(r'const val ' + key + r' = "([^"\n]+)"', constants) != [value]:
             raise ValueError("Bundled script Kotlin/source constant mismatch: " + key)
-    if re.findall(r"const val BYTES = ([0-9]+)", constants) != ["117854"]:
+    if re.findall(r"const val BYTES = ([0-9]+)", constants) != ["149783"]:
         raise ValueError("Bundled script Kotlin byte count mismatch")
     return _validate_bundled_script_assets(archive, BUNDLED_SCRIPT_FILES, expected_constants, source)
 
