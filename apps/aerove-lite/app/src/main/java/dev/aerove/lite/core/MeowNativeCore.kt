@@ -65,7 +65,7 @@ class MeowCapabilities internal constructor(val source: MeowCapabilitySource, co
 
 object MeowCapabilitiesCodec {
     private val features = setOf("ss", "trojan", "vless", "vless-vision", "vless-encryption", "ech-tls-tunnel",
-        "vmess", "snell", "hysteria2", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3")
+        "vmess", "snell", "hysteria2", "tuic", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3")
     private fun JSONObject.exact(fields: Set<String>) {
         require(keys().asSequence().toSet() == fields) { "Invalid Meow capability fields" }
     }

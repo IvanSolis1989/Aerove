@@ -24,6 +24,12 @@ class MeowCapabilitiesTest {
         assertThrows(UnsupportedOperationException::class.java){(value.verifiedFeatures as MutableSet).add("vless")}
         assertTrue(MeowCapabilitiesCodec.decode(fixture(emptyList()).toString()).verifiedFeatures.isEmpty())
     }
+    @Test fun tuicRequiresTheSameCompileAndFactoryProofAsOtherProtocols() {
+        val row = fixture(listOf("ss", "tuic"))
+        assertEquals(setOf("ss", "tuic"), MeowCapabilitiesCodec.decode(row.toString()).verifiedFeatures)
+        row.put("verifiedFeatures", JSONArray(listOf("ss")))
+        assertThrows(IllegalArgumentException::class.java) { MeowCapabilitiesCodec.decode(row.toString()) }
+    }
     @Test fun compiledDoesNotSubstituteForFactoryVerificationOrDependencyClosure() {
         assertThrows(Exception::class.java){MeowCapabilitiesCodec.decode(fixture().put("verifiedFeatures",JSONArray(listOf("ss"))).toString())}
         listOf(listOf("kcptun"),listOf("trusttunnel-h3"),listOf("vless-vision"),listOf("ss","ss"),listOf("ssh"),listOf("full")).forEach {
