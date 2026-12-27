@@ -278,9 +278,9 @@ class ResourceBundleManager(
             val forced = key in refreshKeys.orEmpty() || ("*" in refreshKeys.orEmpty() && kind in setOf("proxy-provider", "source-proxy", "ruleset", "surge-module")) ||
                 (kind == "surge-module" && url == null)
             val sharedKind = effectiveFetch == null && kind in setOf("ruleset", "mmdb", "geosite")
+            val sharedCacheMaxOriginalBytes = limit.takeIf { providerLimit != null && sharedKind }
             val libraryAtPreparation = if ((url != null || globalLocalId != null) && sharedKind)
-                library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId)
-                    ?.takeIf { providerLimit == null || it.bytes <= limit } else null
+                library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId, sharedCacheMaxOriginalBytes) else null
             val effectiveFormat = if (providerLimit == null) libraryAtPreparation?.runtimeFormat ?: format else format
             fun originalWithinLimit(record: JSONObject): Boolean {
                 val librarySource = record.optString("sharedCacheBaselineSha").takeUnless { record.isNull("sharedCacheBaselineSha") }
@@ -302,7 +302,7 @@ class ResourceBundleManager(
                     return@takeIf false
                 val baseline=original?.optString("sharedCacheBaselineSha")?.takeIf {it.isNotEmpty()}
                 if(baseline==null || kind !in setOf("ruleset","mmdb","geosite")) true else {
-                    val current=library.snapshot(key,url ?: "",behavior,format,kind,globalLocalId)
+                    val current = library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId, sharedCacheMaxOriginalBytes)
                     current==null || current.sha256==baseline
                 }
             }
@@ -373,7 +373,8 @@ class ResourceBundleManager(
                     cached != null || migrated != null -> "verified-generation"
                     override != null -> "private-override"
                     else -> "captured-transport"
-                }, manualOverride = manualOverrides[key] ?: migrated?.manualOverride ?: cached?.optJSONObject("manualOverride")?.let(ProviderManualOverride::parse))
+                }, manualOverride = manualOverrides[key] ?: migrated?.manualOverride ?: cached?.optJSONObject("manualOverride")?.let(ProviderManualOverride::parse),
+                sharedCacheMaxOriginalBytes = sharedCacheMaxOriginalBytes)
             val boundRecord = if (hostCopy != null) record.copy(hostGeoPreferencesSha256 = sha256(ConfigYaml.dump(mapOf("geodata" to rootConfig["geodata"])))) else record
             records += boundRecord
             if (url != null && replacement == null && (hostCopy != null || cached == null) && override == null) refreshReceipts[key] =
@@ -759,8 +760,14 @@ class ResourceBundleManager(
                 values += listOf(kind, url, record.getString("behavior"), record.getString("format"), record.getString("sha256"))
                 continue
             }
+            val maxOriginalBytes = if (record.isNull("sharedCacheMaxOriginalBytes")) null else
+                record.getLong("sharedCacheMaxOriginalBytes").also {
+                    require(kind == "ruleset" && url.isNotEmpty() && it in 1..MAX_RULE_INPUT_BYTES &&
+                        record.getLong("bytes") in 1..it) { "Invalid capped shared resource receipt" }
+                }
             val cache = if (record.optBoolean("localOverride", false)) null else
-                library.snapshot(record.getString("key"), url, record.getString("behavior"), record.optString("sourceFormat", record.getString("format")), kind, localId)
+                library.snapshot(record.getString("key"), url, record.getString("behavior"),
+                    record.optString("sourceFormat", record.getString("format")), kind, localId, maxOriginalBytes)
             val hash = record.getString("sha256")
             val baseline = if (record.isNull("sharedCacheBaselineSha")) hash else record.getString("sharedCacheBaselineSha")
             if (actual && !record.optBoolean("localOverride", false))
@@ -1209,6 +1216,7 @@ class ResourceBundleManager(
         val hostGeoPreferencesSha256: String? = null,
         val compatibility: MeowProviderCompatibility? = null,
         val manualOverride: ProviderManualOverride? = null,
+        val sharedCacheMaxOriginalBytes: Long? = null,
     ) {
         fun toJson(): JSONObject = JSONObject().put("key", key).put("kind", kind).put("sourceSha256", sourceId)
             .put("sha256", sha256).put("bytes", bytes).put("file", file).put("behavior", behavior)
@@ -1216,6 +1224,7 @@ class ResourceBundleManager(
             .put("interval", interval).put("updatedAt", updatedAt).put("subscriptionUserInfo", subscriptionUserInfo ?: JSONObject.NULL)
             .put("localOverride", localOverride).put("sharedCacheBaselineSha", sharedCacheBaselineSha ?: JSONObject.NULL)
             .put("sourceFormat", sourceFormat).put("globalLocalId", globalLocalId ?: JSONObject.NULL)
+            .put("sharedCacheMaxOriginalBytes", sharedCacheMaxOriginalBytes)
             .apply { transportOrigin?.let { put("transportOrigin", it) }; hostGeoPreferencesSha256?.let { put("hostGeoPreferencesSha256", it) }; compatibility?.let { put("compatibility", it.json()) }; manualOverride?.let { put("manualOverride", it.json()) } }
     }
 

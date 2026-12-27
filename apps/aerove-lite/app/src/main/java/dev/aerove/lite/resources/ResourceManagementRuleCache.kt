@@ -215,8 +215,12 @@ internal class ResourceManagementRuleCache(directory: File, private val validato
             action(values)
         } }
 
-    suspend fun snapshot(name: String, url: String, behavior: String, format: String, assetKind: String = "ruleset", localId: String? = null): ManagedRuleResource? = withContext(Dispatchers.IO) {
-        locked { read(identity(name, url, behavior, format, assetKind, localId))?.first?.copy(name = name) }
+    suspend fun snapshot(name: String, url: String, behavior: String, format: String, assetKind: String = "ruleset",
+        localId: String? = null, maxOriginalBytes: Long? = null): ManagedRuleResource? = withContext(Dispatchers.IO) {
+        locked {
+            read(identity(name, url, behavior, format, assetKind, localId))?.first
+                ?.takeIf { maxOriginalBytes == null || it.bytes <= maxOriginalBytes }?.copy(name = name)
+        }
     }
 
     suspend fun policyMatches(name: String, url: String, assetKind: String, requests: dev.aerove.lite.requests.RequestPreferences): Boolean =

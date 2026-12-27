@@ -188,6 +188,12 @@ class ResourceBundleManagerTest {
         val reused = manager.prepare(id, constrained, previous = refreshed, refreshKeys = emptySet())
         assertEquals(stored(refreshed).getString("sha256"), stored(reused).getString("sha256"))
         assertEquals(1, server.requestCount)
+        assertEquals(refreshed.policyFingerprint, manager.currentPolicyFingerprint(refreshed, ""))
+
+        val eligible = temporary.newFile().apply { writeText("payload: ['+.next.example']\n") }
+        manager.storeGlobalRule(key, server.url("/rules").toString(), null, eligible,
+            ResourceDigest(sha256(eligible), eligible.length()), inspector.inspect(eligible.path))
+        assertNotEquals(refreshed.policyFingerprint, manager.currentPolicyFingerprint(refreshed, ""))
     }
 
     @Test fun meowProviderLimitRejectsMalformedAndNonHttpDeclarations() = runBlocking<Unit> {
