@@ -64,7 +64,8 @@ async fn compiled_protocol_options_pass_real_registry_factory_api_and_stop_join_
         let callback=Arc::new(Protect(Arc::new(AtomicUsize::new(0))));let weak=Arc::downgrade(&callback);
         let network=NetworkContext::protected(callback,None,CancellationToken::new()).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
         let session=Registry::start_owned(plan(yaml,addresses,&roots),None,network,None).unwrap();
-        let ready=timeout(Duration::from_secs(5),session.ready()).await.unwrap();assert!(ready.is_ok(),"{name}: {ready:?}");
+        let ready=timeout(Duration::from_secs(5),session.ready()).await.unwrap();
+        assert!(ready.is_ok(),"{name}: {ready:?}; owned status: {:?}",session.owned_runtime().map(|owner|owner.status()));
         let owner=session.owned_runtime().unwrap();assert!(owner.listener_status().user_listeners_ready);
         let row=get(addresses[0],"/proxies/NODE").await;assert_eq!(row["type"],kind,"{name}");
         let route=get(addresses[0],"/aerove/route").await;assert_eq!(route["picks"]["OUTER"],"INNER");assert_eq!(route["picks"]["INNER"],"NODE");
