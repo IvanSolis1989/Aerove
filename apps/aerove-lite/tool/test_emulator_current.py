@@ -59,6 +59,26 @@ class GuestAngleEvidenceTests(unittest.TestCase):
                 subprocess.CompletedProcess([], library_exit, 'original image libraries\n', 'missing' if library_exit else ''),
                 subprocess.CompletedProcess([], 0, self.guest if guest is None else guest, '')]
 
+    def test_current_lavapipe_route_is_explicit_guest_angle_only_and_keeps_default(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(dict(gpuBackend='swangle', vulkanBackend='swiftshader',
+                                  guestRenderer=current.GUEST_RENDERER_LABEL),
+                             current.graphics_configuration())
+        with patch.dict(os.environ, {'AEROVE_GUEST_ANGLE': '1',
+                                     current.CURRENT_LAVAPIPE_OPT_IN: '1'}, clear=True):
+            self.assertEqual(dict(gpuBackend='lavapipe', vulkanBackend='lavapipe',
+                                  guestRenderer='Guest ANGLE (Vulkan + Lavapipe)'),
+                             current.graphics_configuration())
+        for environment in (
+            {current.CURRENT_LAVAPIPE_OPT_IN: '1'},
+            {'AEROVE_GUEST_ANGLE': '1', current.CURRENT_LAVAPIPE_OPT_IN: 'true'},
+            {'AEROVE_GUEST_ANGLE': '1', current.CURRENT_LAVAPIPE_OPT_IN: '1',
+             'AEROVE_ORIGINAL_RUNTIME_PROOF': 'historical'},
+        ):
+            with self.subTest(environment=environment), patch.dict(os.environ, environment, clear=True):
+                with self.assertRaises(ValueError):
+                    current.graphics_configuration()
+
     def test_guest_and_host_actual_routes_are_both_required(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

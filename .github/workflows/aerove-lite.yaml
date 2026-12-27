@@ -2299,6 +2299,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CURRENT_GUEST_LAVAPIPE: '1'
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -2396,9 +2397,11 @@ jobs:
         - phase: flutter-platform
           label: fixed 33 native/platform regressions
           artifact_suffix: flutter-platform
+          current_lavapipe: '0'
         - phase: flutter-full
           label: Flutter UI and same-session native lifecycle
           artifact_suffix: flutter-full
+          current_lavapipe: '1'
     name: acceptance (${{ matrix.label }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -2408,6 +2411,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       AEROVE_GUEST_ANGLE: '1'
+      AEROVE_CURRENT_GUEST_LAVAPIPE: ${{ matrix.current_lavapipe }}
       AEROVE_CLEAR_FRAME_TRACE: '1'
       AEROVE_GLASS_CONSUMER_RECEIPT: '1'
     steps:

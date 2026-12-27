@@ -50,12 +50,28 @@ def verify_current_runtime(directory):
 
 # Guest GLES is observed in SurfaceFlinger; it is not host GLES startup evidence.
 GUEST_RENDERER_LABEL = 'Guest ANGLE (Vulkan + SwiftShader)'
+CURRENT_LAVAPIPE_OPT_IN = 'AEROVE_CURRENT_GUEST_LAVAPIPE'
+
+
+def current_lavapipe_requested():
+    value = os.environ.get(CURRENT_LAVAPIPE_OPT_IN)
+    if value in (None, '', '0'):
+        return False
+    if value != '1' or os.environ.get('AEROVE_GUEST_ANGLE') != '1':
+        raise ValueError('Current Lavapipe comparison requires the verified Guest ANGLE route')
+    if any(os.environ.get(key) for key in (
+            'AEROVE_LITE265_RECHECK', 'AEROVE_LITE265_SURFACE_PROBE', 'AEROVE_LITE290_SURFACE_PROBE',
+            'AEROVE_LITE290_LAVAPIPE', 'AEROVE_ORIGINAL84_PROOF', 'AEROVE_ORIGINAL_RUNTIME_PROOF',
+            'AEROVE_QA79_PROOF', 'AEROVE_ORIGINAL_RUNTIME_TARGET', 'AEROVE_ORIGINAL_SAMPLE',
+            'AEROVE_ORIGINAL_SAMPLE_SELECTOR', 'AEROVE_BETA14_PROFILE', 'AEROVE_GFXSTREAM_SOURCE_RECEIPT')):
+        raise ValueError('Current Lavapipe comparison cannot mix historical/profile graphics routes')
+    return True
 
 
 def graphics_configuration():
     from lite265_recheck import enabled, BACKEND
     from lite290_surface_probe import lavapipe_requested
-    comparison = lavapipe_requested()
+    comparison = lavapipe_requested() or current_lavapipe_requested()
     lavapipe = enabled() or comparison
     return dict(gpuBackend='lavapipe' if lavapipe else GPU_BACKEND,
                 vulkanBackend='lavapipe' if lavapipe else 'swiftshader',
@@ -829,6 +845,8 @@ def main():
         raise ValueError('Current owner requires fresh, unmixed renderer proof')
     guard_flutter_phase(args.phase, args.sample)
     current = verify_current_runtime(args.runtime_directory)
+    if current_lavapipe_requested() and current.get('runtimeTarget') is not None:
+        raise ValueError('Current Lavapipe comparison requires the current product APK')
     if current.get('runtimeTarget') in ('lite201-flutter-ui', 'lite208-flutter-ui') and args.phase != 'flutter-ui':
         raise ValueError('Fixed original Flutter diagnosis permits only the representative flutter-ui phase')
     forensic = os.environ.get('AEROVE_EMULATOR_SIGILL_TRACE') == '1'
@@ -888,7 +906,7 @@ def main():
     try:
         check_cancelled(receipt)
         from lite290_surface_probe import lavapipe_requested, inspect_lavapipe_driver
-        if lavapipe_requested():
+        if lavapipe_requested() or current_lavapipe_requested():
             availability = inspect_lavapipe_driver(os.environ['ANDROID_HOME'])
             receipt['lavapipeDriverAvailability'] = availability
             (directory / 'lavapipe-driver-availability.json').write_text(json.dumps(availability, indent=2) + '\n')
