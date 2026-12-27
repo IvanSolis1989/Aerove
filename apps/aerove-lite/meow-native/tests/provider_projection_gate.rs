@@ -49,7 +49,24 @@ async fn rejected_after_real_preflight(mode:&str){
         assert_eq!(feed.requests.load(Ordering::Relaxed),requests);assert_eq!(std::fs::read(roots.cache.join("gate-cache.yaml")).unwrap(),cache);assert_eq!(plane.stamp(),before);assert_eq!(plane.provider_baseline()[0].revision,receipt);
         api.control.cancel();api.cancel();scope.cancel();scope.close().await.unwrap();if let Err(error)=groups.await{assert!(error.is_cancelled());}api.join().await;servers.close().await;return;
     }
-    *feed.payload.write().await=format!("proxies: [{{name: fresh,type: http,server: 127.0.0.1,port: {},dialer-proxy: FRONT}}]\n",b.address.port());*feed.userinfo.write().await=Some("upload=900; download=901; total=9999; expire=4000000001".into());pause.enabled.store(true,Ordering::Release);let pending={let provider=provider.clone();tokio::spawn(async move{provider.refresh_owned().await})};timeout(Duration::from_secs(5),pause.entered.notified()).await.unwrap();
+    *feed.payload.write().await=format!("proxies: [{{name: fresh,type: http,server: 127.0.0.1,port: {},dialer-proxy: FRONT}}]\n",b.address.port());
+    *feed.userinfo.write().await=Some("upload=900; download=901; total=9999; expire=4000000001".into());
+    pause.enabled.store(true,Ordering::Release);
+    let pending = timeout(Duration::from_secs(5), async {
+        loop {
+            let provider = provider.clone();
+            let mut refresh = tokio::spawn(async move { provider.refresh_owned().await });
+            tokio::select! {
+                biased;
+                _ = pause.entered.notified() => return refresh,
+                result = &mut refresh => match result {
+                    // The initial group broadcast reserves admission until delivery is settled.
+                    Ok(Err(error)) if error == "providerBusy" => tokio::task::yield_now().await,
+                    other => panic!("provider refresh completed before projection preflight: {other:?}"),
+                }
+            }
+        }
+    }).await.expect("provider did not reach projection preflight within the admission budget");
     // This wraps the actual Native lease. It only pauses after successful
     // preflight; the factory, cache paths, final gate and error are production.
     let expected=match mode {"epoch"=>plane.commit_policy(before.0,true,||()).unwrap().0,"aba"=>{registry.publish(tunnel.route_snapshot().proxies.clone());before},"cancel"=>{api.control.cancel();before},"candidate"=>{pause.replace.store(true,Ordering::Release);before},"intent"=>{let mode=if tunnel.mode()==meow_common::TunnelMode::Global{meow_common::TunnelMode::Rule}else{meow_common::TunnelMode::Global};api.control.set_mode(mode).await.unwrap();plane.stamp()},_=>unreachable!()};send.send(()).unwrap();let error=timeout(Duration::from_secs(5),pending).await.unwrap().unwrap().unwrap_err();assert!(error.contains(match mode{"epoch"=>"staleProviderEpoch","aba"|"candidate"=>"staleProviderProjection","intent"=>"staleProviderIntent",_=>"cancelled"}),"{error}");

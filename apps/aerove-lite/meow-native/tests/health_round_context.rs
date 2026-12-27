@@ -1,4 +1,4 @@
-use aerove_meow_core::{api::CoreApi, providers::{ControlPlane, OwnedLoadScope}};
+use aerove_meow_core::{api::CoreApi, probe_policy::ProbePolicies, providers::{ControlPlane, OwnedLoadScope}};
 use axum::Router;
 use meow_common::{probe_policy::{ProbePolicy,ProbeScope,ProbeSource},transport_tasks::{TransportTaskContext,TransportScope,Work}};
 use meow_tunnel::Tunnel;
@@ -23,7 +23,9 @@ impl TransportTaskContext for Transport {
 async fn request(origin:&TcpListener)->tokio::net::TcpStream {
     let(mut stream,_)=tokio::time::timeout(Duration::from_secs(5),origin.accept()).await.unwrap().unwrap();
     let mut header=Vec::new();while !header.ends_with(b"\r\n\r\n"){header.push(stream.read_u8().await.unwrap());assert!(header.len()<8192);}
-    assert!(header.starts_with(b"HEAD /health HTTP/1.1\r\n"));stream
+    let request_line = header.split(|byte| *byte == b'\r').next().unwrap();
+    assert_eq!(request_line, b"HEAD /health HTTP/1.1", "unexpected probe request line: {}", String::from_utf8_lossy(request_line));
+    stream
 }
 #[tokio::test(flavor="multi_thread",worker_threads=3)]
 async fn real_periodic_round_reenters_context_and_rejects_old_epoch_health_before_next_round() {
@@ -67,8 +69,14 @@ async fn owned_groups_honor_global_lazy_and_wake_on_user_traffic() {
         config.raw.proxy_groups.as_deref().unwrap(), config.general.health_check_lazy);
     let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
     tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
+    let cancel = CancellationToken::new();
+    let plane = ControlPlane::new(601, cancel.clone()).unwrap();
+    let probes = ProbePolicies::new(ProbePolicy { unified_delay: false, tcp_concurrent: true }, plane, cancel);
     let tasks: Vec<_> = meow_tunnel::health_check::owned_health_check_loops(tunnel.weak_inner(), specs)
-        .map(|health| scope.spawn_owned(health).unwrap()).collect();
+        .map(|health| {
+            let probe = probes.scope();
+            scope.spawn_owned(async move { probe.run_owned(health).await.unwrap() }).unwrap()
+        }).collect();
     let respond = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
     request(&eager_origin).await.write_all(respond).await.unwrap();
 
@@ -94,4 +102,5 @@ async fn owned_groups_honor_global_lazy_and_wake_on_user_traffic() {
     for task in tasks {
         assert!(task.await.unwrap_err().is_cancelled());
     }
+    probes.close_and_join().await;
 }
