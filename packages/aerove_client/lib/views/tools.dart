@@ -43,9 +43,11 @@ class _ToolViewState extends ConsumerState<ToolsView> {
   }
 
   Widget _buildNavigationMenuItem(NavigationItem navigationItem) {
+    final label = navigationItem.label.label;
     return ListItem.open(
       leading: GlyphIcon(navigationItem.glyph),
-      title: GlassText(navigationItem.label.label),
+      title: GlassText(label),
+      semanticsLabel: label,
       widget: navigationItem.builder(context),
       forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
     );
@@ -199,9 +201,11 @@ class _GeneralItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = context.appLocalizations.general;
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.settings),
-      title: GlassText(context.appLocalizations.general),
+      title: GlassText(label),
+      semanticsLabel: label,
       widget: const GeneralView(),
     );
   }
@@ -212,9 +216,11 @@ class _AdvancedConfigItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = context.appLocalizations.advancedConfig;
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.wrench),
-      title: GlassText(context.appLocalizations.advancedConfig),
+      title: GlassText(label),
+      semanticsLabel: label,
       widget: const AdvancedConfigView(),
     );
   }
@@ -225,9 +231,11 @@ class _CustomResourcesItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = context.appLocalizations.customProfileResources;
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.customize),
-      title: GlassText(context.appLocalizations.customProfileResources),
+      title: GlassText(label),
+      semanticsLabel: label,
       widget: const CustomResourcesView(),
     );
   }

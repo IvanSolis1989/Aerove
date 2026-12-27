@@ -7,6 +7,8 @@ name: AEROVE Standard Logs Android API 33 compatibility QA
       - apps/aerove/tool/standard_logs_android_qa.py
       - apps/aerove/tool/test_standard_logs_android_qa.py
       - apps/aerove/tool/standard_logs_observer/**
+      - packages/aerove_client/lib/views/tools.dart
+      - packages/aerove_client/lib/ui/list.dart
   workflow_dispatch:
 permissions:
   contents: read

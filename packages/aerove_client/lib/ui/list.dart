@@ -61,11 +61,13 @@ final class _OpenAction extends _ListItemAction {
   final ValueChanged<dynamic>? onChanged;
 
   final bool forceFull;
+  final String? semanticsLabel;
 
   const _OpenAction({
     required this.widget,
     this.onChanged,
     required this.forceFull,
+    this.semanticsLabel,
   });
 }
 
@@ -140,6 +142,7 @@ class ListItem<T> extends StatelessWidget {
     this.tileTitleAlignment = ListTileTitleAlignment.center,
   }) : _action = const _DefaultAction();
 
+  /// A [semanticsLabel] replaces the descendants of a single-action row.
   ListItem.open({
     super.key,
     required this.title,
@@ -150,6 +153,7 @@ class ListItem<T> extends StatelessWidget {
     required Widget widget,
     ValueChanged<dynamic>? onChanged,
     bool forceFull = true,
+    String? semanticsLabel,
     this.horizontalTitleGap,
     this.color,
     this.minTileHeight,
@@ -159,6 +163,7 @@ class ListItem<T> extends StatelessWidget {
          widget: widget,
          onChanged: onChanged,
          forceFull: forceFull,
+         semanticsLabel: semanticsLabel,
        ),
        onTap = null;
 
@@ -319,31 +324,40 @@ class ListItem<T> extends StatelessWidget {
       case final _OpenAction openDelegate:
         final child = openDelegate.widget;
         final onChanged = openDelegate.onChanged;
-        if (!context.isMobileView) {
-          return _buildListTile(
+        Widget buildOpenTile(BuildContext context, VoidCallback onOpen) {
+          final tile = _buildListTile(
             context,
             position: position,
             trailing: _pageTrailing,
-            onTap: () async {
-              final result = await showExtend<dynamic>(
-                context,
-                props: ExtendProps(forceFull: openDelegate.forceFull),
-                builder: (_) => child,
-              );
-              onChanged?.call(result);
-            },
+            onTap: onOpen,
           );
+          final label = openDelegate.semanticsLabel;
+          return label == null
+              ? tile
+              : Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label: label,
+                  onTap: onOpen,
+                  excludeSemantics: true,
+                  child: tile,
+                );
+        }
+
+        if (!context.isMobileView) {
+          return buildOpenTile(context, () async {
+            final result = await showExtend<dynamic>(
+              context,
+              props: ExtendProps(forceFull: openDelegate.forceFull),
+              builder: (_) => child,
+            );
+            onChanged?.call(result);
+          });
         }
         return OpenContainer<dynamic>(
           clipBehavior: Clip.none,
-          closedBuilder: (context, action) {
-            return _buildListTile(
-              context,
-              position: position,
-              trailing: _pageTrailing,
-              onTap: action,
-            );
-          },
+          closedBuilder: buildOpenTile,
           onClosed: onChanged,
           openBuilder: (_, action) {
             return child;

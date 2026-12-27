@@ -30,7 +30,7 @@
 
 ## 当前状态
 
-当前 Lite 产品候选为 **0.4.0-beta.1+47**。固定核心源已切到 `Prerelease-Alpha` / `965877fa7674d28e8d6c1ffee05103c20b54ca12`；在 Meow Native 上对 Alpha 33 个提交做了选择性整合，上一稳定回滚锚为 Meow `v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5`，配套恢复点为 `d04499fe95579063f88bb7a293326a7095b0dbe3`。`source.json`、`patches/full-runtime.patch`、source metadata、build policy 和 lock 均属于同一恢复单元。
+当前 Lite 产品候选为 **0.4.0-beta.2+48**。固定核心源已切到 `Prerelease-Alpha` / `965877fa7674d28e8d6c1ffee05103c20b54ca12`；在 Meow Native 上对 Alpha 33 个提交做了选择性整合，上一稳定回滚锚为 Meow `v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5`，配套恢复点为 `d04499fe95579063f88bb7a293326a7095b0dbe3`。`source.json`、`patches/full-runtime.patch`、source metadata、build policy 和 lock 均属于同一恢复单元。
 
 当前整合覆盖 TUIC v5（TUIC v4 不支持）、双栈 fake-IP 持久化、`health-check-lazy`（顶层缺省为 true 并传递到组和 provider）、Surge 命名规则源，以及 Linux TProxy TCP。`jsc` / JavaScriptCore 仅在 macOS/iOS 目标编译；Android HTTPS session 脚本处理未启用。上游 Alpha 有 Surge/HTTPS MITM 源码，故不能写成“上游完全没有 HTTPS/MITM”；也不能将 Apple-only JSC 支持写成 Android 已可用。
 
