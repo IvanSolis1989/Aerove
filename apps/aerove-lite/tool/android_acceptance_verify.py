@@ -10,7 +10,7 @@ from instrumentation_shards import parse_log, load_version_contract
 from flutter_android_qa import validate_capture, renderer, Producer
 
 CONTRACT = Path(__file__).with_name("android_acceptance_contract.json")
-CORE = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
+CORE = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
 
 
 def require(condition, message):

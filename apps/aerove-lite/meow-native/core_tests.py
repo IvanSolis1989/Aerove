@@ -169,6 +169,7 @@ MODE_GEO_EMPTY='policy-runtime-geo-empty-v1'
 MODE_SELECTION_STALE='policy-runtime-selection-stale-v1'
 MODE_COUNTER_EPOCH='policy-runtime-counter-epoch-v1'
 MEOW_0313_CORE_SOURCE='2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
+MEOW_0333_CORE_SOURCE='431797e00eb5118e5f69f3d3726cc41217fbaba5'
 CASES=[
     ('meow-common',name) for name in [
         'cli_without_scope_keeps_output_and_real_join_error','observer_does_not_consume_protocol_output_or_panic',
@@ -312,11 +313,12 @@ def validate_policy(policy):
             raise ValueError('Provider reader admission requires every approved Native target')
     return True
 
-def feature_matrix(metadata,upstream,mode=MODE):
+def feature_matrix(metadata,upstream,mode=MODE,source_commit=None):
     """Project only features from the real bridge graph onto the exact prepared member paths."""
     packages={p['id']:p for p in metadata['packages']};nodes={n['id']:n for n in metadata['resolve']['nodes']};result={}
     for name in packages_for_mode(mode):
-        found=[p for p in packages.values() if p['name']==name and p['version']=='0.31.3']
+        version = '0.33.3' if source_commit == MEOW_0333_CORE_SOURCE else '0.31.3'
+        found=[p for p in packages.values() if p['name']==name and p['version']==version]
         if len(found)!=1 or Path(found[0]['manifest_path']).resolve()!=(upstream/'crates'/name/'Cargo.toml').resolve():
             raise ValueError('Core unit package bypasses the prepared source')
         features=nodes[found[0]['id']]['features']
@@ -330,7 +332,7 @@ def command(package,name,features):
     return result+[name,'--','--test-threads=1','--nocapture']
 
 def entries(mode, source_commit=None):
-    if mode == MODE_COUNTER_EPOCH and source_commit == MEOW_0313_CORE_SOURCE:
+    if mode == MODE_COUNTER_EPOCH and source_commit in (MEOW_0313_CORE_SOURCE, MEOW_0333_CORE_SOURCE):
         return CASES_COUNTER_EPOCH_MEOW_0313
     if mode in (MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return CASES_SELECTION_STALE
     if mode==MODE:return [dict(package=p,filter=f,expectedPass=COUNTS.get((p,f),1),target='lib',requiredFeatures=[]) for p,f in CASES]
@@ -398,7 +400,8 @@ def execute(root,policy,environment,receipt):
         bridge=logged(bridge_command,directory/'bridge-metadata.stdout.json',directory/'bridge-metadata.stderr.log')
         state['bridgeMetadataCommand']=bridge_command;state['bridgeMetadataExit']=bridge.returncode
         if bridge.returncode:raise subprocess.CalledProcessError(bridge.returncode,bridge_command)
-        matrix=feature_matrix(json.loads(bridge.stdout),upstream,policy['coreTests'])
+        source_commit = receipt.get('source', {}).get('commit')
+        matrix=feature_matrix(json.loads(bridge.stdout),upstream,policy['coreTests'],source_commit)
         expected=policy.get('coreTestLockSha256');seed=root/'core-tests.lock' if expected is not None else root/'Cargo.lock'
         seed_bytes=seed.read_bytes()
         if expected is not None and digest(seed_bytes)!=expected:raise ValueError('Core test seed identity mismatch')
@@ -423,7 +426,6 @@ def execute(root,policy,environment,receipt):
                     ('providerFormatCheck',PROVIDER_READER_FORMAT_COMMAND,'provider-reader-format')]:
                 exit_code=format_check(key,command_args,stem,locked)
                 if exit_code:format_failures.append((exit_code,command_args))
-        source_commit = receipt.get('source', {}).get('commit')
         for index,spec in enumerate(entries(policy['coreTests'], source_commit)):
             package=spec['package'];name=spec['filter'];args=entry_command(spec,matrix[package]);entry=dict(package=package,filter=name,command=args,exit=None,expectedPass=spec['expectedPass']);state['commands'].append(entry)
             if policy['coreTests'] in (MODE_V2,MODE_TRAFFIC,MODE_OBSERVABILITY,MODE_PROVIDER_GENERAL,MODE_RESOURCE_HEALTH,MODE_MRS_READER,MODE_PROVIDER_READER,MODE_SELECTION_OWNER,MODE_GEO_OWNER,MODE_GEO_EMPTY,MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):entry['target']=spec['target']

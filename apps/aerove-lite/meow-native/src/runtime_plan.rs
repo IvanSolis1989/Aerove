@@ -161,7 +161,7 @@ impl TunPlan {
             || self.inet6_address.as_ref().is_some_and(|ip| !cidr(ip, true)) {
             return Err(invalid("tun.inet6Address"));
         }
-        if self.dns_hijack.len() > 16 { return Err(invalid("tun.dnsHijack")); }
+        if self.dns_hijack.len() > 18 { return Err(invalid("tun.dnsHijack")); }
         for target in &self.dns_hijack {
             if target != "any:53" && !target.parse::<SocketAddr>().ok().is_some_and(|target| target.port() == 53) {
                 return Err(invalid("tun.dnsHijack"));

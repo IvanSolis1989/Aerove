@@ -64,6 +64,63 @@ fn source_admission_honors_an_already_cancelled_owner() {
 }
 
 #[tokio::test]
+async fn configured_rules_require_real_outbounds_in_source_and_final_conversion() {
+    let cases = [
+        ("rules: ['MATCH,MISSING']", "$.rules[0]"),
+        ("sub-rules: {block: ['MATCH,MISSING']}\nrules: ['SUB-RULE,block']", "$.sub-rules.block[0]"),
+        ("sub-rules: {block: ['MATCH,PASS']}\nrules: ['SUB-RULE,(DST-PORT,443),block,MISSING']", "$.rules[0]"),
+    ];
+    for (source, path) in cases {
+        assert!(admit_source(source).unwrap_err().contains(path));
+        let failure = validation::validate_config(source).await.unwrap_err();
+        assert!(failure.contains(path) && failure.contains("unknown outbound 'MISSING'"), "{failure}");
+    }
+    let valid = "sub-rules: {block: ['MATCH,PASS-RULE']}\nrules: ['SUB-RULE,(DST-PORT,443),block,REJECT-DROP', 'MATCH,GLOBAL']";
+    admit_source(valid).unwrap();
+    validation::validate_config(valid).await.unwrap();
+}
+
+#[tokio::test]
+async fn inline_proxy_provider_uses_owned_factory_without_a_file_or_http_source() {
+    let valid = "proxy-providers: {inline: {type: inline, payload: [{name: inside, type: direct}]}}\n\
+        proxy-groups: [{name: pick, type: select, use: [inline]}]\nrules: ['MATCH,pick']";
+    admit_source(valid).unwrap();
+    validation::validate_config(valid).await.unwrap();
+    for (provider, field) in [
+        ("{type: inline}", "payload"),
+        ("{type: inline, payload: [], interval: 1}", "interval"),
+        ("{type: inline, payload: [], path: never-read.yaml}", "path"),
+        ("{type: inline, payload: [{name: bad, type: unsupported}]}", "payload[0]"),
+    ] {
+        let input = format!("proxy-providers: {{inline: {provider}}}");
+        let error = admit_source(&input).unwrap_err();
+        assert!(error.contains(field), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn anytls_pool_fields_reach_fixed_conversion_and_reject_bad_amounts() {
+    let configuration = |options| format!(
+        "proxies: [{{name: pool, type: anytls, server: example.test, port: 443, password: fixture, {options}}}]"
+    );
+    let valid = configuration(
+        "idle-session-check-interval: 1, idle-session-timeout: 30, min-idle-session: 2, disable-reuse: false",
+    );
+    admit_source(&valid).unwrap();
+    validation::validate_config(&valid).await.unwrap();
+    for (options, field) in [
+        ("idle-session-check-interval: -1", "idle-session-check-interval"),
+        ("idle-session-timeout: 315360001", "idle-session-timeout"),
+        ("min-idle-session: '2'", "min-idle-session"),
+        ("disable-reuse: 'true'", "disable-reuse"),
+    ] {
+        let source = configuration(options);
+        assert!(admit_source(&source).unwrap_err().contains(field));
+        assert!(validation::validate_config(&source).await.unwrap_err().contains(field));
+    }
+}
+
+#[tokio::test]
 async fn source_plugin_material_references_are_not_opened_and_runtime_still_rejects_bad_material() {
     let material = Fixture::new(b"controlled invalid certificate/key material");
     for (plugin, options) in [

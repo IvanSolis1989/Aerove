@@ -1786,12 +1786,11 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "maxminddb"
-version = "0.27.3"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76371bd37ce742f8954daabd0fde7f1594ee43ac2200e20c003ba5c3d65e2192"
+checksum = "0673d20587e2a92e0a02e372a626ddc914955d645a0947613b8a7f39455e332b"
 dependencies = [
  "ipnetwork",
- "log",
  "memchr",
  "memmap2",
  "serde",
@@ -1835,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "meow-anytls"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "bytes",
  "libc",
@@ -1853,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "meow-api"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -1888,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "meow-common"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1913,7 +1912,7 @@ dependencies = [
 
 [[package]]
 name = "meow-config"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1946,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "meow-dns"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1980,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "meow-listener"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2000,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "meow-lwip"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "bindgen",
  "bytes",
@@ -2014,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "meow-proxy"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "aes 0.8.4",
  "argon2",
@@ -2059,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "meow-rules"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "ipnet",
  "maxminddb",
@@ -2074,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "meow-transport"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "aes 0.9.3",
  "aes-gcm 0.10.3",
@@ -2122,11 +2121,11 @@ dependencies = [
 
 [[package]]
 name = "meow-trie"
-version = "0.31.3"
+version = "0.33.3"
 
 [[package]]
 name = "meow-tunnel"
-version = "0.31.3"
+version = "0.33.3"
 dependencies = [
  "async-trait",
  "bytes",

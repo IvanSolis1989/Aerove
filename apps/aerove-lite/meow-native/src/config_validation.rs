@@ -641,7 +641,10 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
     let specific: &[&str] = match kind {
         "ss" => &["cipher", "password", "plugin", "plugin-opts", "client-fingerprint", "smux", "mux"],
         "trojan" => &["password", "sni", "skip-cert-verify", "smux", "mux"],
-        "anytls" => &["password", "sni", "skip-cert-verify"],
+        "anytls" => &[
+            "password", "sni", "skip-cert-verify", "idle-session-check-interval",
+            "idle-session-timeout", "min-idle-session", "disable-reuse",
+        ],
         "vmess" => &["uuid", "alterId", "cipher", "tls", "servername", "skip-cert-verify", "alpn", "client-fingerprint", "network", "ws-opts", "smux", "mux"],
         "vless" => &["uuid", "tls", "servername", "skip-cert-verify", "alpn", "client-fingerprint", "network", "ws-opts", "grpc-opts", "h2-opts", "http-upgrade-opts", "xhttp-opts", "reality-opts", "ech-opts", "encryption", "flow", "smux", "mux"],
         "http" => &["username", "password", "tls", "skip-cert-verify", "headers"],
@@ -669,7 +672,7 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
             }
         }
     }
-    for key in ["udp", "tls", "skip-cert-verify", "reuse", "fast-open", "quic"] {
+    for key in ["udp", "tls", "skip-cert-verify", "reuse", "fast-open", "quic", "disable-reuse"] {
         if let Some(value) = node.get(key) { if !value.is_bool() { return Err(format!("{path}.{key}: expected boolean")); } }
     }
     for key in ["name", "type", "server", "password", "cipher", "uuid", "network", "sni", "servername", "client-fingerprint", "flow", "encryption", "psk", "username", "obfs", "obfs-password", "fingerprint", "ports", "platform", "app-name", "name-cert-verify"] {
@@ -679,6 +682,13 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
         for key in ["skip-cert-verify", "alpn", "client-fingerprint", "reality-opts", "ech-opts"] { if node.get(key).is_some() { return Err(format!("{path}.{key}: TLS option would be ignored without tls true")); } }
     }
     if kind == "vmess" && node.get("alterId").is_some_and(|v| v.as_u64() != Some(0)) { return Err(format!("{path}.alterId: only AEAD alterId 0 preserves semantics")); }
+    if kind == "anytls" {
+        for key in ["idle-session-check-interval", "idle-session-timeout", "min-idle-session"] {
+            if node.get(key).is_some_and(|value| value.as_u64().is_none()) {
+                return Err(format!("{path}.{key}: expected nonnegative integer"));
+            }
+        }
+    }
     if kind == "trusttunnel" {
         let max = node.get("max-streams").and_then(Value::as_u64).unwrap_or(0);
         let connections = node.get("max-connections").and_then(Value::as_u64).unwrap_or(0);
