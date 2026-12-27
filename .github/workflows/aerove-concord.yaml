@@ -437,8 +437,13 @@ jobs:
 
           signature_status, signature = capture('apk-signature', tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk)
           (bundle / 'apk-signature.txt').write_bytes(signature)
-          signers = [digest.decode('ascii').lower() for digest in re.findall(
-              rb'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})[ \t\r]*$', signature, re.M)]
+          # Build Tools 37 labels this signer by scheme. Count every certificate digest line
+          # so an additional signer in another format cannot be silently ignored.
+          signer_counts = re.findall(rb'^Number of signers: ([0-9]+)[ \t\r]*$', signature, re.M)
+          certificate_lines = [line for line in signature.splitlines() if b' certificate SHA-256 digest:' in line]
+          signer_digest_pattern = rb'(?:Signer #1|V2 Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})[ \t]*'
+          signers = [match[1].decode('ascii').lower() for line in certificate_lines
+                     if (match := re.fullmatch(signer_digest_pattern, line))]
           key_status, certificate = capture('debug-certificate', 'keytool', '-exportcert',
               '-keystore', Path.home() / '.android/debug.keystore', '-storepass', 'android', '-alias', 'androiddebugkey')
           expected_signer = hashlib.sha256(certificate).hexdigest() if key_status == 0 and certificate else None
@@ -450,7 +455,8 @@ jobs:
               'arm64Only': zip_ok and zip_abis == [abi] and not wrong_machine and all(
                   re.fullmatch(r'lib/arm64-v8a/[^/]+\.so', path) for path in library_paths),
               'requiredLibraries': zip_ok and not missing and len(library_paths) == len(set(library_paths)),
-              'debugSignature': signature_status == 0 and expected_signer is not None and signers == [expected_signer],
+              'debugSignature': signature_status == 0 and expected_signer is not None and signer_counts == [b'1']
+                                and len(certificate_lines) == 1 and signers == [expected_signer],
           }
           report = {
               'checks': checks, 'applicationId': actual[0], 'versionCode': actual[1], 'versionName': actual[2],
