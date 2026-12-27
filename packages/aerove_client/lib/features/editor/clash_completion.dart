@@ -67,7 +67,7 @@ class ClashCompletionSource {
       startsItem: startsItem,
       itemIndent: indent,
     );
-    final node = scope == null ? null : _resolve(scope.path);
+    final node = scope == null ? null : _resolve(scope.path, lines);
     if (node == null) {
       return _words(request, before);
     }
@@ -105,13 +105,16 @@ class ClashCompletionSource {
     );
   }
 
-  YamlSchema? _resolve(List<YamlStep> path) {
+  YamlSchema? _resolve(List<YamlStep> path, YamlDocumentLines lines) {
     YamlSchema? node = root;
     for (final step in path) {
       node = switch ((node, step)) {
-        (final YamlSchema map, YamlKeyStep(:final key))
+        (final YamlSchema map, YamlKeyStep(:final key, :final line))
             when map.kind == YamlKind.map =>
-          map.fieldsFor(null)[key] ?? map.entry,
+          map.fieldsFor(
+                map.variants.isEmpty ? null : lines.mappingTypeAt(line),
+              )[key] ??
+              map.entry,
         (final YamlSchema list, YamlItemStep())
             when list.kind == YamlKind.list =>
           list.entry,

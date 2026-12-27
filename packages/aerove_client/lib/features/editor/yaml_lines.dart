@@ -73,8 +73,9 @@ sealed class YamlStep {
 
 class YamlKeyStep extends YamlStep {
   final String key;
+  final int line;
 
-  const YamlKeyStep(this.key);
+  const YamlKeyStep(this.key, this.line);
 }
 
 class YamlItemStep extends YamlStep {
@@ -97,6 +98,16 @@ class YamlDocumentLines {
   YamlLine? _lineWithin(int index, int maxIndent) {
     final text = lines[index];
     return YamlLine.indentOf(text) > maxIndent ? null : YamlLine.parse(text);
+  }
+
+  String? mappingTypeAt(int line) {
+    final key = YamlLine.parse(lines[line])!;
+    return mappingScope(
+      line,
+      key.contentColumn,
+      startsItem: key.isItem,
+      itemIndent: key.indent,
+    )?.siblings['type'];
   }
 
   /// Null when an ancestor is not a bare key the scope could hang from.
@@ -147,7 +158,7 @@ class YamlDocumentLines {
       if (key == null || (current.value?.isNotEmpty ?? false)) {
         return null;
       }
-      path.add(YamlKeyStep(key));
+      path.add(YamlKeyStep(key, index + 1));
       collecting = false;
       if (current.isItem) {
         path.add(const YamlItemStep());
@@ -181,7 +192,7 @@ class YamlDocumentLines {
       if (key == null || (current.value?.isNotEmpty ?? false)) {
         return null;
       }
-      path.add(YamlKeyStep(key));
+      path.add(YamlKeyStep(key, index + 1));
       if (current.isItem) {
         path.add(const YamlItemStep());
         return _listOwner(index, current.indent, path);

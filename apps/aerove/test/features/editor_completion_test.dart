@@ -257,6 +257,88 @@ void main() {
       );
     });
 
+    test('completes Naive settings for both proxies and listeners', () {
+      expect(_labels(_complete('type: na|', schema: EditorSchema.proxy)), [
+        'naive',
+      ]);
+      expect(
+        _labels(
+          _complete('type: naive\nprotocol: q|', schema: EditorSchema.proxy),
+        ),
+        ['quic'],
+      );
+      expect(
+        _labels(
+          _complete('type: naive\nudp-over-tcp-v|', schema: EditorSchema.proxy),
+        ),
+        ['udp-over-tcp-version'],
+      );
+      expect(_labels(_complete('listeners:\n  - type: na|')), ['naive']);
+      expect(
+        _labels(
+          _complete('listeners:\n  - type: naive\n    users:\n      - usern|'),
+        ),
+        ['username'],
+      );
+    });
+
+    test('completes the WebSocket options consumed by GOST Relay', () {
+      List<String> complete(String content) => _labels(
+        _complete('type: gost-relay\n$content', schema: EditorSchema.proxy),
+      );
+
+      expect(complete('ws: tr|'), ['true']);
+      expect(complete('ws-o|'), ['ws-opts']);
+      expect(complete('ws-opts:\n  pa|'), ['path']);
+      expect(complete('ws-opts:\n  hea|'), ['headers']);
+      expect(complete('ws-opts:\n  max-early|'), isEmpty);
+    });
+
+    test('completes Sudoku v2 fields under the existing Sudoku type', () {
+      expect(
+        _labels(
+          _complete('type: sudoku\nserver-k|', schema: EditorSchema.proxy),
+        ),
+        ['server-key'],
+      );
+      expect(
+        _labels(
+          _complete('type: sudoku\nudp-mode: f|', schema: EditorSchema.proxy),
+        ),
+        ['force'],
+      );
+      expect(
+        _labels(_complete('type: sudoku\nconn|', schema: EditorSchema.proxy)),
+        ['conns'],
+      );
+      expect(
+        _labels(_complete('listeners:\n  - type: sudoku\n    padding-r|')),
+        ['padding-rate'],
+      );
+      expect(
+        _labels(
+          _complete('listeners:\n  - type: sudoku\n    users:\n      - ali|'),
+        ),
+        ['alias'],
+      );
+    });
+
+    test('nested listener options follow their own enclosing type', () {
+      List<String> userKeys(String type, String prefix) => _labels(
+        _complete(
+          'listeners:\n  - type: naive\n'
+          '  - users:\n      - $prefix|\n    type: $type\n'
+          '  - type: naive\n',
+        ),
+      );
+
+      expect(userKeys('sudoku', 'ali'), ['alias']);
+      expect(userKeys('sudoku', 'usern'), isEmpty);
+      expect(userKeys('naive', 'usern'), ['username']);
+      expect(userKeys('naive', 'ali'), isEmpty);
+      expect(userKeys('unknown', 'usern'), ['username']);
+    });
+
     test('falls back to document words where the schema has no keys', () {
       final completion = _complete(
         'hosts:\n  exa|',

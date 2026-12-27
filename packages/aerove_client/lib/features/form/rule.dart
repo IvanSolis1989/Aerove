@@ -3,13 +3,16 @@ library;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/clash_config.dart';
+import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'form_page.dart';
 import 'form_row.dart';
+import 'selection_sheet.dart';
 
 const _ruleRowVerticalPadding = 7.0;
 
@@ -247,16 +250,19 @@ class RuleStatusItem extends StatelessWidget {
 
 enum _RuleField { content, target }
 
-class RuleForm extends StatefulWidget {
-  final Rule? rule;
+final _basicTargets = [...RuleTarget.ruleTargetNames, RuleAction.MATCH.value];
 
-  const RuleForm({super.key, this.rule});
+class RuleForm extends ConsumerStatefulWidget {
+  final Rule? rule;
+  final int? profileId;
+
+  const RuleForm({super.key, this.rule, this.profileId});
 
   @override
-  State<RuleForm> createState() => _RuleFormState();
+  ConsumerState<RuleForm> createState() => _RuleFormState();
 }
 
-class _RuleFormState extends State<RuleForm> {
+class _RuleFormState extends ConsumerState<RuleForm> {
   late RuleAction _ruleAction;
   late String _ruleTarget;
   late final TextEditingController _contentController;
@@ -269,7 +275,7 @@ class _RuleFormState extends State<RuleForm> {
     super.initState();
     final rule = widget.rule;
     _ruleAction = rule?.ruleAction ?? RuleAction.addedRuleActions.first;
-    _ruleTarget = rule?.ruleTarget ?? RuleTarget.ruleTargetNames.first;
+    _ruleTarget = rule == null ? _basicTargets.first : rule.ruleTarget ?? '';
     _contentController = TextEditingController(text: rule?.content);
     _noResolve = rule?.noResolve ?? false;
     _src = rule?.src ?? false;
@@ -281,7 +287,7 @@ class _RuleFormState extends State<RuleForm> {
     super.dispose();
   }
 
-  ({_RuleField field, String message})? _issue() {
+  ({_RuleField field, String message})? _issue(String? targetError) {
     final appLocalizations = context.appLocalizations;
     final content = _contentController.text;
     if (content.isEmpty) {
@@ -300,23 +306,24 @@ class _RuleFormState extends State<RuleForm> {
         message: payloadError.getMessage(context),
       );
     }
-    if (_ruleTarget.isEmpty) {
-      return (
-        field: _RuleField.target,
-        message: appLocalizations.splitStrategyNotEmpty,
-      );
+    if (targetError != null) {
+      return (field: _RuleField.target, message: targetError);
     }
     return null;
   }
 
   void _handleSubmit() {
-    if (_issue() != null) {
+    final profileId = widget.profileId;
+    final outbounds = profileId == null
+        ? null
+        : ref.read(clashConfigProvider(profileId));
+    if (_issue(_targetError(outbounds)) != null) {
       setState(() {
         _attempted = true;
       });
       return;
     }
-    Navigator.of(context).pop(
+    context.safeNestedPop(
       (widget.rule ?? Rule(id: snowflake.id)).copyWith(
         ruleAction: _ruleAction,
         content: _contentController.text,
@@ -327,9 +334,80 @@ class _RuleFormState extends State<RuleForm> {
     );
   }
 
-  String _targetLabel(String target) => target == RuleAction.MATCH.value
-      ? context.appLocalizations.matchTarget
-      : target;
+  String _targetLabel(String target) => switch (target.toUpperCase()) {
+    '' => context.appLocalizations.selectSplitStrategy,
+    'MATCH' => context.appLocalizations.matchTarget,
+    _ => target,
+  };
+
+  String? _targetError(AsyncValue<ClashConfig>? outbounds) {
+    final appLocalizations = context.appLocalizations;
+    if (_ruleTarget.isEmpty) {
+      return appLocalizations.splitStrategyNotEmpty;
+    }
+    if (outbounds == null ||
+        RuleTarget.ruleTargets.contains(_ruleTarget) ||
+        _ruleTarget.toUpperCase() == RuleAction.MATCH.value) {
+      return null;
+    }
+    if (outbounds.isLoading) return appLocalizations.loading;
+    if (outbounds.hasError) return appLocalizations.proxyGroupsUnavailable;
+    final config = outbounds.requireValue;
+    final exists =
+        config.proxyGroups.any((group) => group.name == _ruleTarget) ||
+        config.proxies.any((proxy) => proxy.name == _ruleTarget);
+    return exists ? null : appLocalizations.invalidPolicy(_ruleTarget);
+  }
+
+  void _setTarget(String target) => setState(() => _ruleTarget = target);
+
+  Future<void> _pickProfileTarget(int profileId) async {
+    FocusScope.of(context).unfocus();
+    final target = await showInSheet<String>(
+      context,
+      builder: (_) => _ProfileRuleTargets(
+        profileId: profileId,
+        target: _ruleTarget,
+        labelOf: _targetLabel,
+      ),
+    );
+    if (target != null && mounted) _setTarget(target);
+  }
+
+  Widget _buildTargetRow(int? profileId, {required bool invalid}) {
+    final title = context.appLocalizations.splitStrategy;
+    if (profileId == null) {
+      return ListItem<String>.options(
+        title: GlassText(title),
+        options: [
+          if (!_basicTargets.contains(_ruleTarget)) _ruleTarget,
+          ..._basicTargets,
+        ],
+        value: _ruleTarget,
+        textBuilder: _targetLabel,
+        onChanged: _setTarget,
+      );
+    }
+    return FormRow(
+      title: title,
+      invalid: invalid,
+      onPressed: () => _pickProfileTarget(profileId),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Flexible(
+            child: TooltipLabel(
+              _targetLabel(_ruleTarget),
+              style: context.listSubtitleStyle,
+              maxLines: 1,
+            ),
+          ),
+          const GlyphIcon(AppGlyphs.chevronForward),
+        ],
+      ),
+    );
+  }
 
   Widget _buildSwitchRow({
     required String title,
@@ -346,14 +424,22 @@ class _RuleFormState extends State<RuleForm> {
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    final issue = _attempted ? _issue() : null;
-    final targets = [...RuleTarget.ruleTargetNames, RuleAction.MATCH.value];
+    final profileId = widget.profileId;
+    final outbounds = profileId == null
+        ? null
+        : ref.watch(clashConfigProvider(profileId));
+    final targetError = _targetError(outbounds);
+    final issue = _attempted ? _issue(targetError) : null;
+    final missingTarget =
+        outbounds is AsyncData<ClashConfig> &&
+        _ruleTarget.isNotEmpty &&
+        targetError != null;
     return FormPage(
       title: widget.rule != null
           ? appLocalizations.editRule
           : appLocalizations.addRule,
       onSave: _handleSubmit,
-      error: issue?.message,
+      error: issue?.message ?? (missingTarget ? targetError : null),
       children: [
         generateSection(
           title: appLocalizations.basicInfo,
@@ -385,19 +471,9 @@ class _RuleFormState extends State<RuleForm> {
                 onFieldSubmitted: (_) => _handleSubmit(),
               ),
             ),
-            ListItem<String>.options(
-              title: GlassText(appLocalizations.splitStrategy),
-              options: [
-                if (!targets.contains(_ruleTarget)) _ruleTarget,
-                ...targets,
-              ],
-              value: _ruleTarget,
-              textBuilder: _targetLabel,
-              onChanged: (target) {
-                setState(() {
-                  _ruleTarget = target;
-                });
-              },
+            _buildTargetRow(
+              profileId,
+              invalid: missingTarget || issue?.field == _RuleField.target,
             ),
           ],
         ),
@@ -426,6 +502,78 @@ class _RuleFormState extends State<RuleForm> {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _ProfileRuleTargets extends ConsumerWidget {
+  final int profileId;
+  final String target;
+  final String Function(String) labelOf;
+
+  const _ProfileRuleTargets({
+    required this.profileId,
+    required this.target,
+    required this.labelOf,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appLocalizations = context.appLocalizations;
+    final provider = clashConfigProvider(profileId);
+    final outbounds = ref.watch(provider);
+    if (outbounds.hasError && !outbounds.isLoading) {
+      return CommonScaffold(
+        title: appLocalizations.splitStrategy,
+        body: NullStatus(
+          label: appLocalizations.proxyGroupsUnavailable,
+          illustration: NullStatusIllustration.error,
+          action: FilledButton(
+            onPressed: () => ref.invalidate(provider),
+            child: Text(appLocalizations.retry),
+          ),
+        ),
+      );
+    }
+    final config = outbounds.value;
+    final groups = {
+      for (final group in config?.proxyGroups ?? const <ProxyGroup>[])
+        if (group.name.toUpperCase() != RuleAction.MATCH.value)
+          group.name: group.type.name,
+    };
+    final proxies = {
+      for (final proxy in config?.proxies ?? const <Proxy>[])
+        if (!groups.containsKey(proxy.name) &&
+            proxy.name.toUpperCase() != RuleAction.MATCH.value)
+          proxy.name: proxy.type,
+    };
+    return SelectionSheet<String>(
+      title: appLocalizations.splitStrategy,
+      loadingStatus: outbounds.isLoading
+          ? NullStatus(label: appLocalizations.loading)
+          : null,
+      sections: [
+        SelectionSection(
+          label: appLocalizations.basicStrategy,
+          items: [
+            for (final name in _basicTargets)
+              if (!groups.containsKey(name) && !proxies.containsKey(name)) name,
+          ],
+        ),
+        SelectionSection(
+          label: appLocalizations.ruleTarget,
+          items: groups.keys.toList(),
+          subtitleBuilder: (_, name) => groups[name],
+        ),
+        SelectionSection(
+          label: appLocalizations.proxies,
+          items: proxies.keys.toList(),
+          subtitleBuilder: (_, name) => proxies[name],
+        ),
+      ],
+      labelBuilder: labelOf,
+      selectedOf: (_) => target,
+      onSelected: (name) => Navigator.of(context).pop(name),
     );
   }
 }

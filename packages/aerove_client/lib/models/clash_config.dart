@@ -6,6 +6,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/core.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:yaml/yaml.dart';
+
 import 'provider_source.dart';
 
 part 'generated/clash_config.freezed.dart';
@@ -164,14 +165,10 @@ const baselineDnsOverrideKeys = {
 };
 const baselineDns = xclashDefaultDns;
 const defaultGeoXUrl = {
-  GeoResource.MMDB:
-      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
-  GeoResource.ASN:
-      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
-  GeoResource.GEOIP:
-      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
-  GeoResource.GEOSITE:
-      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+  GeoResource.MMDB: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+  GeoResource.ASN: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
+  GeoResource.GEOIP: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
+  GeoResource.GEOSITE: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
 };
 
 const defaultMixedPort = 7890;
@@ -397,6 +394,7 @@ const customProxyTypes = [
   'sudoku',
   'masque',
   'trusttunnel',
+  'naive',
   'openvpn',
   'tailscale',
   'zerotier',
@@ -550,6 +548,7 @@ extension CustomProxyExt on CustomProxy {
     'tuic' ||
     'shadowquic' ||
     'gost-relay' ||
+    'naive' ||
     'trusttunnel' => const {'server', 'port'},
     _ => const {},
   };
@@ -583,6 +582,7 @@ extension CustomProxyExt on CustomProxy {
     'shadowquic' ||
     'trusttunnel' ||
     'gost-relay' ||
+    'naive' ||
     'openvpn' => const [ProxyField.username, ProxyField.password],
     _ => const [],
   };
@@ -629,7 +629,8 @@ extension CustomProxyExt on CustomProxy {
       ProxyField.down => type == 'hysteria2',
       ProxyField.obfsPassword =>
         type == 'hysteria2' && valueOf(ProxyField.obfs) != null,
-      ProxyField.protocol || ProxyField.obfsSecret => type == 'hysteria',
+      ProxyField.protocol => type == 'hysteria' || type == 'naive',
+      ProxyField.obfsSecret => type == 'hysteria',
       ProxyField.network => choicesOf(field).isNotEmpty,
       ProxyField.flow => type == 'vless',
       ProxyField.wsPath ||
@@ -668,6 +669,7 @@ extension CustomProxyExt on CustomProxy {
         'anytls',
         'masque',
         'trusttunnel',
+        'naive',
       }.contains(type),
       ProxyField.servername => type == 'vmess' || type == 'vless',
       ProxyField.alpn => const {
@@ -710,7 +712,8 @@ extension CustomProxyExt on CustomProxy {
         'vless',
         'trojan',
       }.contains(type),
-      ProxyField.plugin || ProxyField.udpOverTcp => type == 'ss',
+      ProxyField.plugin => type == 'ss',
+      ProxyField.udpOverTcp => type == 'ss' || type == 'naive',
       ProxyField.pluginMode ||
       ProxyField.pluginHost ||
       ProxyField.pluginPath ||
@@ -824,6 +827,7 @@ extension CustomProxyExt on CustomProxy {
         'auth_chain_b',
       ],
       'hysteria' => const ['udp', 'wechat-video', 'faketcp'],
+      'naive' => const ['https', 'http', 'quic'],
       _ => const [],
     },
     ProxyField.obfs => switch (type) {
@@ -1617,9 +1621,10 @@ Map<String, Object?> _overrideJson<K extends OverrideKey>(
       result[key.path] = value;
       continue;
     }
-    final nested =
-        result.putIfAbsent(parent, () => <String, Object?>{})
-            as Map<String, Object?>;
+    final nested = result.putIfAbsent(
+      parent,
+      () => <String, Object?>{},
+    ) as Map<String, Object?>;
     nested[key.field] = value;
   }
   return result;

@@ -304,6 +304,7 @@ const _ipStack = YamlSchema.map({
 });
 
 const _sudokuMultiplex = YamlSchema.scalar(['off', 'auto', 'on']);
+const _sudokuUdpMode = YamlSchema.scalar(['on', 'off', 'force']);
 
 const _sudokuHttpMaskMode = YamlSchema.scalar([
   'legacy',
@@ -345,6 +346,7 @@ const _proxyTypes = [
   'sudoku',
   'masque',
   'trusttunnel',
+  'naive',
   'openvpn',
   'tailscale',
   'zerotier',
@@ -1102,6 +1104,8 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     'username': _str,
     'password': _str,
     'forward': _bool,
+    'ws': _bool,
+    'ws-opts': YamlSchema.map({'path': _str, 'headers': YamlSchema.dict(_str)}),
     'mux': _bool,
     'tls': _bool,
     'sni': _str,
@@ -1116,6 +1120,9 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     ..._server,
     ..._tcpDial,
     'key': _str,
+    'server-key': _str,
+    'udp-mode': _sudokuUdpMode,
+    'conns': _str,
     'aead-method': YamlSchema.scalar([
       'aes-128-gcm',
       'chacha20-poly1305',
@@ -1123,6 +1130,7 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     ]),
     'padding-min': _str,
     'padding-max': _str,
+    'padding-rate': _str,
     'table-type': YamlSchema.scalar([
       'prefer_ascii',
       'prefer_entropy',
@@ -1133,6 +1141,7 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
     'custom-tables': _strList,
     'enable-pure-downlink': _bool,
     'multiplex': _sudokuMultiplex,
+    'http-mask-multiplex': _sudokuMultiplex,
     'http-mask': _bool,
     'http-mask-mode': _sudokuHttpMaskMode,
     'http-mask-tls': _bool,
@@ -1146,6 +1155,23 @@ const _proxyVariants = <String, Map<String, YamlSchema>>{
       'path-root': _str,
       'multiplex': _sudokuMultiplex,
     }),
+  },
+  'naive': {
+    ..._server,
+    ..._tcpDial,
+    'username': _str,
+    'password': _str,
+    'protocol': YamlSchema.scalar(['https', 'http', 'quic']),
+    'sni': _str,
+    'ech-opts': _ech,
+    'insecure-concurrency': _str,
+    'extra-headers': _str,
+    'idle-timeout': _str,
+    'tunnel-timeout': _str,
+    'ca': _str,
+    'udp': _bool,
+    'udp-over-tcp': _bool,
+    'udp-over-tcp-version': YamlSchema.scalar(['1', '2']),
   },
   'masque': {
     ..._server,
@@ -1613,6 +1639,7 @@ const _listener = YamlSchema.map(
       'shadowquic',
       'sudoku',
       'trusttunnel',
+      'naive',
     ]),
     'port': _str,
     'listen': _str,
@@ -1853,6 +1880,8 @@ const _listener = YamlSchema.map(
     },
     'sudoku': {
       'key': _str,
+      'users': YamlSchema.list(YamlSchema.map({'key': _str, 'alias': _str})),
+      'udp-mode': _sudokuUdpMode,
       'aead-method': YamlSchema.scalar([
         'aes-128-gcm',
         'chacha20-poly1305',
@@ -1860,6 +1889,7 @@ const _listener = YamlSchema.map(
       ]),
       'padding-min': _str,
       'padding-max': _str,
+      'padding-rate': _str,
       'handshake-timeout': _str,
       'table-type': YamlSchema.scalar([
         'prefer_ascii',
@@ -1880,6 +1910,14 @@ const _listener = YamlSchema.map(
         'path-root': _str,
       }),
       'mux-option': _muxOption,
+    },
+    'naive': {
+      'users': _listenerUsers,
+      ..._serverTls,
+      'network': YamlSchema.list(YamlSchema.scalar(['tcp', 'udp'])),
+      'congestion-controller': _congestionController,
+      'cwnd': _str,
+      'bbr-profile': _bbrProfile,
     },
     'trusttunnel': {
       'users': _listenerUsers,

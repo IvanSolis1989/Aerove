@@ -21,14 +21,18 @@ class _StandardContentState extends ConsumerState<StandardContent> {
   late int _profileId;
 
   Future<void> _handleAddOrUpdate([Rule? rule]) async {
+    final profileId = _profileId;
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule),
+      props: nestedPagedSheetProps,
+      builder: (_) => NestedPagedSheet(
+        builder: (_) => RuleForm(rule: rule, profileId: profileId),
+      ),
     );
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
-    ref.read(profileRulesProvider(_profileId).notifier).put(res);
+    ref.read(profileRulesProvider(profileId).notifier).put(res);
   }
 
   void _handleQuickActions() {
@@ -243,9 +247,8 @@ class _MatchTargetItem extends ConsumerWidget {
             labelBuilder: (item) =>
                 item.isEmpty ? appLocalizations.followProfile : item,
             selectedOf: (ref) => ref.watch(
-              profileProvider(
-                profileId,
-              ).select((state) => state?.matchTarget ?? ''),
+              profileProvider(profileId)
+                  .select((state) => state?.matchTarget ?? ''),
             ),
             onSelected: (item) => Navigator.of(context).pop(item),
           );
@@ -361,9 +364,8 @@ class _EditGlobalAddedRulesState extends ConsumerState<_EditGlobalAddedRules> {
             builder: (context) => CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                  ).copyWith(top: context.contentTopPadding),
+                  padding: const EdgeInsets.symmetric(horizontal: 16)
+                      .copyWith(top: context.contentTopPadding),
                   sliver: SliverFixedExtentList.builder(
                     itemExtent: ruleItemHeight,
                     itemBuilder: (context, index) {

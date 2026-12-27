@@ -7,6 +7,7 @@ import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart' hide FileInfo;
 import 'package:fl_clash/pages/editor.dart';
+import 'package:fl_clash/product.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -719,7 +720,6 @@ class _ShareLinkDialogState extends State<_ShareLinkDialog> {
         maxLines: null,
         keyboardType: TextInputType.url,
         autocorrect: false,
-        enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
         decoration: InputDecoration(
           hintText: 'vless://…',
@@ -1178,9 +1178,10 @@ class _EditCustomProxyViewState extends ConsumerState<_EditCustomProxyView> {
   }
 
   Future<void> _handleSelectType() async {
+    final capabilities = ClientProduct.current.coreCapabilities;
     final res = await _selectChoice(
       title: context.appLocalizations.proxyType,
-      items: customProxyTypes,
+      items: customProxyTypes.where(capabilities.supportsProxyType).toList(),
       selectedOf: (state) => state.type,
     );
     if (res == null) {
@@ -1517,9 +1518,8 @@ class _EditCustomProxyViewState extends ConsumerState<_EditCustomProxyView> {
         slivers: [
           SliverCustomIssuesBanner(issues: issues),
           SliverPadding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-            ).copyWith(bottom: 20 + context.bottomInset),
+            padding: const EdgeInsets.symmetric(horizontal: 16)
+                .copyWith(bottom: 20 + context.bottomInset),
             sliver: SliverList.list(
               children: [
                 generateSection(

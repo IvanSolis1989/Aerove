@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fl_clash/common/core_capabilities.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -955,6 +956,45 @@ void main() {
         match.group(1)!,
     ]);
   });
+
+  test('Naive settings retain their values in the custom proxy definition', () {
+    final proxy = CustomProxy(
+      id: 1,
+      definition: {'name': 'test', 'type': 'naive', 'udp': true},
+    );
+    expect(proxy.requiredKeys, {'server', 'port'});
+    expect(proxy.credentials, [ProxyField.username, ProxyField.password]);
+    expect(
+      proxy.options,
+      containsAll([ProxyField.protocol, ProxyField.sni, ProxyField.udpOverTcp]),
+    );
+    expect(proxy.choicesOf(ProxyField.protocol), ['https', 'http', 'quic']);
+    expect(
+      proxy
+          .withField(ProxyField.protocol, 'quic')
+          .withField(ProxyField.udpOverTcp, true)
+          .definition,
+      containsPair('udp-over-tcp', true),
+    );
+  });
+
+  test(
+    'the fixed Lite proxy admission excludes unsupported protocol types',
+    () {
+      final standard = customProxyTypes.where(
+        CoreCapabilities.mihomo.supportsProxyType,
+      );
+      final lite = customProxyTypes.where(
+        CoreCapabilities.meow.supportsProxyType,
+      );
+      const unsupported = ['naive', 'sudoku', 'gost-relay', 'tuic'];
+      expect(standard, containsAll(unsupported));
+      for (final type in unsupported) {
+        expect(lite, isNot(contains(type)));
+      }
+      expect(lite, containsAll(['ss', 'http', 'trusttunnel']));
+    },
+  );
 
   group('proxy fields follow the option structs of the core', () {
     const root = 'core/.mihomo/adapter';
