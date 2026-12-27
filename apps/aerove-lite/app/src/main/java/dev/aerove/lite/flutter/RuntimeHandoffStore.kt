@@ -490,9 +490,13 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
         commit(handoff, expectedEpoch, expectedRevision, sourceIsCurrent, hasRequestedIntent, providerPermit)
 
     internal suspend fun commitModuleRefresh(handoff: RuntimeHandoff, expected: RuntimeAppliedIdentity, previous: MeowRuntimeSnapshot,
-        hasRequestedIntent: () -> Boolean, sourceIsCurrent: () -> Unit, validateCandidate: suspend (MeowRuntimeSnapshot) -> Unit): MeowRuntimeSnapshot =
-        commit(handoff, expected.intentEpoch, expected.revision, sourceIsCurrent, hasRequestedIntent,
+        hasRequestedIntent: () -> Boolean, sourceIsCurrent: () -> Unit, validateCandidate: suspend (MeowRuntimeSnapshot) -> Unit): MeowRuntimeSnapshot {
+        val candidate = handoff.json()
+        candidate.getJSONObject("runtimeSettings").put(MODULE_REFRESH_PREDECESSOR, JSONObject()
+            .put("revision", expected.revision).put("intentEpoch", expected.intentEpoch).put("compiledSha256", expected.compiledSha256))
+        return commit(RuntimeHandoff.fromJson(candidate), expected.intentEpoch, expected.revision, sourceIsCurrent, hasRequestedIntent,
             moduleGraph = expected to previous.handoff.runtimeSettingsJson, validateCandidate = validateCandidate)
+    }
 
     internal suspend fun validateModuleRefresh(handoff: RuntimeHandoff, expected: RuntimeAppliedIdentity, previous: MeowRuntimeSnapshot,
         sourceIsCurrent: () -> Unit, validateCandidate: suspend (MeowRuntimeSnapshot) -> Unit) {
@@ -517,6 +521,33 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
         if (previous.userRequested && !hasRequestedIntent()) return@transaction null
         save(next.intentEpoch, next)
         checkNotNull(load().second)
+    }
+
+    internal fun isModuleRefreshCandidate(snapshot: MeowRuntimeSnapshot): Boolean = snapshot.userRequested &&
+        JSONObject(snapshot.handoff.runtimeSettingsJson).optJSONObject(MODULE_REFRESH_PREDECESSOR)?.let {
+            it.getLong("intentEpoch") + 1 == snapshot.intentEpoch
+        } == true
+
+    internal suspend fun restoreStoppedModulePredecessor(failed: MeowRuntimeSnapshot, ownsFailure: () -> Boolean): Boolean = storage.transaction {
+        if (!ownsFailure() || !isModuleRefreshCandidate(failed)) return@transaction false
+        val (epoch, desired) = load()
+        if (desired == null || epoch != failed.intentEpoch || desired.revision != failed.revision || !desired.userRequested ||
+            desired.handoff.compiledSha256 != failed.handoff.compiledSha256 ||
+            providerSourceTransaction?.optString("decision") == "UNDECIDED") return@transaction false
+        val predecessor = JSONObject(desired.handoff.runtimeSettingsJson).getJSONObject(MODULE_REFRESH_PREDECESSOR)
+        val applied = lastApplied ?: return@transaction false
+        if (applied.revision != predecessor.getString("revision") || applied.intentEpoch != predecessor.getLong("intentEpoch") ||
+            applied.handoff.compiledSha256 != predecessor.getString("compiledSha256")) return@transaction false
+        val restored = MeowRuntimeSnapshot(applied.revision, Math.addExact(epoch, 1), false, applied.handoff, applied.resourceDirectory)
+        verify(restored)
+        validateSource(restored.handoff)
+        if (!ownsFailure()) return@transaction false
+        save(restored.intentEpoch, restored)
+        val readback = checkNotNull(load().second)
+        check(readback.revision == restored.revision && readback.intentEpoch == restored.intentEpoch && !readback.userRequested) {
+            "runtime_module_failure_readback_mismatch"
+        }
+        true
     }
 
     private suspend fun commit(handoff: RuntimeHandoff, expectedEpoch: Long, expectedRevision: String?,
@@ -683,6 +714,7 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
     }
 
     companion object {
+        private const val MODULE_REFRESH_PREDECESSOR = "flutterModuleRefreshPredecessor"
         private val currents = java.util.concurrent.ConcurrentHashMap<String, MeowRuntimeSnapshot>()
     }
 }

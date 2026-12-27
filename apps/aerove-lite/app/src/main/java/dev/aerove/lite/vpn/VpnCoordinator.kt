@@ -338,6 +338,8 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
     @Synchronized
     fun requestedBuilderSettings(): LiteSettings? = requests.value.plan?.builderSettings()
 
+    internal fun ownsSessionGeneration(expected: Long): Boolean = generation.get() == expected
+
     @Synchronized
     fun maintenanceContext(userRequested: Boolean): MaintenanceRuntimeContext {
         val plan = requests.value.plan?.let { preserveBuilder(it, mutableState.value) }

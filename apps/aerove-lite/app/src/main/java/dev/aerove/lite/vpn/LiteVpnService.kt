@@ -250,7 +250,8 @@ class LiteVpnService : VpnService() {
                     } } catch (failure: Exception) {
                         if (capturedIntent == intentGeneration && graph.runtimeHandoffs.isCurrent(runtime.revision, runtime.intentEpoch)) {
                             try {
-                                graph.runtimeHandoffs.invalidate(runtime.intentEpoch)
+                                if (!restoreFailedModuleRefresh(runtime, capturedIntent, snapshot.sessionGeneration))
+                                    graph.runtimeHandoffs.invalidate(runtime.intentEpoch)
                                 if (capturedIntent == intentGeneration) {
                                     requested(false)
                                     recordStartupFailure(this@LiteVpnService, failure)
@@ -263,11 +264,14 @@ class LiteVpnService : VpnService() {
                 }
                 networkRuntime.bind(snapshot.endpoint.takeIf { snapshot.phase == VpnPhase.Running },
                     snapshot.initialNetwork, snapshot.initialIpv6, snapshot.appliedNetwork, snapshot.appliedIpv6)
-                graph.publishVpn(owner, snapshot)
-                traceLifecycle(VpnServiceLifecycleTrace.Event.StatePublished)
                 if (snapshot.phase == VpnPhase.Failed && lastPlan?.ownerIntentToken == intentGeneration && !maintenanceHold) {
                     val startId = latestReceivedStartId
+                    val failedIntent = intentGeneration
                     requested(false)
+                    restoreFailedModuleRefresh(runtime, failedIntent, snapshot.sessionGeneration)
+                    if (failedIntent != intentGeneration) return@collect
+                    graph.publishVpn(owner, snapshot)
+                    traceLifecycle(VpnServiceLifecycleTrace.Event.StatePublished)
                     retireOwnedStart()
                     lastPlan = null
                     syncListenerPolicy()
@@ -276,6 +280,8 @@ class LiteVpnService : VpnService() {
                     if (startId > 0) stopSelf(startId)
                     return@collect
                 }
+                graph.publishVpn(owner, snapshot)
+                traceLifecycle(VpnServiceLifecycleTrace.Event.StatePublished)
                 syncNotification(snapshot)
                 val endpoint = snapshot.endpoint.takeIf { snapshot.phase == VpnPhase.Running }
                 if (policyObservedEndpoint !== endpoint) {
@@ -474,6 +480,14 @@ class LiteVpnService : VpnService() {
                 traceLifecycle(if (failure is CancellationException) VpnServiceLifecycleTrace.Event.StartCancelled else VpnServiceLifecycleTrace.Event.StartRejected, startId, command, generation)
                 if (generation == intentGeneration) {
                     requested(false)
+                    if (reconfigure && intent?.hasExtra(EXTRA_REPLACEMENT_OWNER) == true) {
+                        val failed = graph.runtimeHandoffs.peekCurrent()?.takeIf {
+                            it.revision == intent.getStringExtra(EXTRA_RUNTIME_REVISION) &&
+                                it.intentEpoch == intent.getLongExtra(EXTRA_RUNTIME_EPOCH, -1)
+                        }
+                        restoreFailedModuleRefresh(failed, generation)
+                    }
+                    if (generation != intentGeneration) return@launch
                     retireOwnedStart()
                     graph.publishVpn(owner, VpnSnapshot(VpnPhase.Failed, error = failure.message))
                     lastPlan = null
@@ -485,6 +499,22 @@ class LiteVpnService : VpnService() {
         }
         if (nextOwned != null && ownedStart === nextOwned) ownedPreparation = preparation
         return START_STICKY
+    }
+
+    private suspend fun restoreFailedModuleRefresh(snapshot: MeowRuntimeSnapshot?, generation: Long, session: Long? = null): Boolean {
+        val handoffs = graph.runtimeHandoffs
+        if (snapshot == null || !handoffs.isModuleRefreshCandidate(snapshot)) return false
+        return try {
+            handoffs.restoreStoppedModulePredecessor(snapshot) {
+                generation == intentGeneration && graph.ownsVpnOwner(owner) && !maintenanceHold &&
+                    (session == null || coordinator.ownsSessionGeneration(session))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("MeowRuntime", "Failed to restore the stopped configuration after module refresh: ${failure.javaClass.simpleName}")
+            false
+        }
     }
 
     private fun rejectOwnedStart(startId: Int): Int {

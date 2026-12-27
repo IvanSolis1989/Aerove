@@ -11,6 +11,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RuntimeHandoffStoreTest {
+    @Test fun failedVpnModuleReplacementRestoresPreviousBytesWithNoVpnAdmission() = runBlocking<Unit> {
+        val root = Files.createTempDirectory("failed-vpn-module").toRealPath().toFile()
+        val asset = File(root, "old.sgmodule").apply { writeText("[Rule]\nDOMAIN,old.example,DIRECT\n") }
+        val oldResource = RuntimeHandoffResource("assets/old.sgmodule", asset.path, runtimeSha256(asset.readBytes()))
+        val store = RuntimeHandoffStore(root)
+        val (previous, failed) = stagedVpnModule(store, listOf(oldResource))
+        assertTrue(failed.userRequested)
+        val reopened = RuntimeHandoffStore(root)
+
+        assertTrue(reopened.restoreStoppedModulePredecessor(failed) { true })
+        val restored = checkNotNull(RuntimeHandoffStore(root).readCurrent())
+        assertEquals(previous.revision, restored.revision)
+        assertEquals(failed.intentEpoch + 1, restored.intentEpoch)
+        assertFalse(restored.userRequested)
+        assertEquals(previous.handoff.compiledYaml, restored.handoff.compiledYaml)
+        assertEquals(asset.readText(), File(restored.resourceDirectory, oldResource.relativePath).readText())
+        rejects { reopened.admit(restored.revision, restored.intentEpoch) }
+        assertFalse(reopened.restoreStoppedModulePredecessor(failed) { true })
+    }
+
+    @Test fun stoppedSupersededAndAppliedModuleReplacementsDoNotRollBackFromLateFailure() = runBlocking<Unit> {
+        for (newIntent in listOf("stop-before-save", "recorded-stop", "new-setup", "already-applied")) {
+            val store = RuntimeHandoffStore(Files.createTempDirectory("module-failure-owner").toRealPath().toFile())
+            val (_, failed) = stagedVpnModule(store)
+            var ownershipChecks = 0
+            when (newIntent) {
+                "recorded-stop" -> store.invalidate(failed.intentEpoch)
+                "new-setup" -> store.commit(handoff("rules: ['MATCH,REJECT']\n"), failed.intentEpoch, failed.revision)
+                "already-applied" -> store.commitApplied(failed.revision, failed.intentEpoch, RuntimeAppliedProof(1, 2, "2"))
+            }
+            val current = checkNotNull(store.readCurrent())
+            assertFalse(newIntent, store.restoreStoppedModulePredecessor(failed) { newIntent != "stop-before-save" || ++ownershipChecks == 1 })
+            val after = checkNotNull(store.readCurrent())
+            assertEquals(newIntent, current.revision, after.revision)
+            assertEquals(newIntent, current.intentEpoch, after.intentEpoch)
+            assertEquals(newIntent, current.userRequested, after.userRequested)
+        }
+    }
+
+    private suspend fun stagedVpnModule(store: RuntimeHandoffStore, resources: List<RuntimeHandoffResource> = emptyList()): Pair<MeowRuntimeSnapshot, MeowRuntimeSnapshot> {
+        val selected = store.commit(handoff(resources = resources), 0, null)
+        val started = store.requestStart(selected.revision, selected.intentEpoch)
+        val previous = store.commitApplied(started.revision, started.intentEpoch, RuntimeAppliedProof(1, 1, "1"))
+        val identity = checkNotNull(store.readAppliedIdentity())
+        val changed = handoff("rules: ['DOMAIN,replacement.example,DIRECT', 'MATCH,DIRECT']\n", resources)
+        return previous to store.commitModuleRefresh(changed, identity, previous, { true }, {}) {}
+    }
+
     @Test fun trustedPrivateRootAliasRelocatesResourcesAndKeepsTheStoreAfterTheRuntimeCloses() = runBlocking<Unit> {
         val root = Files.createTempDirectory("runtime-trusted-alias").toRealPath().toFile()
         val alias = File(root, "system-root-alias").toPath()
