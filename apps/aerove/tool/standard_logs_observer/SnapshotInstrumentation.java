@@ -143,7 +143,8 @@ public final class SnapshotInstrumentation extends Instrumentation {
             try (Writer writer = new OutputStreamWriter(
                     new FileOutputStream(new File(directory, name)), StandardCharsets.UTF_8)) {
                 writer.write("phase=" + phase + "\nstatus=" + status + "\n");
-                writer.write(hierarchyDump("hierarchy.txt".equals(name) && "open-general".equals(phase)));
+                writer.write(hierarchyDump("hierarchy.txt".equals(name)
+                        && ("open-general".equals(phase) || "open-logs".equals(phase))));
             }
         } catch (IOException | RuntimeException ignored) {
         }
@@ -473,7 +474,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
             Page page = await(candidate -> !candidate.targets(label).isEmpty()
                     || (direction != 0 && !candidate.scrollBounds().isEmpty()));
             List<Item> found = page.targets(label);
-            if (GENERAL.equals(label) && page.toolsOpen() && found.isEmpty()) {
+            if (page.toolsOpen() && found.isEmpty()) {
                 Page refreshed = snapshot(false, true);
                 if (refreshed.toolsOpen()) {
                     page = refreshed;
