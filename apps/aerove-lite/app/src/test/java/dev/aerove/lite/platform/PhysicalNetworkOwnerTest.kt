@@ -193,6 +193,91 @@ class PhysicalNetworkOwnerTest {
         lease.close()
     }
 
+    @Test fun providerDownloadWaitsForThisRegistrationAndItsSelectedLink() = runBlocking<Unit> {
+        val driver = Driver()
+        val owner = owner(driver)
+        val earlier = owner.acquire()
+        val retired = driver.preferredCallbacks.single()
+        retired.preferredAvailable("wifi")
+        earlier.close()
+        assertTrue(owner.snapshots.value.preferredConfirmed)
+
+        driver.activeNetwork = "vpn"
+        driver.initial = driver.initial.copy(
+            networks = setOf("wifi", "cell"),
+            capabilities = mapOf("wifi" to Caps(wifi = true), "cell" to Caps()),
+        )
+        val download = async(start = CoroutineStart.UNDISPATCHED) {
+            owner.withConfirmedNetwork(1_000) { network ->
+                assertEquals(1, driver.preferredActive)
+                network
+            }
+        }
+        assertEquals("wifi", owner.snapshots.value.preferred)
+        assertFalse(owner.snapshots.value.preferredConfirmed)
+        retired.preferredAvailable("wifi")
+        yield()
+        assertFalse(download.isCompleted)
+
+        driver.preferredCallbacks.last().preferredAvailable("cell")
+        yield()
+        assertFalse(download.isCompleted)
+        driver.callbacks.last().links("cell", Links("8.8.8.8"))
+        assertEquals("cell", download.await())
+        assertEquals(0, driver.active)
+        assertEquals(0, driver.preferredActive)
+    }
+
+    @Test fun cancelledProviderDownloadReleasesOnlyItsOwnLease() = runBlocking<Unit> {
+        val driver = Driver()
+        val owner = owner(driver)
+        val service = owner.acquire(includeLocation = true)
+        val download = async(start = CoroutineStart.UNDISPATCHED) {
+            owner.withConfirmedNetwork(1_000) { fail("unconfirmed network must not be captured") }
+        }
+        assertFalse(download.isCompleted)
+        download.cancelAndJoin()
+        assertEquals(listOf(true), driver.flags)
+        assertEquals(1, driver.preferredActive)
+
+        driver.preferredCallbacks.single().preferredAvailable("wifi")
+        assertEquals("wifi", owner.withConfirmedNetwork(1_000) { it })
+        assertEquals(1, driver.preferredActive)
+        service.close()
+        assertEquals(0, driver.preferredActive)
+    }
+
+    @Test fun unconfirmedProviderDownloadTimesOutWithoutUsingSeededWifi() = runBlocking<Unit> {
+        val driver = Driver()
+        val owner = owner(driver)
+        try {
+            owner.withConfirmedNetwork(10) { fail("unconfirmed network must not be captured") }
+            fail("provider download must report an unconfirmed network")
+        } catch (failure: IllegalStateException) {
+            assertEquals("Resource download physical network selection is not ready", failure.message)
+        }
+        assertEquals(0, driver.active)
+        assertEquals(0, driver.preferredActive)
+    }
+
+    @Test fun disconnectedProviderDownloadReportsNoPhysicalNetwork() = runBlocking<Unit> {
+        val driver = Driver()
+        val owner = owner(driver)
+        val service = owner.acquire()
+        val preferred = driver.preferredCallbacks.single()
+        preferred.preferredAvailable("wifi")
+        preferred.preferredLost("wifi")
+        try {
+            owner.withConfirmedNetwork(1_000) { fail("disconnected network must not be captured") }
+            fail("provider download must report a disconnected network")
+        } catch (failure: IllegalStateException) {
+            assertEquals("Resource download has no physical network", failure.message)
+        } finally {
+            service.close()
+        }
+        assertEquals(0, driver.preferredActive)
+    }
+
     @Test fun failedPreferredRegistrationRetiresInventoryBeforeRestoringLocationDemand() {
         val driver = Driver()
         val owner = owner(driver)

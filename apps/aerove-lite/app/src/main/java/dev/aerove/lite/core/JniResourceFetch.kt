@@ -2,7 +2,7 @@ package dev.aerove.lite.core
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import dev.aerove.lite.LiteApplication
 import dev.aerove.lite.data.MeowPhysicalNetwork
 import dev.aerove.lite.data.NativePreparedConfigValidator
 import dev.aerove.lite.data.ProviderDownloadFactory
@@ -47,7 +47,9 @@ object JniResourceFetch {
     internal suspend fun <T> offlineRead(work: (Long) -> T): T = offlineResourceRead(offline, work)
 
     fun factory(context: Context): ProviderDownloadFactory {
-        val app = context.applicationContext
+        val app = checkNotNull(context.applicationContext as? LiteApplication) {
+            "Resource downloads require the Lite application"
+        }
         return ProviderDownloadFactory { input ->
             var allocated: NativeScope? = null
             try {
@@ -57,16 +59,9 @@ object JniResourceFetch {
                     val cache = resourceCacheDirectory(app.cacheDir)
                     try {
                         val manager = app.getSystemService(ConnectivityManager::class.java)
-                        val available = manager.allNetworks.filter { network ->
-                            manager.getNetworkCapabilities(network)?.let { caps ->
-                                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            } == true
+                        val captured = app.physicalNetworks.withConfirmedNetwork { selected ->
+                            captureMeowPhysical(manager) { selected }
                         }
-                        val selected = available.firstOrNull { it == manager.activeNetwork }
-                            ?: available.firstOrNull { manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
-                            ?: available.firstOrNull()
-                        val captured = captureMeowPhysical(manager) { selected }
                         checkNotNull(captured.networkHandle) { "Resource download has no physical network" }
                         val plan = JSONObject().put("schemaVersion", 1)
                             .put("physicalNetwork", MeowPhysicalNetwork(captured.networkHandle, captured.dns).json())
