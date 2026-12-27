@@ -205,7 +205,7 @@ class MeowOfflineMethods(homeDir: File,
             val details = mapOf("field" to "$field${first.field.removePrefix("$")}", "line" to first.source.line,
                 "decoderCode" to first.code.name)
             if (first.code == ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
-                throw MeowProtocolFailure("implementation_blocked", "Existing share decoder cannot represent this option for the fixed Meow schema", details)
+                throw MeowProtocolFailure("implementation_blocked", first.reason, details)
             throw MeowProtocolFailure("share_decode_error", first.reason, details)
         }
         if (batch.entries.isEmpty() || batch.entries.any { it !is ProfileLinkEntry.Inline || it.kind != ProfileLinkEntry.Inline.Kind.SHARE_LINKS })
@@ -217,7 +217,9 @@ class MeowOfflineMethods(homeDir: File,
                 @Suppress("UNCHECKED_CAST")
                 val proxy = (row as? Map<String, Any?>)?.toMutableMap() ?: throw MeowProtocolFailure("invalid_result", "Share decoder returned a non-object proxy", mapOf("field" to field))
                 // The legacy decoder inserts an inert TLS flag for plain SOCKS and V links; no caller map is changed.
-                if (proxy["type"] == "socks5" || (proxy["tls"] != true && proxy["skip-cert-verify"] == false)) proxy.remove("skip-cert-verify")
+                if (proxy["type"] == "socks5" ||
+                    (proxy["type"] != "tuic" && proxy["tls"] != true && proxy["skip-cert-verify"] == false))
+                    proxy.remove("skip-cert-verify")
                 proxyForLinks(proxy, "$field.proxies[$index]")
             }
         }

@@ -9,10 +9,12 @@ import dev.aerove.lite.core.JniResourceFetch
 import dev.aerove.lite.core.MeowNativeCore
 import dev.aerove.lite.data.HostGeoResourceReader
 import dev.aerove.lite.data.ConfigYaml
+import dev.aerove.lite.data.FlutterRuntimeResources
 import dev.aerove.lite.data.MeowProfileValidator
 import dev.aerove.lite.data.NativeConfigValidator
 import dev.aerove.lite.data.NativePreparedConfigValidator
 import dev.aerove.lite.data.readBounded
+import dev.aerove.lite.data.deletePrivateTree
 import dev.aerove.lite.data.validateSettings
 import dev.aerove.lite.networksettings.ProxyAuthentication
 import dev.aerove.lite.resources.GeoResourceKind
@@ -21,6 +23,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption.READ
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -493,6 +496,62 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     suspend fun staged(): MeowRuntimeSnapshot? = store.readCurrent()
 
+    internal suspend fun refreshRuleModules(manual: Boolean): Boolean = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val sealer = resourceSealer ?: return@withLock false
+            val before = store.readLastApplied() ?: return@withLock false
+            val identity = store.readAppliedIdentity() ?: return@withLock false
+            val source = before.handoff
+            val runtime = JSONObject(source.runtimeSettingsJson)
+            fun checkSource() {
+                val verify = sourceVerifier ?: blocked("$.data-source-proof", "Independent business source verification is required")
+                verify(runtime.getJSONObject("flutterSetup").getJSONObject("data-source-proof"))
+            }
+            var live: MeowSetupRuntime? = null
+            var staging: File? = null
+            try {
+                val candidate = sealer.refreshModules(before, manual) {
+                    live = effects.readRuntime()
+                    if (!matches(live, before) || !store.isGraphCurrent(identity))
+                        throw MeowConfigProtocolException("superseded", "The module refresh owner changed")
+                    checkSource()
+                    Files.createTempDirectory(home.toPath(), ".module-refresh-").toFile().also { staging = it }
+                } ?: return@withLock false
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (effects.readRuntime() != live || !store.isGraphCurrent(identity))
+                    throw MeowConfigProtocolException("superseded", "The module refresh owner changed")
+                checkSource()
+                runtime.put("flutterModuleChecks", candidate.checks)
+                val next = RuntimeHandoff(source.coreSha, source.sourceId, source.sourceRevision, source.sourceSha256,
+                    candidate.yaml, runtimeSha256(candidate.yaml.toByteArray()), source.setupRecordJson,
+                    runtime.toString(), source.vpnOptionsJson, source.notificationJson, candidate.resources)
+                if (source.compiledSha256 == next.compiledSha256 && source.resources == next.resources) {
+                    store.commitModuleChecks(identity, next, before)
+                } else {
+                    val prepared = preparedValidator ?: blocked("$.module", "Prepared native validation is required for module refresh")
+                    val published = store.commitModuleRefresh(next, identity, before, effects::hasRequestedIntent, ::checkSource) { staged ->
+                        val directory = FlutterRuntimeResources.create(home, staged) { true }
+                        try {
+                            val settings = MeowRuntimeSnapshotSettings.decode(staged.handoff.runtimeSettingsJson)
+                            val reconciliation = dev.aerove.lite.data.MeowTunReconciliation.reconcile(directory.yaml, settings)
+                            MeowProfileValidator(validator, prepared, home, verifiedFeatures, tunReconciliation = reconciliation)
+                                .validate(directory.yaml, true, directory.readRoot)
+                        } finally {
+                            directory.closeAfterNativeJoin()
+                        }
+                    }
+                    effects.applyStaged(published)
+                    val applied = store.readAppliedIdentity()
+                    check(applied != null && applied.revision == published.revision && store.isGraphCurrent(applied)) { "Module refresh apply is unconfirmed" }
+                    sharedGeneration = published.sharedGeneration()
+                }
+                true
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { staging?.let { deletePrivateTree(home, it) } }
+            }
+        }
+    }
+
     suspend fun getAppliedSetup(): Map<String, Any?> = gate.withLock {
         val last = store.readLastApplied()
         val live = effects.readRuntime()
@@ -605,7 +664,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     private fun manifest(directory: File): JSONObject {
         val manifest = JSONObject(read(checkedFile(File(directory, "manifest.json")), 1024 * 1024))
-        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.33.3/$MEOW_RUNTIME_CORE_SHA" ||
+        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.33.3-alpha/$MEOW_RUNTIME_CORE_SHA" ||
             manifest.getString("profileId") != directory.parentFile.name || manifest.getString("generation") != directory.name ||
             !manifest.getString("sourceSha256").matches(Regex("[0-9a-f]{64}"))) bad("$.resources", "Sealed source identity mismatch")
         for ((name, key) in listOf("config.yaml" to "configSha256", "input.yaml" to "compiledInputSha256")) {
@@ -804,6 +863,11 @@ internal class MeowServiceSharedState(private val gate: Mutex, private val isAtt
 internal fun meowNeedsResourceCapture(root: Map<*, *>): Boolean {
     fun source(value: Any?) = value is String && value.isNotEmpty()
     if (source(root["aerove-native-resource-manifest"])) return true
+    val modules = root["module"] ?: root["surge-modules"]
+    if (modules is String || (modules as? List<*>)?.any { raw ->
+        val declaration = raw as? Map<*, *>
+        raw is String || declaration?.get("type") in setOf("file", "http") && declaration?.get("enabled") != false
+    } == true) return true
     if (listOf("proxy-providers", "rule-providers").any { namespace ->
         val vehicles = if (namespace == "proxy-providers") setOf("file", "http", "inline") else setOf("file", "http")
         (root[namespace] as? Map<*, *>)?.values?.any { (it as? Map<*, *>)?.get("type") in vehicles } == true

@@ -23,20 +23,26 @@ class MeowRuntimeConfig internal constructor(
     val geoHostBinding: MeowGeoHostBinding? = null,
     val geoReadRootAuthority: File? = null,
     val hostRawSelectedMap: Map<String, String>? = null,
+    val fakeIpStoreRoot: File? = null,
 ) {
     internal fun withResources(yaml: String, readRoot: File, revision: String?, generation: String?): MeowRuntimeConfig =
         MeowRuntimeConfig(yaml, privateControl, tun, userInboundYaml, hostPolicyYaml, initiallyParked,
-            profileId, revision, generation, runtimeMode, physicalNetwork, readRoot, cacheRoot, geoHostBinding, geoReadRootAuthority, hostRawSelectedMap)
+            profileId, revision, generation, runtimeMode, physicalNetwork, readRoot, cacheRoot, geoHostBinding, geoReadRootAuthority, hostRawSelectedMap, fakeIpStoreRoot)
 
     internal fun withGeoHostBinding(binding: MeowGeoHostBinding, authority: File, raw: Map<String, String>) =
         MeowRuntimeConfig(engineYaml, privateControl, tun, userInboundYaml, hostPolicyYaml, initiallyParked,
             profileId, revision, resourceGeneration, runtimeMode, physicalNetwork, resourceReadRoot, cacheRoot,
-            binding, authority, raw.toMap())
+            binding, authority, raw.toMap(), fakeIpStoreRoot)
 
     internal fun withAppliedGeo(candidate: MeowGeoCandidate, binding: MeowGeoHostBinding) =
         MeowRuntimeConfig(candidate.engineYaml, privateControl, tun, userInboundYaml, hostPolicyYaml, initiallyParked,
             profileId, revision, candidate.compiledSha256, runtimeMode, physicalNetwork, resourceReadRoot, cacheRoot,
-            binding, geoReadRootAuthority, hostRawSelectedMap)
+            binding, geoReadRootAuthority, hostRawSelectedMap, fakeIpStoreRoot)
+
+    internal fun withFakeIpStoreRoot(root: File) =
+        MeowRuntimeConfig(engineYaml, privateControl, tun, userInboundYaml, hostPolicyYaml, initiallyParked,
+            profileId, revision, resourceGeneration, runtimeMode, physicalNetwork, resourceReadRoot, cacheRoot,
+            geoHostBinding, geoReadRootAuthority, hostRawSelectedMap, root)
 
     fun planJson(): String = JSONObject().put("schemaVersion", 1).put("runtimeMode", runtimeMode.wireValue)
         .put("initiallyParked", initiallyParked).put("engineYaml", engineYaml)
@@ -54,6 +60,7 @@ class MeowRuntimeConfig internal constructor(
                 put("hostRawSelectedMap",JSONObject(checkNotNull(hostRawSelectedMap)))
             } else require(geoReadRootAuthority == null && hostRawSelectedMap == null) { "Partial trusted Geo plan" }
         }
+        .put("fakeIpStoreRoot", fakeIpStoreRoot?.path ?: JSONObject.NULL)
         .put("cacheRoot", checkNotNull(cacheRoot) { "A trusted private session cacheRoot is required" }.path).toString()
 
     override fun toString() = "MeowRuntimeConfig(parked=$initiallyParked, tun=${tun != null}, credentials=<redacted>)"

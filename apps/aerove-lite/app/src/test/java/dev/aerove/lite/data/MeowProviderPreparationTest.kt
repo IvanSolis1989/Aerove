@@ -62,7 +62,7 @@ class MeowProviderPreparationTest {
     }
 
     @Test fun providerProjectionPreservesOriginalAndAttestsOnlyPreparedNodes() = runBlocking<Unit> {
-        val original = "proxies: [{name: unsupported,type: tuic,server: example.invalid}, {name: kept,type: direct}]\n"
+        val original = "proxies: [{name: unsupported,type: ssh,server: example.invalid}, {name: kept,type: direct}]\n"
         var downloads = 0
         val schema = validator(NativePreparedConfigValidator { _, _ -> null })
         val manager = ResourceBundleManager(runtime, schema, NativeResourceValidator { _, _, _, _ -> null },
@@ -88,7 +88,7 @@ class MeowProviderPreparationTest {
         val report = prepared.getJSONObject("compatibility")
         assertEquals(sha256(original), report.getString("sourceSha256"))
         assertEquals(sha256(payload), report.getString("derivedSha256"))
-        assertEquals(1, report.getInt("retained")); assertEquals(1, report.getJSONObject("removedByType").getInt("tuic"))
+        assertEquals(1, report.getInt("retained")); assertEquals(1, report.getJSONObject("removedByType").getInt("ssh"))
         assertFalse(raw.has("compatibility")); assertEquals(1, downloads)
         val reused = manager.prepare(id, source, previous = bundle, refreshKeys = emptySet(), requestPolicy = ProviderRequestPolicy("AEROVE", true))
         assertEquals(1, downloads); assertEquals(bundle.generation, reused.generation)

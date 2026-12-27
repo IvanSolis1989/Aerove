@@ -84,6 +84,34 @@ class VpnCoordinatorOwnedStopTest {
         override suspend fun stop() { joined.await(); stopped = true }
     }
 
+    @Test fun fakeIpStorageFailureAfterJoinIsReportedAndAllowsReplacement() = runTest {
+        val original = ConfirmedTunnelStopFailure("fakeIpPersistFailed: profile.store-fake-ip: storage unavailable")
+        val join = CompletableDeferred<Unit>()
+        val old = Session(joined = join)
+        val stoppedWithError = object : TunnelSession by old {
+            override suspend fun stop() {
+                old.stop()
+                throw original
+            }
+        }
+        val replacement = Session()
+        val coordinator = VpnCoordinator(backgroundScope, TunnelBackend {
+            if (it.profileId == "old") stoppedWithError else replacement
+        })
+        coordinator.start(VpnPlan("old", LiteSettings())); runCurrent()
+        val stopped = coordinator.stopAndCapture(); runCurrent()
+        assertFalse(stopped.isCompleted)
+        join.complete(Unit); runCurrent()
+        assertTrue(old.stopped)
+        assertFailureOrigin(original, checkNotNull(runCatching { stopped.await() }.exceptionOrNull()))
+        assertEquals(VpnPhase.Failed, coordinator.state.value.phase)
+        assertEquals(original.message, coordinator.state.value.error)
+        coordinator.start(VpnPlan("new", LiteSettings())); runCurrent()
+        assertEquals(VpnPhase.Running, coordinator.state.value.phase)
+        assertSame(replacement.endpoint, coordinator.state.value.endpoint)
+        coordinator.close()
+    }
+
     @Test fun cancellationBeforeCollectionPreventsNativeOpen() = runTest {
         var opened = 0
         val coordinator = VpnCoordinator(backgroundScope, TunnelBackend { opened++; Session() })

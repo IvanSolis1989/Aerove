@@ -1,9 +1,12 @@
 package dev.aerove.lite.data
 
+import dev.aerove.lite.dnssettings.isIpLiteral
+
 /** Exact option consumers in fixed meow-config/proxy_parser.rs, not serde's permissive map. */
 internal object MeowProxySchema {
     private enum class Kind { TEXT, BOOL, UINT, TEXTS, HEADERS }
     private val base = mapOf("name" to Kind.TEXT, "type" to Kind.TEXT, "server" to Kind.TEXT, "port" to Kind.UINT, "udp" to Kind.BOOL, "dialer-proxy" to Kind.TEXT)
+    private val tuicUuidPattern = Regex("[0-9a-fA-F]{32}")
     private fun text(vararg keys: String) = keys.associateWith { Kind.TEXT }
     private fun flags(vararg keys: String) = keys.associateWith { Kind.BOOL }
     private fun numbers(vararg keys: String) = keys.associateWith { Kind.UINT }
@@ -15,7 +18,7 @@ internal object MeowProxySchema {
         if (target.isBlank()) fail("$path.dialer-proxy", "Whitespace is not an unset dialer")
         if (target.trim() == p["name"]) fail("$path.dialer-proxy", "Dialer cannot point to the node itself")
         val type = p["type"]
-        if (type !in setOf("ss", "trojan", "vmess", "vless", "http", "socks5", "snell", "trusttunnel") ||
+        if (type !in setOf("ss", "trojan", "vmess", "vless", "http", "socks5", "snell", "trusttunnel", "tuic") ||
             type == "trusttunnel" && p["quic"] == true)
             fail("$path.dialer-proxy", "Fixed strict factory does not carry an injected TCP dialer for this transport")
         val plugin = p["plugin"] as? String
@@ -31,12 +34,52 @@ internal object MeowProxySchema {
             "snell" -> snell(p, path)
             "trusttunnel" -> trust(p, path, features)
             "hysteria2" -> hy2(p, path)
+            "tuic" -> tuic(p, path)
             "vless" -> vless(p, path, features)
             else -> fail("$path.type", "Unknown proxy type")
         }
         for (key in listOf("name", "server")) nonempty(p[key], "$path.$key")
         if (type != "hysteria2" || p.containsKey("port")) uint(p["port"], "$path.port", if (type == "hysteria2" && p.containsKey("ports")) 0 else 1, 65535)
     }
+
+    private fun tuic(p: MutableMap<String, Any?>, path: String) {
+        if (p.containsKey("token") && str(p["token"], "$path.token").isNotBlank())
+            fail("$path.token", "TUIC v4 is unsupported; use TUIC v5 with uuid and password")
+        schema(p, path,
+            base + text("uuid", "password", "token", "ip", "sni", "congestion-controller", "udp-relay-mode") +
+                flags("disable-sni", "skip-cert-verify", "reduce-rtt", "udp-over-stream") +
+                numbers("heartbeat-interval", "udp-over-stream-version"), setOf("alpn"))
+        if (!isTuicUuid(str(p["uuid"], "$path.uuid"))) fail("$path.uuid", "Expected TUIC v5 UUID")
+        nonempty(p["password"], "$path.password")
+        p["ip"]?.let { value ->
+            val address = str(value, "$path.ip").trim().removeSurrounding("[", "]")
+            if (address.isNotEmpty() && !isIpLiteral(address)) fail("$path.ip", "Expected IPv4 or IPv6 literal")
+        }
+        p["alpn"]?.let { value ->
+            val entries = if (value is String) listOf(value) else strings(value, "$path.alpn")
+            entries.forEachIndexed { i, entry ->
+                if (entry.isBlank() || entry.toByteArray(Charsets.UTF_8).size > 255)
+                    fail("$path.alpn[$i]", "Expected 1 to 255 UTF-8 bytes for ALPN")
+            }
+            p["alpn"] = entries
+        }
+        p["congestion-controller"]?.let {
+            choice(str(it, "$path.congestion-controller").trim().lowercase(), "$path.congestion-controller",
+                "", "cubic", "new_reno", "reno", "bbr", "bbr2", "bbr2_gcongestion", "bbr_meta_v1", "bbr_meta_v2")
+        }
+        val relayMode = (p["udp-relay-mode"] as? String)?.trim().orEmpty()
+        choice(relayMode.lowercase(), "$path.udp-relay-mode", "", "native", "quic")
+        p["heartbeat-interval"]?.let { uint(it, "$path.heartbeat-interval", 1) }
+        if (p["udp-over-stream"] == true) {
+            if ((p["udp-over-stream-version"] as? Number)?.toLong() != 2L)
+                fail("$path.udp-over-stream-version", "TUIC UDP-over-stream requires version 2")
+            if (relayMode.isNotEmpty()) fail("$path.udp-relay-mode", "Relay mode has no effect with udp-over-stream enabled")
+        } else if (p.containsKey("udp-over-stream-version")) {
+            fail("$path.udp-over-stream-version", "Version requires udp-over-stream enabled")
+        }
+    }
+
+    fun isTuicUuid(value: String): Boolean = tuicUuidPattern.matches(value.trim().replace("-", ""))
 
     private fun ss(p: MutableMap<String, Any?>, path: String, features: Set<String>) {
         schema(p, path, base + text("cipher", "password", "plugin", "client-fingerprint"), setOf("plugin-opts"))

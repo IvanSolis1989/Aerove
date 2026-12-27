@@ -343,23 +343,70 @@ class ProfileLinkDecoder(private val limits: ProfileLinkLimits = ProfileLinkLimi
                 q.take("support-x25519mlkem768")?.let { unsupported("$.query.support-x25519mlkem768", "RealityOpt contains only public-key and short-id") }
                 transport(proxy, q, type)
             }
-            "tuic" -> {
-                val credentials = address.user ?: linkProblem("$.uuid", "Missing TUIC credentials")
-                if (':' !in credentials) unsupported("$.token", "OutboundTuic requires TUIC v5 UUID/password; no v4 token protocol")
-                val uuid = percentLinkText(credentials.substringBefore(':'))
-                checkUuid(uuid)
-                proxy["uuid"] = uuid
-                proxy["password"] = percentLinkText(credentials.substringAfter(':'))
-                q.take("congestion_control")?.let { proxy["congestion-controller"] = it }
-                q.take("alpn")?.let { proxy["alpn"] = alpn(it) }
-                q.take("sni")?.let { proxy["sni"] = it }
-                q.take("disable_sni")?.let { proxy["disable-sni"] = boolean(it, "$.query.disable_sni") }
-                q.take("udp_relay_mode")?.let { proxy["udp-relay-mode"] = it }
-                q.alias("allow_insecure", "insecure")?.let { proxy["skip-cert-verify"] = boolean(it, "$.query.insecure") }
-            }
+            "tuic" -> tuicLink(address, proxy)
         }
         q.finish()
         return proxy
+    }
+
+    private fun tuicLink(address: Address, proxy: MutableMap<String, Any?>) {
+        val credentials = address.user ?: linkProblem("$.uuid", "Missing TUIC credentials")
+        if (':' !in credentials)
+            linkProblem("$.token", "TUIC v4 is unsupported; use TUIC v5 with uuid and password", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
+        val uuid = percentLinkText(credentials.substringBefore(':'))
+        if (!MeowProxySchema.isTuicUuid(uuid)) linkProblem("$.uuid", "Invalid TUIC v5 UUID")
+        val password = percentLinkText(credentials.substringAfter(':'))
+        if (password.isEmpty()) linkProblem("$.password", "Missing TUIC v5 password")
+        proxy["uuid"] = uuid
+        proxy["password"] = password
+        val q = address.query
+        q.alias("congestion_control", "congestion-control", "congestion_controller", "congestion-controller")
+            ?.let { proxy["congestion-controller"] = it }
+        q.take("alpn")?.let { offered ->
+            val entries = offered.split(',').map(String::trim).filter(String::isNotEmpty)
+            if (entries.size > 16 || entries.any { it.toByteArray(Charsets.UTF_8).size > 255 })
+                linkProblem("$.query.alpn", "Invalid ALPN list")
+            if (entries.isNotEmpty()) proxy["alpn"] = entries
+        }
+        q.alias("sni", "peer", "servername")?.let { proxy["sni"] = it }
+        q.take("ip")?.let { proxy["ip"] = it }
+        q.alias("udp_relay_mode", "udp-relay-mode")?.let { mode ->
+            if (mode.trim().lowercase(Locale.ROOT) !in setOf("", "native", "quic"))
+                linkProblem("$.query.udp_relay_mode", "Expected native or quic UDP relay mode")
+            proxy["udp-relay-mode"] = mode
+        }
+        q.alias("heartbeat_interval", "heartbeat-interval")?.let {
+            proxy["heartbeat-interval"] = it.toLongOrNull()?.takeIf { value -> value > 0 }
+                ?: linkProblem("$.query.heartbeat_interval", "Expected positive integer milliseconds")
+        }
+        fun flag(key: String, vararg aliases: String) {
+            q.alias(*aliases)?.let { value ->
+                proxy[key] = when (value.lowercase(Locale.ROOT)) {
+                    "yes", "on" -> true
+                    "no", "off" -> false
+                    else -> boolean(value, "$.query.${aliases.first()}")
+                }
+            }
+        }
+        flag("disable-sni", "disable_sni", "disable-sni")
+        flag("skip-cert-verify", "insecure", "allow_insecure", "allowinsecure", "allowInsecure", "allow-insecure")
+        flag("reduce-rtt", "reduce_rtt", "reduce-rtt")
+        flag("udp-over-stream", "udp_over_stream", "udp-over-stream")
+        flag("udp", "udp")
+        val streamVersion = q.alias("udp_over_stream_version", "udp-over-stream-version")
+        if (proxy["udp-over-stream"] == true) {
+            if (streamVersion?.toLongOrNull() != 2L) linkProblem("$.query.udp_over_stream_version", "TUIC UDP-over-stream requires version 2")
+            if (!(proxy["udp-relay-mode"] as? String).isNullOrBlank())
+                linkProblem("$.query.udp_relay_mode", "Relay mode has no effect with udp-over-stream enabled")
+            proxy["udp-over-stream-version"] = 2
+        } else if (streamVersion != null) {
+            linkProblem("$.query.udp_over_stream_version", "Version requires udp-over-stream enabled")
+        }
+        for (key in listOf("pinsha256", "pinSHA256", "pin_sha256", "pin-sha256", "pcs", "hpkp", "fingerprint",
+            "certificate", "private_key", "private-key", "name_cert_verify", "name-cert-verify", "ca", "ca_str", "ca-str", "ech_opts", "ech-opts")) {
+            if (!q.take(key).isNullOrBlank())
+                linkProblem("$.query.$key", "Fixed Meow TUIC cannot enforce this TLS option", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
+        }
     }
 
     private fun shadowsocks(value: String): MutableMap<String, Any?> {

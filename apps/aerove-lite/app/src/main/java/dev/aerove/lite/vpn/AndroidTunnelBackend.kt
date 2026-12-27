@@ -378,11 +378,7 @@ internal fun vpnBuilderNetworkPlan(plan: VpnPlan, controlPort: Int): NetworkRunt
 internal fun vpnBuilderNetworkPlan(plan: VpnPlan, controlPort: Int, reservedRanges: List<String>): NetworkRuntimePlan =
     planNetwork(plan.builderSettings().network, controlPort, vpnBuilderIpv6(plan), reservedRanges)
 
-internal fun profileFakeIpRanges(yaml: String): List<String> {
-    val dns = dev.aerove.lite.data.ConfigYaml.parse(yaml)["dns"] as? Map<*, *> ?: return emptyList()
-    if (dns["enable"] != true || dns["enhanced-mode"] != "fake-ip") return emptyList()
-    return listOfNotNull(dns["fake-ip-range"] as? String, dns["fake-ip-range6"] as? String)
-}
+internal fun profileFakeIpRanges(yaml: String): List<String> = dev.aerove.lite.data.MeowTunReconciliation.fakeIpRanges(yaml)
 
 internal fun vpnReservedRanges(profileRanges: List<String>, dnsEnabled: Boolean, ipv6: Boolean): List<String> =
     (profileRanges + if (dnsEnabled && ipv6) listOf("fdfe:dcba:9876::2/128") else emptyList()).distinct()

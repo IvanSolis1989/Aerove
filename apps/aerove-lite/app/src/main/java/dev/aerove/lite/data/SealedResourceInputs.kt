@@ -61,7 +61,7 @@ internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<
         fun readFiles(directory: File): List<SealedFlutterResource> {
             val manifest = JSONObject(checkedResource(directory, "manifest.json").inputStream().use { it.readBounded(1024 * 1024).strictUtf8() })
             require(manifest.getInt("schema") == 1 &&
-                manifest.getString("coreVersion") == "meow-rs/0.33.3/431797e00eb5118e5f69f3d3726cc41217fbaba5" &&
+                manifest.getString("coreVersion") == MeowUnsupportedOutbounds.CORE &&
                 manifest.getString("profileId") == directory.parentFile.name && manifest.getString("generation") == directory.name) { "Sealed generation lineage mismatch" }
             for ((name, key) in listOf("input.yaml" to "compiledInputSha256", "config.yaml" to "configSha256")) {
                 val file = checkedResource(directory, name)

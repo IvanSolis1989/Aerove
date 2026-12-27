@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/meow_rule_module_import.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/editor.dart';
+import 'package:fl_clash/product.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
@@ -284,6 +286,44 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     );
   }
 
+  Future<void> _importRuleModule() async {
+    final draft = _fileData;
+    final imported = await globalState.safeRun<Uint8List?>(() async {
+      final selected = await picker.pickerFile();
+      if (selected == null || !mounted) return null;
+      if (selected.extension?.toLowerCase() != 'sgmodule') {
+        throw const FormatException('Expected a .sgmodule file');
+      }
+      final content = await readMeowRuleModuleBytes(
+        selected.readAsByteStream(),
+      );
+      final data = appendMeowRuleModule(
+        profile:
+            draft ??
+            await readMeowRuleModuleBytes(
+              (await widget.profile.file).openRead(),
+            ),
+        filename: selected.name,
+        module: content,
+      );
+      if (!mounted || !identical(draft, _fileData)) return null;
+      final diagnostic = await ref
+          .read(profilesActionProvider.notifier)
+          .validateConfigWithData(data);
+      if (diagnostic.isNotEmpty) throw MessageException(diagnostic);
+      return data;
+    }, silence: false);
+    if (imported == null || !mounted || !identical(draft, _fileData)) return;
+    setState(() {
+      _editedData = imported;
+      _fileData = imported;
+    });
+    _fileInfoNotifier.value = _fileInfoNotifier.value?.copyWith(
+      size: imported.length,
+      lastModified: DateTime.now(),
+    );
+  }
+
   bool get _hasUnsavedChanges {
     final profile = widget.profile;
     return _fileData != null ||
@@ -392,6 +432,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
             onEdit: _editProfileFile,
             onUpload: _uploadProfileFile,
           ),
+          if (widget.profile.type == ProfileType.file &&
+              ClientProduct.current.coreCapabilities.androidHostTun)
+            FormRow(
+              title: '${appLocalizations.importFile} (.sgmodule)',
+              leading: const GlyphIcon(AppGlyphs.importFile),
+              onPressed: _importRuleModule,
+            ),
         ],
       ),
     ];

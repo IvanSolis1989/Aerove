@@ -1,6 +1,9 @@
 package dev.aerove.lite.data
 
+import dev.aerove.lite.flutter.MeowRuntimeSnapshot
+import dev.aerove.lite.flutter.RuntimeHandoffResource
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +27,90 @@ class FlutterResourceLease internal constructor(val yaml: String, val directory:
 }
 
 /** No profile/preferences repository: the sole input is the shared client's already compiled YAML. */
-class FlutterResourceSealer(private val manager: ResourceBundleManager, private val defaultUserAgent: String) {
+class FlutterResourceSealer(private val manager: ResourceBundleManager, private val defaultUserAgent: String,
+    private val clock: () -> Long = System::currentTimeMillis) {
     init { require(dev.aerove.lite.requests.RequestPreferences.validUserAgent(defaultUserAgent)) }
 
     fun requiresGeoCapture(source: String): Boolean = manager.requiresGeoCapture(source)
+
+    internal class ModuleRefresh(val yaml: String, val resources: List<RuntimeHandoffResource>, val checks: JSONObject)
+
+    internal suspend fun refreshModules(snapshot: MeowRuntimeSnapshot, manual: Boolean, begin: suspend () -> File): ModuleRefresh? {
+        val original = snapshot.handoff
+        val metadata = JSONObject(original.runtimeSettingsJson)
+        val checks = metadata.optJSONObject("flutterModuleChecks") ?: JSONObject()
+        val manifestFile = owned(snapshot, "manifest.json") ?: return null
+        val manifest = JSONObject(manifestFile.readBoundedFile(1024 * 1024).strictUtf8())
+        val rows = manifest.getJSONArray("records")
+        val records = (0 until rows.length()).map(rows::getJSONObject).filter {
+            it.getString("kind") == "surge-module" && !it.isNull("url")
+        }
+        val now = clock()
+        val due = records.filter { record ->
+            val receipt = checks.optJSONObject(record.getString("key"))
+            val newerCheck = receipt?.takeIf { it.optString("sha256") == record.getString("sha256") }?.optLong("checkedAt") ?: 0
+            val last = maxOf(record.getLong("updatedAt"), newerCheck)
+            val interval = record.getLong("interval")
+            require(interval in 0..315_360_000)
+            manual || interval > 0 && (last > now || now - last >= interval * 1000)
+        }
+        if (due.isEmpty()) return null
+        val staging = begin()
+        val input = checkNotNull(owned(snapshot, "input.yaml"))
+        require(sha256(input) == manifest.getString("compiledInputSha256")) { "Active module declaration changed" }
+        val declarations = MeowSurgeModules.definitions(ConfigYaml.parse(input.readText()))
+        val compiled = ConfigYaml.parse(original.compiledYaml)
+        val modules = MeowSurgeModules.definitions(compiled).associateBy { it.getValue("name") }
+        val requestPolicy = dev.aerove.lite.flutter.MeowRuntimeSnapshotSettings.decode(original.runtimeSettingsJson).requests
+        val policy = ProviderRequestPolicy(requestPolicy.globalUserAgent ?: defaultUserAgent, checkCertificate = true)
+        val replacements = linkedMapOf<String, RuntimeHandoffResource>()
+        val downloaded = mutableMapOf<String, Pair<File, ResourceDigest>>()
+        for (record in due) {
+            currentCoroutineContext().ensureActive()
+            val key = record.getString("key")
+            val index = moduleIndex(key) ?: error("Invalid active module record key")
+            val declaration = declarations[index]
+            val source = MeowHttpRuleModule.source(index, declaration)
+            val relative = record.getString("file")
+            val previous = checkNotNull(owned(snapshot, relative))
+            require(declaration["enabled"] != false && declaration["type"] == "http" &&
+                source.url == record.getString("url") && source.interval == record.getLong("interval") &&
+                sha256(previous) == record.getString("sha256")) { "Active module declaration does not match its resource" }
+            val output = File(staging, relative).apply { parentFile.mkdirs() }
+            val prior = downloaded[source.url]
+            val digest = if (prior == null) manager.downloadHttpRuleModule(source, output, policy).also { downloaded[source.url] = output to it }
+                else Files.newInputStream(prior.first.toPath()).use { copyResource(it, output, MeowHttpRuleModule.MAX_BYTES) }
+            val checkedAt = clock()
+            checks.put(key, JSONObject().put("sha256", digest.sha256).put("checkedAt", checkedAt))
+            if (digest.sha256 == record.getString("sha256")) continue
+            val prepared = checkNotNull(modules[declaration.getValue("name")])
+            MeowSurgeModules.publishSnapshot(index, prepared, output)
+            record.put("sha256", digest.sha256).put("bytes", digest.bytes).put("updatedAt", checkedAt)
+            replacements[relative] = RuntimeHandoffResource(relative, output.path, digest.sha256)
+        }
+        if (replacements.isEmpty()) return ModuleRefresh(original.compiledYaml, original.resources, checks)
+        val yaml = ConfigYaml.dump(compiled)
+        val configFile = File(staging, "config.yaml")
+        val manifestOutput = File(staging, "manifest.json")
+        replacements["config.yaml"] = writeRefreshResource(configFile, yaml)
+        manifest.put("configSha256", sha256(yaml))
+        replacements["manifest.json"] = writeRefreshResource(manifestOutput, manifest.toString())
+        val resources = original.resources.map { asset -> replacements[asset.relativePath] ?: asset }
+        return ModuleRefresh(yaml, resources, checks)
+    }
+
+    private fun writeRefreshResource(file: File, text: String): RuntimeHandoffResource {
+        FileOutputStream(file).use { out -> out.write(text.toByteArray()); out.fd.sync() }
+        return RuntimeHandoffResource(file.name, file.path, sha256(file))
+    }
+
+    private fun owned(snapshot: MeowRuntimeSnapshot, relative: String): File? {
+        val asset = snapshot.handoff.resources.singleOrNull { it.relativePath == relative } ?: return null
+        val file = File(snapshot.resourceDirectory, relative)
+        require(file.toPath() == file.toPath().toRealPath() && Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            file.toPath().startsWith(snapshot.resourceDirectory.toPath()) && sha256(file) == asset.sha256) { "Previous remote resource changed" }
+        return file
+    }
 
     suspend fun borrow(source: String, directory: File): FlutterResourceLease {
         var retained: ResourceGenerationLease? = null
@@ -74,7 +157,7 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
                 }
             }
             if (previous != null) {
-                val preferred = previousProviderInputs(previous, root)
+                val preferred = previousRemoteInputs(previous, root)
                 val shadowed = inputs.shared.filter { row -> preferred.any { it.key == row.key } }.flatMap { listOfNotNull(it.file, it.receiptFile) }
                 inputs = SealedResourceInputs(inputs.origins, preferred + inputs.shared.filter { row -> preferred.none { it.key == row.key } }, inputs.witnesses + shadowed)
             }
@@ -102,44 +185,61 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
 
     private fun definitionHash(definition: Map<*, *>): String = dev.aerove.lite.flutter.nativeLiteJsonHash(definition)
 
-    private fun previousProviderInputs(snapshot: dev.aerove.lite.flutter.MeowRuntimeSnapshot, current: Map<String, Any?>): List<SealedResourceInputs.SharedInput> {
-        fun owned(relative: String): File {
-            val asset = snapshot.handoff.resources.single { it.relativePath == relative }
-            val file = File(snapshot.resourceDirectory, relative)
-            require(file.toPath() == file.toPath().toRealPath() && Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
-                file.toPath().startsWith(snapshot.resourceDirectory.toPath()) && sha256(file) == asset.sha256) { "Previous provider source changed" }
-            return file
-        }
-        if (snapshot.handoff.resources.none { it.relativePath == "manifest.json" }) return emptyList()
-        val manifest = JSONObject(owned("manifest.json").readText())
+    private fun previousRemoteInputs(snapshot: MeowRuntimeSnapshot, current: Map<String, Any?>): List<SealedResourceInputs.SharedInput> {
+        val manifest = JSONObject(owned(snapshot, "manifest.json")?.readText() ?: return emptyList())
+        val checks = JSONObject(snapshot.handoff.runtimeSettingsJson).optJSONObject("flutterModuleChecks")
         require(manifest.getString("coreVersion") == MeowUnsupportedOutbounds.CORE)
-        val input = owned("input.yaml")
+        val input = checkNotNull(owned(snapshot, "input.yaml"))
         require(sha256(input) == manifest.getString("compiledInputSha256"))
         val source = ConfigYaml.parse(input.readText())
+        val beforeModules by lazy { MeowSurgeModules.definitions(source.toMutableMap()) }
+        val afterModules by lazy { MeowSurgeModules.definitions(current.toMutableMap()) }
         val rows = manifest.getJSONArray("records")
         return (0 until rows.length()).map(rows::getJSONObject).mapNotNull { record ->
             val kind = record.getString("kind")
             val key = record.getString("key")
-            val namespace = when {
-                kind == "source-proxy" -> "proxy-providers"
-                kind == "ruleset" && key.startsWith("$.rule-providers.") && !key.endsWith(".payload") -> "rule-providers"
-                else -> return@mapNotNull null
+            val definition = if (kind == "surge-module") {
+                if (record.isNull("url")) return@mapNotNull null
+                previousModuleDefinition(beforeModules, afterModules, record) ?: return@mapNotNull null
+            } else {
+                val namespace = when {
+                    kind == "source-proxy" -> "proxy-providers"
+                    kind == "ruleset" && key.startsWith("$.rule-providers.") && !key.endsWith(".payload") -> "rule-providers"
+                    else -> return@mapNotNull null
+                }
+                val name = key.removePrefix("$.$namespace.")
+                val previousDefinition = (source[namespace] as? Map<*, *>)?.get(name) as? Map<*, *> ?: return@mapNotNull null
+                val nextDefinition = (current[namespace] as? Map<*, *>)?.get(name) as? Map<*, *> ?: return@mapNotNull null
+                if (previousDefinition["type"] != "http" || nextDefinition["type"] != "http") return@mapNotNull null
+                previousDefinition
             }
-            val definition = (source[namespace] as? Map<*, *>)?.get(key.removePrefix("$.$namespace.")) as? Map<*, *> ?: return@mapNotNull null
             val manualOverride = record.optJSONObject("manualOverride")?.let(ProviderManualOverride::parse)
-            if (definition["type"] == "file") {
-                return@mapNotNull null
-            } else if (definition["type"] != "http") return@mapNotNull null
-            val nextDefinition = (current[namespace] as? Map<*, *>)?.get(key.removePrefix("$.$namespace.")) as? Map<*, *> ?: return@mapNotNull null
-            if (nextDefinition["type"] != "http") return@mapNotNull null
-            val file = owned(record.getString("file"))
+            val file = checkNotNull(owned(snapshot, record.getString("file")))
             require(sha256(file) == record.getString("sha256"))
+            val updatedAt = record.getLong("updatedAt")
+            val verifiedCheck = checks?.optJSONObject(key)?.takeIf { kind == "surge-module" && it.getString("sha256") == record.getString("sha256") }
+                ?.optLong("checkedAt")?.takeIf { it in updatedAt..clock() } ?: updatedAt
             val metadata = JSONObject().put("sourceDefinition", JSONObject(definition)).put("nativeRecord", record)
-                .put("updatedAt", record.getLong("updatedAt")).put("checkedAt", record.getLong("updatedAt"))
+                .put("updatedAt", verifiedCheck).put("checkedAt", verifiedCheck)
                 .put("interval", if (record.optBoolean("localOverride")) 0 else record.getLong("interval"))
                 .put("subscriptionUserInfo", record.optString("subscriptionUserInfo").takeUnless { it == "null" } ?: "")
             manifest.optJSONObject("requestPolicy")?.let { metadata.put("requestPolicy", it) }
             SealedResourceInputs.SharedInput(key, SealedFlutterResource(record.getString("file"), file.path, record.getString("sha256")), null, metadata, manualOverride)
         }
     }
+
+    private fun previousModuleDefinition(previous: List<Map<String, Any?>>, current: List<Map<String, Any?>>, record: JSONObject): Map<*, *>? {
+        val index = moduleIndex(record.getString("key")) ?: return null
+        val before = previous.getOrNull(index) ?: return null
+        val after = current.getOrNull(index) ?: return null
+        if (before != after || before["type"] != "http" || before["enabled"] == false) return null
+        val remote = MeowHttpRuleModule.source(index, before)
+        require(remote.url == record.getString("url") && remote.interval == record.getLong("interval") &&
+            record.getString("format") == "sgmodule" && record.getLong("bytes") in 1..MeowHttpRuleModule.MAX_BYTES) {
+            "Previous module resource does not match its declaration"
+        }
+        return before + mapOf("url" to remote.url, "behavior" to "", "format" to "sgmodule")
+    }
+
+    private fun moduleIndex(key: String): Int? = Regex("""\$\.module\[(\d+)]""").matchEntire(key)?.groupValues?.get(1)?.toIntOrNull()
 }

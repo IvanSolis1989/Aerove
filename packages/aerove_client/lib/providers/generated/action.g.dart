@@ -711,7 +711,7 @@ final class ResourcesActionProvider
   }
 }
 
-String _$resourcesActionHash() => r'd5073d5302d8c7ea4f3ee69038ac347eb780fbd1';
+String _$resourcesActionHash() => r'5dd8d6b060c7b728d61c65bf42f7da3cba65a51f';
 
 abstract class _$ResourcesAction extends $Notifier<void> {
   void build();

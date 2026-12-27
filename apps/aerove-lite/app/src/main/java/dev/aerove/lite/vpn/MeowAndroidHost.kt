@@ -67,7 +67,9 @@ class MeowAndroidHost(private val service: LiteVpnService?, private val applicat
                 resources.preparedValue = application.profiles.prepareForStart(plan.profileId)
                 resources.profileLease = application.profiles.retain(resources.prepared)
             }
-            val runtime = File(application.filesDir, "runtime").canonicalFile.apply { check(isDirectory || mkdirs()) }
+            val runtime = File(application.filesDir.canonicalFile, "runtime").apply {
+                check(this == canonicalFile && (isDirectory || mkdirs())) { "Could not open the private runtime directory" }
+            }
             resources.prepared.resourceDirectory?.takeIf { resources.runtimeSnapshot == null }?.let { bundle ->
                 check(bundle.canonicalFile.toPath().startsWith(File(runtime,"resources/bundles").toPath())) { "Meow resource root escapes private sealed bundles" }
             }
@@ -129,8 +131,13 @@ class MeowAndroidHost(private val service: LiteVpnService?, private val applicat
             else composer.compose(resources.prepared, startup, resources.tun?.fd ?: -1, port, secret, mode, dns,
                     actualTun, parked,
                     captured.networkHandle, verifiedNativeFeatures().toSet(), tunReconciliation)
-            resources.configValue = resources.ruleResources?.configure(composed) ?: composed.withResources(
-                composed.engineYaml, checkNotNull(resources.prepared.resourceDirectory),
+            val fakeIpRoot = File(runtime, "fake-ip")
+            check(fakeIpRoot == fakeIpRoot.canonicalFile && (fakeIpRoot.isDirectory || fakeIpRoot.mkdir())) {
+                "Could not open the private Fake-IP snapshot directory"
+            }
+            val sessionConfig = composed.withFakeIpStoreRoot(fakeIpRoot)
+            resources.configValue = resources.ruleResources?.configure(sessionConfig) ?: sessionConfig.withResources(
+                sessionConfig.engineYaml, checkNotNull(resources.prepared.resourceDirectory),
                 resources.prepared.revision, resources.prepared.generation)
             resources.runtimeSnapshot?.let { snapshot ->
                 MeowNativeCore.requireGeoInterfaces()

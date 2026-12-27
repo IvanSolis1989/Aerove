@@ -29,7 +29,7 @@ class MeowTunReconciliation private constructor(private val sourceTun: Map<Strin
             val fakeRoutes = if (auto == "fake-ip") {
                 val dns = root["dns"] as? Map<*, *>
                 if (dns?.get("enable") != true || dns["enhanced-mode"] != "fake-ip") fail("$.tun.auto-route", "fake-ip routing requires the actual enabled fake-ip DNS configuration")
-                listOf(dns["fake-ip-range"] as? String ?: "198.18.0.1/16").filter { base.ipv6 || ':' !in it }.also {
+                fakeIpRanges(dns, base.ipv6).also {
                     if (it.isEmpty()) fail("$.tun.auto-route", "fake-ip routing has no actual address range")
                 }
             } else null
@@ -69,11 +69,11 @@ class MeowTunReconciliation private constructor(private val sourceTun: Map<Strin
 
         private fun requireVpnDns(dns: Map<*, *>?, options: TunRuntimeOptions) {
             if (dns?.get("enable") != true) return
-            val pool = fakeIpRange(dns)
-            if (pool != null && !validateRouteCidr(pool)) fail("$.dns.fake-ip-range", "Expected a literal Fake IP pool CIDR")
+            val pools = fakeIpRanges(dns, options.ipv6)
             fun validate(field: String, address: String, fallback: String, ipv6: Boolean) {
                 if (sameVpnCidr(address, fallback)) return
-                if (pool != null && vpnCidrsOverlap(address, pool)) fail(field, "VPN subnet $address overlaps the active DNS Fake IP pool $pool")
+                val pool = pools.firstOrNull { vpnCidrsOverlap(address, it) }
+                if (pool != null) fail(field, "VPN subnet $address overlaps the active DNS Fake IP pool $pool")
                 if (!validVpnAddress(address, ipv6)) fail(field, "The active DNS resolver requires an address and its DNS neighbor in the VPN subnet")
             }
             validate("$.tun.inet4-address", options.inet4Address, DEFAULT_VPN_IPV4, false)
@@ -85,12 +85,28 @@ class MeowTunReconciliation private constructor(private val sourceTun: Map<Strin
 
         private fun reservedRanges(dns: Map<*, *>?, ipv6: Boolean): List<String> {
             if (dns?.get("enable") != true) return emptyList()
-            val fake = listOfNotNull(fakeIpRange(dns)).filter { ipv6 || ':' !in it }
+            val fake = fakeIpRanges(dns, ipv6)
             return (fake + if (ipv6) listOf("fdfe:dcba:9876::2/128") else emptyList()).distinct()
         }
 
-        private fun fakeIpRange(dns: Map<*, *>): String? =
-            if (dns["enhanced-mode"] == "fake-ip") dns["fake-ip-range"] as? String ?: "198.18.0.1/16" else null
+        internal fun fakeIpRanges(source: String): List<String> =
+            fakeIpRanges(ConfigYaml.parse(source)["dns"] as? Map<*, *>, ipv6 = true)
+
+        private fun fakeIpRanges(dns: Map<*, *>?, ipv6: Boolean): List<String> {
+            if (dns?.get("enable") != true || dns["enhanced-mode"] != "fake-ip") return emptyList()
+            fun range(key: String, requireIpv6: Boolean = false): String? {
+                val raw = dns[key] ?: return null
+                if (raw !is String || !validateRouteCidr(raw) || requireIpv6 && ':' !in raw)
+                    fail("$.dns.$key", if (requireIpv6) "Expected IPv6 CIDR" else "Expected a literal Fake IP pool CIDR")
+                return raw
+            }
+            val primary = range("fake-ip-range") ?: "198.18.0.1/16"
+            val dedicated = range("fake-ip-range6", requireIpv6 = true)
+            return buildList {
+                if (':' !in primary || ipv6 && dedicated == null) add(primary)
+                if (ipv6 && dedicated != null) add(dedicated)
+            }
+        }
 
         internal fun sourcePolicy(source: String): Map<String, Any?> {
             val raw = ConfigYaml.parse(source)["tun"] ?: return emptyMap()

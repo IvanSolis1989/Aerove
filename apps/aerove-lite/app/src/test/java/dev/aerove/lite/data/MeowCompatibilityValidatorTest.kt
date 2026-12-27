@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MeowCompatibilityValidatorTest {
+    @Test fun retainsHealthCheckLazyAsAnOptionalBoolean() {
+        for (value in listOf(true, false)) {
+            val yaml = "health-check-lazy: $value"
+            val options = ConfigYaml.parse(normalize(yaml))
+            assertEquals(value, options["health-check-lazy"])
+        }
+        assertFalse(normalize(emptyMap()).containsKey("health-check-lazy"))
+        for (value in listOf("'true'", "1", "[]", "null")) {
+            rejects("$.health-check-lazy", "health-check-lazy: $value")
+        }
+    }
+
     @Test fun sourceSelectionPolicyIsValidatedOnlyAtSourceAdmissionAndNeverInRuntime() {
         for (requested in listOf(true, false, null)) {
             val source = if (requested == null) mapOf<String, Any?>() else mapOf("profile" to mapOf("store-selected" to requested))
@@ -23,6 +35,20 @@ class MeowCompatibilityValidatorTest {
             try { MeowCompatibilityValidator.normalize(mapOf("profile" to value), sourceAdmission = true); fail("Invalid source policy accepted") }
             catch (error: ConfigValidationException) { assertEquals(path, error.issues.first().path) }
         }
+    }
+
+    @Test fun fakeIpPolicyPersistsThroughSourceAndRuntimeAdmission() {
+        for (value in listOf(true, false, null)) {
+            val source = mapOf(
+                "profile" to mapOf("store-fake-ip" to value, "store-selected" to true),
+                "dns" to mapOf("store-fake-ip" to true)
+            )
+            val projected = MeowCompatibilityValidator.normalize(source, sourceAdmission = true)
+            assertEquals(value?.let { mapOf("store-fake-ip" to it) }, projected["profile"])
+            assertEquals(mapOf("store-fake-ip" to true), projected["dns"])
+            assertEquals(projected, MeowCompatibilityValidator.normalize(projected))
+        }
+        rejects("$.profile.store-fake-ip", "profile: {store-fake-ip: 'true'}")
     }
 
     @Test fun normalizesAliasesWithoutMutatingSource() {
@@ -57,7 +83,13 @@ class MeowCompatibilityValidatorTest {
         for (value in listOf("'true'", "yes", "1", "[]", "{}", "null")) {
             rejects("$.dns.ipv6", "dns: {ipv6: $value}")
         }
-        rejects("$.dns.fake-ip-range6", "dns: {fake-ip-range6: 'fd00::1/64'}")
+    }
+    @Test fun validatesDedicatedIpv6FakeIpPoolAsIpv6Cidr() {
+        val result = normalize("dns: {enable: true, enhanced-mode: fake-ip, fake-ip-range6: 'fd00::1/64'}")
+        assertTrue(result.contains("fd00::1/64"))
+        for (value in listOf("'198.18.0.1/16'", "'fd00::1/129'", "''", "1")) {
+            rejects("$.dns.fake-ip-range6", "dns: {fake-ip-range6: $value}")
+        }
     }
     @Test fun rejectsNonMappingDnsListen() = rejects("$.dns.listen", "dns: {listen: {udp: '127.0.0.1:53'}}")
     @Test fun rejectsUnsupportedDnsScheme() = rejects("$.dns.nameserver[0]", "dns: {nameserver: ['quic://dns.example']}")
@@ -79,7 +111,7 @@ class MeowCompatibilityValidatorTest {
         try { MeowCompatibilityValidator.normalize("proxies: [{name: tt, type: trusttunnel}]"); fail() }
         catch (e: ConfigValidationException) { assertTrue(e.issues.single().reason.contains("Core supports trusttunnel")) }
     }
-    @Test fun rejectsAbsentCoreProtocolAtExactPath() = rejects("$.proxies[0].type", "proxies: [{name: t, type: tuic}]")
+    @Test fun rejectsAbsentCoreProtocolAtExactPath() = rejects("$.proxies[0].type", "proxies: [{name: t, type: ssh}]")
     @Test fun rejectsMieruWithItsCoreLimitationWithoutDroppingOrMutatingNodes() {
         val source = ConfigYaml.parse("""
             proxies:
@@ -93,7 +125,7 @@ class MeowCompatibilityValidatorTest {
                 fail("Mieru must remain rejected by the fixed core")
             } catch (error: ConfigValidationException) {
                 assertEquals("$.proxies[1].type", error.issues.single().path)
-                assertEquals("No outbound implementation in fixed Meow v0.33.3: mieru", error.issues.single().reason)
+                assertEquals("No outbound implementation in fixed Meow Alpha: mieru", error.issues.single().reason)
             }
             assertEquals(before, ConfigYaml.dump(source))
         }

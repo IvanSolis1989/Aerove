@@ -1256,6 +1256,70 @@ rules: ['MATCH,Local']
   );
   if (core == 'meow-rs')
     test(
+      'declared IPv6 Fake IP pool reaches the Lite setup producer',
+      () async {
+        final home = await Directory.systemTemp.createTemp('dns99-ipv6-pool-');
+        const source = {
+          ...baseSource,
+          'dns': {
+            'enable': true,
+            'enhanced-mode': 'fake-ip',
+            'fake-ip-range': '198.19.0.1/16',
+            'fake-ip-range6': 'fd11::1/64',
+            'nameserver': ['https://1.1.1.1/dns-query'],
+          },
+        };
+        ProfileOverrides override(String range) => ProfileOverrides(
+          dns: Dns(fakeIpRange6: range),
+          dnsOverrideKeys: {DnsOverrideKey.fakeIpRange6},
+        );
+        try {
+          final inherited =
+              loadYaml(await actualProfile(home, source: source))['dns'] as Map;
+          expect(inherited['fake-ip-range'], '198.19.0.1/16');
+          expect(inherited['fake-ip-range6'], 'fd11::1/64');
+          final explicit =
+              loadYaml(
+                    await actualProfile(
+                      home,
+                      source: source,
+                      overrides: override(xclashDefaultDns.fakeIpRange6),
+                    ),
+                  )['dns']
+                  as Map;
+          expect(explicit['fake-ip-range6'], xclashDefaultDns.fakeIpRange6);
+          final cleared =
+              loadYaml(
+                    await actualProfile(
+                      home,
+                      source: source,
+                      overrides: override(''),
+                    ),
+                  )['dns']
+                  as Map;
+          expect(cleared.containsKey('fake-ip-range6'), isFalse);
+          expect(cleared['fake-ip-range'], '198.19.0.1/16');
+          await expectLater(
+            actualProfile(
+              home,
+              source: source,
+              overrides: override('198.19.0.1/16'),
+            ),
+            throwsA(
+              isA<FormatException>().having(
+                (error) => error.message,
+                'field',
+                contains(r'$.dns.fake-ip-range6'),
+              ),
+            ),
+          );
+        } finally {
+          await home.delete(recursive: true);
+        }
+      },
+    );
+  if (core == 'meow-rs')
+    test(
       'unsupported declarations reject while typed IPv6 survives the real producer and script',
       () async {
         final values = <String, dynamic>{
@@ -1265,7 +1329,6 @@ rules: ['MATCH,Local']
           'ipv6-timeout': 100,
           'cache-algorithm': 'lru',
           'cache-max-size': 4096,
-          'fake-ip-range6': xclashDefaultDns.fakeIpRange6,
           'fake-ip-ttl': 1,
           'fake-ip-disable-mapping': false,
           'fallback-lazy-query': false,
@@ -1336,25 +1399,15 @@ rules: ['MATCH,Local']
               reason: 'single existing JS invocation: ${entry.key}',
             );
           }
-          for (final dns in [
-            xclashDefaultDns.copyWith(fakeIpRange6: 'fd00::/64'),
-            xclashDefaultDns.withExplicitDnsKey(DnsOverrideKey.fakeIpRange6),
-          ]) {
-            await expectLater(
-              actualProfile(home, overrides: ProfileOverrides(dns: dns)),
-              throwsA(isA<FormatException>()),
-            );
-            final before = evaluations;
-            await expectLater(
-              actualProfile(
-                home,
-                overrides: ProfileOverrides(dns: dns),
-                script: '(config)=>config',
-              ),
-              throwsA(isA<FormatException>()),
-            );
-            expect(evaluations, before);
-          }
+          final before = evaluations;
+          final scripted = await actualProfile(
+            home,
+            script:
+                '(config)=>{config.dns={enable:true,"enhanced-mode":"fake-ip",'
+                '"fake-ip-range6":"fd14::1/64",nameserver:["https://1.1.1.1/dns-query"]};return config;}',
+          );
+          expect(evaluations, before + 1);
+          expect(loadYaml(scripted)['dns']['fake-ip-range6'], 'fd14::1/64');
           for (final dns in [
             xclashDefaultDns.copyWith(enable: true, ipv6: false),
             xclashDefaultDns

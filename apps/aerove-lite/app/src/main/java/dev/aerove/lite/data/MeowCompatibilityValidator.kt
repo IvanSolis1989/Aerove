@@ -8,18 +8,25 @@ internal object MeowCompatibilityValidator {
     fun normalize(source: Map<String, Any?>, verifiedNativeFeatures: Set<String> = emptySet(), sourceAdmission: Boolean = false): MutableMap<String, Any?> {
         // Reuse the bounded YAML copier: caller-owned maps and aliases are never mutated.
         val root = ConfigYaml.parse(ConfigYaml.dump(source))
-        if (sourceAdmission && root.containsKey("profile")) {
+        if (root.containsKey("profile")) {
             val profile = mapping(root["profile"], "$.profile")
-            checkFields(profile, "$.profile", setOf("store-selected"))
-            if (profile.containsKey("store-selected")) bool(profile["store-selected"], "$.profile.store-selected")
-            root.remove("profile")
+            if (profile["store-fake-ip"] == null) profile.remove("store-fake-ip")
+            if (!sourceAdmission && profile.containsKey("store-selected")) {
+                fail("$.profile", "Selection policy must be consumed before core runtime")
+            }
+            val fields = if (sourceAdmission) setOf("store-selected", "store-fake-ip") else setOf("store-fake-ip")
+            checkFields(profile, "$.profile", fields)
+            if (profile.containsKey("store-selected")) bool(profile.remove("store-selected"), "$.profile.store-selected")
+            profile["store-fake-ip"]?.let { bool(it, "$.profile.store-fake-ip") }
+            if (profile.isEmpty()) root.remove("profile") else root["profile"] = profile
         }
-        checkFields(root, "$", setOf("strict", "port", "socks-port", "mixed-port", "allow-lan", "bind-address", "mode", "log-level", "ipv6", "external-controller", "secret", "dns", "proxies", "proxy-groups", "rules", "tun", "hosts", "sniffer", "rule-providers", "proxy-providers", "geodata"))
+        MeowSurgeModules.definitions(root)
+        checkFields(root, "$", setOf("strict", "port", "socks-port", "mixed-port", "allow-lan", "bind-address", "mode", "log-level", "ipv6", "external-controller", "secret", "dns", "proxies", "proxy-groups", "rules", "tun", "hosts", "sniffer", "rule-providers", "proxy-providers", "geodata", "profile", "health-check-lazy", "module"))
         root["strict"]?.let { if (it != true) fail("$.strict", "Strict parsing must remain enabled") }
         root["strict"] = true
         MeowEngineSchema.validate(root) { node, path -> proxy(node, path, verifiedNativeFeatures) }
         for (key in listOf("port", "socks-port", "mixed-port")) root[key]?.let { integer(it, "$.${key}", 0, 65535) }
-        for (key in listOf("allow-lan", "ipv6")) root[key]?.let { bool(it, "$.${key}") }
+        for (key in listOf("allow-lan", "ipv6", "health-check-lazy")) root[key]?.let { bool(it, "$.${key}") }
         for (key in listOf("bind-address", "external-controller", "secret", "log-level")) root[key]?.let { string(it, "$.${key}") }
         root["mode"]?.let { choice(it, "$.mode", setOf("rule", "global", "direct")) }
         root["dns"]?.let { dns(mapping(it, "$.dns")) }
@@ -31,11 +38,11 @@ internal object MeowCompatibilityValidator {
 
     private fun proxy(p: MutableMap<String, Any?>, path: String, features: Set<String>) {
         val type = string(p["type"], "$path.type")
-        if (type in MeowUnsupportedOutbounds.types) fail("$path.type", "No outbound implementation in fixed Meow v0.33.3: $type")
-        if (type in setOf("ss", "trojan", "anytls", "vmess", "vless", "hysteria2", "snell", "trusttunnel") && type !in features)
+        if (type in MeowUnsupportedOutbounds.types) fail("$path.type", "No outbound implementation in fixed Meow Alpha: $type")
+        if (type in setOf("ss", "trojan", "anytls", "vmess", "vless", "hysteria2", "snell", "trusttunnel", "tuic") && type !in features)
             fail("$path.type", "Core supports $type; native feature verification required: $type")
         MeowProxySchema.validateDialer(p, path)
-        if (type in setOf("ss", "vless", "http", "socks5", "hysteria2", "snell", "trusttunnel")) {
+        if (type in setOf("ss", "vless", "http", "socks5", "hysteria2", "snell", "trusttunnel", "tuic")) {
             MeowProxySchema.validate(p, path, features)
             return
         }
@@ -95,10 +102,16 @@ internal object MeowCompatibilityValidator {
 
     private fun dns(d: MutableMap<String, Any?>) {
         val path = "$.dns"
-        checkFields(d, path, setOf("enable", "ipv6", "listen", "enhanced-mode", "fake-ip-range", "fake-ip-filter-mode", "store-fake-ip", "default-nameserver", "nameserver", "fallback", "proxy-server-nameserver", "fake-ip-filter", "use-hosts", "use-system-hosts", "nameserver-policy", "fallback-filter"))
+        if (d["store-fake-ip"] == null) d.remove("store-fake-ip")
+        if (d.containsKey("fake-ip-range6") && d["fake-ip-range6"] == null) d.remove("fake-ip-range6")
+        checkFields(d, path, setOf("enable", "ipv6", "listen", "enhanced-mode", "fake-ip-range", "fake-ip-range6", "fake-ip-filter-mode", "store-fake-ip", "default-nameserver", "nameserver", "fallback", "proxy-server-nameserver", "fake-ip-filter", "use-hosts", "use-system-hosts", "nameserver-policy", "fallback-filter"))
         if (d.containsKey("ipv6")) bool(d["ipv6"], "$path.ipv6")
         for (key in listOf("enable", "store-fake-ip", "use-hosts", "use-system-hosts")) d[key]?.let { bool(it, "$path.$key") }
         for (key in listOf("listen", "fake-ip-range")) d[key]?.let { string(it, "$path.$key") }
+        d["fake-ip-range6"]?.let { value ->
+            val cidr = string(value, "$path.fake-ip-range6")
+            if (':' !in cidr || !dev.aerove.lite.networksettings.validateRouteCidr(cidr)) fail("$path.fake-ip-range6", "Expected IPv6 CIDR")
+        }
         d["enhanced-mode"]?.let { choice(it, "$path.enhanced-mode", setOf("normal", "redir-host", "fake-ip")) }
         d["fake-ip-filter-mode"]?.let { choice(it, "$path.fake-ip-filter-mode", setOf("whitelist", "white-list", "blacklist", "black-list")) }
         d["fake-ip-filter"]?.let { strings(it, "$path.fake-ip-filter") }

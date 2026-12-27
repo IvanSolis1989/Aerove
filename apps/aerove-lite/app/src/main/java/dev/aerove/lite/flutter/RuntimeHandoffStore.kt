@@ -286,8 +286,12 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
     suspend fun commitGraphRuntimeProjection(expected: RuntimeAppliedIdentity, projection: RuntimeHandoff,
         proof: RuntimeAppliedProof): RuntimeAppliedIdentity = commitRuntimeProjection(expected, projection, proof, false)
 
+    internal suspend fun commitModuleChecks(expected: RuntimeAppliedIdentity, projection: RuntimeHandoff,
+        previous: MeowRuntimeSnapshot): RuntimeAppliedIdentity = commitRuntimeProjection(expected, projection, expected.proof,
+        previous.userRequested, moduleSettings = previous.handoff.runtimeSettingsJson)
+
     private suspend fun commitRuntimeProjection(expected: RuntimeAppliedIdentity, projection: RuntimeHandoff,
-        proof: RuntimeAppliedProof, userRequested: Boolean): RuntimeAppliedIdentity = storage.transaction {
+        proof: RuntimeAppliedProof, userRequested: Boolean, moduleSettings: String? = null): RuntimeAppliedIdentity = storage.transaction {
         val (epoch, desired) = load()
         check(providerSourceTransaction?.optString("decision") != "UNDECIDED") { "provider_source_recovery_required" }
         val previous = lastApplied
@@ -298,6 +302,7 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
             before.getLong("serviceOwner") == expected.proof.serviceOwner && before.getLong("sessionGeneration") == expected.proof.sessionGeneration &&
             before.getString("coreEpoch") == expected.proof.coreEpoch &&
             meowJsonEqual(JSONObject(previous.handoff.setupRecordJson), JSONObject(expected.expectedSetupRecordJson))) { "runtime_projection_superseded" }
+        check(moduleSettings == null || previous.handoff.runtimeSettingsJson == moduleSettings) { "runtime_module_policy_superseded" }
         require(proof.serviceOwner == expected.proof.serviceOwner && proof.sessionGeneration == expected.proof.sessionGeneration &&
             proof.coreEpoch.toULongOrNull()?.let { it.toString() == proof.coreEpoch && it >= expected.proof.coreEpoch.toULong() } == true) { "runtime_apply_proof_invalid" }
         validateReplacement(previous.handoff, projection)
@@ -484,10 +489,23 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
         hasRequestedIntent: () -> Boolean, sourceIsCurrent: () -> Unit, providerPermit: ProviderSourcePermit? = null): MeowRuntimeSnapshot =
         commit(handoff, expectedEpoch, expectedRevision, sourceIsCurrent, hasRequestedIntent, providerPermit)
 
+    internal suspend fun commitModuleRefresh(handoff: RuntimeHandoff, expected: RuntimeAppliedIdentity, previous: MeowRuntimeSnapshot,
+        hasRequestedIntent: () -> Boolean, sourceIsCurrent: () -> Unit, validateCandidate: suspend (MeowRuntimeSnapshot) -> Unit): MeowRuntimeSnapshot =
+        commit(handoff, expected.intentEpoch, expected.revision, sourceIsCurrent, hasRequestedIntent,
+            moduleGraph = expected to previous.handoff.runtimeSettingsJson, validateCandidate = validateCandidate)
+
     private suspend fun commit(handoff: RuntimeHandoff, expectedEpoch: Long, expectedRevision: String?,
-        sourceIsCurrent: () -> Unit, hasRequestedIntent: () -> Boolean, providerPermit: ProviderSourcePermit? = null): MeowRuntimeSnapshot = storage.transaction {
+        sourceIsCurrent: () -> Unit, hasRequestedIntent: () -> Boolean, providerPermit: ProviderSourcePermit? = null,
+        moduleGraph: Pair<RuntimeAppliedIdentity, String>? = null,
+        validateCandidate: (suspend (MeowRuntimeSnapshot) -> Unit)? = null): MeowRuntimeSnapshot = storage.transaction {
         val (epoch, old) = load()
         check(epoch == expectedEpoch && old?.revision == expectedRevision) { "runtime_commit_superseded" }
+        val retainedAssets = if (moduleGraph == null) emptyMap() else {
+            val applied = checkNotNull(lastApplied)
+            requireGeoExpected(moduleGraph.first, epoch, old, applied)
+            check(applied.handoff.runtimeSettingsJson == moduleGraph.second) { "runtime_module_policy_superseded" }
+            applied.handoff.resources.associateBy { it.relativePath }
+        }
         val frozen = RuntimeHandoff.fromJson(handoff.json()).also { it.validate(expectedCoreSha); validateProjection(it) }
         val transaction = providerSourceTransaction?.takeIf { it.optString("decision") == "UNDECIDED" }
         require(transaction == null && providerPermit == null || transaction != null && transaction.optString("state") == "PREPARED" &&
@@ -498,7 +516,8 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
             var total = 0L
             frozen.resources.forEach { asset ->
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val source = File(asset.sourcePath).absoluteFile
+                val source = if (retainedAssets[asset.relativePath] == asset) File(checkNotNull(old).resourceDirectory, asset.relativePath)
+                    else File(asset.sourcePath).absoluteFile
                 require(source.toPath() == source.toPath().toRealPath() && source.toPath().startsWith(privateRoot.toPath()) &&
                     Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "runtime_resource_outside_private_root" }
                 val bytes = Files.newInputStream(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS).use { it.readBounded(64 * 1024 * 1024) }
@@ -509,6 +528,7 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
             }
             val next = MeowRuntimeSnapshot(revision, Math.addExact(epoch, 1), old?.userRequested == true && hasRequestedIntent(), frozen, resources, providerPermit)
             verify(next)
+            validateCandidate?.invoke(next)
             sourceIsCurrent()
             validateSource(frozen)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()

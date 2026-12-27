@@ -139,10 +139,12 @@ String? activeVpnFakeIpPool(
       dns['enhanced-mode'] != 'fake-ip') {
     return null;
   }
-  if (ipv6 && !meow) {
-    if (config['ipv6'] == false || dns['ipv6'] != true) return null;
-    final range = dns['fake-ip-range6'];
-    return range is String ? range : null;
+  if (ipv6) {
+    if (!meow && (config['ipv6'] == false || dns['ipv6'] != true)) return null;
+    final dedicated = dns['fake-ip-range6'];
+    if (!meow || dedicated != null) {
+      return dedicated is String ? dedicated : null;
+    }
   }
   final value = dns['fake-ip-range'];
   final range = value is String ? value : '198.18.0.1/16';

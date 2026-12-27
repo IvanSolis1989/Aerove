@@ -20,7 +20,29 @@ void main() {
       activeVpnFakeIpPool({'ipv6': false, 'dns': dns}, ipv6: true, meow: false),
       isNull,
     );
-    expect(activeVpnFakeIpPool({'dns': dns}, ipv6: true, meow: true), isNull);
+    expect(
+      activeVpnFakeIpPool({'dns': dns}, ipv6: true, meow: true),
+      'fd11::1/64',
+    );
+    final legacy = {
+      'enable': true,
+      'enhanced-mode': 'fake-ip',
+      'fake-ip-range': 'fd10::1/64',
+    };
+    expect(
+      activeVpnFakeIpPool({'dns': legacy}, ipv6: true, meow: true),
+      'fd10::1/64',
+    );
+    expect(
+      activeVpnFakeIpPool(
+        {
+          'dns': {...legacy, 'fake-ip-range6': 'fd11::1/64'},
+        },
+        ipv6: true,
+        meow: true,
+      ),
+      'fd11::1/64',
+    );
   });
 
   test(

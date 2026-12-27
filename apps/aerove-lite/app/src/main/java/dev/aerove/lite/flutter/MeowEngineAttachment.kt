@@ -122,6 +122,12 @@ internal class MeowEngineAttachment(homeDir: File, private val store: RuntimeHan
         }
         methods["getIsInit"] = MeowProtocolMethod { meowNoArguments(it); isInitialized() }
         methods["updateGeoData"] = MeowProtocolMethod { geoMethod(meowObject(it)) }
+        methods["refreshRuleModules"] = MeowProtocolMethod { arguments ->
+            val row = meowObject(arguments)
+            val manual = row["manual"] as? Boolean ?: throw MeowProtocolFailure("bad_argument", "Expected module refresh mode")
+            if (row.keys != setOf("manual")) throw MeowProtocolFailure("bad_argument", "Unknown module refresh parameters")
+            setup.refreshRuleModules(manual)
+        }
         methods["updateConfig"] = MeowProtocolMethod {
             geoUpdates?.cancelCurrentAndJoin()
             setup.updateConfig(meowObject(it))

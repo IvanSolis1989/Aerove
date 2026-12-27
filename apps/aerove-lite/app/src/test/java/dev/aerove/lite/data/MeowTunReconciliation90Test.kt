@@ -78,6 +78,41 @@ class MeowTunReconciliation90Test {
         val proxy = settings.copy(network = stored.copy(vpnEnabled = false))
         MeowTunReconciliation.requireActual("dns: {enable: true}", proxy, options(proxy))
     }
+    @Test fun alphaFakeIpAutoRouteInstallsBothActivePoolsInTheAndroidBuilder() {
+        val input = """
+            ipv6: true
+            dns:
+              enable: true
+              enhanced-mode: fake-ip
+              fake-ip-range: 198.19.0.1/16
+              fake-ip-range6: fd11::1/64
+            tun: {auto-route: fake-ip}
+            rules: ['MATCH,DIRECT']
+        """.trimIndent()
+        val receipt = MeowTunReconciliation.reconcile(input, LiteSettings(ipv6 = true))
+        val settings = receipt.settings
+        val reserved = MeowTunReconciliation.reservedRanges(input, true)
+        assertEquals(listOf("198.19.0.1/16", "fd11::1/64", "fdfe:dcba:9876::2/128"), reserved)
+        assertEquals(listOf("198.19.0.0/16", "fd11:0:0:0:0:0:0:0/64"), planNetwork(settings.network, 49152, true, reserved).routes)
+        val v4Only = MeowTunReconciliation.reconcile(input, LiteSettings(ipv6 = false)).settings
+        assertEquals(listOf("198.19.0.0/16"), planNetwork(v4Only.network, 49152, false, MeowTunReconciliation.reservedRanges(input, false)).routes)
+        val core = composer(temporary.newFolder()).compose(input, settings, 41, 49152, "a".repeat(32),
+            tunOptions = options(settings), tunReconciliation = receipt)
+        val dns = ConfigYaml.parse(core.engineYaml)["dns"] as Map<*, *>
+        assertEquals("198.19.0.1/16", dns["fake-ip-range"])
+        assertEquals("fd11::1/64", dns["fake-ip-range6"])
+        val conflict = settings.copy(network = settings.network.copy(tunInet6Address = "fd11:0:0:0::1/126"))
+        rejects("$.tun.inet6-address") { MeowTunReconciliation.requireActual(input, conflict, options(conflict)) }
+    }
+
+    @Test fun dedicatedPoolReplacesTheLegacyIpv6PrimaryAndKeepsImplicitIpv4Default() {
+        val dns = "dns: {enable: true, enhanced-mode: fake-ip, fake-ip-range6: 'fd11::1/64'}"
+        assertEquals(listOf("198.18.0.1/16", "fd11::1/64"), MeowTunReconciliation.fakeIpRanges(dns))
+        val bothV6 = dns.replace("fake-ip-range6:", "fake-ip-range: 'fd12::1/64', fake-ip-range6:")
+        assertEquals(listOf("fd11::1/64"), MeowTunReconciliation.fakeIpRanges(bothV6))
+        val legacy = dns.replace("fake-ip-range6:", "fake-ip-range:")
+        assertEquals(listOf("fd11::1/64"), MeowTunReconciliation.fakeIpRanges(legacy))
+    }
     @Test fun sourceRequiresExactContextAndTypedBuilderAndCoreReadbackAgree() {
         val file = File(temporary.newFolder(),"source.yaml").apply {writeText(source)}
         val original = file.readBytes()

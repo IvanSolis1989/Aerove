@@ -192,7 +192,7 @@ class ProfileLinkDecoderTest {
         rejected("hy2://p@a.example?obfs=salamander", "$.query.obfs-password")
     }
 
-    @Test fun tuicV5DoesNotEmitAnUnsupportedUdpField() {
+    @Test fun tuicV5PreservesFieldsWithoutInjectingAnUdpFlag() {
         val node = nodes(decode("tuic://$uuid:p%3Aa@a.example:443?congestion_control=bbr&udp_relay_mode=quic&disable_sni=1&alpn=h3#T")).single()
         assertEquals(uuid, node["uuid"])
         assertEquals("p:a", node["password"])
@@ -200,6 +200,25 @@ class ProfileLinkDecoderTest {
         assertEquals(true, node["disable-sni"])
         assertFalse(node.containsKey("udp"))
         rejected("tuic://token@a.example:443", "$.token", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
+    }
+
+    @Test fun tuicV5AcceptsAlphaLinkAliasesAndProtectsVersionAndTlsPolicy() {
+        val base = "tuic://${uuid.replace("-", "")}:p@a.example:443"
+        val configured = nodes(decode("$base?peer=sni.example&ip=%5B2001%3Adb8%3A%3A1%5D&allow-insecure=0&alpn=h3,,foo&" +
+            "congestion-controller=bbr_meta_v2&heartbeat-interval=900&reduce-rtt=on&udp-over-stream=1&udp-over-stream-version=2#T")).single()
+        assertEquals("sni.example", configured["sni"])
+        assertEquals("[2001:db8::1]", configured["ip"])
+        assertEquals(false, configured["skip-cert-verify"])
+        assertEquals(listOf("h3", "foo"), configured["alpn"])
+        assertEquals("bbr_meta_v2", configured["congestion-controller"])
+        assertEquals(900, configured["heartbeat-interval"])
+        assertEquals(true, configured["reduce-rtt"])
+        assertEquals(true, configured["udp-over-stream"])
+        assertEquals(2, configured["udp-over-stream-version"])
+        rejected("$base?udp_over_stream=1", "$.query.udp_over_stream_version")
+        rejected("$base?udp_over_stream=1&udp_over_stream_version=1", "$.query.udp_over_stream_version")
+        rejected("$base?heartbeat_interval=0", "$.query.heartbeat_interval")
+        rejected("$base?pinSHA256=pin", "$.query.pinSHA256", ProfileLinkErrorCode.UNSUPPORTED_CAPABILITY)
     }
 
     @Test fun vmessJsonUsesIndependentFullFieldFixtures() {

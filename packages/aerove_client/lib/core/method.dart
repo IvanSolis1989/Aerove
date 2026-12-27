@@ -57,6 +57,7 @@ enum CoreMethod {
   setupConfig,
   getAppliedSetup,
   refreshAppliedSetup,
+  refreshRuleModules,
   clearEffect,
   updateDns,
   watchRoute,

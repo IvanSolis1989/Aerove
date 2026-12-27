@@ -96,6 +96,36 @@ void main() {
   );
 
   test(
+    'Lite compiles Fake-IP persistence while binding selection only to SQL',
+    () async {
+      for (final flag in [true, false, null]) {
+        final built = await _compileBuilt({
+          'profile': {'store-selected': true, 'store-fake-ip': flag},
+          'dns': {'store-fake-ip': true},
+        }, selectionBinding: ProfileSelectionBinding(1, {}));
+        final compiled = jsonDecode(jsonEncode(loadYaml(built.yaml))) as Map;
+        expect(
+          compiled['profile'],
+          flag == null ? null : {'store-fake-ip': flag},
+        );
+        expect(compiled['dns']['store-fake-ip'], true);
+        expect(built.selectionPolicy.requestedStoreSelected, true);
+      }
+      final legacy = await _compile({
+        'dns': {'store-fake-ip': true},
+      });
+      expect(legacy.containsKey('profile'), false);
+      expect(legacy['dns']['store-fake-ip'], true);
+      await expectLater(
+        _compile({
+          'profile': {'store-fake-ip': 'true'},
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
     'Lite source selection states consume the same reopened per-profile SQL raw map and original source proof',
     () async {
       final home = await Directory.systemTemp.createTemp(

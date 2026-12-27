@@ -309,6 +309,32 @@ class CoreController {
 
   Future<AppliedSetup?> getAppliedSetup() => _interface.getAppliedSetup();
 
+  Future<bool> refreshMeowRuleModules({
+    required bool manual,
+    required ValueListenable<bool> cancellation,
+    void Function(CoreRequestQuiescence state)? observeQuiescence,
+  }) async {
+    final owner = _interface;
+    if (ClientProduct.current.expectedCoreId != 'meow-rs' ||
+        owner is! CancellableCoreRequest) {
+      throw StateError('Rule module maintenance requires Meow');
+    }
+    final result = await (owner as CancellableCoreRequest)
+        .invokeCancellableMethod<bool>(
+          method: CoreMethod.refreshRuleModules,
+          arguments: {'manual': manual},
+          cancellation: cancellation,
+          observeQuiescence: observeQuiescence,
+        );
+    if (result == null) {
+      throw const CoreMethodException(
+        code: 'no_response',
+        message: 'Meow did not confirm rule module maintenance',
+      );
+    }
+    return result;
+  }
+
   Future<({SetupRecord applied, String revision})>
   readMeowProviderApplied() async {
     if (ClientProduct.current.expectedCoreId != 'meow-rs') {

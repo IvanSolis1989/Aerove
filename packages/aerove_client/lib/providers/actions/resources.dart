@@ -2,13 +2,64 @@ part of '../action.dart';
 
 @Riverpod(keepAlive: true)
 class ResourcesAction extends _$ResourcesAction {
+  static const _moduleRefreshKey = 'meow-rule-modules';
   var _autoUpdating = false;
   final _automaticBackoff = AutomaticUpdateBackoff();
+  Future<void>? _moduleRefreshPending;
+  ValueNotifier<bool>? _moduleRefreshCancellation;
+  bool _automaticModuleRefresh = false;
 
   void resetAutomaticBackoff() => _automaticBackoff.reset();
 
   @override
-  void build() {}
+  void build() {
+    if (ClientProduct.current.expectedCoreId != 'meow-rs') return;
+    ref.listen(maintenanceVisibleProvider, (_, visible) {
+      if (!visible && _automaticModuleRefresh) _cancelModuleRefresh();
+    });
+    ref.listen(currentProfileIdProvider, (_, _) => _cancelModuleRefresh());
+    ref.listen(updateParamsProvider, (_, _) => _cancelModuleRefresh());
+    ref.listen(coreStatusProvider, (_, state) {
+      if (state != CoreStatus.connected) _cancelModuleRefresh();
+    });
+    ref.onDispose(_cancelModuleRefresh);
+  }
+
+  void _cancelModuleRefresh() {
+    _moduleRefreshCancellation?.value = true;
+  }
+
+  Future<void> _refreshRuleModules({required bool manual}) {
+    final pending = _moduleRefreshPending;
+    if (pending != null) return pending;
+    final owner = ref.read(coreHandlerProvider);
+    final cancellation = ValueNotifier(false);
+    _moduleRefreshCancellation = cancellation;
+    _automaticModuleRefresh = !manual;
+    CoreRequestQuiescence? request;
+    return _moduleRefreshPending = _track(_moduleRefreshKey, () async {
+      try {
+        return await owner.refreshMeowRuleModules(
+          manual: manual,
+          cancellation: cancellation,
+          observeQuiescence: (value) => request = value,
+        );
+      } on CoreMethodException catch (error) {
+        if (error.code == 'cancelled' || error.code == 'superseded') {
+          throw const UpdateCancelledException();
+        }
+        rethrow;
+      } finally {
+        final native = request;
+        if (native != null && !native.isQuiescent) {
+          await native.whenQuiescent;
+        }
+        _moduleRefreshCancellation = null;
+        _moduleRefreshPending = null;
+        cancellation.dispose();
+      }
+    });
+  }
 
   Future<void> updateIconSet(IconSet iconSet, {bool Function()? isCurrent}) {
     if (isCurrent == null) _automaticBackoff.reset(iconSet.updatingKey);
@@ -116,6 +167,15 @@ class ResourcesAction extends _$ResourcesAction {
         if (script.url != null)
           update(script.updatingKey, script.label, () => updateScript(script)),
     ]);
+    if (ref.mounted &&
+        ClientProduct.current.expectedCoreId == 'meow-rs' &&
+        ref.read(coreStatusProvider) == CoreStatus.connected) {
+      await update(
+        _moduleRefreshKey,
+        appLocalizations.rule,
+        () => _refreshRuleModules(manual: true),
+      );
+    }
     return failures;
   }
 
@@ -138,6 +198,15 @@ class ResourcesAction extends _$ResourcesAction {
       if (!canUpdate()) return;
       if (ClientProduct.current.expectedCoreId == 'meow-rs' &&
           ref.read(coreStatusProvider) == CoreStatus.connected) {
+        await _tryUpdate(
+          currentAppLocalizations.rule,
+          _moduleRefreshKey,
+          ref.read(currentProfileIdProvider).toString(),
+          const Duration(hours: 24),
+          () => _refreshRuleModules(manual: false),
+          isCurrent: canUpdate,
+        );
+        if (!canUpdate()) return;
         await ref
             .read(setupActionProvider.notifier)
             .updateMeowGeo('automatic', isCurrent: canUpdate);

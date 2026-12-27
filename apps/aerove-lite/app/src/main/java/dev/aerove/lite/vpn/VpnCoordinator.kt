@@ -86,6 +86,9 @@ interface TunnelSession {
     val coreDnsEnabled: Boolean? get() = null
 }
 
+/** An operation failed after the backend confirmed and released the stopped runtime. */
+internal class ConfirmedTunnelStopFailure(message: String) : IllegalStateException(message)
+
 fun interface TunnelBackend {
     suspend fun open(plan: VpnPlan): TunnelSession
 }
@@ -116,6 +119,7 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
     private val mutableState = MutableStateFlow(VpnSnapshot())
     val state = mutableState.asStateFlow()
     private var unconfirmedStop: Throwable? = null
+    private var confirmedStopFailure: ConfirmedTunnelStopFailure? = null
     private var closed = false
     private class Execution(val generation: Long, val joined: CompletableDeferred<Unit> = CompletableDeferred())
     private data class OwnedSession(val execution: Execution, val session: TunnelSession) {
@@ -135,12 +139,16 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
             var session: TunnelSession? = null
             var openingFailure: Throwable? = null
             try {
-                synchronized(this@VpnCoordinator) { unconfirmedStop }?.let {
-                    throw IllegalStateException("Previous core termination was not confirmed", it)
+                val stoppedWithError = synchronized(this@VpnCoordinator) {
+                    unconfirmedStop?.let { throw IllegalStateException("Previous core termination was not confirmed", it) }
+                    confirmedStopFailure.also { confirmedStopFailure = null }
                 }
                 if (request.plan == null) {
-                    publish(request, VpnSnapshot(error = request.failureReason, sessionGeneration = request.generation,
-                        networkApplyFailure = request.networkApplyFailure))
+                    publish(request, VpnSnapshot(
+                        phase = if (stoppedWithError == null) VpnPhase.Stopped else VpnPhase.Failed,
+                        error = stoppedWithError?.message ?: request.failureReason,
+                        sessionGeneration = request.generation, networkApplyFailure = request.networkApplyFailure,
+                    ))
                     return@collectLatest
                 }
                 publish(request, VpnSnapshot(VpnPhase.Starting, runningSinceNanos = request.startedAtNanos,
@@ -206,9 +214,15 @@ class VpnCoordinator(scope: CoroutineScope, private val backend: TunnelBackend,
                     }
                     synchronized(this@VpnCoordinator) {
                         stopFailure?.let { failure ->
-                            unconfirmedStop = failure
-                            mutableState.value = VpnSnapshot(VpnPhase.Failed, error = failure.message,
-                                sessionGeneration = execution.generation)
+                            if (failure is ConfirmedTunnelStopFailure) {
+                                confirmedStopFailure = failure
+                            } else {
+                                unconfirmedStop = failure
+                            }
+                            if (failure !is ConfirmedTunnelStopFailure || closed || execution.generation == generation.get()) {
+                                mutableState.value = VpnSnapshot(VpnPhase.Failed, error = failure.message,
+                                    sessionGeneration = execution.generation)
+                            }
                         }
                         if (activeSession?.execution === execution) activeSession = null
                         val failure = stopFailure ?: openingFailure ?: unconfirmedStop

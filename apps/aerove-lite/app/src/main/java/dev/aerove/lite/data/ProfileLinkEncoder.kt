@@ -134,9 +134,16 @@ class ProfileLinkEncoder(private val limits: ProfileLinkLimits = ProfileLinkLimi
                 url("hysteria2", f.str("password").takeIf { it.isNotEmpty() }?.let { escape(it, USER) }, host)
             }
             "tuic" -> {
+                if (f.str("token").isNotBlank() || f.str("uuid").isEmpty() || f.str("password").isEmpty()) return ""
                 put("congestion_control", "congestion-controller"); alpn(); put("sni")
-                flag("disable-sni", "disable_sni"); put("udp_relay_mode", "udp-relay-mode")
-                url("tuic", if (f.str("uuid").isEmpty()) escape(f.str("token"), USER) else userPassword(f.str("uuid"), f.str("password")))
+                put("udp_relay_mode", "udp-relay-mode")
+                put("ip"); put("heartbeat_interval", "heartbeat-interval")
+                put("udp_over_stream_version", "udp-over-stream-version")
+                for ((field, parameter) in listOf("disable-sni" to "disable_sni", "skip-cert-verify" to "insecure",
+                    "reduce-rtt" to "reduce_rtt", "udp-over-stream" to "udp_over_stream", "udp" to "udp")) {
+                    if (field in f.values) q[parameter] = if (f.flag(field)) "1" else "0"
+                }
+                url("tuic", userPassword(f.str("uuid"), f.str("password")))
             }
             "http", "socks5" -> {
                 val user = if (f.str("username").isNotEmpty() || f.str("password").isNotEmpty()) userPassword(f.str("username"), f.str("password")) else null

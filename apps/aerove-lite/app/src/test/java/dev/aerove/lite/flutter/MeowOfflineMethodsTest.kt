@@ -25,7 +25,7 @@ class MeowOfflineMethodsTest {
     private fun methods(home: File, validator: NativeConfigValidator = NativeConfigValidator { null },
         age: AgeDecryptTransport = AgeDecryptTransport { _, _ -> error("Test did not authorize helper use") },
         filters: ExactFilterExecutor = ExactFilterExecutor { _, _, _, _ -> error("Test did not authorize helper use") }) =
-        MeowOfflineMethods(home, validator, { setOf("ss", "vmess", "vless", "trojan", "hysteria2", "anytls") }, age, filters)
+        MeowOfflineMethods(home, validator, { setOf("ss", "vmess", "vless", "trojan", "hysteria2", "anytls", "tuic") }, age, filters)
     private fun ss(name: String = "Node", udp: Boolean? = null): Map<String, Any?> = linkedMapOf<String, Any?>("name" to name,
         "type" to "ss", "server" to "node.example", "port" to 443, "cipher" to "aes-128-gcm", "password" to "p@ss:word").apply { if (udp != null) put("udp", udp) }
     private fun ssLink(name: String = "Node") = "ss://${Base64.getEncoder().withoutPadding().encodeToString("aes-128-gcm:p@ss:word".toByteArray())}@node.example:443#$name"
@@ -127,6 +127,23 @@ class MeowOfflineMethodsTest {
         assertEquals("$.proxies[0].type", failure("implementation_blocked") { api.invoke("encodeShareLinks", listOf(mapOf("name" to "Direct", "type" to "direct"))) }.details["field"])
         assertEquals("$.proxies[0].udp", failure("implementation_blocked") { api.invoke("encodeShareLinks", listOf(ss(udp = false))) }.details["field"])
         assertEquals("$.proxies[0].type", failure("implementation_blocked") { api.invoke("encodeShareLinks", listOf(mapOf("name" to "HTTP", "type" to "http", "server" to "node.example", "port" to 8080))) }.details["field"])
+    }
+
+    @Test fun tuicV5RoundTripsThroughNormalOfflineCodecAndV4ExplainsTheFailure() = runBlocking {
+        val api = methods(home())
+        val node = mapOf("name" to "TUIC", "type" to "tuic", "server" to "node.example", "port" to 443,
+            "uuid" to "b831381d-6324-4d53-ad4f-8cda48b30811", "password" to "p@ss:word", "ip" to "2001:db8::1",
+            "sni" to "front.example", "alpn" to listOf("h3"), "congestion-controller" to "bbr", "reduce-rtt" to true,
+            "heartbeat-interval" to 1200, "disable-sni" to false, "skip-cert-verify" to false,
+            "udp-over-stream" to true, "udp-over-stream-version" to 2)
+        val links = try { api.invoke("encodeShareLinks", listOf(node)) as List<*> }
+        catch (failure: MeowProtocolFailure) { throw AssertionError(failure.details["field"].toString(), failure) }
+        assertEquals(listOf(listOf(node)), api.invoke("decodeShareLinks", links))
+        val v4 = failure("implementation_blocked") {
+            api.invoke("decodeShareLinks", listOf("tuic://old@node.example:443#Old"))
+        }
+        assertEquals("$.lines[0].token", v4.details["field"])
+        assertTrue(v4.message.orEmpty().contains("TUIC v4"))
     }
 
     @Test fun perInputDecodePreservesZeroOneAndMultipleNodeSlots() = runBlocking {

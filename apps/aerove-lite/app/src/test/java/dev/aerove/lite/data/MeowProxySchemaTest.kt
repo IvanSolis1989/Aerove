@@ -5,7 +5,7 @@ import org.junit.Test
 
 class MeowProxySchemaTest {
     // Test-only capability injection exercises schema branches, not a claim about the built native artifact.
-    private val features = setOf("vless", "vless-vision", "vless-encryption", "hysteria2", "snell", "trusttunnel", "trusttunnel-h3", "mux")
+    private val features = setOf("vless", "vless-vision", "vless-encryption", "hysteria2", "snell", "trusttunnel", "trusttunnel-h3", "mux", "tuic")
     private val uuid = "uuid: 12345678-1234-1234-1234-123456789012"
     private fun yaml(type: String, extra: String) = "proxies: [{name: t, type: $type, server: example.com, port: 443, $extra}]"
     private fun accept(type: String, extra: String) = MeowCompatibilityValidator.normalize(yaml(type, extra), features)
@@ -165,7 +165,50 @@ class MeowProxySchemaTest {
         for (target in listOf("123", "true", "[]", "{}", "'   '", "t", "null"))
             compatReject("dialer-proxy", "http", "dialer-proxy: $target")
         compatReject("unknown-chain-option", "http", "dialer-proxy: FRONT, unknown-chain-option: true")
-        compatReject("type", "tuic", "dialer-proxy: FRONT")
+        compatReject("type", "ssh", "dialer-proxy: FRONT")
+    }
+    @Test fun tuicV5KeepsConsumedOptionsAndRequiresTheNativeFeature() {
+        val options = "$uuid, password: ' p ', ip: '2001:db8::8', sni: sni.example, disable-sni: false, " +
+            "skip-cert-verify: false, alpn: h3, congestion-controller: bbr2, udp-relay-mode: quic, " +
+            "heartbeat-interval: 1500, reduce-rtt: true, udp: false, dialer-proxy: FRONT"
+        val source = yaml("tuic", options)
+        val blocked = assertThrows(ConfigValidationException::class.java) {
+            MeowCompatibilityValidator.normalize(source, features - "tuic")
+        }
+        assertEquals("$.proxies[0].type", blocked.issues.single().path)
+        assertTrue(blocked.issues.single().reason.contains("native feature verification"))
+        val original = (ConfigYaml.parse(source)["proxies"] as List<*>).single() as Map<*, *>
+        val normalized = (ConfigYaml.parse(MeowCompatibilityValidator.normalize(source, features))["proxies"] as List<*>).single()
+        assertEquals(original + ("alpn" to listOf("h3")), normalized)
+        assertTrue(accept("tuic", "$uuid, password: p, udp-over-stream: true, udp-over-stream-version: 2")
+            .contains("udp-over-stream-version: 2"))
+    }
+
+    @Test fun tuicRejectsLegacyAndUnconsumedOptionsAtTheirOwnPaths() {
+        val legacy = assertThrows(ConfigValidationException::class.java) { accept("tuic", "token: old") }
+        assertEquals("$.proxies[0].token", legacy.issues.single().path)
+        assertTrue(legacy.issues.single().reason.contains("TUIC v4"))
+        for ((field, value) in mapOf("fingerprint" to "pin", "ech-opts" to "{enable: true}", "fast-open" to "true",
+                "heartbeat-interval" to "0", "udp-relay-mode" to "udp-over-stream", "ip" to "example.invalid"))
+            reject(field, "tuic", "$uuid, password: p, $field: $value")
+        reject("udp-over-stream-version", "tuic", "$uuid, password: p, udp-over-stream: true, udp-over-stream-version: 1")
+        reject("udp-relay-mode", "tuic", "$uuid, password: p, udp-over-stream: true, udp-over-stream-version: 2, udp-relay-mode: native")
+    }
+    @Test fun tuicProviderProjectionRetainsV5OptionsAndSurfacesLegacyVersionErrors() {
+        val source = "proxies: [{name: ssh, type: ssh}, {name: v5, type: tuic, server: node.example, " +
+            "port: 443, $uuid, password: p, heartbeat-interval: 1300}]"
+        val original = (ConfigYaml.parse(source)["proxies"] as List<*>)[1]
+        val projection = MeowProviderProjection.prepare(source)
+        assertEquals(mapOf("ssh" to 1), projection.removedByType)
+        assertEquals(listOf(original), projection.payload["proxies"])
+        val normalized = MeowCompatibilityValidator.normalize(projection.payload, features)
+        assertEquals(listOf(original), normalized["proxies"])
+
+        val legacy = MeowProviderProjection.prepare(yaml("tuic", "token: old"))
+        val failure = assertThrows(ConfigValidationException::class.java) {
+            MeowCompatibilityValidator.normalize(legacy.payload, features)
+        }
+        assertEquals("$.proxies[0].token", failure.issues.single().path)
     }
     @Test fun emptyDialerPreservesTheCoreUnsetSemantics() {
         for ((type, options) in listOf("http" to "", "anytls" to "password: secret,", "hysteria2" to "password: secret,",

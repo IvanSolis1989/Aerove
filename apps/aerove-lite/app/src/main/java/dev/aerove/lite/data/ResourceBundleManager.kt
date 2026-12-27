@@ -109,6 +109,9 @@ class ResourceBundleManager(
         }
     } }
 
+    internal suspend fun downloadHttpRuleModule(source: MeowHttpRuleModule.Source, target: File,
+        requestPolicy: ProviderRequestPolicy?): ResourceDigest = MeowHttpRuleModule.download(source, target, downloader, requestPolicy)
+
     internal suspend fun prepare(profileId: String, source: String, previous: ResourceBundle? = null,
         refreshKeys: Set<String>? = null, logicalOriginalSource: String = source,
         policyFingerprint: String = "", geoUrls: Map<String, String> = emptyMap(),
@@ -249,6 +252,7 @@ class ResourceBundleManager(
             format: String = "",
             interval: Long = 0,
             fetchPolicy: ProviderFetchPolicy? = null,
+            moduleSource: MeowHttpRuleModule.Source? = null,
         ): Record {
             currentCoroutineContext().ensureActive()
             val location = url ?: localPath ?: throw problem(key, "A resource URL or relative local file is required")
@@ -257,18 +261,20 @@ class ResourceBundleManager(
             // Captured acquisition always writes a fresh owned assets child and preserves this hint only in lineage.
             if (localPath != null && globalLocalId == null && (url == null || requestPolicy == null)) localSource(localPath,key)
             val sourceIdentity = materializedSourceIdentity(key, kind, location, behavior, format)
-            val effectiveFetch = fetchPolicy ?: requestPolicy?.takeIf { url != null }?.let { ProviderFetchPolicy(null, emptyMap()) }
+            val effectiveFetch = fetchPolicy ?: requestPolicy?.takeIf { url != null && moduleSource == null }?.let { ProviderFetchPolicy(null, emptyMap()) }
             val identity = if (effectiveFetch == null) sourceIdentity else sha256(sourceIdentity + "\n" + effectiveFetch.identity() +
                 (requestPolicy?.let { "\n" + it.json().toString() } ?: ""))
             val file = File(assets, "$identity.bin")
-            val replacement = replacements[key]
+            val replacement = replacements[key].takeUnless { kind == "surge-module" }
             val limit = when (kind) {
                 "proxy-provider", "source-proxy" -> MAX_PROFILE_BYTES.toLong()
                 "ruleset" -> MAX_RULE_INPUT_BYTES
+                "surge-module" -> MeowSurgeModules.MAX_MODULE_BYTES.toLong()
                 else -> MAX_GEO_BYTES
             }
-            val override = overridePath(key, identity).takeIf { localFile(profileId, it).isFile }
-            val forced = key in refreshKeys.orEmpty() || ("*" in refreshKeys.orEmpty() && kind in setOf("proxy-provider", "source-proxy", "ruleset"))
+            val override = if (kind == "surge-module") null else overridePath(key, identity).takeIf { localFile(profileId, it).isFile }
+            val forced = key in refreshKeys.orEmpty() || ("*" in refreshKeys.orEmpty() && kind in setOf("proxy-provider", "source-proxy", "ruleset", "surge-module")) ||
+                (kind == "surge-module" && url == null)
             val sharedKind = effectiveFetch == null && kind in setOf("ruleset", "mmdb", "geosite")
             val libraryAtPreparation = if ((url != null || globalLocalId != null) && sharedKind)
                 library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId) else null
@@ -317,7 +323,8 @@ class ResourceBundleManager(
                     original.inputStream().use { if (globalLocalId != null) copyLocalRuleResource(it, file, limit) else copyResource(it, file, limit) }.also {
                         require(it.sha256 == cached.getString("sha256")) { "Resource cache content changed" }
                     }
-                } else if (override != null) localFile(profileId, override).inputStream().use { copyResource(it, file, limit) }
+                } else if (moduleSource != null) downloadHttpRuleModule(moduleSource, file, requestPolicy)
+                else if (override != null) localFile(profileId, override).inputStream().use { copyResource(it, file, limit) }
                 else if (url != null || globalLocalId != null) {
                     val shared = if (sharedKind && (!forced || libraryAtPreparation?.runtimeFormat != null || globalLocalId != null))
                         library.copyInto(key, url ?: "", behavior, format, file, limit, kind, globalLocalId) else null
@@ -404,6 +411,7 @@ class ResourceBundleManager(
 
         }
         return try {
+            val modules = MeowSurgeModules.definitions(rootConfig)
             materializeProxyFiles(rootConfig["proxies"] as? List<*>, "$.proxies")
             val inlineProviderNames = mutableSetOf<String>()
             // Geo and provider downloads can both borrow these nodes as transport.
@@ -420,6 +428,28 @@ class ResourceBundleManager(
             }
 
             materializeGeo()
+            if (rootConfig.containsKey("module")) {
+                var remainingModuleBytes = MAX_PROFILE_BYTES.toLong()
+                val active = modules.filterIndexed { index, source ->
+                    if (source["enabled"] == false) return@filterIndexed false
+                    val key = "$.module[$index]"
+                    val type = source["type"]
+                    if (type == "inline") {
+                        remainingModuleBytes -= (source["content"] as String).toByteArray(Charsets.UTF_8).size
+                        if (remainingModuleBytes < 0) throw problem(key, "Total module content exceeds the profile size limit")
+                    } else {
+                        val remote = if (type == "http") MeowHttpRuleModule.source(index, source) else null
+                        val localPath = source["path"] as? String
+                        val record = materialize(key, "surge-module", remote?.url, localPath, format = "sgmodule",
+                            interval = remote?.interval ?: 0, moduleSource = remote)
+                        remainingModuleBytes -= record.bytes
+                        if (remainingModuleBytes < 0) throw problem(key, "Total module content exceeds the profile size limit")
+                        MeowSurgeModules.publishSnapshot(index, source, privateResource(candidate, record.file))
+                    }
+                    true
+                }
+                rootConfig["module"] = active
+            }
             listOf("proxy-providers", "rule-providers").forEach namespaceLoop@ { namespace ->
                 val providers = rootConfig[namespace] as? Map<*, *> ?: return@namespaceLoop
                 val entries = if (namespace == "proxy-providers") ProviderBootstrapGraph.orderedProviders(rootConfig, providers) else providers.entries.toList()
@@ -556,7 +586,7 @@ class ResourceBundleManager(
                 // Proxy loaders read referenced TLS files; validate after all final paths exist, before publishing the index.
                 for (record in records) {
                     currentCoroutineContext().ensureActive()
-                    if (record.kind !in setOf("private-file", "source-proxy", "sealed-lineage")) {
+                    if (record.kind !in setOf("private-file", "source-proxy", "sealed-lineage", "surge-module")) {
                         val file = File(destination, record.file)
                         // The preparation-only API decodes every byte, but may require this generation's Geo context.
                         // Both typed states still pass the mandatory full prepared converter below before admission.

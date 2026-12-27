@@ -96,7 +96,6 @@ const _meowUnsupportedDnsPaths = {
   'ipv6-timeout',
   'cache-algorithm',
   'cache-max-size',
-  'fake-ip-range6',
   'fake-ip-disable-mapping',
   'fake-ip-ttl',
   'fallback-lazy-query',
@@ -113,6 +112,11 @@ void _validateMeowSourceDns(Map config) {
     throw const FormatException('\$.dns: expected source DNS mapping');
   if (dns.containsKey('ipv6') && dns['ipv6'] is! bool) {
     throw const FormatException('\$.dns.ipv6: expected boolean');
+  }
+  final range6 = dns['fake-ip-range6'];
+  if (range6 != null &&
+      (range6 is! String || !range6.contains(':') || !isCidr(range6))) {
+    throw const FormatException('\$.dns.fake-ip-range6: expected IPv6 CIDR');
   }
   if (dns.containsKey(Dns.generatedDefaultsJsonKey))
     throw const FormatException(
@@ -145,26 +149,28 @@ String meowDnsScriptInput(String configJson, {ProfileOverrides? overrides}) {
 Set<DnsOverrideKey> _meowDnsOverrideKeys(Dns dns, Set<DnsOverrideKey> keys) {
   final result = <DnsOverrideKey>{};
   for (final key in keys) {
-    if (key == DnsOverrideKey.ipv6 &&
-        dns.generatedDefaultKeys.contains(key) &&
-        dns.ipv6 == xclashDefaultDns.ipv6) {
-      continue;
-    }
-    if (!_meowUnsupportedDnsPaths.contains(key.path)) {
-      result.add(key);
-      continue;
-    }
     final generated =
         dns.generatedDefaultKeys.contains(key) &&
         switch (key) {
+          DnsOverrideKey.ipv6 => dns.ipv6 == xclashDefaultDns.ipv6,
           DnsOverrideKey.fakeIpRange6 =>
             dns.fakeIpRange6 == xclashDefaultDns.fakeIpRange6,
           _ => false,
         };
-    if (!generated)
+    if (generated) {
+      continue;
+    }
+    if (_meowUnsupportedDnsPaths.contains(key.path)) {
       throw FormatException(
         '\$.dns.${key.path}: explicit typed value has no fixed Meow DNS consumer',
       );
+    }
+    if (key == DnsOverrideKey.fakeIpRange6 &&
+        dns.fakeIpRange6.isNotEmpty &&
+        (!dns.fakeIpRange6.contains(':') || !isCidr(dns.fakeIpRange6))) {
+      throw const FormatException('\$.dns.fake-ip-range6: expected IPv6 CIDR');
+    }
+    result.add(key);
   }
   return result;
 }
@@ -449,12 +455,17 @@ bool? _sourceStoreSelected(Map config, {required bool meow}) {
   }
   if (meow) {
     for (final key in profile.keys) {
-      if (key != 'store-selected') {
+      if (key != 'store-selected' && key != 'store-fake-ip') {
         throw FormatException(
           '\$.profile.$key: no shared SQL selection policy',
         );
       }
     }
+  }
+  if (meow &&
+      profile['store-fake-ip'] != null &&
+      profile['store-fake-ip'] is! bool) {
+    throw const FormatException('\$.profile.store-fake-ip: expected Boolean');
   }
   if (profile.containsKey('store-selected') &&
       profile['store-selected'] is! bool) {
@@ -1185,7 +1196,11 @@ Future<RealProfile> _makeRealProfileTask(
     }
   }
   if (capabilities.androidHostTun) {
-    rawConfig.remove('profile');
+    final profile = rawConfig.remove('profile');
+    final storeFakeIp = profile is Map ? profile['store-fake-ip'] : null;
+    if (storeFakeIp != null) {
+      rawConfig['profile'] = {'store-fake-ip': storeFakeIp};
+    }
   } else if (rawConfig['profile'] == null) {
     rawConfig['profile'] = {};
   }
@@ -1340,6 +1355,11 @@ Future<RealProfile> _makeRealProfileTask(
     keepEmpty: data.keepEmptyDnsOverrides,
   );
   rawDns = mergeDnsOverride(rawDns, dnsOverrides);
+  if (capabilities.androidHostTun &&
+      dnsOverrideKeys.contains(DnsOverrideKey.fakeIpRange6) &&
+      overrides.dns.fakeIpRange6.isEmpty) {
+    rawDns.remove(DnsOverrideKey.fakeIpRange6.path);
+  }
   if (appendSystemDns && rawDns['enable'] == true) {
     final cleared =
         dnsOverrideKeys.contains(DnsOverrideKey.nameserver) &&

@@ -471,7 +471,8 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
             synchronized(gate) { stopping = true }
             listenerIntent.incrementAndGet()
             cleanup.withLock {
-                if (!joined) { commands.stop(handle); joined = true }
+                val joinedNow = !joined
+                if (joinedNow) { commands.stop(handle); joined = true }
                 geoEntry?.takeIf { !it.resourcesReleased }?.let { entry ->
                     entry.discard()
                     entry.resources.closeAfterNativeJoin();entry.resourcesReleased=true
@@ -479,6 +480,10 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 identityObserver?.close(); identityObserver = null; identityEvents.close()
                 if (!released) { release(lease); released = true }
                 synchronized(gate) { retained -= this@Session }
+                if (joinedNow) {
+                    commands.status(handle).error?.takeIf { it.startsWith("fakeIpPersistFailed: ") }
+                        ?.let { throw ConfirmedTunnelStopFailure(it) }
+                }
             }
         }
     }

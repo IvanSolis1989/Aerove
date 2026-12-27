@@ -149,6 +149,9 @@ fn validate_rules(source: &str, arguments: &BTreeMap<String, String>, field: &st
     if let Some((line, section)) = module.ignored_sections.first() {
         return Err(format!("{field}.content: line {line}: unsupported section [{section}]"));
     }
+    if module.rules.is_empty() {
+        return Err(format!("{field}.content: enabled module has no routing rules applicable to Android"));
+    }
     Ok(())
 }
 
@@ -217,6 +220,7 @@ mod tests {
             ("[Header Rewrite]", "line 1"),
             ("[URL Rewrite]", "line 1"),
             ("#!system=iOS\n[Rule]", "exclude Android"),
+            ("[Rule]\n# empty response", "no routing rules applicable to Android"),
             ("[Rule]\nDOMAIN,test.invalid,{{{undefined}}}", "line 2"),
         ] {
             let mut config = serde_yaml::to_value(serde_json::json!({"module":[{"name":"synthetic","type":"inline","content":content}]})).unwrap();

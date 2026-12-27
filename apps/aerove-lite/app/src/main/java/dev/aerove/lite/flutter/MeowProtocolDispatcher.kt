@@ -286,7 +286,7 @@ class MeowProtocolDispatcher(
             "serviceCheck", "getMemoryStats", "getConnections", "getConnectionCount", "closeConnection",
             "closeConnections", "resetConnections", "clearDnsCache", "startLog", "stopLog", "setUiTelemetryActive",
             "getExternalProviders", "getExternalProvider", "updateGeoData", "sideLoadExternalProvider",
-            "updateExternalProvider", "setupConfig", "getAppliedSetup", "refreshAppliedSetup",
+            "updateExternalProvider", "setupConfig", "getAppliedSetup", "refreshAppliedSetup", "refreshRuleModules",
             "startListener", "stopListener", "crash", "updateDns", "watchRoute", "checkRoutes", "clearEffect",
         )
     }
