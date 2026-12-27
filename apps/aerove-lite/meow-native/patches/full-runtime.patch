@@ -11750,7 +11750,17 @@
          )
          .await
          .expect("query_pool_generic must not await slow 2nd NS after 1st succeeds");
-@@ -7423,3 +7841,228 @@
+@@ -7388,7 +7806,8 @@
+                 RecordType::TXT,
+             )
+             .await
+-            .expect("generic query must forward to platform nameserver");
++            .expect("generic query must forward to platform nameserver")
++            .expect("platform nameserver must return a TXT response");
+         assert_eq!(txt.answers.len(), 1);
+         assert_eq!(
+             sys_resolver.resolve_ips("nx.internal.test").await.unwrap(),
+@@ -7423,3 +7842,228 @@
          server_task.abort();
      }
  }

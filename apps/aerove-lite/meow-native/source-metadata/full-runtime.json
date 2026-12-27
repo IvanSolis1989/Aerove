@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "49f48f29d4c091cb88ef3f7eee2f73b54a9d725a23ed79ac62b2e6ea8b80adad",
+  "patchSha256": "512b42c72bfa5fa32fe04f157a9139d13584150972f87e100462ad850db6e9b5",
   "rawFileManifestSha256": "f3b32e4354e68b11a2006f20faff42b9d58a6af745227f9d3de46c94365ad9b4",
-  "adaptedFileManifestSha256": "9ade3aaaa63db1505c0a8b36806f6229228ec6dfe099aad06c3b94400914a9d8",
+  "adaptedFileManifestSha256": "21822aad1cc0f1d944a90386c6b3ba8b58cbadfd9e186933ade478af32ace1f1",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "bb3ab7fa4a6842d9df6ee51396dd02bc83db13ffc2d3b46765d3543dbabb843e",
@@ -231,7 +231,7 @@
     },
     "crates/meow-dns/src/resolver.rs": {
       "beforeSha256": "cc52951b01ed4751987e426988bc3f2c8e987afc5d0591b9d5bf7d26ad728a7b",
-      "afterSha256": "151393b544f05e1ee27173fb626abd5f562b41065b4364dd0949218a5c5c37a0"
+      "afterSha256": "bae962b988b0feffd4519beba286169c1257e974f4be75ec3f350cdd9238fb97"
     },
     "crates/meow-dns/src/server.rs": {
       "beforeSha256": "d3e4dcddc014e4afdcaf860b7cf519d73ce1945c559fba2db9208e5f70e623ac",
@@ -1013,7 +1013,7 @@
     "crates/meow-dns/src/lib.rs": "b340cdc0464990ad3543860f90a3f7fd9bb4a686266d61494d3604a5c768cdb0",
     "crates/meow-dns/src/proxy_udp_tests.rs": "89b4e41185f84a157b0ada6b9c4e5ad6c6e6d2b2a86f8904cb75bfb09da1ca3a",
     "crates/meow-dns/src/quic.rs": "4122eea659baed8d9d2bd1d6a80846f119002f7d9249fb9ec24869e0967e368f",
-    "crates/meow-dns/src/resolver.rs": "151393b544f05e1ee27173fb626abd5f562b41065b4364dd0949218a5c5c37a0",
+    "crates/meow-dns/src/resolver.rs": "bae962b988b0feffd4519beba286169c1257e974f4be75ec3f350cdd9238fb97",
     "crates/meow-dns/src/respect_rules.rs": "9d6131ea3c7b22bcbd3e9350aaaaa1283590cc3319779ae8347a52fb561de07a",
     "crates/meow-dns/src/response_policy.rs": "34156667d94f6978ad9f2662d89b8e108cabd7b1faa194f360a385747cc4387d",
     "crates/meow-dns/src/server.rs": "9ef1c72481900be7444d1b170a8c33ff29d567f84d4d9a62af874ac9e89458e8",
