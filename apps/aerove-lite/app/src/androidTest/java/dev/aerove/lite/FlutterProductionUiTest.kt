@@ -26,6 +26,7 @@ open class FlutterProductionUiTest {
     private val actions = JSONArray()
     private val frames = JSONArray()
     private val screenshotRetries = JSONArray()
+    private val matrixPixelEvidence = JSONArray()
     protected var stage = "initialization"
     private val token = requireNotNull(arguments.getString("qaToken")) {
         "A unique host-owned qaToken is required"
@@ -34,6 +35,7 @@ open class FlutterProductionUiTest {
     protected val receipt = JSONObject().put("schema", 1).put("producer", javaClass.name)
         .put("screenshotMethod", "UiAutomation.takeScreenshot/Bitmap.compress(PNG)")
         .put("actions", actions).put("frames", frames).put("screenshotRetries", screenshotRetries)
+        .put("matrixPixelEvidence", matrixPixelEvidence)
         .put("fixture", "fresh-empty-app-data")
         .put("performanceAccepted", false).put("visualApproved", false)
 
@@ -802,6 +804,12 @@ open class FlutterProductionUiTest {
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             }
             block()
+            val blankMatrixFrames = (0 until matrixPixelEvidence.length()).count {
+                matrixPixelEvidence.getJSONObject(it).getInt("nonBlackSamples") == 0
+            }
+            check(blankMatrixFrames == 0) {
+                "Real theme matrix screenshots contain $blankMatrixFrames all-black app frames"
+            }
             receipt.put("status", "captured").put("scenarioPassed", true)
         } catch (failure: Throwable) {
             receipt.put("status", "failed").put("scenarioPassed", false)
@@ -935,7 +943,12 @@ open class FlutterProductionUiTest {
                 "Actual Tools scroll did not expose dock side strips; no source image can be claimed"
             }
             val sourceRestored = opticalRestoreAnchor(anchorText, targetY, compact)
-            check(opticalDockBounds() == compact) { "Short reverse gestures expanded the dock; source ROI is covered" }
+            val dockAfterSourceRestore = opticalDockBounds()
+            check(dockAfterSourceRestore == compact) {
+                "Short reverse gestures changed dock geometry; source ROI is covered: " +
+                    "expected=${rect(compact)} actual=${rect(dockAfterSourceRestore)} " +
+                    "anchorTop=${bounds(requireLabel(anchorText)).top} targetTop=$targetY"
+            }
             capture("optical-S1-exposed-text", configuration("S1-exposed-page-content").put("offsetRestored", sourceRestored))
             capture("optical-S2-exposed-text", configuration("S2-repeat-exposed-page-content").put("offsetRestored", sourceRestored))
             opticalDrag(40 * density)
@@ -1062,7 +1075,9 @@ open class FlutterProductionUiTest {
             val remaining = targetY - before
             if (remaining == 0) return true
             // Each new touch ends at rest. Observe actual content travel, never infer it from finger travel.
-            val step = minOf(kotlin.math.abs(remaining).toFloat(), 6 * density)
+            // The home shell expands the dock after 12 dp of forward user-scroll
+            // travel. Keep each settled reverse adjustment below that boundary.
+            val step = opticalRestoreGestureStep(remaining.toFloat(), density)
             opticalDrag((slop + step) * if (remaining > 0) 1 else -1)
             val moved = bounds(requireLabel(label)).top - before
             actions.put(JSONObject().put("stage", stage).put("kind", "optical-offset-readback")
@@ -1327,9 +1342,14 @@ open class FlutterProductionUiTest {
             )
         }) { "SurfaceFlinger screenshot failed" }
         val image = File(root, "$label.png")
+        var pixelEvidence: JSONObject? = null
         try {
             check(bitmap.width > 0 && bitmap.height > 0)
             image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            if (configuration?.optBoolean("matrix") == true && expectedPackage == PACKAGE) {
+                pixelEvidence = screenPixelEvidence(bitmap)
+                matrixPixelEvidence.put(JSONObject(pixelEvidence.toString()).put("label", label))
+            }
         } finally { bitmap.recycle() }
         val metrics = context.resources.displayMetrics
         val windowFile = File(root, "$label-window-insets.txt")
@@ -1345,6 +1365,7 @@ open class FlutterProductionUiTest {
             .put("density", metrics.density).put("densityDpi", metrics.densityDpi)
             .put("fontScale", context.resources.configuration.fontScale)
             .put("displayMetricsPx", JSONArray(listOf(metrics.widthPixels, metrics.heightPixels)))
+            .put("screenPixelEvidence", pixelEvidence)
             .put("windows", JSONArray(ui.windows.map { window -> JSONObject().put("type", window.type)
                 .put("focused", window.isFocused).put("active", window.isActive)
                 .put("boundsPx", rect(Rect().also { window.getBoundsInScreen(it) })) }))
@@ -1366,6 +1387,43 @@ open class FlutterProductionUiTest {
 internal fun isSoftFrostScreenshotRetryCheckpoint(label: String, productWindow: Boolean, themeMatrix: Boolean) =
     productWindow && themeMatrix &&
         (label == "matrix-soft-frost-classic-monochrome-light" || label == "matrix-soft-frost-classic-monochrome-dark")
+
+internal fun opticalRestoreGestureStep(remainingPx: Float, density: Float) =
+    minOf(kotlin.math.abs(remainingPx), 2 * density)
+
+internal fun screenPixelEvidence(bitmap: Bitmap): JSONObject {
+    val pixels = if (bitmap.config == Bitmap.Config.HARDWARE) {
+        requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) {
+            "Hardware screenshot could not be copied for pixel inspection"
+        }.also { check(it.config == Bitmap.Config.ARGB_8888) }
+    } else {
+        bitmap
+    }
+    try {
+        return readableScreenPixelEvidence(pixels)
+    } finally {
+        if (pixels !== bitmap) pixels.recycle()
+    }
+}
+
+private fun readableScreenPixelEvidence(bitmap: Bitmap): JSONObject {
+    val step = 8
+    val top = minOf(150, bitmap.height / 8)
+    val bottom = maxOf(top, bitmap.height - minOf(150, bitmap.height / 8))
+    var sampled = 0
+    var nonBlack = 0
+    for (y in top until bottom step step) {
+        for (x in 0 until bitmap.width step step) {
+            sampled++
+            if ((bitmap.getPixel(x, y) and 0x00ffffff) != 0) nonBlack++
+        }
+    }
+    return JSONObject().put("method", "UiAutomation screenshot sampled RGB")
+        .put("sampleStepPx", step).put("sampledPixels", sampled)
+        .put("nonBlackSamples", nonBlack).put("appContentTopPx", top)
+        .put("appContentBottomPx", bottom).put("bitmapWidthPx", bitmap.width)
+        .put("bitmapHeightPx", bitmap.height)
+}
 
 internal fun <T : Any> captureWithOneSameSceneRetry(
     take: () -> T?,

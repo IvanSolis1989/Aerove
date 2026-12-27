@@ -1,14 +1,55 @@
 package dev.aerove.lite
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
 class SameSceneCaptureRetryTest {
+    @Test fun opticalAnchorRestorationUsesSubThresholdSettledSteps() {
+        assertEquals(5.25f, opticalRestoreGestureStep(22f, 2.625f), 0f)
+        assertEquals(3f, opticalRestoreGestureStep(-3f, 2.625f), 0f)
+        assertTrue(opticalRestoreGestureStep(22f, 2.625f) < 12f * 2.625f)
+    }
+
+    @Test fun matrixPixelEvidenceRejectsBlackAppContentAndKeepsRealPixels() {
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.BLACK)
+            assertEquals(0, screenPixelEvidence(bitmap).getInt("nonBlackSamples"))
+            bitmap.setPixel(8, 8, Color.WHITE)
+            assertEquals(1, screenPixelEvidence(bitmap).getInt("nonBlackSamples"))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun matrixPixelEvidenceReadsHardwareBitmapThroughSoftwareCopy() {
+        val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val hardware = try {
+            source.eraseColor(Color.BLACK)
+            source.setPixel(8, 8, Color.WHITE)
+            source.copy(Bitmap.Config.HARDWARE, false)
+        } finally {
+            source.recycle()
+        }
+        assumeNotNull(hardware)
+        val actualHardware = requireNotNull(hardware)
+        try {
+            assertEquals(Bitmap.Config.HARDWARE, actualHardware.config)
+            assertEquals(1, screenPixelEvidence(actualHardware).getInt("nonBlackSamples"))
+            assertEquals(Bitmap.Config.HARDWARE, actualHardware.config)
+        } finally {
+            actualHardware.recycle()
+        }
+    }
+
     @Test fun onlyObservedSoftFrostDashboardMatrixCanRetry() {
         for (brightness in listOf("light", "dark")) {
             val label = "matrix-soft-frost-classic-monochrome-$brightness"
