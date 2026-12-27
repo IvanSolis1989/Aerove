@@ -95,7 +95,7 @@ object NetworkObserver {
     private fun updateDns() {
         val network = selectedNetwork?.takeUnless { candidate ->
             Build.VERSION.SDK_INT < Build.VERSION_CODES.P &&
-                connectivity?.getNetworkCapabilities(candidate)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                connectivity?.getNetworkCapabilities(candidate)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != false
         }
         val link = network?.let { selectedLink ?: connectivity?.getLinkProperties(it) }
         val dnsList = link?.dnsServers.orEmpty()

@@ -140,7 +140,7 @@ String? activeVpnFakeIpPool(
     return null;
   }
   if (ipv6 && !meow) {
-    if (config['ipv6'] != true || dns['ipv6'] != true) return null;
+    if (config['ipv6'] == false || dns['ipv6'] != true) return null;
     final range = dns['fake-ip-range6'];
     return range is String ? range : null;
   }

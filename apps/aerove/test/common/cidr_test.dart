@@ -4,6 +4,25 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('only the active address family contributes a Fake IP pool', () {
+    final dns = {
+      'enable': true,
+      'ipv6': true,
+      'enhanced-mode': 'fake-ip',
+      'fake-ip-range': '198.18.0.1/16',
+      'fake-ip-range6': 'fd11::1/64',
+    };
+    expect(
+      activeVpnFakeIpPool({'dns': dns}, ipv6: true, meow: false),
+      'fd11::1/64',
+    );
+    expect(
+      activeVpnFakeIpPool({'ipv6': false, 'dns': dns}, ipv6: true, meow: false),
+      isNull,
+    );
+    expect(activeVpnFakeIpPool({'dns': dns}, ipv6: true, meow: true), isNull);
+  });
+
   test(
     'materialized profile switch checks the current VPN without a preview',
     () async {
