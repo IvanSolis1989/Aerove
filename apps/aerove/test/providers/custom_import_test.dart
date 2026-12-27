@@ -689,7 +689,8 @@ dns:
 proxies:
   - {name: kept, type: vmess, server: a.test, port: 443, uuid: u, alterId: 0, cipher: auto, network: ws}
   - {name: legacy, type: vmess, server: a.test, port: 443, uuid: u, alterId: 4}
-  - {name: tuic, type: tuic, server: a.test, port: 443}
+  - {name: tuic, type: tuic, server: a.test, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, password: p, heartbeat-interval: 1200}
+  - {name: excluded, type: ssh, server: a.test, port: 22}
   - {name: ssr, type: ssr, server: a.test, port: 443}
   - {name: net, type: vmess, server: a.test, port: 443, uuid: u, network: mkcp}
   - {name: gecko, type: hysteria2, server: a.test, password: p, obfs: gecko}
@@ -700,8 +701,9 @@ listeners:
 
       expect(
         [for (final proxy in config.proxies) proxy['name']],
-        ['kept', 'salamander'],
+        ['kept', 'tuic', 'salamander'],
       );
+      expect(config.proxies[1]['heartbeat-interval'], 1200);
       expect(config.skipped, 6);
     });
 
@@ -715,7 +717,7 @@ proxy-providers:
     type: inline
     payload:
       - {name: A, type: ss, server: a.test, port: 443, cipher: aes-128-gcm, password: p, plugin: restls}
-      - {name: B, type: tuic, server: b.test, port: 443}
+      - {name: B, type: ssh, server: b.test, port: 22}
 ''',
         capabilities: CoreCapabilities.meow,
         app: app,
@@ -736,7 +738,7 @@ proxy-providers:
         () => readWith(
           '''
 proxy-providers:
-  local: {type: inline, payload: [{name: B, type: tuic, server: b.test}]}
+  local: {type: inline, payload: [{name: B, type: ssh, server: b.test}]}
 proxy-groups: [{name: Pick, type: select, use: [local]}]
 ''',
           capabilities: CoreCapabilities.meow,

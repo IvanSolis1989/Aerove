@@ -4,16 +4,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/metacubex/mihomo/common/convert"
 )
 
-// Each link is written for convert.ConvertsV2Ray to read back, so the two
-// stay in step; a type with no link form, or a mapping whose server, plugin or
-// transport the converter cannot read back from a link, encodes to "".
+// A type with no link form, or a mapping the decoder cannot read back,
+// encodes to "".
 func handleEncodeShareLinks(mappings []map[string]any) []string {
 	links := make([]string, len(mappings))
 	for i, mapping := range mappings {
@@ -25,13 +27,153 @@ func handleEncodeShareLinks(mappings []map[string]any) []string {
 func handleDecodeShareLinks(lines []string) [][]map[string]any {
 	results := make([][]map[string]any, len(lines))
 	for i, line := range lines {
-		proxies, err := convert.ConvertsV2Ray([]byte(line))
+		proxies, err := convertShareLinks([]byte(line))
 		if err != nil {
 			proxies = []map[string]any{}
 		}
 		results[i] = proxies
 	}
 	return results
+}
+
+func convertShareLinks(source []byte) ([]map[string]any, error) {
+	proxies, err := convert.ConvertsV2Ray(source)
+	if err != nil {
+		return nil, err
+	}
+	var tuic []map[string]any
+	for _, proxy := range proxies {
+		if proxy["type"] == "tuic" {
+			tuic = append(tuic, proxy)
+		}
+	}
+	if len(tuic) == 0 {
+		return proxies, nil
+	}
+	for line := range strings.SplitSeq(string(convert.DecodeBase64(source)), "\n") {
+		line = strings.TrimRight(line, " \r")
+		scheme, _, found := strings.Cut(line, "://")
+		if !found || !strings.EqualFold(scheme, "tuic") {
+			continue
+		}
+		link, err := url.Parse(line)
+		if err != nil {
+			continue
+		}
+		if len(tuic) == 0 {
+			return nil, fmt.Errorf("TUIC share-link output does not match the upstream converter")
+		}
+		proxy := tuic[0]
+		tuic = tuic[1:]
+		if _, v5 := proxy["uuid"]; v5 {
+			if err := extendTuicShareLink(link, proxy); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(tuic) != 0 {
+		return nil, fmt.Errorf("TUIC share-link output does not match the upstream converter")
+	}
+	return proxies, nil
+}
+
+func extendTuicShareLink(link *url.URL, proxy map[string]any) error {
+	query, err := url.ParseQuery(link.RawQuery)
+	if err != nil {
+		return fmt.Errorf("TUIC v5 share link has invalid query encoding")
+	}
+	options := []struct {
+		field string
+		keys  []string
+	}{
+		{"sni", []string{"sni", "peer", "servername"}},
+		{"alpn", []string{"alpn"}},
+		{"ip", []string{"ip"}},
+		{"congestion-controller", []string{"congestion_control", "congestion-control", "congestion_controller", "congestion-controller"}},
+		{"udp-relay-mode", []string{"udp_relay_mode", "udp-relay-mode"}},
+		{"heartbeat-interval", []string{"heartbeat_interval", "heartbeat-interval"}},
+		{"skip-cert-verify", []string{"insecure", "allow_insecure", "allowinsecure", "allowInsecure", "allow-insecure"}},
+		{"disable-sni", []string{"disable_sni", "disable-sni"}},
+		{"reduce-rtt", []string{"reduce_rtt", "reduce-rtt"}},
+		{"udp-over-stream", []string{"udp_over_stream", "udp-over-stream"}},
+		{"udp-over-stream-version", []string{"udp_over_stream_version", "udp-over-stream-version"}},
+		{"udp", []string{"udp"}},
+	}
+	for _, key := range []string{"pinSHA256", "pinsha256", "pin_sha256", "pin-sha256", "pcs", "hpkp", "fingerprint",
+		"certificate", "private_key", "private-key", "name_cert_verify", "name-cert-verify", "ca", "ca_str", "ca-str", "ech_opts", "ech-opts",
+		"dialer_proxy", "dialer-proxy"} {
+		if _, exists := query[key]; exists {
+			return fmt.Errorf("TUIC v5 share link cannot represent %s; use YAML", key)
+		}
+	}
+	for _, option := range options {
+		var values []string
+		for _, key := range option.keys {
+			values = append(values, query[key]...)
+		}
+		if len(values) == 0 {
+			continue
+		}
+		if len(values) > 1 {
+			return fmt.Errorf("TUIC v5 share link has conflicting %s parameters", option.field)
+		}
+		value := values[0]
+		switch option.field {
+		case "skip-cert-verify", "disable-sni", "reduce-rtt", "udp-over-stream", "udp":
+			switch strings.ToLower(value) {
+			case "1", "true", "yes", "on":
+				proxy[option.field] = true
+			case "0", "false", "no", "off":
+				proxy[option.field] = false
+			default:
+				return fmt.Errorf("TUIC v5 share link requires a boolean %s", option.field)
+			}
+		case "heartbeat-interval", "udp-over-stream-version":
+			number, err := strconv.Atoi(value)
+			if err != nil || number < 1 || option.field == "udp-over-stream-version" && number > 2 ||
+				option.field == "heartbeat-interval" && int64(number) > math.MaxInt64/int64(time.Millisecond) {
+				return fmt.Errorf("TUIC v5 share link has invalid %s", option.field)
+			}
+			proxy[option.field] = number
+		case "udp-relay-mode":
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "", "native", "quic":
+				proxy[option.field] = strings.ToLower(strings.TrimSpace(value))
+			default:
+				return fmt.Errorf("TUIC v5 share link requires native or quic udp-relay-mode")
+			}
+		case "alpn":
+			var alpn []string
+			for part := range strings.SplitSeq(value, ",") {
+				if part := strings.TrimSpace(part); part != "" {
+					alpn = append(alpn, part)
+				}
+			}
+			if len(alpn) > 0 {
+				proxy[option.field] = alpn
+			} else {
+				delete(proxy, option.field)
+			}
+		case "ip":
+			address := strings.TrimSpace(value)
+			if strings.HasPrefix(address, "[") && strings.HasSuffix(address, "]") {
+				address = address[1 : len(address)-1]
+			}
+			if address != "" && net.ParseIP(address) == nil {
+				return fmt.Errorf("TUIC v5 share link requires an IP literal for ip")
+			}
+			proxy[option.field] = address
+		default:
+			proxy[option.field] = value
+		}
+	}
+	if proxy["udp-over-stream"] == true && proxyFields(proxy).str("udp-relay-mode") != "" {
+		return fmt.Errorf("TUIC v5 share link cannot use udp-relay-mode with udp-over-stream")
+	}
+	if proxy["udp-over-stream"] != true && proxy["udp-over-stream-version"] != nil {
+		return fmt.Errorf("TUIC v5 share link requires udp-over-stream for udp-over-stream-version")
+	}
+	return nil
 }
 
 type proxyFields map[string]any
@@ -406,6 +548,9 @@ func encodeHysteria2(f proxyFields) string {
 }
 
 func encodeTuic(f proxyFields) string {
+	if f.str("uuid") != "" && f.str("dialer-proxy") != "" {
+		return ""
+	}
 	user := url.UserPassword(f.str("uuid"), f.str("password"))
 	if f.str("uuid") == "" {
 		user = url.User(f.str("token"))
@@ -418,6 +563,23 @@ func encodeTuic(f proxyFields) string {
 		query.Set("disable_sni", "1")
 	}
 	setIf(query, "udp_relay_mode", f.str("udp-relay-mode"))
+	if f.str("uuid") != "" {
+		for field, parameter := range map[string]string{
+			"ip": "ip", "heartbeat-interval": "heartbeat_interval", "udp-over-stream-version": "udp_over_stream_version",
+		} {
+			setIf(query, parameter, f.str(field))
+		}
+		for field, parameter := range map[string]string{
+			"skip-cert-verify": "insecure", "disable-sni": "disable_sni", "reduce-rtt": "reduce_rtt", "udp-over-stream": "udp_over_stream", "udp": "udp",
+		} {
+			if _, exists := f[field]; exists {
+				query.Set(parameter, "0")
+				if f.flag(field) {
+					query.Set(parameter, "1")
+				}
+			}
+		}
+	}
 	return shareURL("tuic", user, hostPort(f), query, f.str("name"))
 }
 

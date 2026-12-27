@@ -745,7 +745,8 @@ extension CustomProxyExt on CustomProxy {
         'trusttunnel',
       }.contains(type),
       ProxyField.udpRelayMode || ProxyField.reduceRtt => type == 'tuic',
-      ProxyField.ip ||
+      ProxyField.ip =>
+        type == 'wireguard' || type == 'masque' || type == 'tuic',
       ProxyField.ipv6 ||
       ProxyField.dns ||
       ProxyField.remoteDnsResolve ||

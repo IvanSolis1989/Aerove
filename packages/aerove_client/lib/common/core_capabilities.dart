@@ -7,6 +7,7 @@ const meowSupportedProxyTypes = {
   'socks5',
   'snell',
   'trusttunnel',
+  'tuic',
   'hysteria2',
   'vless',
   'trojan',

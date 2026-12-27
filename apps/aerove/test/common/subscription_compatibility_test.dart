@@ -130,16 +130,26 @@ void main() {
         'p': {
           'type': 'inline',
           'payload': [
-            {'name': 'inline-drop', 'type': 'tuic'},
-            {'name': 'inline-keep', 'type': 'ss'},
+            {'name': 'inline-drop', 'type': 'ssh'},
+            {
+              'name': 'inline-keep',
+              'type': 'tuic',
+              'uuid': 'b831381d-6324-4d53-ad4f-8cda48b30811',
+              'password': 'test',
+              'reduce-rtt': true,
+            },
           ],
         },
       };
     final result = projectSubscriptionCompatibility(raw, coreId: 'meow-rs');
-    expect(result.report.removedByType, {'mieru': 1, 'tuic': 1});
+    expect(result.report.removedByType, {'mieru': 1, 'ssh': 1});
     expect(
       (result.config['proxy-providers']['p']['payload'] as List).single['name'],
       'inline-keep',
+    );
+    expect(
+      (result.config['proxy-providers']['p']['payload'] as List).single,
+      raw['proxy-providers']['p']['payload'][1],
     );
   });
   test(

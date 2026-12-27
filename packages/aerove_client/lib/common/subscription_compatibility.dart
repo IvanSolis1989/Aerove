@@ -19,7 +19,6 @@ class SubscriptionSourceFormatException extends FormatException {
 }
 
 const meowUnsupportedOutboundTypes = {
-  'tuic',
   'ssh',
   'wireguard',
   'tailscale',

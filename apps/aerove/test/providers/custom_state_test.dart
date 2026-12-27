@@ -987,12 +987,12 @@ void main() {
       final lite = customProxyTypes.where(
         CoreCapabilities.meow.supportsProxyType,
       );
-      const unsupported = ['naive', 'sudoku', 'gost-relay', 'tuic'];
+      const unsupported = ['naive', 'sudoku', 'gost-relay'];
       expect(standard, containsAll(unsupported));
       for (final type in unsupported) {
         expect(lite, isNot(contains(type)));
       }
-      expect(lite, containsAll(['ss', 'http', 'trusttunnel']));
+      expect(lite, containsAll(['ss', 'http', 'trusttunnel', 'tuic']));
     },
   );
 

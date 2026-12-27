@@ -1518,8 +1518,9 @@ class _EditCustomProxyViewState extends ConsumerState<_EditCustomProxyView> {
         slivers: [
           SliverCustomIssuesBanner(issues: issues),
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16)
-                .copyWith(bottom: 20 + context.bottomInset),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16,
+            ).copyWith(bottom: 20 + context.bottomInset),
             sliver: SliverList.list(
               children: [
                 generateSection(
@@ -1554,11 +1555,12 @@ class _EditCustomProxyViewState extends ConsumerState<_EditCustomProxyView> {
                     ],
                     for (final field in fields)
                       if (!field.isCredential) _buildField(proxy, field),
-                    _buildSwitchItem(
-                      title: 'UDP',
-                      value: proxy.definition['udp'] == true,
-                      onChanged: (value) => _update('udp', value),
-                    ),
+                    if (proxy.type != 'tuic')
+                      _buildSwitchItem(
+                        title: 'UDP',
+                        value: proxy.definition['udp'] == true,
+                        onChanged: (value) => _update('udp', value),
+                      ),
                   ],
                 ),
                 if (easyTier) _buildEasyTierSection(proxy),

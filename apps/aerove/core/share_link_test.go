@@ -1,12 +1,75 @@
 package core
 
 import (
+	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/metacubex/mihomo/common/convert"
 )
+
+func TestStandardTuicV5ShareLinksKeepSupportedOptionsAndLegacyEntries(t *testing.T) {
+	const uuid = "b831381d-6324-4d53-ad4f-8cda48b30811"
+	input := "tuic\ntuic://%\ntuic://token@v4.example:443#T\ntrojan://secret@node.example:443#Other\n" +
+		"TUIC://" + uuid + ":p%40ss@node.example:443?peer=front.example&alpn=h3,,foo&ip=%5B2001:db8::1%5D&" +
+		"congestion-controller=bbr&heartbeat-interval=1200&reduce-rtt=on&allow-insecure=0&udp-over-stream=1&udp-over-stream-version=2#T"
+	file := filepath.Join(t.TempDir(), "nodes.txt")
+	if err := os.WriteFile(file, []byte(base64.StdEncoding.EncodeToString([]byte(input))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proxies, err := handleConvertProxies(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proxies) != 3 || proxies[0]["token"] != "token" || proxies[1]["type"] != "trojan" || proxies[2]["name"] != "T-01" {
+		t.Fatalf("legacy or mixed list ordering was lost")
+	}
+	options := map[string]any{"uuid": uuid, "password": "p@ss", "sni": "front.example", "alpn": []string{"h3", "foo"},
+		"ip": "2001:db8::1", "congestion-controller": "bbr", "heartbeat-interval": 1200, "reduce-rtt": true,
+		"skip-cert-verify": false, "udp-over-stream": true, "udp-over-stream-version": 2}
+	encoded := handleEncodeShareLinks(proxies[2:])
+	decoded := handleDecodeShareLinks(encoded)
+	if len(decoded) != 1 || len(decoded[0]) != 1 {
+		t.Fatalf("TUIC v5 could not be read back")
+	}
+	for field, value := range options {
+		if !reflect.DeepEqual(proxies[2][field], value) || !reflect.DeepEqual(decoded[0][0][field], value) {
+			t.Errorf("TUIC v5 did not retain %s", field)
+		}
+	}
+	if diagnostics := handleValidateProxies(proxies[2:]); diagnostics[0] != "" {
+		t.Fatalf("TUIC v5 options did not validate: %s", diagnostics[0])
+	}
+}
+
+func TestStandardTuicV5ShareLinksKeepCertificateVerificationByDefault(t *testing.T) {
+	const link = "tuic://b831381d-6324-4d53-ad4f-8cda48b30811:secret@example.com:443"
+	proxies, err := convertShareLinks([]byte(link))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := proxies[0]["skip-cert-verify"]; exists {
+		t.Fatal("decoding injected a certificate-verification setting")
+	}
+	for query, field := range map[string]string{
+		"allow_insecure=maybe": "skip-cert-verify", "heartbeat_interval=0": "heartbeat-interval", "pinSHA256=pin": "pinSHA256",
+		"udp_over_stream=1&udp_relay_mode=quic": "udp-relay-mode", "udp_over_stream_version=2": "udp-over-stream-version",
+		"dialer-proxy=FRONT": "dialer-proxy",
+	} {
+		_, err := convertShareLinks([]byte(link + "?" + query))
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("invalid %s did not produce its own diagnostic: %v", field, err)
+		}
+	}
+	proxies[0]["dialer-proxy"] = "FRONT"
+	if link := handleEncodeShareLinks(proxies)[0]; link != "" {
+		t.Fatal("encoding accepted a node whose dialer could not be represented")
+	}
+}
 
 func lookupField(proxy map[string]any, path string) any {
 	var value any = proxy
