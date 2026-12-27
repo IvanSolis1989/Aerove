@@ -11,6 +11,7 @@ import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -142,20 +143,20 @@ public final class SnapshotInstrumentation extends Instrumentation {
             try (Writer writer = new OutputStreamWriter(
                     new FileOutputStream(new File(directory, name)), StandardCharsets.UTF_8)) {
                 writer.write("phase=" + phase + "\nstatus=" + status + "\n");
-                writer.write(hierarchyDump());
+                writer.write(hierarchyDump("hierarchy.txt".equals(name) && "open-general".equals(phase)));
             }
         } catch (IOException | RuntimeException ignored) {
         }
     }
 
-    private String hierarchyDump() {
+    private String hierarchyDump(boolean refreshToolButtons) {
         AccessibilityNodeInfo root = automation == null ? null : automation.getRootInActiveWindow();
         if (root == null) {
             return "root-unavailable";
         }
         StringBuilder text = new StringBuilder();
         try {
-            appendHierarchy(text, root, 0);
+            appendHierarchy(text, root, 0, refreshToolButtons);
         } catch (RuntimeException error) {
             text.append("dump-error: ").append(error.getClass().getSimpleName());
         } finally {
@@ -164,12 +165,23 @@ public final class SnapshotInstrumentation extends Instrumentation {
         return text.toString();
     }
 
-    private static void appendHierarchy(StringBuilder text, AccessibilityNodeInfo node, int depth) {
+    private static boolean isUnnamedButton(AccessibilityNodeInfo node) {
+        CharSequence owner = node.getPackageName();
+        return node.isVisibleToUser() && !node.isClickable() && owner != null && APP.contentEquals(owner)
+                && "android.widget.Button".equals(String.valueOf(node.getClassName()))
+                && TextUtils.isEmpty(node.getText()) && TextUtils.isEmpty(node.getContentDescription());
+    }
+
+    private static void appendHierarchy(
+            StringBuilder text, AccessibilityNodeInfo node, int depth, boolean refreshToolButtons) {
         if (depth > 40 || text.length() > 64 * 1024) {
             return;
         }
+        boolean refresh = refreshToolButtons && isUnnamedButton(node);
+        boolean refreshed = refresh && node.refresh();
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
+        int children = node.getChildCount();
         text.append(depth).append(' ')
                 .append(node.getClassName()).append(' ')
                 .append(bounds.toShortString())
@@ -177,16 +189,19 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 .append(node.isScrollable() ? " scroll" : "")
                 .append(node.isClickable() ? " click" : "")
                 .append(node.isEnabled() ? "" : " disabled")
+                .append(refresh ? " refreshed=" + refreshed : "")
+                .append(" children=").append(children)
                 .append(" text=").append(oneLine(node.getText()))
                 .append(" desc=").append(oneLine(node.getContentDescription()))
                 .append('\n');
-        for (int index = 0; index < node.getChildCount(); index++) {
-            AccessibilityNodeInfo child = node.getChild(index);
+        for (int index = 0; index < children && text.length() <= 64 * 1024; index++) {
+            AccessibilityNodeInfo child = refreshed ? node.getChild(index, 0) : node.getChild(index);
             if (child == null) {
+                text.append(depth + 1).append(" child-unavailable=").append(index).append('\n');
                 continue;
             }
             try {
-                appendHierarchy(text, child, depth + 1);
+                appendHierarchy(text, child, depth + 1, refreshToolButtons);
             } finally {
                 child.recycle();
             }
@@ -317,30 +332,33 @@ public final class SnapshotInstrumentation extends Instrumentation {
     }
 
     private Page openGeneral() throws Failure {
+        dumpHierarchy("tools.txt", "before-general-search");
         for (int attempt = 0; attempt < 3; attempt++) {
             if (waitFor(Page::toolsOpen, 3_000) == null) {
                 touchTap(control(TOOLS, 0));
                 await(Page::toolsOpen);
             }
-            Item item = control(GENERAL, 1);
+            control(GENERAL, 1);
             SystemClock.sleep(500);
-            Page settled = snapshot();
+            Page settled = snapshot(false, true);
             List<Item> fresh = settled.targets(GENERAL);
-            if (fresh.size() == 1) {
-                item = fresh.get(0);
-            } else if (fresh.isEmpty()) {
+            if (fresh.isEmpty() || !settled.toolsOpen()) {
                 continue;
             }
+            Item item = unique(fresh);
             int navTop = settled.bottomNavTop();
             for (int nudge = 0; nudge < 3 && navTop > 0 && item.bounds.centerY() >= navTop - 24; nudge++) {
                 swipe(new Rect(0, 0, displaySize.x, navTop), 1);
-                Page moved = snapshot();
+                Page moved = snapshot(false, true);
                 List<Item> movedItems = moved.targets(GENERAL);
-                if (movedItems.size() != 1) {
+                if (movedItems.isEmpty() || !moved.toolsOpen()) {
                     break;
                 }
-                item = movedItems.get(0);
+                item = unique(movedItems);
                 navTop = moved.bottomNavTop();
+            }
+            if (navTop > 0 && item.bounds.centerY() >= navTop - 24) {
+                continue;
             }
             dumpHierarchy("tools.txt", "before-general-tap");
             touchTap(item);
@@ -455,6 +473,13 @@ public final class SnapshotInstrumentation extends Instrumentation {
             Page page = await(candidate -> !candidate.targets(label).isEmpty()
                     || (direction != 0 && !candidate.scrollBounds().isEmpty()));
             List<Item> found = page.targets(label);
+            if (GENERAL.equals(label) && page.toolsOpen() && found.isEmpty()) {
+                Page refreshed = snapshot(false, true);
+                if (refreshed.toolsOpen()) {
+                    page = refreshed;
+                    found = page.targets(label);
+                }
+            }
             if (found.size() > 1) {
                 throw new Failure("ambiguous-control");
             }
@@ -518,7 +543,11 @@ public final class SnapshotInstrumentation extends Instrumentation {
     }
 
     private Page snapshot(boolean retainNodes) throws Failure {
-        Page page = new Page(retainNodes);
+        return snapshot(retainNodes, false);
+    }
+
+    private Page snapshot(boolean retainNodes, boolean refreshToolButtons) throws Failure {
+        Page page = new Page(retainNodes, refreshToolButtons);
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) {
             return page;
@@ -694,6 +723,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private final class Page {
         final List<Item> nodes = new ArrayList<>();
         private final boolean retainNodes;
+        private final boolean refreshToolButtons;
         private int visited;
         private int editorCount;
         private Item editor;
@@ -710,8 +740,9 @@ public final class SnapshotInstrumentation extends Instrumentation {
         private boolean editorSetText;
         private boolean editorTextMatches;
 
-        Page(boolean retainNodes) {
+        Page(boolean retainNodes, boolean refreshToolButtons) {
             this.retainNodes = retainNodes;
+            this.refreshToolButtons = refreshToolButtons;
         }
 
         void releaseNodes() {
@@ -749,6 +780,11 @@ public final class SnapshotInstrumentation extends Instrumentation {
             if (++visited > MAX_NODES || depth >= MAX_DEPTH) {
                 throw new Failure("hierarchy-limit");
             }
+            // Re-read unlabeled button wrappers before treating an expected Tools control as missing.
+            boolean refresh = refreshToolButtons && isUnnamedButton(node);
+            if (refresh && !node.refresh()) {
+                return;
+            }
             CharSequence owner = node.getPackageName();
             if (!node.isVisibleToUser() || owner == null || !APP.contentEquals(owner)) {
                 return;
@@ -783,7 +819,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
                 if (visited >= MAX_NODES) {
                     throw new Failure("hierarchy-limit");
                 }
-                AccessibilityNodeInfo child = node.getChild(i);
+                AccessibilityNodeInfo child = refresh ? node.getChild(i, 0) : node.getChild(i);
                 if (child == null) {
                     visited++;
                     continue;
