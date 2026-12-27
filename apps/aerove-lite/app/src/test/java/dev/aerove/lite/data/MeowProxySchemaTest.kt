@@ -210,6 +210,32 @@ class MeowProxySchemaTest {
         }
         assertEquals("$.proxies[0].token", failure.issues.single().path)
     }
+
+    @Test fun nodeAddressFamilyPreferencesSurviveEveryAdmittedProxySchema() {
+        val nodes = mapOf("ss" to "cipher: aes-128-gcm, password: p", "trojan" to "password: p",
+            "anytls" to "password: p", "vmess" to uuid, "vless" to uuid, "http" to "", "socks5" to "",
+            "snell" to "psk: p", "hysteria2" to "password: p", "tuic" to "$uuid, password: p",
+            "trusttunnel" to "username: u, password: p")
+        for (policy in listOf("ipv4-prefer", "ipv6-prefer")) {
+            for ((kind, options) in nodes) {
+                val extra = listOf(options, "ip-version: $policy").filter(String::isNotEmpty).joinToString(", ")
+                val source = yaml(kind, extra).replace("server: example.com", "server: '2001:db8::1'")
+                val parsed = ConfigYaml.parse(MeowCompatibilityValidator.normalize(source, features + setOf("ss", "trojan", "anytls", "vmess")))
+                assertEquals("$kind preference", policy, ((parsed["proxies"] as List<*>).single() as Map<*, *>)["ip-version"])
+            }
+        }
+        val direct = "proxies: [{name: t, type: direct, ip-version: ipv6-prefer}]"
+        assertTrue(MeowCompatibilityValidator.normalize(direct).contains("ip-version: ipv6-prefer"))
+    }
+
+    @Test fun nodeAddressFamilyPolicyRejectsBadValuesAndUnconsumedCombinations() {
+        for (invalid in listOf("prefer-v6", "6", "null", "true"))
+            reject("ip-version", "http", "ip-version: $invalid")
+        reject("ip-version", "http", "ip-version: ipv6-prefer, dialer-proxy: FRONT")
+        reject("ip-version", "tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: ipv6-prefer")
+        accept("http", "ip-version: dual, dialer-proxy: FRONT")
+        accept("tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: dual")
+    }
     @Test fun emptyDialerPreservesTheCoreUnsetSemantics() {
         for ((type, options) in listOf("http" to "", "anytls" to "password: secret,", "hysteria2" to "password: secret,",
                 "trusttunnel" to "username: user, password: secret, quic: true,"))

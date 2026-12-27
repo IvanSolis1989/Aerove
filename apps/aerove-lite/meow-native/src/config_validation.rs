@@ -650,7 +650,7 @@ fn require_preserved_keys(source: &Value, typed: &Value, path: &str) -> Result<(
 fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
     let row = node.as_mapping().ok_or_else(|| format!("{path}: expected proxy mapping"))?;
     let kind = node.get("type").and_then(Value::as_str).ok_or_else(|| format!("{path}.type: expected protocol"))?;
-    let common = ["name", "type", "server", "port", "udp", "dialer-proxy"];
+    let common = ["name", "type", "server", "port", "udp", "dialer-proxy", "ip-version"];
     let specific: &[&str] = match kind {
         "ss" => &["cipher", "password", "plugin", "plugin-opts", "client-fingerprint", "smux", "mux"],
         "trojan" => &["password", "sni", "skip-cert-verify", "smux", "mux"],
@@ -688,7 +688,7 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
         }
     }
     for key in row.keys() { let key = key.as_str().ok_or_else(|| format!("{path}: keys must be strings"))?; if !common.contains(&key) && !specific.contains(&key) { return Err(format!("{path}.{key}: no consumed field in fixed protocol factory")); } }
-    if kind == "direct" { for key in row.keys() { let key = key.as_str().unwrap_or(""); if !["name", "type", "dns", "connect-timeout", "dialer-proxy"].contains(&key) { return Err(format!("{path}.{key}: direct factory has no consumer")); } } }
+    if kind == "direct" { for key in row.keys() { let key = key.as_str().unwrap_or(""); if !["name", "type", "dns", "connect-timeout", "dialer-proxy", "ip-version"].contains(&key) { return Err(format!("{path}.{key}: direct factory has no consumer")); } } }
     if let Some(value) = node.get("dialer-proxy") {
         let target = value.as_str().ok_or_else(|| format!("{path}.dialer-proxy: expected string"))?;
         if !target.is_empty() {
@@ -701,6 +701,18 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
             }
             if kind == "ss" && node.get("plugin").and_then(Value::as_str).filter(|plugin| !plugin.is_empty()).is_some_and(|plugin| !builtin_ss_plugin(plugin)) {
                 return Err(format!("{path}.dialer-proxy: external SIP003 process cannot honor the injected dialer"));
+            }
+        }
+    }
+    if let Some(value) = node.get("ip-version") {
+        let policy = value.as_str().and_then(meow_common::IpVersion::from_name)
+            .ok_or_else(|| format!("{path}.ip-version: expected dual, ipv4, ipv6, ipv4-prefer or ipv6-prefer"))?;
+        if policy != meow_common::IpVersion::Dual {
+            if node.get("dialer-proxy").and_then(Value::as_str).is_some_and(|dialer| !dialer.trim().is_empty()) {
+                return Err(format!("{path}.ip-version: the front proxy determines the endpoint address family"));
+            }
+            if kind == "tuic" && node.get("ip").and_then(Value::as_str).is_some_and(|ip| !ip.trim().is_empty()) {
+                return Err(format!("{path}.ip-version: the explicit TUIC ip overrides endpoint resolution"));
             }
         }
     }
@@ -1617,6 +1629,27 @@ mod core_field_compat_tests {
         let source = "strict: true\ndns: {enable: false, use-system-hosts: false}\nproxies: [{name: FRONT, type: socks5, server: 127.0.0.1, port: 9}, {name: OUT, type: http, server: 127.0.0.1, port: 10, dialer-proxy: FRONT}]\nrules: ['MATCH,OUT']\n";
         validate_config(source).await.unwrap();
         assert!(validate_config(&source.replace("dialer-proxy: FRONT", "dialer-proxy: MISSING")).await.is_err());
+    }
+
+    #[test]
+    fn node_address_family_preferences_are_retained_and_conflicts_fail_at_the_field() {
+        for kind in ["ss", "trojan", "anytls", "vmess", "vless", "http", "socks5", "snell", "hysteria2", "tuic", "trusttunnel", "direct"] {
+            for policy in ["ipv4-prefer", "ipv6-prefer"] {
+                let yaml = config(kind, &format!("ip-version: {policy}"));
+                let normalized = normalize_config_fields(&yaml).unwrap();
+                let parsed: Value = serde_yaml::from_str(&normalized).unwrap();
+                assert_eq!(parsed["proxies"][0]["ip-version"].as_str(), Some(policy), "{kind}");
+            }
+        }
+        for invalid in ["prefer-v6", "6", "null", "true"] {
+            assert!(normalize_config_fields(&config("http", &format!("ip-version: {invalid}")))
+                .unwrap_err().contains("$.proxies[0].ip-version"));
+        }
+        for (kind, options) in [("http", "dialer-proxy: FRONT"), ("tuic", "ip: '2001:db8::1'")] {
+            assert!(normalize_config_fields(&config(kind, &format!("ip-version: ipv6-prefer, {options}")))
+                .unwrap_err().contains("$.proxies[0].ip-version"));
+            assert!(normalize_config_fields(&config(kind, &format!("ip-version: dual, {options}"))).is_ok());
+        }
     }
 
     #[test]

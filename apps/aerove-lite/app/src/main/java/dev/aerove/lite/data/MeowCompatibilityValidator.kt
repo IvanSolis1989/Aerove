@@ -42,11 +42,12 @@ internal object MeowCompatibilityValidator {
         if (type in setOf("ss", "trojan", "anytls", "vmess", "vless", "hysteria2", "snell", "trusttunnel", "tuic") && type !in features)
             fail("$path.type", "Core supports $type; native feature verification required: $type")
         MeowProxySchema.validateDialer(p, path)
+        MeowProxySchema.validateIpVersion(p, path)
         if (type in setOf("ss", "vless", "http", "socks5", "hysteria2", "snell", "trusttunnel", "tuic")) {
             MeowProxySchema.validate(p, path, features)
             return
         }
-        val common = setOf("name", "type", "server", "port", "udp", "dialer-proxy")
+        val common = setOf("name", "type", "server", "port", "udp", "dialer-proxy", "ip-version")
         val fields = when (type) {
             "ss" -> setOf("password", "cipher")
             "trojan" -> setOf("password", "sni", "skip-cert-verify")
@@ -57,7 +58,7 @@ internal object MeowCompatibilityValidator {
             // A pending admission audit is a delivery gate, never a claim of missing core capability.
             else -> fail("$path.type", "Unknown proxy type or spelling")
         }
-        checkFields(p, path, if (type == "direct") setOf("name", "type", "dialer-proxy") else common + fields)
+        checkFields(p, path, if (type == "direct") setOf("name", "type", "dialer-proxy", "ip-version") else common + fields)
         string(p["name"], "$path.name")
         if (type == "direct") return
         string(p["server"], "$path.server")

@@ -5,11 +5,23 @@ import dev.aerove.lite.dnssettings.isIpLiteral
 /** Exact option consumers in fixed meow-config/proxy_parser.rs, not serde's permissive map. */
 internal object MeowProxySchema {
     private enum class Kind { TEXT, BOOL, UINT, TEXTS, HEADERS }
-    private val base = mapOf("name" to Kind.TEXT, "type" to Kind.TEXT, "server" to Kind.TEXT, "port" to Kind.UINT, "udp" to Kind.BOOL, "dialer-proxy" to Kind.TEXT)
+    private val base = mapOf("name" to Kind.TEXT, "type" to Kind.TEXT, "server" to Kind.TEXT, "port" to Kind.UINT,
+        "udp" to Kind.BOOL, "dialer-proxy" to Kind.TEXT, "ip-version" to Kind.TEXT)
     private val tuicUuidPattern = Regex("[0-9a-fA-F]{32}")
     private fun text(vararg keys: String) = keys.associateWith { Kind.TEXT }
     private fun flags(vararg keys: String) = keys.associateWith { Kind.BOOL }
     private fun numbers(vararg keys: String) = keys.associateWith { Kind.UINT }
+
+    fun validateIpVersion(p: Map<String, Any?>, path: String) {
+        if (!p.containsKey("ip-version")) return
+        val policy = str(p["ip-version"], "$path.ip-version")
+        choice(policy, "$path.ip-version", "dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer")
+        if (policy == "dual") return
+        if (!(p["dialer-proxy"] as? String).isNullOrBlank())
+            fail("$path.ip-version", "The front proxy determines the endpoint address family")
+        if (p["type"] == "tuic" && !(p["ip"] as? String).isNullOrBlank())
+            fail("$path.ip-version", "The explicit TUIC ip overrides endpoint resolution")
+    }
 
     fun validateDialer(p: Map<String, Any?>, path: String) {
         if (!p.containsKey("dialer-proxy")) return
