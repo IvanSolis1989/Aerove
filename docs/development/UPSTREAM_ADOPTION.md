@@ -21,7 +21,7 @@
 - **Mihomo：** 官方固定候选 `v1.19.36` / `d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`。上游提交补全 Trojan WebSocket 分享链接 `host` 参数的转换并增加覆盖测试；标准版已重放四个补丁，结果树为 `d59d83973822e37cb49e54e803441d211231ab39`。Go 测试和 Android ARM64 静态检查通过。
 - **Meow Alpha 固定源：** Lite 的 `apps/aerove-lite/meow-native/source.json` 当前固定官方 `Prerelease-Alpha` / [`965877fa7674d28e8d6c1ffee05103c20b54ca12`](https://github.com/meow-rs/meow-rs/commit/965877fa7674d28e8d6c1ffee05103c20b54ca12)，MIT，归档 SHA256 `ec440cc166cd40a9f828e650db3952982efe6587efc0bd3dfd902e8e7509b687`。本轮选择性整合 33 个 Alpha 提交；上一稳定锚为 Meow `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5)，在 `d04499fe95579063f88bb7a293326a7095b0dbe3` 固定的 source、补丁、metadata 与 lock 集中恢复，不单独回退 `source.json`。
 - **已整合的核心能力：** TUIC v5（不含 TUIC v4）、双栈 fake-IP 持久化、`health-check-lazy`（未设时默认 true 并传播到组和 provider）、Surge 命名规则源，以及 Linux TProxy TCP。JavaScriptCore (`jsc`) 只为 macOS/iOS 编译；因此当前 Android 产物不启用 HTTPS session 脚本处理。上游 Alpha 有 Surge/HTTPS MITM 实现，不能笼统记为上游缺少；但不能据此宣称 Android 已支持或已验收。
-- **Lite 产品候选与验收：** 产品版本为 `0.4.0-beta.2+48`。Alpha 集成后的完整 CI 待验收，真机测试暂缓；源码固定及单项适配不构成 App、APK 或设备通过结论。
+- **Lite 产品候选与验收：** 产品版本为 `0.4.0-beta.3+49`。Alpha 集成后的完整 CI 待验收，真机测试暂缓；源码固定及单项适配不构成 App、APK 或设备通过结论。
 - **Naive 与 Sudoku v2 字段：** 标准版对照 Mihomo `v1.19.36` 增加 Naive 配置与 Sudoku v2 字段补全；固定 Meow Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 的 proxy parser/runtime 未提供这两种实现，Lite 选择器继续按产品能力过滤。
 - **Standard Raw DNS 默认语义：** 未显式配置 `dns.enhanced-mode` 时，原 Mihomo 预填 `redir-host`；现在 Smart-Config-Kit 内置 Raw 脚本根据原始缺省值选 `fake-ip`。显式写出的 `redir-host` 保持，不能当成用户未配置默认值覆盖。
 - **产品版本：** Concord 产品版本候选为 `0.2.0-alpha.1+2026122701`；这是 AEROVE 自有产品版本，不复制 FlClash、Concord 核心、Prism 或 Mihomo 版本号。
