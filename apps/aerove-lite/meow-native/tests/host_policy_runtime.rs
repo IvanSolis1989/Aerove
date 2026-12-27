@@ -82,7 +82,7 @@ async fn startup_hot_policy_private_api_real_same_connection_heads_and_cancelled
 async fn native_periodic_nested_fallback_actual_health_event_route_and_stop_join() {
     let roots = root_fixture::Roots::new();
     let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = private.local_addr().unwrap();
-    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap(); drop(private); drop(mixed);
+    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap();
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap(); let target_address = target.local_addr().unwrap();
     let (request_seen, seen) = tokio::sync::oneshot::channel(); let (release, proceed) = tokio::sync::oneshot::channel();
     let target_task = tokio::spawn(async move {
@@ -105,6 +105,7 @@ async fn native_periodic_nested_fallback_actual_health_event_route_and_stop_join
         "physicalNetwork":{"handle":null,"dns":{"defaultInterface":"fixture","interfaces":{"fixture":["127.0.0.1"]}}},
         "hostPolicyYaml":"unified-delay: false\ntcp-concurrent: true\n","profileId":null,"revision":null,"resourceGeneration":null,
         "resourceReadRoot":roots.read.to_str().unwrap(),"cacheRoot":roots.cache.to_str().unwrap()});
+    drop((private, mixed));
     let session = Registry::start_owned(plan.to_string(),None,network,None).unwrap();
     timeout(Duration::from_secs(5),session.ready()).await.unwrap().unwrap(); let owner = session.owned_runtime().unwrap(); let initial = owner.route_stamp();
     timeout(Duration::from_secs(5),seen).await.unwrap().unwrap();
@@ -135,8 +136,8 @@ async fn startup_full_policy_snapshot_hot_commands_real_user_endpoint_and_failed
         serde_json::from_str(&owner.host_policy_command(command(epoch,op,value)).await.unwrap()).unwrap()
     }
     let roots = root_fixture::Roots::new();
-    let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = private.local_addr().unwrap(); drop(private);
-    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap(); drop(mixed);
+    let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = private.local_addr().unwrap();
+    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap();
     let callback = Arc::new(Protect(Arc::new(AtomicUsize::new(0)))); let weak_callback = Arc::downgrade(&callback);
     let network = NetworkContext::protected(callback.clone(),None,CancellationToken::new()).with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
     drop(callback);
@@ -146,6 +147,7 @@ async fn startup_full_policy_snapshot_hot_commands_real_user_endpoint_and_failed
         "physicalNetwork":{"handle":null,"dns":{"defaultInterface":"fixture","interfaces":{"fixture":["127.0.0.1"]}}},
         "hostPolicyYaml":"global-ua: Aerove/full-policy\ncheck-certificate: true\nunified-delay: true\ntcp-concurrent: true\nfind-process-mode: strict\nonly-statistics-proxy: true\nuser-controller: {enabled: false, secret: ''}\ncors-allow-origins: []\n",
         "profileId":null,"revision":null,"resourceGeneration":null,"resourceReadRoot":roots.read.to_str().unwrap(),"cacheRoot":roots.cache.to_str().unwrap()});
+    drop((private, mixed));
     let session = Registry::start_owned(plan.to_string(),None,network,None).unwrap();
     timeout(Duration::from_secs(5),session.ready()).await.unwrap().unwrap();
     let owner = session.owned_runtime().unwrap(); let mut epoch = owner.listener_status().core_epoch;

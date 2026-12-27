@@ -67,6 +67,8 @@ public final class SnapshotInstrumentation extends Instrumentation {
     private static final int MAX_DEPTH = 64;
     private static final long WAIT_MS = 22_000;
     private static final long POST_SCROLL_WAIT_MS = 800;
+    private static final long FILTER_ANCHOR_STABLE_MS = 550;
+    private static final long FILTER_OPEN_WAIT_MS = 4_000;
     private static final long SESSION_MS = 145_000;
 
     static {
@@ -376,8 +378,46 @@ public final class SnapshotInstrumentation extends Instrumentation {
 
     private Item openFilter(String stage) throws Failure {
         mark(stage);
-        tap(control(FILTER, 0), FILTER);
-        return await(page -> page.sheet() != null).sheet();
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            touchTap(awaitSettledFilterControl());
+            Page opened = waitFor(page -> page.hasTitle(FILTER) || page.sheet() != null, FILTER_OPEN_WAIT_MS);
+            if (opened != null) {
+                Item sheet = opened.sheet();
+                if (sheet == null) {
+                    sheet = await(page -> page.sheet() != null).sheet();
+                }
+                actions.add(FILTER);
+                return sheet;
+            }
+            dumpHierarchy("filter.txt", "no-filter-sheet-after-tap-" + attempt);
+        }
+        throw new Failure("ui-wait-timeout");
+    }
+
+    private Item awaitSettledFilterControl() throws Failure {
+        Page settled = await(new Predicate<Page>() {
+            private final Rect lastBounds = new Rect();
+            private long stableSince;
+
+            @Override
+            public boolean test(Page page) {
+                List<Item> controls = page.targets(FILTER);
+                if (!page.logsOpen() || page.hasTitle(FILTER) || !page.targets(RESET).isEmpty()
+                        || controls.size() != 1) {
+                    lastBounds.setEmpty();
+                    return false;
+                }
+                Rect bounds = controls.get(0).bounds;
+                long now = SystemClock.elapsedRealtime();
+                // The previous sheet can expose the Logs semantics before its exit motion has finished.
+                if (!lastBounds.equals(bounds)) {
+                    lastBounds.set(bounds);
+                    stableSince = now;
+                }
+                return now - stableSince >= FILTER_ANCHOR_STABLE_MS;
+            }
+        });
+        return unique(settled.targets(FILTER));
     }
 
     private boolean selection(Item sheet, String expected) throws Failure {
