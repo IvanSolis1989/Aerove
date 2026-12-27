@@ -50,42 +50,91 @@ def verify_current_runtime(directory):
 
 # Guest GLES is observed in SurfaceFlinger; it is not host GLES startup evidence.
 GUEST_RENDERER_LABEL = 'Guest ANGLE (Vulkan + SwiftShader)'
-CURRENT_LAVAPIPE_OPT_IN = 'AEROVE_CURRENT_GUEST_LAVAPIPE'
+OFFICIAL_SWIFTSHADER_OPT_IN = 'AEROVE_CURRENT_OFFICIAL_SWIFTSHADER'
+OFFICIAL_SWIFTSHADER_RENDERER_LABEL = 'Official Emulator SwiftShader (OpenGL ES Translator)'
 
 
-def current_lavapipe_requested():
-    value = os.environ.get(CURRENT_LAVAPIPE_OPT_IN)
+def current_official_swiftshader_requested():
+    value = os.environ.get(OFFICIAL_SWIFTSHADER_OPT_IN)
     if value in (None, '', '0'):
         return False
-    if value != '1' or os.environ.get('AEROVE_GUEST_ANGLE') != '1':
-        raise ValueError('Current Lavapipe comparison requires the verified Guest ANGLE route')
+    if value != '1' or os.environ.get('AEROVE_GUEST_ANGLE') == '1':
+        raise ValueError('Official SwiftShader requires the current non-Guest renderer route')
     if any(os.environ.get(key) for key in (
             'AEROVE_LITE265_RECHECK', 'AEROVE_LITE265_SURFACE_PROBE', 'AEROVE_LITE290_SURFACE_PROBE',
             'AEROVE_LITE290_LAVAPIPE', 'AEROVE_ORIGINAL84_PROOF', 'AEROVE_ORIGINAL_RUNTIME_PROOF',
             'AEROVE_QA79_PROOF', 'AEROVE_ORIGINAL_RUNTIME_TARGET', 'AEROVE_ORIGINAL_SAMPLE',
             'AEROVE_ORIGINAL_SAMPLE_SELECTOR', 'AEROVE_BETA14_PROFILE', 'AEROVE_GFXSTREAM_SOURCE_RECEIPT')):
-        raise ValueError('Current Lavapipe comparison cannot mix historical/profile graphics routes')
+        raise ValueError('Official SwiftShader cannot mix historical/profile graphics routes')
     return True
 
 
 def graphics_configuration():
     from lite265_recheck import enabled, BACKEND
     from lite290_surface_probe import lavapipe_requested
-    comparison = lavapipe_requested() or current_lavapipe_requested()
+    if current_official_swiftshader_requested():
+        return dict(gpuBackend='swiftshader', vulkanBackend='swiftshader', guestRenderer=GUEST_RENDERER_LABEL)
+    comparison = lavapipe_requested()
     lavapipe = enabled() or comparison
     return dict(gpuBackend='lavapipe' if lavapipe else GPU_BACKEND,
                 vulkanBackend='lavapipe' if lavapipe else 'swiftshader',
                 guestRenderer=BACKEND if lavapipe else GUEST_RENDERER_LABEL)
 
 
+def official_swiftshader_renderer_evidence(startup, surfaceflinger):
+    startup_lines = [line.strip() for line in startup.splitlines()
+                     if re.search(r'ICD set|Selecting Vulkan device|Graphics Adapter|Graphics API Version', line)]
+    guest_lines = [line.strip() for line in surfaceflinger.splitlines() if line.lstrip().startswith('GLES:')]
+    prefix = r'(?:INFO\s+\|\s*)?'
+    required = (
+        prefix + r"initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD",
+        prefix + r'Selecting Vulkan device: SwiftShader Device \(Subzero\), Version: 1\.3\.0',
+        prefix + r'Graphics Adapter Android Emulator OpenGL ES Translator \(Google SwiftShader\)',
+        prefix + r'Graphics API Version OpenGL ES 3\.0 \(OpenGL ES 3\.0 SwiftShader 4\.0\.0\.1\)',
+    )
+    gles = (r'GLES: Google \(Google Inc\.\), Android Emulator OpenGL ES Translator '
+            r'\(Google SwiftShader\), OpenGL ES 3\.0 \(OpenGL ES 3\.0 SwiftShader 4\.0\.0\.1\)')
+    if (any(not any(re.fullmatch(pattern, line) for line in startup_lines) for pattern in required)
+            or not any(re.fullmatch(gles, line) for line in guest_lines)):
+        raise ValueError('Official non-Guest SwiftShader route was not confirmed in actual renderer startup output')
+    return startup_lines + [line for line in guest_lines if re.fullmatch(gles, line)]
+
+
+def collect_official_swiftshader_evidence(directory):
+    directory = Path(directory)
+    startup = ((directory / 'emulator.stdout.log').read_text(errors='replace') + '\n' +
+               (directory / 'emulator.stderr.log').read_text(errors='replace'))
+    result = subprocess.run(
+        ['adb', '-s', 'emulator-5554', 'shell', 'dumpsys', '-t', '30', 'SurfaceFlinger'],
+        capture_output=True, timeout=35,
+    )
+    surfaceflinger = result.stdout.decode('utf-8', errors='replace')
+    (directory / 'official-swiftshader-surfaceflinger.out').write_bytes(result.stdout)
+    (directory / 'official-swiftshader-surfaceflinger.err').write_bytes(result.stderr)
+    (directory / 'official-swiftshader-surfaceflinger.exit.txt').write_text(str(result.returncode) + '\n')
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    evidence = official_swiftshader_renderer_evidence(startup, surfaceflinger)
+    hashes = {
+        'emulatorStdoutSha256': sha(directory / 'emulator.stdout.log'),
+        'emulatorStderrSha256': sha(directory / 'emulator.stderr.log'),
+        'surfaceFlingerSha256': sha(directory / 'official-swiftshader-surfaceflinger.out'),
+        'surfaceFlingerStderrSha256': sha(directory / 'official-swiftshader-surfaceflinger.err'),
+        'surfaceFlingerExitSha256': sha(directory / 'official-swiftshader-surfaceflinger.exit.txt'),
+    }
+    return evidence, hashes
+
+
 def validate_renderer_proof(path):
     graphics = graphics_configuration()
     guest_angle = os.environ.get('AEROVE_GUEST_ANGLE') == '1'
+    official_swiftshader = current_official_swiftshader_requested()
     if not guest_angle and (os.environ.get('AEROVE_ORIGINAL84_PROOF') or os.environ.get('AEROVE_ORIGINAL_RUNTIME_PROOF')):
         from emulator_original84 import validate_original_renderer
         return validate_original_renderer(path)
     proof = json.loads(Path(path).read_text())
-    expected_renderer = graphics['guestRenderer'] if guest_angle else RENDERER_LABEL
+    expected_renderer = (graphics['guestRenderer'] if guest_angle else
+                         OFFICIAL_SWIFTSHADER_RENDERER_LABEL if official_swiftshader else RENDERER_LABEL)
     if (proof.get('schema') != 1 or proof.get('owner') != 'emulator_current.py'
             or proof.get('deviceSerial') != os.environ.get('ANDROID_SERIAL')
             or proof.get('gpuBackend') != graphics['gpuBackend']
@@ -94,6 +143,8 @@ def validate_renderer_proof(path):
     actual = verify_current_runtime(proof['runtimeDirectory'])
     if any(proof.get(key) != actual[key] for key in actual):
         raise ValueError('Current runtime proof identity or APK hashes changed')
+    if official_swiftshader and actual.get('runtimeTarget') is not None:
+        raise ValueError('Official SwiftShader comparison cannot admit a historical runtime')
     if guest_angle:
         guard_guest_angle_phase(proof.get('phase'), actual)
         directory = Path(path).parent
@@ -109,12 +160,33 @@ def validate_renderer_proof(path):
         if (proof.get('guestGraphicsRoute') != route
                 or proof.get('rendererEvidence') != route['guestRenderer'] + route['hostVulkanDevice']):
             raise ValueError('Guest ANGLE route differs from its original device evidence')
+    elif official_swiftshader:
+        if (proof.get('identity') != artifacts.identity() or proof.get('phase') not in ('flutter-ui', 'flutter-full')
+                or 'guestGraphicsRoute' in proof):
+            raise ValueError('Invalid current official SwiftShader identity or route')
+        directory = Path(path).parent
+        sf_path = directory / 'official-swiftshader-surfaceflinger.out'
+        sf_exit_path = directory / 'official-swiftshader-surfaceflinger.exit.txt'
+        sf_error_path = directory / 'official-swiftshader-surfaceflinger.err'
+        stdout_path = directory / 'emulator.stdout.log'
+        stderr_path = directory / 'emulator.stderr.log'
+        required_hashes = dict(
+            emulatorStdoutSha256=sha(stdout_path), emulatorStderrSha256=sha(stderr_path),
+            surfaceFlingerSha256=sha(sf_path), surfaceFlingerStderrSha256=sha(sf_error_path),
+            surfaceFlingerExitSha256=sha(sf_exit_path),
+        )
+        if proof.get('officialSwiftShaderEvidence') != required_hashes or sf_exit_path.read_text().strip() != '0':
+            raise ValueError('Official SwiftShader raw renderer evidence changed after the owner proof')
+        evidence = official_swiftshader_renderer_evidence(
+            stdout_path.read_text(errors='replace') + '\n' + stderr_path.read_text(errors='replace'),
+            sf_path.read_text(errors='replace'))
+        if proof.get('rendererEvidence') != evidence:
+            raise ValueError('Official SwiftShader renderer evidence is not canonical')
     else:
         if proof.get('identity') != artifacts.identity() or 'guestGraphicsRoute' in proof:
             raise ValueError('Invalid current host graphics identity or route')
         renderer_evidence('\n'.join(proof['rendererEvidence']))
     return proof
-
 
 
 def write_owner_receipt(path, receipt):
@@ -845,8 +917,9 @@ def main():
         raise ValueError('Current owner requires fresh, unmixed renderer proof')
     guard_flutter_phase(args.phase, args.sample)
     current = verify_current_runtime(args.runtime_directory)
-    if current_lavapipe_requested() and current.get('runtimeTarget') is not None:
-        raise ValueError('Current Lavapipe comparison requires the current product APK')
+    official_swiftshader = current_official_swiftshader_requested()
+    if official_swiftshader and (current.get('runtimeTarget') is not None or args.phase not in ('flutter-ui', 'flutter-full')):
+        raise ValueError('Official SwiftShader comparison requires the current product UI or full phase')
     if current.get('runtimeTarget') in ('lite201-flutter-ui', 'lite208-flutter-ui') and args.phase != 'flutter-ui':
         raise ValueError('Fixed original Flutter diagnosis permits only the representative flutter-ui phase')
     forensic = os.environ.get('AEROVE_EMULATOR_SIGILL_TRACE') == '1'
@@ -906,7 +979,7 @@ def main():
     try:
         check_cancelled(receipt)
         from lite290_surface_probe import lavapipe_requested, inspect_lavapipe_driver
-        if lavapipe_requested() or current_lavapipe_requested():
+        if lavapipe_requested():
             availability = inspect_lavapipe_driver(os.environ['ANDROID_HOME'])
             receipt['lavapipeDriverAvailability'] = availability
             (directory / 'lavapipe-driver-availability.json').write_text(json.dumps(availability, indent=2) + '\n')
@@ -951,17 +1024,24 @@ def main():
             if guest_angle:
                 route = receipt['guestGraphicsRoute']
                 receipt['rendererEvidence'] = route['guestRenderer'] + route['hostVulkanDevice']
+            elif official_swiftshader:
+                (receipt['rendererEvidence'], receipt['officialSwiftShaderEvidence']) = \
+                    collect_official_swiftshader_evidence(directory)
             else:
                 receipt['rendererEvidence'] = renderer_evidence((directory / 'emulator.stdout.log').read_text(errors='replace'))
             proof = dict(current, schema=1, owner='emulator_current.py',
                          runtimeDirectory=str(args.runtime_directory.resolve()),
                          deviceSerial='emulator-5554', gpuBackend=graphics['gpuBackend'],
-                         rendererBackend=graphics['guestRenderer'] if guest_angle else RENDERER_LABEL,
+                         rendererBackend=(graphics['guestRenderer'] if guest_angle else
+                             OFFICIAL_SWIFTSHADER_RENDERER_LABEL if official_swiftshader else RENDERER_LABEL),
                          rendererEvidence=receipt['rendererEvidence'])
-            if guest_angle:
+            if guest_angle or official_swiftshader:
                 proof['phase'] = args.phase
+            if guest_angle:
                 proof['guestGraphicsRoute'] = receipt['guestGraphicsRoute']
                 proof['guestGraphicsEvidence'] = guest_angle_file_hashes(directory)
+            elif official_swiftshader:
+                proof['officialSwiftShaderEvidence'] = receipt['officialSwiftShaderEvidence']
             if derived_host:
                 proof['derivedSdkHost'] = receipt['derivedSdkHost']
             proof_path = directory / 'CURRENT-RENDERER-PROOF.json'

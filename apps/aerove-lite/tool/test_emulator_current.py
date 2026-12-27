@@ -59,25 +59,42 @@ class GuestAngleEvidenceTests(unittest.TestCase):
                 subprocess.CompletedProcess([], library_exit, 'original image libraries\n', 'missing' if library_exit else ''),
                 subprocess.CompletedProcess([], 0, self.guest if guest is None else guest, '')]
 
-    def test_current_lavapipe_route_is_explicit_guest_angle_only_and_keeps_default(self):
+    def test_current_official_swiftshader_route_is_non_guest_only_and_keeps_default(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(dict(gpuBackend='swangle', vulkanBackend='swiftshader',
                                   guestRenderer=current.GUEST_RENDERER_LABEL),
                              current.graphics_configuration())
-        with patch.dict(os.environ, {'AEROVE_GUEST_ANGLE': '1',
-                                     current.CURRENT_LAVAPIPE_OPT_IN: '1'}, clear=True):
-            self.assertEqual(dict(gpuBackend='lavapipe', vulkanBackend='lavapipe',
-                                  guestRenderer='Guest ANGLE (Vulkan + Lavapipe)'),
+        with patch.dict(os.environ, {current.OFFICIAL_SWIFTSHADER_OPT_IN: '1'}, clear=True):
+            self.assertEqual(dict(gpuBackend='swiftshader', vulkanBackend='swiftshader',
+                                  guestRenderer=current.GUEST_RENDERER_LABEL),
                              current.graphics_configuration())
         for environment in (
-            {current.CURRENT_LAVAPIPE_OPT_IN: '1'},
-            {'AEROVE_GUEST_ANGLE': '1', current.CURRENT_LAVAPIPE_OPT_IN: 'true'},
-            {'AEROVE_GUEST_ANGLE': '1', current.CURRENT_LAVAPIPE_OPT_IN: '1',
+            {current.OFFICIAL_SWIFTSHADER_OPT_IN: 'true'},
+            {'AEROVE_GUEST_ANGLE': '1', current.OFFICIAL_SWIFTSHADER_OPT_IN: '1'},
+            {current.OFFICIAL_SWIFTSHADER_OPT_IN: '1',
              'AEROVE_ORIGINAL_RUNTIME_PROOF': 'historical'},
         ):
             with self.subTest(environment=environment), patch.dict(os.environ, environment, clear=True):
                 with self.assertRaises(ValueError):
                     current.graphics_configuration()
+
+    def test_official_swiftshader_route_requires_its_complete_real_startup_identity(self):
+        startup = '\n'.join((
+            "INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD",
+            'INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0',
+            'INFO         | Graphics Adapter Vendor Google (Google Inc.)',
+            'INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)',
+            'INFO         | Graphics API Version OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)',
+        ))
+        surfaceflinger = ('SurfaceFlinger global state:\nGLES: Google (Google Inc.), Android Emulator '
+                          'OpenGL ES Translator (Google SwiftShader), OpenGL ES 3.0 '
+                          '(OpenGL ES 3.0 SwiftShader 4.0.0.1)\n')
+        evidence = current.official_swiftshader_renderer_evidence(startup, surfaceflinger)
+        self.assertEqual(len(evidence), 6)
+        for change in ('Software GLES translator', 'OpenGL ES 3.1', 'Lavapipe ICD'):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                current.official_swiftshader_renderer_evidence(
+                    startup.replace('SwiftShader', change), surfaceflinger.replace('SwiftShader', change))
 
     def test_guest_and_host_actual_routes_are_both_required(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -337,6 +354,45 @@ class CurrentOwnerTests(unittest.TestCase):
 
     def test_current_artifact_and_confirmed_renderer_preserve_current_identity(self):
         self.assertEqual(self.expected, self.validate(self.proof())['identity'])
+
+    def test_official_swiftshader_proof_replays_only_for_the_current_full_ui_route(self):
+        startup = '\n'.join((
+            "INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD",
+            'INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0',
+            'INFO         | Graphics Adapter Vendor Google (Google Inc.)',
+            'INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)',
+            'INFO         | Graphics API Version OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)',
+        ))
+        surfaceflinger = ('SurfaceFlinger global state:\nGLES: Google (Google Inc.), Android Emulator '
+                          'OpenGL ES Translator (Google SwiftShader), OpenGL ES 3.0 '
+                          '(OpenGL ES 3.0 SwiftShader 4.0.0.1)\n')
+        (self.root / 'emulator.stdout.log').write_text(startup)
+        (self.root / 'emulator.stderr.log').write_text('')
+        (self.root / 'official-swiftshader-surfaceflinger.out').write_text(surfaceflinger)
+        (self.root / 'official-swiftshader-surfaceflinger.err').write_text('')
+        (self.root / 'official-swiftshader-surfaceflinger.exit.txt').write_text('0\n')
+        hashes = dict(
+            emulatorStdoutSha256=current.sha(self.root / 'emulator.stdout.log'),
+            emulatorStderrSha256=current.sha(self.root / 'emulator.stderr.log'),
+            surfaceFlingerSha256=current.sha(self.root / 'official-swiftshader-surfaceflinger.out'),
+            surfaceFlingerStderrSha256=current.sha(self.root / 'official-swiftshader-surfaceflinger.err'),
+            surfaceFlingerExitSha256=current.sha(self.root / 'official-swiftshader-surfaceflinger.exit.txt'),
+        )
+        proof = dict(self.proof(), phase='flutter-full', gpuBackend='swiftshader',
+                     rendererBackend=current.OFFICIAL_SWIFTSHADER_RENDERER_LABEL,
+                     rendererEvidence=current.official_swiftshader_renderer_evidence(startup, surfaceflinger),
+                     officialSwiftShaderEvidence=hashes)
+        environment = {current.OFFICIAL_SWIFTSHADER_OPT_IN: '1', 'ANDROID_SERIAL': 'emulator-5554'}
+        with patch.dict(os.environ, environment, clear=True):
+            self.assertEqual(self.expected, self.validate(proof)['identity'])
+            for change in (
+                {'gpuBackend': current.GPU_BACKEND},
+                {'rendererBackend': current.RENDERER_LABEL},
+                {'phase': 'flutter-platform'},
+                {'guestGraphicsRoute': {'route': 'guest-angle-vulkan'}},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    self.validate(dict(proof, **change))
 
     def test_stale_source_and_attempt_are_rejected(self):
         for key in ['sourceRevision', 'runAttempt']:
