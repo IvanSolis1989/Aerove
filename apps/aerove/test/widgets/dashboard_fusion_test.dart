@@ -32,6 +32,8 @@ import '../helpers/system_test_font.dart';
 import '../helpers/test_app.dart';
 
 class _Ips extends OutboundIpProbe {
+  final refreshed = <String>[];
+
   @override
   RoutedProbeState<String, IpInfo> build() => const RoutedProbeState({
     routedOutbound: ProbeEntry(
@@ -45,6 +47,9 @@ class _Ips extends OutboundIpProbe {
 
   @override
   void unwatch(String target) {}
+
+  @override
+  void refresh(Iterable<String> targets) => refreshed.addAll(targets);
 }
 
 class _Services extends ServiceStatus {
@@ -441,7 +446,7 @@ void main() {
         '${l10n.runTime}\n${getTimeText(container.read(runTimeProvider))}',
         '${l10n.ipOrganization}\nExample Organization',
       ],
-      ['${l10n.retry}\nGB', '203.0.113.9', l10n.stop],
+      ['${l10n.retry}, GB', '203.0.113.9', l10n.stop],
     );
   }
 
@@ -528,6 +533,15 @@ void main() {
                 : [...summary, ...controls, ...traffic],
             reason: order.join(' / '),
           );
+          final retry = find.semantics.byLabel(controls.first);
+          expect(
+            retry.evaluate().single.getSemanticsData().flagsCollection.isButton,
+            isTrue,
+          );
+          tester.semantics.tap(retry);
+          final probe =
+              container.read(outboundIpProbeProvider.notifier) as _Ips;
+          expect(probe.refreshed, [routedOutbound]);
         } finally {
           semantics.dispose();
         }

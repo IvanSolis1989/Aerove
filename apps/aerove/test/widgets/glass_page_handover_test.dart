@@ -13,6 +13,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/home.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/card.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/liquid_glass.dart';
 import 'package:fl_clash/ui/navigation_dock.dart';
@@ -627,11 +628,28 @@ Future<Map<String, Object?>> _themeAtlasProbe(
     matching: find.text('Standard'),
   );
   expect(label, findsOneWidget);
+  final card = find.ancestor(of: label, matching: find.byType(CardGroup));
+  expect(card, findsOneWidget);
+  final surface = find.descendant(of: card, matching: find.byType(LiquidGlass));
+  expect(surface, findsOneWidget);
   final labelRect = tester.getRect(label);
+  final surfaceRect = tester.getRect(surface);
+  expect(surfaceRect.contains(labelRect.center), isTrue);
   final matches = LiquidGlassHost.debugLastCapture!.panes
-      .where((pane) => pane.wallpaper && pane.pane.contains(labelRect.center))
+      .where(
+        (pane) =>
+            pane.wallpaper &&
+            (pane.pane.topLeft - surfaceRect.topLeft).distance <
+                precisionErrorTolerance &&
+            (pane.pane.bottomRight - surfaceRect.bottomRight).distance <
+                precisionErrorTolerance,
+      )
       .toList();
-  expect(matches, hasLength(1));
+  expect(
+    matches,
+    hasLength(1),
+    reason: '$name: expected one wallpaper capture for $surfaceRect',
+  );
   final pane = matches.single;
   final atlas = pane.atlas.clone();
   final width = atlas.width;
@@ -689,7 +707,7 @@ Future<Map<String, Object?>> _themeAtlasProbe(
 
   return {
     'png': '$name.png',
-    'selection': 'wallpaper pane containing Theme Standard label center',
+    'selection': 'wallpaper pane matching the Theme Standard choice card',
     'label': rect(labelRect),
     'pane': rect(pane.pane),
     'slot': rect(pane.slot),

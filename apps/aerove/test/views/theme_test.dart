@@ -56,8 +56,9 @@ void main() {
           theme: theme,
           homeBuilder: (child) => Builder(
             builder: (context) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
               child: child,
             ),
           ),
@@ -919,15 +920,28 @@ void main() {
           );
 
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Custom'));
+      final l = AppLocalizations.of(tester.element(find.byType(ThemeView)));
+      final textScaleSection = find.byWidgetPredicate(
+        (widget) =>
+            widget is Column &&
+            widget.children.any(
+              (child) => child is InfoHeader && child.info.label == l.textScale,
+            ),
+        description: 'text scaling settings section',
+      );
+      Finder inTextScaleSection(Finder matching) =>
+          find.descendant(of: textScaleSection, matching: matching);
+      await revealThemeSetting(tester, inTextScaleSection(find.text(l.custom)));
 
-      expect(find.text('120%'), findsOneWidget);
+      expect(inTextScaleSection(find.text('120%')), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Reset').last);
+      final reset = inTextScaleSection(find.byTooltip(l.reset));
+      expect(reset, findsOneWidget);
+      await tester.tap(reset);
       await tester.pumpAndSettle();
 
       expect(readTheme().textScale.scale, 1);
-      expect(find.text('100%'), findsOneWidget);
+      expect(inTextScaleSection(find.text('100%')), findsOneWidget);
     });
   });
 }
