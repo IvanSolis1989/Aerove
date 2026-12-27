@@ -3,7 +3,7 @@ use crate::{flow_owner::FlowOwnerLookup, network_context::NetworkContext, runtim
 use futures::FutureExt;
 use meow_common::{ConnType, Metadata, Network, ProxyConn, ProxyPacketConn};
 use meow_tunnel::{ResolvedTarget, Tunnel};
-use std::{collections::BTreeMap, io, net::SocketAddr, panic::AssertUnwindSafe, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, task::{Context, Poll}, time::Duration};
+use std::{collections::BTreeMap, io, net::{IpAddr, SocketAddr}, panic::AssertUnwindSafe, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, task::{Context, Poll}, time::Duration};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc, task::JoinSet, time::{Instant, sleep}};
 use tokio_util::sync::CancellationToken;
 
@@ -28,12 +28,12 @@ impl TunnelPackets {
 }
 fn error(message: &'static str) -> io::Error { io::Error::other(message) }
 
-impl PacketHandler for TunnelPackets {
-    fn tcp(&self, stream: lwip::TcpStream, source: SocketAddr, target: SocketAddr) -> PacketWork<()> {
+impl TunnelPackets {
+    fn tcp_with_origin(&self, stream: lwip::TcpStream, source: SocketAddr, target: SocketAddr, local_origin: bool) -> PacketWork<()> {
         let tunnel = self.tunnel.clone();
         let owner = self.owner.clone(); let processes = self.processes.clone(); let network = self.network.clone();
         let work: PacketWork<()> = Box::pin(async move {
-            let mut meta = metadata(Network::Tcp, source, target, owner.as_deref());
+            let mut meta = metadata(Network::Tcp, source, target, owner.as_deref(), local_origin);
             if let Some(processes) = processes { processes.current().attach(&mut meta,source,target)?; }
             meow_tunnel::tcp::handle_tcp(tunnel.inner(), Box::new(TunStream(Mutex::new(stream))),
                 meta).await;
@@ -41,9 +41,20 @@ impl PacketHandler for TunnelPackets {
         });
         Box::pin(async move { match network { Some(network) => network.scope(work).await, None => work.await } })
     }
+}
+
+impl PacketHandler for TunnelPackets {
+    fn tcp(&self, stream: lwip::TcpStream, source: SocketAddr, target: SocketAddr) -> PacketWork<()> {
+        self.tcp_with_origin(stream, source, target, false)
+    }
     fn tcp_with_tun(&self, stream: lwip::TcpStream, source: SocketAddr, target: SocketAddr,
         tun: TunPlan, cancel: CancellationToken) -> PacketWork<()> {
-        if !tun.hijacks(target) { return self.tcp(stream, source, target); }
+        if !tun.hijacks(target) {
+            return match tun_subnets(&tun) {
+                Ok((v4, v6)) => self.tcp_with_origin(stream, source, target, is_local_tun_addr(source.ip(), v4, v6)),
+                Err(cause) => Box::pin(async move { Err(cause) }),
+            };
+        }
         let tunnel = self.tunnel.clone(); let network = self.network.clone();
         Box::pin(async move { match network {
             Some(network) => crate::tcp_dns::serve_scoped(TunStream(Mutex::new(stream)),tunnel,network,cancel,crate::tcp_dns::Limits::default()).await,
@@ -64,10 +75,24 @@ impl PacketHandler for TunnelPackets {
     }
 }
 
-fn metadata(network: Network, source: SocketAddr, target: SocketAddr, owner: Option<&dyn FlowOwnerLookup>) -> Metadata {
+fn tun_subnets(tun: &TunPlan) -> io::Result<(ipnet::Ipv4Net, Option<ipnet::Ipv6Net>)> {
+    let v4 = tun.inet4_address.parse().map_err(|_| error("invalid Tun subnet"))?;
+    let v6 = tun.inet6_address.as_ref().map(|address| address.parse()).transpose().map_err(|_| error("invalid Tun subnet"))?;
+    Ok((v4, v6))
+}
+
+// Match upstream's TUN origin boundary: a peer on the same subnet is not the device.
+fn is_local_tun_addr(source: IpAddr, v4: ipnet::Ipv4Net, v6: Option<ipnet::Ipv6Net>) -> bool {
+    match source.to_canonical() {
+        IpAddr::V4(source) => source == v4.addr(),
+        IpAddr::V6(source) => v6.is_some_and(|net| source == net.addr()),
+    }
+}
+
+fn metadata(network: Network, source: SocketAddr, target: SocketAddr, owner: Option<&dyn FlowOwnerLookup>, local_origin: bool) -> Metadata {
     let protocol = if matches!(network, Network::Tcp) { 6 } else { 17 };
     let mut metadata = Metadata { network, conn_type: ConnType::Tun, src_ip: Some(source.ip()), src_port: source.port(),
-        dst_ip: Some(target.ip()), dst_port: target.port(), in_name: "AEROVE-TUN".into(), ..Default::default() };
+        dst_ip: Some(target.ip()), dst_port: target.port(), in_name: "AEROVE-TUN".into(), local_origin, ..Default::default() };
     if let Some(identity) = owner.and_then(|owner| owner.lookup(protocol, source, target)) {
         metadata.uid = Some(identity.uid); metadata.process = identity.process.into(); metadata.process_path = identity.process_path.into();
     }
@@ -86,8 +111,7 @@ impl TunnelPackets {
         let mut entries = BTreeMap::<(SocketAddr, SocketAddr), Entry>::new();
         let dns_permits = Arc::new(tokio::sync::Semaphore::new(64));
         let epoch = std::time::Instant::now();
-        let subnet4 = tun.inet4_address.parse::<ipnet::Ipv4Net>().map_err(|_| error("invalid Tun subnet"))?;
-        let subnet6 = tun.inet6_address.as_ref().map(|net| net.parse::<ipnet::Ipv6Net>()).transpose().map_err(|_| error("invalid Tun subnet"))?;
+        let (subnet4, subnet6) = tun_subnets(&tun)?;
         let outcome = AssertUnwindSafe(async { loop { tokio::select! { biased;
             _ = cancel.cancelled() => break Ok(()),
             joined = tasks.join_next(), if !tasks.is_empty() => {
@@ -120,13 +144,14 @@ impl TunnelPackets {
                 };
                 if looping { continue; }
                 let key = (source, target);
+                let local_origin = is_local_tun_addr(source.ip(), subnet4, subnet6);
                 if let Some(entry) = entries.get(&key) {
                     entry.activity.store(epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
                     match entry.sender.try_send(payload) {
                         Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => continue,
                         Err(mpsc::error::TrySendError::Closed(payload)) => {
                             entries.remove(&key);
-                            self.spawn_udp_flow(payload, key, &mut entries, &mut tasks, &replies, &network, &cancel, epoch);
+                            self.spawn_udp_flow(payload, key, local_origin, &mut entries, &mut tasks, &replies, &network, &cancel, epoch);
                         },
                     }
                 } else {
@@ -134,7 +159,7 @@ impl TunnelPackets {
                     if entries.len() >= 1024 {
                         if let Some(key) = entries.iter().min_by_key(|(_, entry)| entry.activity.load(Ordering::Relaxed)).map(|(key, _)| *key) { entries.remove(&key); }
                     }
-                    self.spawn_udp_flow(payload, key, &mut entries, &mut tasks, &replies, &network, &cancel, epoch);
+                    self.spawn_udp_flow(payload, key, local_origin, &mut entries, &mut tasks, &replies, &network, &cancel, epoch);
                 }
             },
             Some((payload, source, target)) = reply_rx.recv() => {
@@ -149,7 +174,7 @@ impl TunnelPackets {
         outcome.map_err(|_| error("UDP owner panicked"))?
     }
 
-    fn spawn_udp_flow(&self, payload: Vec<u8>, key: (SocketAddr, SocketAddr),
+    fn spawn_udp_flow(&self, payload: Vec<u8>, key: (SocketAddr, SocketAddr), local_origin: bool,
         entries: &mut BTreeMap<(SocketAddr, SocketAddr), Entry>, tasks: &mut JoinSet<()>,
         replies: &mpsc::Sender<Reply>, network: &NetworkContext, cancel: &CancellationToken, epoch: std::time::Instant) {
         let (sender, receiver) = mpsc::channel(64);
@@ -161,7 +186,7 @@ impl TunnelPackets {
         let context = network.clone(); let idle = self.idle;
         let owner = self.owner.clone(); let processes = self.processes.clone();
         tasks.spawn(async move { context.scope(async move {
-            let _ = udp_flow(tunnel, receiver, replies, key, cancel, idle, activity, epoch, owner, processes).await;
+            let _ = udp_flow(tunnel, receiver, replies, key, local_origin, cancel, idle, activity, epoch, owner, processes).await;
         }).await });
     }
 }
@@ -170,10 +195,10 @@ struct ClosePacket(Arc<dyn ProxyPacketConn>);
 impl Drop for ClosePacket { fn drop(&mut self) { let _ = self.0.close(); } }
 
 async fn udp_flow(tunnel: Tunnel, mut queued: mpsc::Receiver<Vec<u8>>, replies: mpsc::Sender<Reply>,
-    (source, target): (SocketAddr, SocketAddr), cancel: CancellationToken, idle: Duration,
+    (source, target): (SocketAddr, SocketAddr), local_origin: bool, cancel: CancellationToken, idle: Duration,
     activity: Arc<AtomicU64>, epoch: std::time::Instant, owner: Option<Arc<dyn FlowOwnerLookup>>, processes: Option<Arc<crate::process_policies::ProcessPolicies>>) -> io::Result<()> {
     if cancel.is_cancelled() { return Ok(()); }
-    let mut meta = metadata(Network::Udp, source, target, owner.as_deref());
+    let mut meta = metadata(Network::Udp, source, target, owner.as_deref(), local_origin);
     if let Some(processes) = processes { processes.current().attach(&mut meta,source,target)?; }
     if cancel.is_cancelled() { return Ok(()); }
     let inner = tunnel.inner();
