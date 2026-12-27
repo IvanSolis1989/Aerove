@@ -149,7 +149,8 @@ class SmartConfigMeowScriptAndroidTest {
                     assertEquals(spec.getString("sourceUrl"), provider["url"])
                     assertEquals(spec.getString("runtimePath"), provider["path"])
                     assertEquals("🚫 受限网站", provider["proxy"])
-                    val body = fetch(spec.getString("file"), 64 * 1024 * 1024)
+                    assertEquals("Bundled provider cap", 12L * 1024 * 1024, (provider["size-limit"] as Number).toLong())
+                    val body = fetch(spec.getString("file"), 12 * 1024 * 1024)
                     assertEquals(spec.getInt("bytes"), body.size)
                     assertEquals(spec.getString("sha256"), sha(body))
                     bytes += body.size
@@ -249,6 +250,11 @@ class SmartConfigMeowScriptAndroidTest {
                 initiallyParked = true, verifiedNativeFeatures = MeowNativeCore.readVerifiedFeatures(), tunReconciliation = reconciliation)
             val engine = ConfigYaml.parse(plan.engineYaml)
             assertEquals(rules, engine["rules"])
+            val engineProviders = (engine["rule-providers"] as Map<*, *>).values
+            assertTrue(engineProviders.all { raw ->
+                val provider = raw as Map<*, *>
+                provider["type"] == "file" && !provider.containsKey("size-limit")
+            })
             for (key in listOf("hosts", "sniffer")) assertEquals(output[key], engine[key])
             val preparedInput = ConfigYaml.parse(prepared.yaml)
             for (key in listOf("dns", "hosts", "sniffer", "tun", "listeners", "mixed-port", "mode", "ipv6", "external-controller", "secret"))

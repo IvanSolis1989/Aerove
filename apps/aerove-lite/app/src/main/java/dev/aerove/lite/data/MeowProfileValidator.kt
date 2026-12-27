@@ -54,10 +54,12 @@ internal class MeowProfileValidator(private val native: NativeConfigValidator,
     override suspend fun preflightPreparedRule(path: File, behavior: String, format: String): RuleResourcePreflight? =
         preparedRules?.preflight(path, behavior, format)
 
-    override fun providerDownloadInput(yaml: String): String = ConfigYaml.dump(engineView(yaml))
+    override fun providerDownloadInput(yaml: String): String = ConfigYaml.dump(engineView(yaml, hostOwnsProviders = true))
 
-    private fun engineView(yaml: String, sourceAdmission: Boolean = false): MutableMap<String, Any?> {
+    private fun engineView(yaml: String, sourceAdmission: Boolean = false, hostOwnsProviders: Boolean = false): MutableMap<String, Any?> {
         val root = resourceInput(yaml, sourceAdmission)
+        // Meow receives sealed files. The host applies the declared cap to each acquired or reused HTTP payload.
+        if (sourceAdmission || hostOwnsProviders) MeowEngineSchema.projectHostProviderSizeLimits(root)
         root.remove("listeners")
         for (key in listOf("unified-delay", "tcp-concurrent", "check-certificate")) root.remove(key)?.let {
             if (it !is Boolean) fail("$.$key", "Expected Boolean host policy")
@@ -83,7 +85,8 @@ internal class MeowProfileValidator(private val native: NativeConfigValidator,
 
     override suspend fun validate(yaml: String, managed: Boolean, bundleDirectory: File?, sourceAdmission: Boolean) {
         tunReconciliation?.verify(yaml)
-        val engine = engineView(yaml, sourceAdmission = sourceAdmission && !managed && bundleDirectory == null)
+        val engine = engineView(yaml, sourceAdmission = sourceAdmission && !managed && bundleDirectory == null,
+            hostOwnsProviders = managed && bundleDirectory == null)
         if (sourceAdmission && !managed && bundleDirectory == null && sourceNative != null) {
             sourceNative.validate(ConfigYaml.dump(engine))?.let(::nativeFailure)
             return

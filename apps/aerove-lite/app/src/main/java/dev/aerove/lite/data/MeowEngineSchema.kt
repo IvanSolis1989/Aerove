@@ -65,6 +65,26 @@ internal object MeowEngineSchema {
         m["url"]?.let { v -> val urls = map(v, "$p.url"); fields(urls, "$p.url", setOf("mmdb", "asn", "geosite")); urls.forEach { (key, value) -> url(value, "$p.url.$key") } }
     }
 
+    fun providerSizeLimit(provider: Map<String, Any?>, path: String): Long? {
+        if (!provider.containsKey("size-limit")) return null
+        val field = "$path.size-limit"
+        if (provider["type"] != "http") fail(field, "HTTP fetch field has no consumer for this provider")
+        val limit = provider["size-limit"]
+        uint(limit, field)
+        return (limit as Number).toLong().takeIf { it > 0 }
+    }
+
+    fun projectHostProviderSizeLimits(root: MutableMap<String, Any?>) {
+        for (kind in listOf("rule-providers", "proxy-providers")) root[kind]?.let { providers ->
+            map(providers, "$.$kind").forEach { (name, entry) ->
+                val path = "$.$kind.$name"
+                val provider = map(entry, path)
+                providerSizeLimit(provider, path)
+                provider.remove("size-limit")
+            }
+        }
+    }
+
     private fun provider(m: MutableMap<String, Any?>, p: String, rules: Boolean, inlineProxy: (MutableMap<String, Any?>, String) -> Unit) {
         val common = setOf("type", "url", "path", "interval", "proxy", "header", "payload")
         fields(m, p, common + if (rules) setOf("behavior", "format") else setOf("filter", "exclude-filter", "exclude-type", "health-check", "allow-external-plugin", "dialer-proxy", "override"))

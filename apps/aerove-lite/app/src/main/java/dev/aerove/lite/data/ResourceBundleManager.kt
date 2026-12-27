@@ -253,6 +253,7 @@ class ResourceBundleManager(
             interval: Long = 0,
             fetchPolicy: ProviderFetchPolicy? = null,
             moduleSource: MeowHttpRuleModule.Source? = null,
+            providerLimit: Long? = null,
         ): Record {
             currentCoroutineContext().ensureActive()
             val location = url ?: localPath ?: throw problem(key, "A resource URL or relative local file is required")
@@ -266,20 +267,28 @@ class ResourceBundleManager(
                 (requestPolicy?.let { "\n" + it.json().toString() } ?: ""))
             val file = File(assets, "$identity.bin")
             val replacement = replacements[key].takeUnless { kind == "surge-module" }
-            val limit = when (kind) {
+            val appLimit = when (kind) {
                 "proxy-provider", "source-proxy" -> MAX_PROFILE_BYTES.toLong()
                 "ruleset" -> MAX_RULE_INPUT_BYTES
                 "surge-module" -> MeowSurgeModules.MAX_MODULE_BYTES.toLong()
                 else -> MAX_GEO_BYTES
             }
+            val limit = minOf(appLimit, providerLimit ?: appLimit)
             val override = if (kind == "surge-module") null else overridePath(key, identity).takeIf { localFile(profileId, it).isFile }
             val forced = key in refreshKeys.orEmpty() || ("*" in refreshKeys.orEmpty() && kind in setOf("proxy-provider", "source-proxy", "ruleset", "surge-module")) ||
                 (kind == "surge-module" && url == null)
             val sharedKind = effectiveFetch == null && kind in setOf("ruleset", "mmdb", "geosite")
             val libraryAtPreparation = if ((url != null || globalLocalId != null) && sharedKind)
-                library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId) else null
-            val effectiveFormat = libraryAtPreparation?.runtimeFormat ?: format
+                library.snapshot(key, url ?: "", behavior, format, kind, globalLocalId)
+                    ?.takeIf { providerLimit == null || it.bytes <= limit } else null
+            val effectiveFormat = if (providerLimit == null) libraryAtPreparation?.runtimeFormat ?: format else format
+            fun originalWithinLimit(record: JSONObject): Boolean {
+                val librarySource = record.optString("sharedCacheBaselineSha").takeUnless { record.isNull("sharedCacheBaselineSha") }
+                return record.getLong("bytes") <= limit && record.getString("format") == format &&
+                    (librarySource.isNullOrEmpty() || record.getString("sha256") == librarySource)
+            }
             val cached = reusable[key]?.takeIf { !forced && it.getString("sourceSha256") == identity &&
+                (providerLimit == null || originalWithinLimit(it)) &&
                 (effectiveFetch == null || it.optString("transportOrigin") in setOf("captured-transport", "verified-generation", "private-override")) &&
                 (it.optString("sharedCacheBaselineSha", it.getString("sha256")) == (libraryAtPreparation?.sha256 ?: "") ||
                     libraryAtPreparation == null || libraryAtPreparation.sha256 == it.getString("sha256")) }
@@ -288,6 +297,9 @@ class ResourceBundleManager(
             } else null
             val migrated = migratedCandidate?.takeIf { input ->
                 val original=input.metadata?.optJSONObject("nativeRecord")
+                if (providerLimit != null && input.manualOverride == null &&
+                    (File(input.file.sourcePath).length() > limit || original?.let { !originalWithinLimit(it) } == true))
+                    return@takeIf false
                 val baseline=original?.optString("sharedCacheBaselineSha")?.takeIf {it.isNotEmpty()}
                 if(baseline==null || kind !in setOf("ruleset","mmdb","geosite")) true else {
                     val current=library.snapshot(key,url ?: "",behavior,format,kind,globalLocalId)
@@ -327,7 +339,8 @@ class ResourceBundleManager(
                 else if (override != null) localFile(profileId, override).inputStream().use { copyResource(it, file, limit) }
                 else if (url != null || globalLocalId != null) {
                     val shared = if (sharedKind && (!forced || libraryAtPreparation?.runtimeFormat != null || globalLocalId != null))
-                        library.copyInto(key, url ?: "", behavior, format, file, limit, kind, globalLocalId) else null
+                        library.copyInto(key, url ?: "", behavior, format, file, limit, kind, globalLocalId,
+                            requireOriginal = providerLimit != null) else null
                     shared ?: if (globalLocalId != null) throw problem(key, "Global rule payload is missing")
                     else if (effectiveFetch != null) downloadProvider(checkNotNull(url), file, limit, effectiveFetch)
                     else downloader.download(checkNotNull(url), file, limit)
@@ -481,6 +494,7 @@ class ResourceBundleManager(
                         if (type == "http") provider["url"] as? String ?: throw problem("$key.url", "Missing URL") else null,
                         provider["path"] as? String,
                         behavior, format, seconds, if (type == "http") ProviderFetchPolicy.from(provider) else null,
+                        providerLimit = MeowEngineSchema.providerSizeLimit(provider, key),
                     )
                     val payloadFile = File(candidate, record.file)
                     if (rule && record.format != "mrs") {
@@ -509,6 +523,7 @@ class ResourceBundleManager(
                     // and the user's explicit private-file replacement.
                     provider.remove("proxy")
                     provider.remove("header")
+                    provider.remove("size-limit")
                     if (rule) { provider["path"] = finalPath(record); provider["format"] = record.format }
                     provider["interval"] = 0
                     if (!rule) transportRevision++

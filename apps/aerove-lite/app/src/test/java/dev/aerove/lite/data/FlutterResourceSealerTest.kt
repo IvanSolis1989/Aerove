@@ -32,8 +32,13 @@ class FlutterResourceSealerTest {
                 assertEquals("exact-shared-UA", context.http!!.userAgent)
                 assertFalse(context.http!!.checkCertificate)
                 assertEquals(mapOf("Route" to "DIRECT", "removed" to "stale"), context.selectionCache)
+                val transport = ConfigYaml.parse(context.candidateYaml)
+                val providers = transport["rule-providers"] as Map<*, *>
+                assertEquals(153, providers.size)
+                assertTrue(providers.values.none { (it as Map<*, *>).containsKey("size-limit") })
                 object : ProviderDownloadScope {
                     override suspend fun download(request: ProviderDownloadRequest): ProviderDownloadResult {
+                        assertEquals(24L, request.maxBytes)
                         assertEquals("Route", request.proxy)
                         val builder = Request.Builder().url(request.url).header("User-Agent", context.http!!.userAgent)
                         request.headers.forEach { (name, values) -> values.forEach { builder.addHeader(name, it) } }
@@ -48,6 +53,7 @@ class FlutterResourceSealerTest {
             val manager = ResourceBundleManager(runtime, schema(runtime), NativeResourceValidator { _, _, _, _ -> null },
                 ResourceDownloader(), providerDownloads = factory)
             val input = source(server.url("/").toString().trimEnd('/'), 153)
+                .replace("proxy: Route", "size-limit: 24, proxy: Route")
             val lease = FlutterResourceSealer(manager, "fallback-UA").prepare(input, false, mapOf("Route" to "DIRECT", "removed" to "stale"))
             assertEquals(153, server.requestCount); assertEquals(1, closes)
             assertEquals(listOf("a", "b"), server.takeRequest().headers.values("X-Test"))

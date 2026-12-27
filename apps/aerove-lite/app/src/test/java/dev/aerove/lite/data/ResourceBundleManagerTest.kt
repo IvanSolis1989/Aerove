@@ -106,6 +106,104 @@ class ResourceBundleManagerTest {
         assertArrayEquals(before, index().readBytes())
     }
 
+    @Test fun meowHttpProviderLimitAppliesToDownloadsReuseRefreshAndPrivateOverride() = runBlocking<Unit> {
+        val validator = CompatibilityValidator.forMeow(
+            NativeConfigValidator { null }, runtime, NativePreparedConfigValidator { yaml, _ ->
+                val provider = (ConfigYaml.parse(yaml)["rule-providers"] as Map<*, *>)["remote"] as Map<*, *>
+                assertEquals("file", provider["type"])
+                assertFalse(provider.containsKey("size-limit"))
+                null
+            },
+        ) { emptySet() }
+        val manager = ResourceBundleManager(runtime, validator, resourceValidator)
+        val id = java.util.UUID.randomUUID().toString()
+        val large = "payload: ['+.initial-long-name.example']\n"
+        val small = "payload: ['+.small.example']\n"
+        fun source(limit: Int) = ruleSource().replace("interval: 60", "interval: 60\n    size-limit: $limit")
+        fun record(bundle: ResourceBundle) = JSONObject(File(bundle.directory, "manifest.json").readText())
+            .getJSONArray("records").getJSONObject(0)
+
+        val all = source(large.length)
+        server.enqueue(MockResponse().setBody(large))
+        val initial = manager.prepare(id, all)
+        assertEquals(large.length.toLong(), record(initial).getLong("bytes"))
+        val cached = manager.prepare(id, all, previous = initial, refreshKeys = emptySet())
+        assertEquals(record(initial).getString("sha256"), record(cached).getString("sha256"))
+        assertEquals(1, server.requestCount)
+
+        val reduced = source(small.length)
+        server.enqueue(MockResponse().setBody(small))
+        val refreshed = manager.prepare(id, reduced, previous = cached, refreshKeys = emptySet())
+        assertEquals(small.length.toLong(), record(refreshed).getLong("bytes"))
+        assertEquals(2, server.requestCount)
+
+        val key = "$.rule-providers.remote"
+        server.enqueue(MockResponse().setChunkedBody(large, 3))
+        val downloadFailure = assertThrows(ConfigValidationException::class.java) {
+            runBlocking { manager.prepare(id, reduced, previous = refreshed, refreshKeys = setOf(key)) }
+        }
+        assertEquals(key, downloadFailure.issues.single().path)
+        val overrideFailure = assertThrows(ConfigValidationException::class.java) {
+            runBlocking {
+                manager.withResourceOverride(id, setOf(key), large.byteInputStream(), record(refreshed).getString("sourceSha256")) {
+                    manager.prepare(id, reduced, previous = refreshed, refreshKeys = setOf(key))
+                }
+            }
+        }
+        assertEquals(key, overrideFailure.issues.single().path)
+        val restored = manager.prepare(id, reduced, previous = refreshed, refreshKeys = emptySet())
+        assertEquals(record(refreshed).getString("sha256"), record(restored).getString("sha256"))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun meowProviderLimitChecksOriginalSharedPayloadBeforeReusingItsCache() = runBlocking<Unit> {
+        val validator = CompatibilityValidator.forMeow(NativeConfigValidator { null }, runtime,
+            NativePreparedConfigValidator { _, _ -> null }) { emptySet() }
+        val inspector = object : NativeRulePayloadInspector {
+            override suspend fun inspect(path: String) = RulePayloadInspection("yaml", "domain", 1)
+            override suspend fun dump(path: String, behavior: String, format: String) = "+.small.example\n"
+        }
+        val manager = ResourceBundleManager(runtime, validator, resourceValidator, offlineRules = inspector)
+        val id = java.util.UUID.randomUUID().toString()
+        val key = "$.rule-providers.remote"
+        val initial = temporary.newFile().apply { writeText("payload: ['+.small.example']\n#" + " ".repeat(128)) }
+        val library = manager.storeGlobalRule(key, server.url("/rules").toString(), null, initial,
+            ResourceDigest(sha256(initial), initial.length()), inspector.inspect(initial.path))
+        val downloaded = "payload: ['+.small.example']\n"
+        assertEquals("text", library.runtimeFormat)
+        assertTrue(library.runtimeBytes!! < downloaded.length)
+        fun source(limit: Long) = ruleSource().replace("interval: 60", "interval: 60\n    size-limit: $limit")
+        fun stored(bundle: ResourceBundle): JSONObject =
+            JSONObject(File(bundle.directory, "manifest.json").readText()).getJSONArray("records").getJSONObject(0)
+
+        val raw = manager.prepare(id, source(initial.length()))
+        assertEquals(library.sha256, stored(raw).getString("sha256"))
+        assertEquals("yaml", stored(raw).getString("format"))
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setBody(downloaded))
+        val constrained = source(downloaded.length.toLong())
+        val refreshed = manager.prepare(id, constrained, previous = raw, refreshKeys = emptySet())
+        assertEquals(sha256(downloaded), stored(refreshed).getString("sha256"))
+        val reused = manager.prepare(id, constrained, previous = refreshed, refreshKeys = emptySet())
+        assertEquals(stored(refreshed).getString("sha256"), stored(reused).getString("sha256"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun meowProviderLimitRejectsMalformedAndNonHttpDeclarations() = runBlocking<Unit> {
+        val validator = CompatibilityValidator.forMeow(NativeConfigValidator { null }, runtime,
+            NativePreparedConfigValidator { _, _ -> null }) { emptySet() }
+        for (value in listOf("-1", "'19'", "1.5", "null", "true")) {
+            val source = ruleSource().replace("interval: 60", "interval: 60\n    size-limit: $value")
+            val failure = assertThrows(ConfigValidationException::class.java) { runBlocking { validator.validateManagedSource(source) } }
+            assertEquals("$.rule-providers.remote.size-limit", failure.issues.single().path)
+        }
+        val local = "rule-providers: {local: {type: file, path: rules.yaml, behavior: domain, size-limit: 1}}"
+        val failure = assertThrows(ConfigValidationException::class.java) { runBlocking { validator.validateManagedSource(local) } }
+        assertEquals("$.rule-providers.local.size-limit", failure.issues.single().path)
+        validator.validateManagedSource(ruleSource().replace("interval: 60", "interval: 60\n    size-limit: 0"))
+    }
+
     @Test fun dueRefreshChangesGenerationAndCannotConfirmAnOldPreparedRevision() = runBlocking<Unit> {
         val repo = repository()
         server.enqueue(payload())

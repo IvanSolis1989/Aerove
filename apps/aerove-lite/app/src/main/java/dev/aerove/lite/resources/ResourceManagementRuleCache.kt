@@ -225,13 +225,19 @@ internal class ResourceManagementRuleCache(directory: File, private val validato
             if (read(key)==null) false else JSONObject(storage.read("$key.json",16384)).optString("requestPolicySha256") == downloader.policyIdentity(requests)
         } }
 
-    suspend fun copyInto(name: String, url: String, behavior: String, format: String, destination: File, maxBytes: Long, assetKind: String = "ruleset", localId: String? = null): ResourceDigest? =
+    suspend fun copyInto(name: String, url: String, behavior: String, format: String, destination: File,
+        maxBytes: Long, assetKind: String = "ruleset", localId: String? = null, requireOriginal: Boolean = false): ResourceDigest? =
         withContext(Dispatchers.IO) { locked {
-            val (entry, file) = read(identity(name, url, behavior, format, assetKind, localId)) ?: return@locked null
-            val row = JSONObject(storage.read("${identity(name, url, behavior, format, assetKind, localId)}.json", 16384))
-            val runtime = if (entry.runtimeFormat == null) file else privateResource(storage.root, row.getString("runtimeFile"))
-            runtime.inputStream().use { if (localId != null) copyLocalRuleResource(it, destination, maxBytes) else copyResource(it, destination, maxBytes) }
-                .also { require(it.sha256 == (entry.runtimeSha256 ?: entry.sha256)) }.copy(sourceUpdatedAt = entry.updatedAt)
+            val key = identity(name, url, behavior, format, assetKind, localId)
+            val (entry, file) = read(key) ?: return@locked null
+            if (requireOriginal && entry.bytes > maxBytes) return@locked null
+            val payload = if (requireOriginal || entry.runtimeFormat == null) file else {
+                val row = JSONObject(storage.read("$key.json", 16384))
+                privateResource(storage.root, row.getString("runtimeFile"))
+            }
+            val expectedSha = if (payload == file) entry.sha256 else entry.runtimeSha256
+            payload.inputStream().use { if (localId != null) copyLocalRuleResource(it, destination, maxBytes) else copyResource(it, destination, maxBytes) }
+                .also { require(it.sha256 == expectedSha) }.copy(sourceUpdatedAt = entry.updatedAt)
         } }
 
     private fun validate(file: File, behavior: String, format: String): Int? {
