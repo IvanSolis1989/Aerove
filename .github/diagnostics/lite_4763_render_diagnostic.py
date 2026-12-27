@@ -20,8 +20,10 @@ from android_acceptance import Acceptance, TEST_PACKAGE as PLATFORM_PACKAGE, RUN
 from android_acceptance_verify import legacy_log
 from emulator_bootstrap import wait_ready
 from emulator_current import guest_angle_evidence
-from emulator_qa79 import GPU_BACKEND, emulator_environment, finish_emulator, renderer_evidence
+from emulator_qa79 import (GPU_BACKEND, crash_inventory, emulator_environment, finish_emulator,
+                           preserve_owned_crash, renderer_evidence, stop_owned)
 from flutter_android_qa import CLASS, validate_capture
+from lite290_surface_probe import inspect_lavapipe_driver
 from verify_apk import verify_bundled_script_apk
 
 REPOSITORY = "IvanSolis1989/Aerove"
@@ -49,6 +51,7 @@ MODES = {
     "standard-guest-swangle": ("swangle", True),
     "lite-host-swangle": (GPU_BACKEND, False),
     "official-swiftshader": ("swiftshader", False),
+    "official-lavapipe": ("lavapipe", False),
 }
 SERIAL = "emulator-5554"
 
@@ -416,14 +419,57 @@ def read_guest_ram(directory, avd, report):
     report["guestRam"].update(memTotalKiB=int(match[1]), ramSettingsAfterBoot=devices)
 
 
-def compare(mode, source, directory, theme12=False):
-    require(not theme12 or mode == "official-swiftshader", "Theme12 replay requires official SwiftShader")
+def attach_host_trace(emulator, directory, report):
+    proc_path = Path("/proc") / str(emulator.pid)
+    executable = (proc_path / "exe").resolve(strict=True)
+    emulator_root = (Path(os.environ["ANDROID_HOME"]) / "emulator").resolve(strict=True)
+    require(emulator.poll() is None and executable.is_relative_to(emulator_root), "Debugger target is not the owned SDK emulator")
+    command = ["sudo", "-n", "gdb", "--nx", "--batch", "--quiet",
+               "-iex", "set auto-load off", "-iex", "set debuginfod enabled off",
+               f"--pid={emulator.pid}", "-x", str(Path(__file__).with_name("lite_4763_host_trace.py").resolve())]
+    log = directory / "host-gdb.out"
+    proof = report["hostTrace"] = dict(emulatorPid=emulator.pid, executable=str(executable),
+                                       host=list(os.uname()), file=log.name, startedUnixNs=time.time_ns(), attached=False)
+    (directory / "host-maps-before-instrument.txt").write_bytes((proc_path / "maps").read_bytes())
+    with log.open("wb") as out, (directory / "host-gdb.err").open("wb") as err:
+        debugger = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                    env=emulator_environment(os.environ), start_new_session=True)
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        rows = gdb_records(log, "AEROVE_HOST_TRACE_READY ")
+        if rows:
+            proof["attached"] = len(rows) == 1 and rows[0].get("pid") == emulator.pid
+            break
+        if debugger.poll() is not None:
+            break
+        time.sleep(0.25)
+    if not proof["attached"] and debugger.poll() is None:
+        proof["attachCleanup"] = stop_owned(debugger)
+    return debugger
+
+
+def gdb_records(log, prefix):
+    records = []
+    for line in log.read_text(errors="replace").splitlines():
+        if line.startswith(prefix):
+            try:
+                record = json.loads(line[len(prefix):])
+            except ValueError:
+                continue
+            records.append(record)
+    return records
+
+
+def compare(mode, source, directory, theme12=False, host_trace=False):
+    require(not theme12 or mode in ("official-swiftshader", "official-lavapipe"),
+            "Theme12 replay requires official SwiftShader or Lavapipe without Guest ANGLE")
     identity = json.loads((directory / "input-identity.json").read_text(encoding="utf-8"))
     require(identity["origin"] == ORIGIN and identity["apks"] == APK_PINS, "Wrong diagnostic input receipt")
     report = dict(kind="theme12-diagnostic" if theme12 else "startup-render-diagnostic",
                   releaseAccepted=False, productionBuild=False,
                   mode=mode, origin=identity, ownerPid=os.getpid(), phase="input", result="diagnostic-error")
     emulator = None
+    debugger = None
     gpu, guest = MODES[mode]
     command = [str(Path(os.environ["ANDROID_HOME"]) / "emulator/emulator"), "-avd", "probe",
                "-port", "5554", "-accel", "on", "-no-window", "-gpu", gpu,
@@ -444,6 +490,12 @@ def compare(mode, source, directory, theme12=False):
         require(re.search(rf"\bversion {re.escape(version)}(?:\.0)?\s+\(build_id {re.escape(build)}\)", version_log.read_text()),
                 "Wrong pinned emulator version/build")
         report["emulatorVersion"] = dict(version=version, build=build)
+        if host_trace:
+            crash_before = crash_inventory()
+        if mode == "official-lavapipe":
+            inventory = inspect_lavapipe_driver(os.environ["ANDROID_HOME"])
+            write_json(directory / "lavapipe-driver-before-launch.json", inventory)
+            require(inventory["passed"], "Pinned emulator did not provide a usable Lavapipe ICD")
         report["phase"] = "emulator-boot"
         with (directory / "emulator.stdout.log").open("wb") as out, (directory / "emulator.stderr.log").open("wb") as err:
             emulator = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -475,9 +527,16 @@ def compare(mode, source, directory, theme12=False):
             else:
                 sf = save_read(directory / "surfaceflinger-before-install.txt", "shell", "dumpsys", "SurfaceFlinger")
                 observed = [line for line in (startup + "\n" + sf).splitlines()
-                            if re.search(r"Graphics Adapter|Graphics API Version|Selecting Vulkan device|ICD set|GLES:", line)]
-                require(any("swiftshader" in line.lower() for line in observed), "SwiftShader route not observed")
+                            if re.search(r"Graphics Adapter|Graphics API Version|Selecting Vulkan device|ICD set|GLES:|mode_selected:", line)]
                 report["renderer"] = observed
+                if mode == "official-lavapipe":
+                    require(any(re.search(r"Selecting Vulkan device.*(?:llvmpipe|lavapipe)", line, re.I) for line in observed),
+                            "Mesa Lavapipe was not selected by the host emulator")
+                else:
+                    require(any("swiftshader" in line.lower() for line in observed), "SwiftShader route not observed")
+        if host_trace:
+            report["phase"] = "host-debugger-attach"
+            debugger = attach_host_trace(emulator, directory, report)
         text("shell", "svc", "wifi", "disable")
         text("shell", "svc", "data", "disable")
         report["phase"] = "install"
@@ -513,6 +572,19 @@ def compare(mode, source, directory, theme12=False):
                 except (OSError, subprocess.SubprocessError):
                     pass
             result = finish_emulator(emulator, report, result)
+            if debugger is not None:
+                try:
+                    report["hostTrace"]["debuggerReturnCode"] = debugger.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    report["hostTrace"]["cleanup"] = stop_owned(debugger)
+                report["hostTrace"]["signalStops"] = gdb_records(directory / "host-gdb.out", "AEROVE_HOST_SIGNAL ")
+            if theme12 and report.get("unexpectedEmulatorExit") and "theme12" in report:
+                report["result"] = "theme12-emulator-crashed"
+            if host_trace and report.get("unexpectedEmulatorExit"):
+                try:
+                    report["crashpad"] = preserve_owned_crash(directory, emulator.pid, crash_before)
+                except (ValueError, OSError) as error:
+                    report["crashpad"] = dict(error=str(error))
         write_json(directory / "RESULT.json", report)
     return result
 
@@ -525,11 +597,12 @@ def main():
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--theme12", action="store_true")
+    parser.add_argument("--host-trace", action="store_true")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     if args.operation == "compare":
         require(args.mode is not None, "Diagnostic renderer mode is required")
-        return compare(args.mode, args.input, args.evidence, args.theme12)
+        return compare(args.mode, args.input, args.evidence, args.theme12, args.host_trace)
     archive = args.archive or args.input.with_suffix(".zip")
     if args.archive is None:
         download_archive(archive)
