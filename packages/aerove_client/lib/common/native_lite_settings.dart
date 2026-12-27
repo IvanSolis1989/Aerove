@@ -8,10 +8,20 @@ import 'native_lite_mapping.dart';
 Map<String, dynamic> _wire(Object value) =>
     Map<String, dynamic>.from(jsonDecode(jsonEncode(value)) as Map);
 
-Map<String, dynamic> _dns(Object? raw) {
+const _legacyFakeIpFilter = [
+  'dns.msftnsci.com',
+  'www.msftnsci.com',
+  'www.msftconnecttest.com',
+];
+
+Map<String, dynamic> _dns(Object? raw, {required bool legacyDnsDefaults}) {
   if (raw == null)
     return {
-      'dns': _wire(defaultDns),
+      'dns': _wire(
+        legacyDnsDefaults
+            ? defaultDns.copyWith(fakeIpFilter: _legacyFakeIpFilter)
+            : defaultDns,
+      ),
       'keys': <DnsOverrideKey>{},
       'hosts': <String, List<String>>{},
     };
@@ -26,6 +36,7 @@ Map<String, dynamic> _dns(Object? raw) {
     'fake-ip-range': '198.18.0.1/16',
     ...legacyObject(row['values'] ?? {}, 'dnsPreferences.values'),
   };
+  if (legacyDnsDefaults) values['fake-ip-filter'] ??= _legacyFakeIpFilter;
   final selected = legacyList(
     row['overridden'] ?? [],
     'dnsPreferences.overridden',
@@ -63,8 +74,11 @@ Map<String, dynamic> _dns(Object? raw) {
   return {'dns': nested, 'keys': keys, 'hosts': hosts};
 }
 
-ProfileOverrides nativeProfileOverrides(Object? value) {
-  final dns = _dns(value);
+ProfileOverrides nativeProfileOverrides(
+  Object? value, {
+  bool legacyDnsDefaults = false,
+}) {
+  final dns = _dns(value, legacyDnsDefaults: legacyDnsDefaults);
 
   return ProfileOverrides(
     hosts: dns['hosts'] as Map<String, List<String>>,
@@ -75,8 +89,9 @@ ProfileOverrides nativeProfileOverrides(Object? value) {
 
 Config nativeLiteConfig(
   Map<String, dynamic>? native,
-  Map<String, dynamic>? dav,
-) {
+  Map<String, dynamic>? dav, {
+  bool legacyDnsDefaults = false,
+}) {
   if (native == null)
     legacyFailure(
       'settings/settings.json',
@@ -289,7 +304,10 @@ Config nativeLiteConfig(
     'intervalHours': 'geo-update-interval',
     'urls': 'geox-url',
   });
-  final dns = _dns(native['dnsPreferences']);
+  final dns = _dns(
+    native['dnsPreferences'],
+    legacyDnsDefaults: legacyDnsDefaults,
+  );
   patch['dns'] = dns['dns'];
   patch['dns-override-keys'] = (dns['keys'] as Set<DnsOverrideKey>)
       .map((key) => key.path)

@@ -184,8 +184,9 @@ class NativeLitePlan {
 
 Future<NativeLitePlan> mapNativeLite(
   NativeLiteExport source,
-  NativeLiteIds ids,
-) async {
+  NativeLiteIds ids, {
+  bool legacyDnsDefaults = false,
+}) async {
   if (!source.records.containsKey('profiles/index.json') &&
       source.records.keys.any((path) => path.startsWith('profiles/')))
     legacyFailure(
@@ -502,7 +503,10 @@ Future<NativeLitePlan> mapNativeLite(
     final mode = override?['mode'] ?? 'Standard';
     if (mode != 'Standard' && mode != 'Script')
       legacyFailure('overrides.mode', 'unknown extension mode');
-    var profileOverrides = nativeProfileOverrides(override?['dnsPreferences']);
+    var profileOverrides = nativeProfileOverrides(
+      override?['dnsPreferences'],
+      legacyDnsDefaults: legacyDnsDefaults,
+    );
     if (row['custom'] == true) {
       final built = await mapNativeLiteBuilder(
         source,
@@ -618,11 +622,16 @@ Future<NativeLitePlan> mapNativeLite(
     legacyFailure('profiles.selected', 'missing selected UUID');
   final rawSettings = await source.json('settings/settings.json');
   final rawDav = await source.json('backups/webdav.json');
-  final config = nativeLiteConfig(rawSettings, rawDav).copyWith
-      .appSettingProps(filters: builderFilters)
-      .copyWith(
-        currentProfileId: selected == null ? null : profileIds[selected],
-      );
+  final config =
+      nativeLiteConfig(
+            rawSettings,
+            rawDav,
+            legacyDnsDefaults: legacyDnsDefaults,
+          ).copyWith
+          .appSettingProps(filters: builderFilters)
+          .copyWith(
+            currentProfileId: selected == null ? null : profileIds[selected],
+          );
   // Database.restore assigns a single lexicographic sequence to each batch;
   // map that exact sequence while keeping each source profile's row order.
   final ruleOrder = indexing.generateNKeys(rules.length);

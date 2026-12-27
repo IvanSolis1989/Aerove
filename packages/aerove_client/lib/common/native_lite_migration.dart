@@ -8,6 +8,7 @@ import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/migration.dart';
 import 'package:fl_clash/common/xclash_defaults.dart';
 import 'package:fl_clash/database/database.dart';
+import 'package:fl_clash/enum/enum.dart' show DnsOverrideKey;
 import 'package:fl_clash/models/models.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,10 @@ import 'native_lite_mapping.dart';
 import 'file_provider_source.dart';
 import 'rule_sql_journal.dart';
 import 'task.dart' show meowGlobalGeoDownloadUrls;
+
+const _legacyDnsMappingVersion = 1;
+const _currentDnsMappingVersion = 2;
+const _fakeIpDisableMapping = 'fake-ip-disable-mapping';
 
 abstract interface class NativeLiteAuthority {
   Future<void> validateSource(String sourceDigest);
@@ -196,6 +201,7 @@ class NativeLiteMigration {
         'phase': 'prepared',
         'ids': <String, int>{},
         'databaseSchema': database.schemaVersion,
+        'dnsMappingVersion': _currentDnsMappingVersion,
         'beforeDatabase': await nativeLiteDatabaseProof(database),
         'beforePreferences': {
           for (final key in [configKey, 'version', 'upgradeVersion'])
@@ -216,7 +222,32 @@ class NativeLiteMigration {
       Map<String, int>.from(legacyObject(state['ids'], 'migration.ids')),
       createId,
     );
-    final plan = await mapNativeLite(source, ids);
+    final savedConfig = state['expectedConfig'] as String?;
+    final savedConfigJson = savedConfig == null
+        ? null
+        : legacyObject(jsonDecode(savedConfig), 'migration.expectedConfig');
+    final savedPatch = savedConfigJson?['patchClashConfig'];
+    final savedDns = savedPatch is Map ? savedPatch['dns'] : null;
+    // Journals written before this version field can already contain the new DNS key.
+    final dnsMappingVersion = state.putIfAbsent(
+      'dnsMappingVersion',
+      () => savedDns is Map && savedDns.containsKey(_fakeIpDisableMapping)
+          ? _currentDnsMappingVersion
+          : _legacyDnsMappingVersion,
+    );
+    if (dnsMappingVersion != _legacyDnsMappingVersion &&
+        dnsMappingVersion != _currentDnsMappingVersion) {
+      legacyFailure(
+        'migration.dnsMappingVersion',
+        'unsupported persistent DNS mapping version',
+      );
+    }
+    final legacyDnsDefaults = dnsMappingVersion == _legacyDnsMappingVersion;
+    final plan = await mapNativeLite(
+      source,
+      ids,
+      legacyDnsDefaults: legacyDnsDefaults,
+    );
     state['ids'] = ids.values;
     state['legacyConsent'] = plan.legacyConsent;
     await _save(state);
@@ -284,6 +315,9 @@ class NativeLiteMigration {
           clashProviders: plan.data.clashProviders,
           proxyDialers: plan.data.proxyDialers,
         );
+        if (legacyDnsDefaults) {
+          await _writeLegacyProfileDns(plan.data.profiles);
+        }
         await database.iconSetsDao.putAll(
           plan.iconSets.map((item) => item.toCompanion()),
         );
@@ -359,12 +393,8 @@ class NativeLiteMigration {
     await _save(state);
     // DAV serialization deliberately uses a fresh nonce. Reuse the durable
     // intended bytes on retries after checking the decoded editable model.
-    final savedConfig = state['expectedConfig'] as String?;
-    if (savedConfig != null &&
-        Config.strictFromJson(
-              Map<String, Object?>.from(jsonDecode(savedConfig) as Map),
-            ) !=
-            plan.config) {
+    if (savedConfigJson != null &&
+        Config.strictFromJson(savedConfigJson) != plan.config) {
       legacyFailure(
         'migration.expectedConfig',
         'source mapping changed during an incomplete transfer',
@@ -437,6 +467,25 @@ class NativeLiteMigration {
     state['phase'] = 'complete';
     await _save(state);
     await _verifyCommitted(state);
+  }
+
+  Future<void> _writeLegacyProfileDns(List<Profile> profiles) async {
+    for (final profile in profiles) {
+      final overrides = profile.overrides;
+      if (overrides.dns.fakeIpDisableMapping ||
+          overrides.dnsOverrideKeys.contains(
+            DnsOverrideKey.fakeIpDisableMapping,
+          )) {
+        continue;
+      }
+      // Historical table proofs cover the literal profile JSON bytes.
+      final storage = overrides.toJson();
+      (storage['dns'] as Map<String, Object?>).remove(_fakeIpDisableMapping);
+      await database.customStatement(
+        'UPDATE profiles SET overrides = ? WHERE id = ?',
+        [jsonEncode(storage), profile.id],
+      );
+    }
   }
 
   Future<bool> _pendingTargetAlreadyCommitted(

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
+import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/native_lite_mapping.dart';
 import 'package:fl_clash/common/native_lite_migration.dart';
 import 'package:fl_clash/common/xclash_defaults.dart';
@@ -145,8 +146,10 @@ void main() {
         for (final changedField in [
           null,
           'profile',
-          if (entry['phase'] == 'databaseCommittedBeforeComplete')
+          if (entry['phase'] == 'databaseCommittedBeforeComplete') ...[
             'trust_inbounds',
+            'fake-ip-disable-mapping',
+          ],
         ]) {
           final home = await Directory.systemTemp.createTemp(
             'actual-old22-pending-',
@@ -233,7 +236,9 @@ void main() {
             final identity = await db.ruleSqlIncarnation();
             final profiles = await db.profilesDao.query().get();
             expect(profiles.every((profile) => !profile.trustInbounds), isTrue);
-            final editedProfileId = changedField == 'trust_inbounds'
+            final editedProfileId =
+                changedField == 'trust_inbounds' ||
+                    changedField == 'fake-ip-disable-mapping'
                 ? profiles.first.id
                 : null;
             if (changedField == 'profile') {
@@ -244,10 +249,16 @@ void main() {
                   autoUpdateDuration: Duration.zero,
                 ).toCompanion(),
               );
-            } else if (editedProfileId != null) {
+            } else if (changedField == 'trust_inbounds') {
               await db.customStatement(
                 'UPDATE profiles SET trust_inbounds = 1 WHERE id = ?',
                 [editedProfileId],
+              );
+            } else if (changedField == 'fake-ip-disable-mapping') {
+              await db.customStatement(
+                'UPDATE profiles SET overrides = json_set(overrides, ?, json(\'true\')) '
+                'WHERE id = ?',
+                [r'$.dns.fake-ip-disable-mapping', editedProfileId],
               );
             }
             final authority = FixtureAuthority(source, home);
@@ -278,8 +289,11 @@ void main() {
                 ),
               );
               if (editedProfileId != null) {
+                final edited = (await db.profilesDao.get(editedProfileId))!;
                 expect(
-                  (await db.profilesDao.get(editedProfileId))!.trustInbounds,
+                  changedField == 'trust_inbounds'
+                      ? edited.trustInbounds
+                      : edited.overrides.dns.fakeIpDisableMapping,
                   isTrue,
                 );
               } else {
@@ -330,6 +344,18 @@ void main() {
               expect(authority.commits, hasLength(1));
               if (entry['phase'] == 'databaseCommittedBeforeComplete')
                 expect(await db.ruleSqlIncarnation(), identity);
+              if (old['expectedConfig'] != null) {
+                expect(prefs.getString(configKey), old['expectedConfig']);
+                var nextId = 1000;
+                final fresh = await mapNativeLite(
+                  source,
+                  NativeLiteIds({}, () => ++nextId),
+                );
+                expect(
+                  fresh.config.patchClashConfig.dns.fakeIpFilter,
+                  contains('www.msftncsi.com'),
+                );
+              }
             }
           } finally {
             await db?.close();
