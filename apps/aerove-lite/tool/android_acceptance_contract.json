@@ -62,7 +62,7 @@
     "dev.aerove.lite.FlutterProductionUiTest#independentApplicationTcpUdpNativeAttribution"
   ],
   "expectedTerminationSelector": "dev.aerove.lite.FlutterProductionUiTest#prepareImportedRunningSessionForProcessRestart",
-  "uiSourceSha256": "2fc86477eba49a1bbfa1c4d91558ff995e263110ef26ea785defcbcd7f839585",
+  "uiSourceSha256": "1c44571fabc3cb734581c043b09e1c36726e90dde8c4b73ddf0f0056abba95cd",
   "stages": [
     "imported-selected",
     "vpn-active",

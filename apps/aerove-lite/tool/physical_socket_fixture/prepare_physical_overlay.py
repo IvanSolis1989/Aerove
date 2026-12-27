@@ -8,7 +8,7 @@ import tempfile
 
 UI = Path("apps/aerove-lite/app/src/androidTest/java/dev/aerove/lite/FlutterProductionUiTest.kt")
 RUNNER = Path("apps/aerove-lite/android-platform-qa/src/main/java/dev/aerove/lite/platformqa")
-EXACT_UI = "2fc86477eba49a1bbfa1c4d91558ff995e263110ef26ea785defcbcd7f839585"
+EXACT_UI = "1c44571fabc3cb734581c043b09e1c36726e90dde8c4b73ddf0f0056abba95cd"
 ANCHOR = "    private fun functionalReceipt(fixture: String) {"
 START_VPN = '''    private fun startRealVpn() {
         stage = "actual-start-vpn"
