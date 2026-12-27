@@ -10,6 +10,7 @@ import dev.aerove.lite.data.ConfigYaml
 import dev.aerove.lite.data.CoreApiClient
 import dev.aerove.lite.data.ControlEndpoint
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -33,6 +34,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -149,9 +151,20 @@ class MeowSetupProtocolTest {
                 assertEquals(mixed, configFile.readText())
 
                 clock += 10_000
+                repeat(11) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+                val cancelled = async { api.refreshRuleModules(false) }
+                assertEquals("/offline.sgmodule", withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS)?.path })
+                assertEquals("/invalid.sgmodule", withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS)?.path })
+                cancelled.cancelAndJoin()
+                assertEquals(mixedAfter.revision, store.readLastApplied()?.revision)
+                assertEquals(13, server.requestCount)
+                assertEquals(4L, applications)
+
                 configFile.appendText("# changed business source\n")
                 assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
-                assertEquals(11, server.requestCount)
+                assertEquals(13, server.requestCount)
             }
         }
     }

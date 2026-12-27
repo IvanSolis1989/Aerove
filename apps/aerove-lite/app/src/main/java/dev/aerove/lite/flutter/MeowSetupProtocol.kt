@@ -572,6 +572,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                 val confirmed = try {
                     publish(batch.changed)
                 } catch (_: RejectedModuleCandidate) {
+                    // Split a rejected batch using the same downloaded bytes and apply the accepted subset once.
                     val admitted = linkedSetOf<String>()
                     fun reject(key: String) {
                         failures += ConfigIssue("$key.content", "Refreshed module did not pass rule validation")
