@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'config/advanced.dart';
 import 'config/custom_resources.dart';
+import 'config/dns.dart';
+import 'config/network.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'theme.dart';
@@ -68,17 +70,33 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const AppLanguageSelector(),
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
-        if (system.isAndroid) const _AccessItem(),
         const _BackupItem(),
         const _AdvancedConfigItem(),
         const _CustomResourcesItem(),
         const _GeneralItem(),
       ],
-      footer: [
-        if (system.isAndroid) appLocalizations.accessControlDesc,
-        appLocalizations.advancedConfigDesc,
-        appLocalizations.customProfileResourcesDesc,
-      ].join('\n'),
+      footer: appLocalizations.customProfileResourcesDesc,
+    );
+  }
+
+  Widget _getCoreList() {
+    final l = context.appLocalizations;
+    return generateSection(
+      title: l.core,
+      items: [
+        ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.key),
+          title: GlassText(l.network),
+          widget: BaseScaffold(title: l.network, body: const NetworkListView()),
+        ),
+        ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.dns),
+          title: const GlassText('DNS'),
+          widget: const DnsView(),
+        ),
+        if (system.isAndroid) const _AccessItem(),
+      ],
+      footer: system.isAndroid ? l.accessControlDesc : null,
     );
   }
 
@@ -100,6 +118,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           );
         },
       ),
+      _getCoreList(),
       _getSettingList(),
       _getOtherList(developerMode),
     ];

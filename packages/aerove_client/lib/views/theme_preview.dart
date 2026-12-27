@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -117,7 +119,7 @@ class ThemeLivePreview extends ConsumerStatefulWidget {
 
 class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
     with SingleTickerProviderStateMixin {
-  static const double _phoneWidth = 168;
+  static const double _phoneWidth = 120;
   static const _duration = Duration(milliseconds: 300);
 
   late final AnimationController _slide = AnimationController(
@@ -186,39 +188,29 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
       themeSettingProvider.select((state) => state.liquidGlass),
     );
     final corner = AppCorner.fit(_phoneWidth);
-    final card = Container(
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      alignment: Alignment.center,
-      decoration: LiquidGlassScope.of(context)
-          ? null
-          : ShapeDecoration(
-              color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
-              shape: AppShape.xxl,
-            ),
-      child: SizedBox(
-        width: _phoneWidth,
-        child: AspectRatio(
-          aspectRatio: 9 / 17,
-          child: ClipRSuperellipse(
-            borderRadius: AppRadius.all(corner),
-            child: TweenAnimationBuilder<ColorScheme>(
-              tween: _ColorSchemeTween(end: colorScheme),
+    final screen = SizedBox(
+      width: _phoneWidth,
+      child: AspectRatio(
+        aspectRatio: 9 / 17,
+        child: ClipRSuperellipse(
+          borderRadius: AppRadius.all(corner),
+          child: TweenAnimationBuilder<ColorScheme>(
+            tween: _ColorSchemeTween(end: colorScheme),
+            duration: _duration,
+            builder: (_, colorScheme, _) => AnimatedSwitcher(
               duration: _duration,
-              builder: (_, colorScheme, _) => AnimatedSwitcher(
-                duration: _duration,
-                child: AnimatedBuilder(
-                  key: ValueKey((floatingBar, liquidGlass)),
-                  animation: _slideCurve,
-                  builder: (_, _) => MiniScreen(
-                    colorScheme: colorScheme,
-                    floatingBar: floatingBar,
-                    liquidGlass: liquidGlass,
-                    selected: _selected,
-                    previous: _previous,
-                    progress: _previous == null ? 1 : _slideCurve.value,
-                    tabAnimation: tabAnimation,
-                    onSelect: _select,
-                  ),
+              child: AnimatedBuilder(
+                key: ValueKey((floatingBar, liquidGlass)),
+                animation: _slideCurve,
+                builder: (_, _) => MiniScreen(
+                  colorScheme: colorScheme,
+                  floatingBar: floatingBar,
+                  liquidGlass: liquidGlass,
+                  selected: _selected,
+                  previous: _previous,
+                  progress: _previous == null ? 1 : _slideCurve.value,
+                  tabAnimation: tabAnimation,
+                  onSelect: _select,
                 ),
               ),
             ),
@@ -226,9 +218,139 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
         ),
       ),
     );
+    final card = Container(
+      padding: const EdgeInsets.all(16),
+      alignment: Alignment.center,
+      decoration: LiquidGlassScope.of(context)
+          ? null
+          : ShapeDecoration(
+              color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
+              shape: AppShape.xxl,
+            ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 16.0;
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final stacked =
+              constraints.maxWidth < _phoneWidth + gap + 150 * scale;
+          final summary = _ThemePreviewSummary(
+            accent: colorScheme.primary,
+            floatingBar: floatingBar,
+            centered: stacked,
+            scale: scale,
+          );
+          return Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: MainAxisSize.min,
+            spacing: gap,
+            children: [
+              screen,
+              if (stacked) summary else Flexible(child: summary),
+            ],
+          );
+        },
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: CardGroup(shape: AppShape.xxl, child: card),
+    );
+  }
+}
+
+class _ThemePreviewSummary extends ConsumerWidget {
+  const _ThemePreviewSummary({
+    required this.accent,
+    required this.floatingBar,
+    required this.centered,
+    required this.scale,
+  });
+
+  final Color accent;
+  final bool floatingBar;
+  final bool centered;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.appLocalizations;
+    final (selectedFont, style) = ref.watch(
+      themeSettingProvider.select(
+        (state) => (state.fontFamily, state.colorStyle),
+      ),
+    );
+    final font = system.isAndroid && selectedFont != null
+        ? resolveSystemFontFamily(
+            selectedFont,
+            ref.watch(installedSystemFontsProvider).asData?.value,
+          )
+        : selectedFont;
+    final colors = context.colorScheme;
+    Widget detail(Widget icon, String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          ExcludeSemantics(child: icon),
+          Flexible(child: Text(text, style: AppTextStyle.footnote.of(context))),
+        ],
+      ),
+    );
+
+    final percent = MaterialLocalizations.of(context)
+        .formatDecimal((scale * 100).round());
+    final alignment = centered ? WrapAlignment.center : WrapAlignment.start;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Wrap(
+          alignment: alignment,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                'Aa',
+                style: AppTextStyle.title1
+                    .of(context, emphasized: true)
+                    .copyWith(fontFamily: font),
+              ),
+            ),
+            Text(
+              font ?? l.defaultText,
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: colors.onSurfaceVariant),
+            ),
+          ],
+        ),
+        Wrap(
+          alignment: alignment,
+          spacing: 12,
+          children: [
+            detail(
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: AppShape.circle,
+                  color: accent,
+                ),
+                child: const SizedBox.square(dimension: 12),
+              ),
+              style.label,
+            ),
+            detail(
+              const GlyphIcon(AppGlyphs.layers, size: 16),
+              floatingBar ? l.floating : l.docked,
+            ),
+            detail(const GlyphIcon(AppGlyphs.textSize, size: 16), '$percent%'),
+          ],
+        ),
+      ],
     );
   }
 }

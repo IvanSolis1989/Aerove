@@ -7,6 +7,7 @@ import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/dialog.dart';
+import 'package:fl_clash/ui/focus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -77,6 +78,7 @@ Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   Locale? locale,
   bool withStatusManager = false,
+  bool remote = false,
 }) async {
   final container = ProviderContainer();
   addTearDown(container.dispose);
@@ -91,10 +93,13 @@ Future<ProviderContainer> pumpApp(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: TestApp(
-        locale: locale,
-        withStatusManager: withStatusManager,
-        child: const Scaffold(body: SizedBox.shrink()),
+      child: RemoteFocusAdapter(
+        enabled: remote,
+        child: TestApp(
+          locale: locale,
+          withStatusManager: withStatusManager,
+          child: const Scaffold(body: SizedBox.shrink()),
+        ),
       ),
     ),
   );
@@ -117,6 +122,47 @@ void main() {
       version: _runningVersion,
       buildNumber: '1',
     );
+  });
+
+  testWidgets('a TV remote can select Download as soon as the prompt opens', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final launches = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      launches.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = await pumpApp(
+      tester,
+      locale: const Locale('zh', 'CN'),
+      remote: true,
+    );
+    final shown = container
+        .read(commonActionProvider.notifier)
+        .checkUpdateResultHandle(data: release(_bulletsOnly));
+    await tester.pumpAndSettle();
+
+    final download = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '前往下载'),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<TextButton>(),
+      same(download),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await shown;
+
+    expect(
+      launches.single.arguments['url'],
+      'https://github.com/IvanSolis1989/Aerove/releases/tag/v0.8.96',
+    );
+    expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
   });
 
   testWidgets('renders the grouped notes carried by the release', (

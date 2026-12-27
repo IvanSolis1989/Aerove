@@ -4,10 +4,14 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
+
+part 'usage_chart_motion.dart';
 
 String usageRangeTitle(BuildContext context, UsageRange range) {
   final l = context.appLocalizations;
@@ -170,35 +174,7 @@ class UsageSummary extends StatelessWidget {
                   ],
                 ),
               ),
-              Semantics(
-                label: l.usageProxyShare(sum.proxyPercent),
-                child: SizedBox.square(
-                  dimension: 66,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      SizedBox.square(
-                        dimension: 62,
-                        child: CircularProgressIndicator(
-                          value: sum.proxyPercent / 100,
-                          strokeWidth: 7,
-                          strokeCap: StrokeCap.round,
-                          backgroundColor: SurfaceLevel.inset.colorOf(
-                            colorScheme,
-                          ),
-                          color: colorScheme.primary,
-                        ),
-                      ),
-                      Text(
-                        '${sum.proxyPercent}%',
-                        style: AppTextStyle.subheadline
-                            .of(context, emphasized: true)
-                            .toTabular,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _UsageProxyRing(percent: sum.proxyPercent),
             ],
           ),
           const SizedBox(height: 16),
@@ -321,156 +297,6 @@ class _FigureCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class UsageBars extends StatelessWidget {
-  const UsageBars({
-    super.key,
-    required this.range,
-    required this.bars,
-    required this.selected,
-    this.onSelect,
-  });
-
-  final UsageRange range;
-  final List<UsageSum> bars;
-  final int? selected;
-  final ValueChanged<int>? onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final peak = bars.fold<int>(0, (value, bar) => math.max(value, bar.total));
-    final colorScheme = context.colorScheme;
-    final material = MaterialLocalizations.of(context);
-    final narrowWeekdays = material.narrowWeekdays;
-    return SizedBox(
-      height: 92,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: range.period == UsagePeriod.week ? 8 : 2,
-        children: [
-          for (var index = 0; index < bars.length; index++)
-            Expanded(
-              child: Semantics(
-                label: usageBarTitle(context, range, index),
-                selected: selected == index,
-                button: onSelect != null,
-                child: InkWell(
-                  customBorder: AppShape.sm,
-                  onTap: onSelect == null ? null : () => onSelect!(index),
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: ClipRSuperellipse(
-                            borderRadius: AppRadius.top(AppCorner.sm),
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: peak == 0
-                                  ? 0
-                                  : 64 * bars[index].total / peak,
-                              child: _BarFill(
-                                sum: bars[index],
-                                selected: selected == null || selected == index,
-                                color: colorScheme.primary,
-                                directColor: DashboardColors.of(
-                                  context,
-                                ).series2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      SizedBox(
-                        height: 14,
-                        child: Text(
-                          _barLabel(
-                            context,
-                            range,
-                            index,
-                            narrowWeekdays,
-                            material,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          textAlign: TextAlign.center,
-                          style: AppTextStyle.caption2
-                              .of(context)
-                              .copyWith(
-                                color: selected == index
-                                    ? colorScheme.onSurface
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  String _barLabel(
-    BuildContext context,
-    UsageRange range,
-    int index,
-    List<String> narrowWeekdays,
-    MaterialLocalizations material,
-  ) {
-    return switch (range.period) {
-      UsagePeriod.day => index % 6 == 0 ? '$index' : '',
-      UsagePeriod.week => narrowWeekdays[range.dateOfBar(index).weekday % 7],
-      UsagePeriod.month =>
-        index == 0 ||
-                range.dateOfBar(index).day % 5 == 0 ||
-                index == range.barCount - 1
-            ? '${range.dateOfBar(index).day}'
-            : '',
-    };
-  }
-}
-
-class _BarFill extends StatelessWidget {
-  const _BarFill({
-    required this.sum,
-    required this.selected,
-    required this.color,
-    required this.directColor,
-  });
-
-  final UsageSum sum;
-  final bool selected;
-  final Color color;
-  final Color directColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final proxy = sum.proxy;
-    final direct = sum.direct;
-    if (sum.total == 0) {
-      return const SizedBox.shrink();
-    }
-    final fill = selected ? 1.0 : 0.45;
-    return Column(
-      children: [
-        if (proxy > 0)
-          Expanded(
-            flex: proxy,
-            child: ColoredBox(color: color.withValues(alpha: fill)),
-          ),
-        if (direct > 0)
-          Expanded(
-            flex: direct,
-            child: ColoredBox(color: directColor.withValues(alpha: fill)),
-          ),
-      ],
     );
   }
 }

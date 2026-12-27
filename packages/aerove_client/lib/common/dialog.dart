@@ -51,6 +51,7 @@ class Dialogs {
     bool cancelable = true,
     bool? dismissible,
     bool destructive = false,
+    bool autofocusConfirm = false,
   }) async {
     return showCommonDialog<bool>(
       context: context,
@@ -70,6 +71,8 @@ class Dialogs {
                   child: GlassText(cancelText ?? appLocalizations.cancel),
                 ),
               TextButton(
+                autofocus:
+                    autofocusConfirm && RemoteFocusAdapter.isEnabledOf(context),
                 onPressed: () {
                   Navigator.of(context).pop(true);
                 },

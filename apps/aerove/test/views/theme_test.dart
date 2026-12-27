@@ -56,9 +56,8 @@ void main() {
           theme: theme,
           homeBuilder: (child) => Builder(
             builder: (context) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
               child: child,
             ),
           ),
@@ -698,6 +697,14 @@ void main() {
       systemFontFamiliesReader = () async => ['Alpha Sans', 'Beta Serif'];
     });
 
+    final fontCard = find.ancestor(
+      of: find.text('Aa'),
+      matching: find.byType(InkWell),
+    );
+
+    Finder inFontCard(String text) =>
+        find.descendant(of: fontCard, matching: find.text(text));
+
     Finder inPage(String text) => find.descendant(
       of: find.byType(FontFamilyView),
       matching: find.text(text),
@@ -717,7 +724,7 @@ void main() {
     }
 
     Future<void> openFonts(WidgetTester tester) async {
-      await tester.tap(find.text('Aa').first);
+      await tester.tap(fontCard);
       await tester.pumpAndSettle();
       await pumpSettled(tester);
     }
@@ -726,10 +733,10 @@ void main() {
       tester,
     ) async {
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
+      await revealThemeSetting(tester, fontCard);
 
       expect(readTheme().fontFamily, isNull);
-      expect(find.text('Default'), findsOneWidget);
+      expect(inFontCard('Default'), findsOneWidget);
 
       await openFonts(tester);
       expect(
@@ -757,9 +764,9 @@ void main() {
         return ['Arrival Sans'];
       };
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
+      await revealThemeSetting(tester, fontCard);
 
-      await tester.tap(find.text('Aa').first);
+      await tester.tap(fontCard);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 16));
@@ -782,9 +789,9 @@ void main() {
       final families = Completer<List<String>>();
       systemFontFamiliesReader = () => families.future;
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
+      await revealThemeSetting(tester, fontCard);
 
-      await tester.tap(find.text('Aa').first);
+      await tester.tap(fontCard);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(fontsIllustration, findsNothing);
@@ -804,14 +811,14 @@ void main() {
           .read(themeSettingProvider.notifier)
           .update((state) => state.copyWith(fontFamily: 'Beta Serif'));
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
+      await revealThemeSetting(tester, fontCard);
 
       expect(
-        tester.widget<Text>(find.text('Beta Serif')).style?.fontFamily,
+        tester.widget<Text>(inFontCard('Beta Serif')).style?.fontFamily,
         'Beta Serif',
       );
       expect(
-        tester.widget<Text>(find.text('Aa').first).style?.fontFamily,
+        tester.widget<Text>(inFontCard('Aa')).style?.fontFamily,
         'Beta Serif',
       );
     });
@@ -824,8 +831,8 @@ void main() {
         return families;
       };
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
-      await tester.tap(find.text('Aa').first);
+      await revealThemeSetting(tester, fontCard);
+      await tester.tap(fontCard);
       for (var i = 0; i < 20 && !loaded; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -856,7 +863,7 @@ void main() {
     ) async {
       systemFontFamiliesReader = () async => throw const OSError('fc', 1);
       await pumpThemeView(tester);
-      await revealThemeSetting(tester, find.text('Aa'));
+      await revealThemeSetting(tester, fontCard);
 
       await openFonts(tester);
 

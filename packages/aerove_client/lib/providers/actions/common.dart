@@ -299,6 +299,7 @@ class CommonAction extends _$CommonAction {
           ),
           confirmText: currentAppLocalizations.goDownload,
           cancelText: isUser ? null : currentAppLocalizations.noLongerRemind,
+          autofocusConfirm: true,
         );
         if (!ref.mounted) return;
         if (res == true) {

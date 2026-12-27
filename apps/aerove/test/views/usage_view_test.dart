@@ -1,9 +1,12 @@
+import 'dart:ui' as ui;
+
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/usage.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/usage/usage.dart';
 import 'package:fl_clash/views/usage/usage_all.dart';
 import 'package:fl_clash/views/usage/usage_shared.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -205,5 +208,98 @@ void main() {
     expect(find.text('直连'), findsOneWidget);
     expect(find.textContaining('不随配置备份'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('usage motion retargets from its visible frame', (tester) async {
+    final date = DateTime(2026, 12, 15);
+    int? tapped;
+    Widget chart(
+      UsagePeriod period,
+      UsageSum sum, {
+      bool reduceMotion = false,
+    }) {
+      final range = UsageRange(period, 0, date);
+      return TestApp(
+        child: Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduceMotion),
+            child: UsageSummary(
+              sum: sum,
+              range: range,
+              bars: List.generate(
+                range.barCount,
+                (index) => index % 3 == 0 ? sum : const UsageSum(),
+              ),
+              selected: null,
+              onSelect: (index) => tapped = index,
+            ),
+          ),
+        ),
+      );
+    }
+
+    double ring() {
+      final label = tester.widget<Text>(find.textContaining(RegExp(r'^\d+%$')));
+      return int.parse(label.data!.replaceFirst('%', '')) / 100;
+    }
+
+    final bars = find.byType(UsageBars);
+    final boundary = find
+        .descendant(of: bars, matching: find.byType(RepaintBoundary))
+        .first;
+    Future<List<int>> pixels() async {
+      final image = tester
+          .renderObject<RenderRepaintBoundary>(boundary)
+          .toImageSync();
+      try {
+        final data = await tester.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        return data!.buffer.asUint8List();
+      } finally {
+        image.dispose();
+      }
+    }
+
+    await tester.pumpWidget(
+      chart(UsagePeriod.day, const UsageSum(proxyDown: 100)),
+    );
+    final start = await pixels();
+    expect(ring(), 1);
+    await tester.pumpWidget(
+      chart(UsagePeriod.week, const UsageSum(proxyDown: 30, directDown: 30)),
+    );
+    expect(await pixels(), orderedEquals(start));
+    await tester.pump(const Duration(milliseconds: 75));
+    final halfway = await pixels();
+    final halfwayRing = ring();
+    expect(halfway, isNot(orderedEquals(start)));
+    expect(halfwayRing, inExclusiveRange(0.5, 1));
+
+    await tester.pumpWidget(
+      chart(UsagePeriod.month, const UsageSum(directDown: 60)),
+    );
+    expect(await pixels(), orderedEquals(halfway));
+    expect(ring(), closeTo(halfwayRing, 0.001));
+    final targets = find.descendant(of: bars, matching: find.byType(InkWell));
+    expect(targets, findsNWidgets(31));
+    await tester.tap(targets.at(10));
+    expect(tapped, 10);
+    await tester.pumpAndSettle();
+    expect(ring(), 0);
+    expect(await pixels(), isNot(orderedEquals(halfway)));
+
+    await tester.pumpWidget(
+      chart(
+        UsagePeriod.week,
+        const UsageSum(proxyDown: 100),
+        reduceMotion: true,
+      ),
+    );
+    final reduced = await pixels();
+    expect(ring(), 1);
+    expect(targets, findsNWidgets(7));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(await pixels(), orderedEquals(reduced));
   });
 }

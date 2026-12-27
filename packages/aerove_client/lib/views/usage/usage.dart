@@ -7,7 +7,6 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
-import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/usage/usage_all.dart';
 import 'package:fl_clash/views/usage/usage_detail.dart';
 import 'package:fl_clash/views/usage/usage_shared.dart';
@@ -302,7 +301,9 @@ class _UsageViewState extends ConsumerState<UsageView>
                     range: shown.range,
                     bars: shown.bars,
                     selected: shown.selected,
-                    onSelect: _period == UsagePeriod.day
+                    onSelect:
+                        shown.range.period == UsagePeriod.day ||
+                            shown.range != UsageRange(_period, _offset, _today)
                         ? null
                         : (index) {
                             setState(() {

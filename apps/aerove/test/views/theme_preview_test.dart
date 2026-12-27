@@ -15,6 +15,68 @@ import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
 void main() {
+  testWidgets('live preview reads current typography and survives resizing', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    globalState.container = container;
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(floatingNavigationBar: false));
+    container
+        .read(themeSettingProvider.notifier)
+        .update(
+          (state) => state.copyWith(
+            fontFamily: 'Preview Font',
+            colorStyle: ColorStyle.monochrome,
+          ),
+        );
+
+    Widget preview(double width) => UncontrolledProviderScope(
+      container: container,
+      child: TestApp(
+        locale: const Locale('en'),
+        child: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(width: width, child: const ThemeLivePreview()),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(preview(600));
+    await tester.pumpAndSettle();
+    final phone = find.byType(MiniScreen);
+    final summary = find.text('Preview Font');
+    expect(find.text('130%'), findsOneWidget);
+    expect(find.text('Docked'), findsOneWidget);
+    expect(find.text('Monochrome'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('Aa')).style?.fontFamily,
+      'Preview Font',
+    );
+    expect(
+      tester.getTopLeft(summary).dx,
+      greaterThan(tester.getTopRight(phone).dx),
+    );
+    tester.widget<MiniScreen>(phone).onSelect!(2);
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(preview(260));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(summary).dy,
+      greaterThan(tester.getBottomLeft(phone).dy),
+    );
+    expect(tester.widget<MiniScreen>(phone).selected, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('aurora sketches preserve the candidate dark base brightness', (
     tester,
   ) async {
