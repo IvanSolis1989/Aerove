@@ -19,7 +19,7 @@
 
 ## 固定来源
 
-- 核心：`meow-rs/meow-rs` 的 `v0.31.3`，提交 `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a`，MIT（`codex/lite-meow-v0312-20261215` 升级；下文旧版本链接与样本保留历史审计语境）。
+- 当前核心固定源：官方 [`Prerelease-Alpha`](https://github.com/meow-rs/meow-rs/commit/965877fa7674d28e8d6c1ffee05103c20b54ca12) / `965877fa7674d28e8d6c1ffee05103c20b54ca12`，MIT，归档 SHA256 `ec440cc166cd40a9f828e650db3952982efe6587efc0bd3dfd902e8e7509b687`；`apps/aerove-lite/meow-native/source.json` 为来源身份入口。上一稳定源 `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5) 保留作回滚锚；两代 source、runtime patch、metadata、build policy 与 lock 须同一 Git checkpoint 一并切换。
 - Android 接入参考：`meow-rs/meow-android` 的 `4740012bf0efdb8bae8fbeeefaf4937dfa309f26`。
   该参考自己的 Cargo 仍固定 `v0.26.0` / `3e123030915233c5ffa599d72ee60908e65281eb`，不能冒充本产品的 `.1` 来源。
 - `.0` 到 `.1` 只改变 CHANGELOG、根 Cargo manifest/lock 和 meow-anytls manifest，Rust 源码没有变化；
@@ -31,7 +31,17 @@
 
 ## 当前状态
 
-当前历史候选为 **0.1.0-beta.25 / code 25**。该候选已在 source `cf28637c8dc850dd634447df02630e893a99a258`、run `40859085935`（#163）完成一次原应用构建，未发行。该 CI 终态失败：remaining 393 项通过、44 项失败、2 项未执行，另十二图矩阵 12 项通过。随后用户手机验收独立报告首启玻璃、声明复制、Dock 及页面一致性缺陷，手机验收失败。2026-10-29 决定后的 Flutter Lite 迁移目标尚未构建、验收或发行。beta.24/code 24 的原 #158 应用包也已构建但完整验收失败，原身份和执行账本保留在[未发行候选记录](../CHANGELOG.md#历史未发行候选记录)；beta.15/code 15 与 beta.16/code 16 是此前未发行的历史候选。以下 host123/124 记录只对应其固定输入，不代替 beta25 手机验收或 Flutter 迁移目标验收。host123（source `bd83a3f5d9ad44be8ac3c87460279133af34ca17`）Native 42 个 targets 全部通过，Core 32 条命令/179 个命中、compileCheck 与 featureBoundary 均通过且锁恢复；整次 run 仅因两道 rustfmt 检查失败。Root 已机械回放真实 formatter 输出并将三文件修正整合到 pref9；host124原run/job仍因旧consumer表31/32不匹配失败；独立修复已在 `d1c0c47d` 整合，保留原31批准项并追加明确批准项。44项Python测试通过；原sealed receipt（SHA-256 `391719e99f0bd00632139990dc6d9d8779a984d834c8c938cecd28134000323c`）已在修复后consumer下只读重放并接受，receipt/source/run/attempt未修改，Core 32/179、format/compile/feature/source/lock证明与原receipt匹配。该原run回放不改写host124 job失败，也不是新source验收；新source完整App CI仍待运行。beta25 Compose APK 的仪表盘静态十二图已生成并获用户外观方向确认，但该确认不覆盖后续首启、动态交互和手机验收；该 APK 未通过完整验收。Flutter 迁移目标 APK 尚未构建。内置分流脚本原样采用 AEROVE Lite / meow 专版，来源和许可统一见[开源来源与鸣谢](../../development/upstreams.md#开源来源与鸣谢)。生产入口为 `LiteApplication` 的 asset loader，经 `OverrideRepository` 一次初始化进入原脚本库，再沿既有配置 Script 模式和 `ScriptLibrarySession` 更新/CAS 链路执行。
+当前 Lite 产品候选为 **0.4.0-beta.1+47**。固定核心源已切到 `Prerelease-Alpha` / `965877fa7674d28e8d6c1ffee05103c20b54ca12`；在 Meow Native 上对 Alpha 33 个提交做了选择性整合，上一稳定回滚锚为 Meow `v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5`，配套恢复点为 `d04499fe95579063f88bb7a293326a7095b0dbe3`。`source.json`、`patches/full-runtime.patch`、source metadata、build policy 和 lock 均属于同一恢复单元。
+
+当前整合覆盖 TUIC v5（TUIC v4 不支持）、双栈 fake-IP 持久化、`health-check-lazy`（顶层缺省为 true 并传递到组和 provider）、Surge 命名规则源，以及 Linux TProxy TCP。`jsc` / JavaScriptCore 仅在 macOS/iOS 目标编译；Android HTTPS session 脚本处理未启用。上游 Alpha 有 Surge/HTTPS MITM 源码，故不能写成“上游完全没有 HTTPS/MITM”；也不能将 Apple-only JSC 支持写成 Android 已可用。
+
+完整 App CI 尚待验收，真机测试暂缓。源码整合、局部测试或稳定 rollback anchor 均不构成 Alpha 候选 APK、Android 首启或产品发布验收。
+
+### 历史候选与迁移状态记录
+
+以下历史候选和 run 记录保留原输入与结果，不代表当前 Alpha 源状态。
+
+截至先前迁移阶段的候选为 **0.1.0-beta.25 / code 25**。该候选已在 source `cf28637c8dc850dd634447df02630e893a99a258`、run `40859085935`（#163）完成一次原应用构建，未发行。该 CI 终态失败：remaining 393 项通过、44 项失败、2 项未执行，另十二图矩阵 12 项通过。随后用户手机验收独立报告首启玻璃、声明复制、Dock 及页面一致性缺陷，手机验收失败。2026-10-29 决定后的 Flutter Lite 迁移目标尚未构建、验收或发行。beta.24/code 24 的原 #158 应用包也已构建但完整验收失败，原身份和执行账本保留在[未发行候选记录](../CHANGELOG.md#历史未发行候选记录)；beta.15/code 15 与 beta.16/code 16 是此前未发行的历史候选。以下 host123/124 记录只对应其固定输入，不代替 beta25 手机验收或 Flutter 迁移目标验收。host123（source `bd83a3f5d9ad44be8ac3c87460279133af34ca17`）Native 42 个 targets 全部通过，Core 32 条命令/179 个命中、compileCheck 与 featureBoundary 均通过且锁恢复；整次 run 仅因两道 rustfmt 检查失败。Root 已机械回放真实 formatter 输出并将三文件修正整合到 pref9；host124原run/job仍因旧consumer表31/32不匹配失败；独立修复已在 `d1c0c47d` 整合，保留原31批准项并追加明确批准项。44项Python测试通过；原sealed receipt（SHA-256 `391719e99f0bd00632139990dc6d9d8779a984d834c8c938cecd28134000323c`）已在修复后consumer下只读重放并接受，receipt/source/run/attempt未修改，Core 32/179、format/compile/feature/source/lock证明与原receipt匹配。该原run回放不改写host124 job失败，也不是新source验收；新source完整App CI仍待运行。beta25 Compose APK 的仪表盘静态十二图已生成并获用户外观方向确认，但该确认不覆盖后续首启、动态交互和手机验收；该 APK 未通过完整验收。Flutter 迁移目标 APK 尚未构建。内置分流脚本原样采用 AEROVE Lite / meow 专版，来源和许可统一见[开源来源与鸣谢](../../development/upstreams.md#开源来源与鸣谢)。生产入口为 `LiteApplication` 的 asset loader，经 `OverrideRepository` 一次初始化进入原脚本库，再沿既有配置 Script 模式和 `ScriptLibrarySession` 更新/CAS 链路执行。
 
 2026-10-29 架构迁移状态补充：上述 beta25 手机验收失败与构建 run、host123/124 CI 记录分开记载，后续 Flutter Lite 验收也须独立记录。两版共享客户端 UI 的实际源码组织和构建入口仍须按仓库实查确认。悬浮 Dock 采用 Standard 固定栏既有未选中描边、选中实心规则；固定栏选柔光磨砂或流光清透时，Dock 复用对应真实材质。该设计决定不构成 Dock 实现或验收证据。
 
@@ -64,7 +74,9 @@ mixed 端口、经 Meow DIRECT 到回环 HTTP 服务、实际流量快照、取�
 
 <a name="section-3"></a>
 
-## 固定核心差异
+## v0.31.3 历史固定核心差异
+
+本节按当时固定 Meow `727ddcd06f592e2f12c5222c4de6cce328df808c` 的源码记录核心差异，不是当前 Alpha 的能力边界；当前源与能力见上方“当前状态”。
 
 当前固定 SHA 的封闭代理 factory、导出模块与 Cargo feature 表均无 `tuic`、`ssh`、`wireguard`、
 `tailscale`、`shadowquic`、`mieru` 出站实现。依据为同一提交的

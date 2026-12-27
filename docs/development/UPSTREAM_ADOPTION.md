@@ -8,19 +8,21 @@
 
 - Concord 首轮集成提交：[`d54e6cded9a87db4ce51ebac3682c8c9a69f8808`](https://github.com/IvanSolis1989/Aerove/commit/d54e6cded9a87db4ce51ebac3682c8c9a69f8808)。Concord 已三方移植 FlClash `v0.9.7` 客户端与独立核心；`v0.9.6-pre.4` 是历史导入基线，不再表述为当前待移植候选。
 - 独立复核覆盖 628 个变更路径。首轮验证中，Android Rust/JNI 测试通过，工作流 [52029194798](https://github.com/IvanSolis1989/Aerove/actions/runs/52029194798) 失败在 `Run Flutter tests`， [52029215373](https://github.com/IvanSolis1989/Aerove/actions/runs/52029215373) 失败在 `Verify and encrypt the APK for private delivery`。前者记录 34 项失败，后者在编译出 54.2 MB 的测试包后终止，未上传可取回文件。
-- Lite 当前 `source.json` 固定 Meow `v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5`。官方 rolling Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 单独比较；Alpha 专属 TUIC/MITM 未并入稳定 `v0.33.3` 的能力结论。
+- Lite 当前 `source.json` 固定官方 `Prerelease-Alpha` / `965877fa7674d28e8d6c1ffee05103c20b54ca12`（MIT）。本轮将 Alpha 中 33 个提交选择性整合到 Meow Native；`v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5` 是上一稳定源码与回滚锚点，不再是当前固定源。
 - Standard Raw 配置：若未显式配置 `dns.enhanced-mode`，原 Mihomo 预填 `redir-host`；现由 Smart-Config-Kit 内置脚本按原始缺省值选择 `fake-ip`。显式 `redir-host` 保持原值，不覆盖用户明示配置。
 
 ### 当前固定来源与来源核对
 
-以下为本轮新增记录，旧历史日期与结论保留。候选 SHA 已对照对应仓库提交；“固定候选”不表示该源码已经完整适配、构建或验收。
+以下为当前固定源与整合状态，旧历史日期和结论保留。固定源码与已整合内容不表示完整 App CI 或真机验收通过。
 
 - **FlClash 客户端来源：** Concord 已在 PR #7（`d54e6cded9a87db4ce51ebac3682c8c9a69f8808`）按需三方移植 `v0.9.7` / `d488ab617865816df06690b39a98f5a14c9b7f46`；`v0.9.7-pre.2` / `6f229a237c25623a1506c007821f255639ebe1c6` 与 `v0.9.6` / `dc3f620159197a3bfeb99f6d70185266d314de42` 保留为差异比较基准。固定树比较：`v0.9.6..v0.9.7` 710 个文件，`pre.2..v0.9.7` 129 个文件，包含 UI、刷新、核心和发布记录变化；不将整树变化误称单一局部修复。回退保留原检查点和本地改动。
 - **Concord 核心：** `apps/aerove-concord/concord` 当前 gitlink 为 `fcd534e14290150415c52bff02509ad330499105`，上游 release/build 标记 `0.1.1+3`（`Cargo.toml` 包版本与 `CHANGELOG.md` 为 `0.1.1`），相较配套 `75f4014f32e149732979cf167485820199263400` 更新了 VLESS 重启恢复互操作测试中的等待。源码仍按原 GPL-3.0-or-later 子模块复用；该测试改动不证明 Concord 构建、JNI 接入或产品验收完成。
 - **Prism UI：** `apps/aerove-concord/plugins/prism_ui` 当前 gitlink 为 `c661c8040033daac613f12e8bedae0f4d061e69f`。该提交修改液态玻璃 shader 的缓冲值布局以适配 Metal 上限；继续保留 GPL-3.0、原 `NOTICE` 和第三方声明，只供 Concord 独立界面使用。
 - **Mihomo：** 官方固定候选 `v1.19.36` / `d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`。上游提交补全 Trojan WebSocket 分享链接 `host` 参数的转换并增加覆盖测试；标准版已重放四个补丁，结果树为 `d59d83973822e37cb49e54e803441d211231ab39`。Go 测试和 Android ARM64 静态检查通过。
-- **Meow：** Lite 的 `apps/aerove-lite/meow-native/source.json` 当前固定 `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5)，来源记录含归档 SHA256 `cbb1a552644fa83757985758f911cf1adf8ccc773d8cd0a767cf55cc0a1a5848`。官方 Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 单独比较；其预览专属 TUIC/MITM 不写入 v0.33.3 稳定能力。v0.33.3 对应 Lite 的完整宿主/Android 验收仍按实际 CI 和设备证据核对。
-- **Naive 与 Sudoku v2 字段：** 标准版对照 Mihomo `v1.19.36` 增加 Naive 配置与 Sudoku v2 字段补全。Lite 的 Meow `v0.33.3` 未提供这两种协议，选择器按产品能力过滤。
+- **Meow Alpha 固定源：** Lite 的 `apps/aerove-lite/meow-native/source.json` 当前固定官方 `Prerelease-Alpha` / [`965877fa7674d28e8d6c1ffee05103c20b54ca12`](https://github.com/meow-rs/meow-rs/commit/965877fa7674d28e8d6c1ffee05103c20b54ca12)，MIT，归档 SHA256 `ec440cc166cd40a9f828e650db3952982efe6587efc0bd3dfd902e8e7509b687`。本轮选择性整合 33 个 Alpha 提交；上一稳定锚为 Meow `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5)，在 `d04499fe95579063f88bb7a293326a7095b0dbe3` 固定的 source、补丁、metadata 与 lock 集中恢复，不单独回退 `source.json`。
+- **已整合的核心能力：** TUIC v5（不含 TUIC v4）、双栈 fake-IP 持久化、`health-check-lazy`（未设时默认 true 并传播到组和 provider）、Surge 命名规则源，以及 Linux TProxy TCP。JavaScriptCore (`jsc`) 只为 macOS/iOS 编译；因此当前 Android 产物不启用 HTTPS session 脚本处理。上游 Alpha 有 Surge/HTTPS MITM 实现，不能笼统记为上游缺少；但不能据此宣称 Android 已支持或已验收。
+- **Lite 产品候选与验收：** 产品版本为 `0.4.0-beta.1+47`。Alpha 集成后的完整 CI 待验收，真机测试暂缓；源码固定及单项适配不构成 App、APK 或设备通过结论。
+- **Naive 与 Sudoku v2 字段：** 标准版对照 Mihomo `v1.19.36` 增加 Naive 配置与 Sudoku v2 字段补全；固定 Meow Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 的 proxy parser/runtime 未提供这两种实现，Lite 选择器继续按产品能力过滤。
 - **Standard Raw DNS 默认语义：** 未显式配置 `dns.enhanced-mode` 时，原 Mihomo 预填 `redir-host`；现在 Smart-Config-Kit 内置 Raw 脚本根据原始缺省值选 `fake-ip`。显式写出的 `redir-host` 保持，不能当成用户未配置默认值覆盖。
 - **产品版本：** Concord 产品版本候选为 `0.2.0-alpha.1+2026122701`；这是 AEROVE 自有产品版本，不复制 FlClash、Concord 核心、Prism 或 Mihomo 版本号。
 
@@ -85,10 +87,10 @@
 | 代理大组搜索、入场展开、延迟结果逐项到达 | 已在 AEROVE 实现 | `unfoldSetProvider`、`queryProvider(QueryTag.proxies)`、`delayDataSourceProvider` 已存在并有相关回归；本批不重复移植 |
 | 流量用量页（按日周月、应用/域名/节点排行） | 已吸收共享客户端账本与页面 | 固定 `58bf395f` 的数据库/区间/页面结构已适配 `packages/aerove_client`，独立 `usage.sqlite`，采集复用 Core 事件与连接快照；四维含主机。FlClash 的 Android 后台 `UsageCollector`/`UsageSpool` 未导入，应用不可见期间不记录，真实设备与后台验收仍缺 |
 | 请求页路线/时间线/HTTP 捕获、按分钟分组、筛选记忆 | 已适配共享客户端（HTTP 捕获按核心能力门控） | 新增 `models/connection_insight.dart`、`models/connection_query.dart`、`models/record_filter.dart`、`features/connection/connection_filters.dart`、`connection_filter_memory.dart`、`connection_filter_sheet.dart` 与 `widgets/record_minute_list.dart`；Requests 按分钟分组（最新在前，列排序时暂停），连接详情显示路线/DNS 关联/时间线/相关连接，Connections/Requests/DNS 三页筛选状态持久化与恢复。Mihomo 与 meow-rs 的 `CoreCapabilities.httpCapture` 均为 false，未放 HTTP 捕获占位；结束时间、失败原因、分阶段 timing 与 HTTP 交换内容仍需核心补字段 | 新增 5 个请求/时间线路由与筛选测试文件；与 Prism/模板/Usage 合并后 17 个特性套件 135 项全部通过，共享包与 Standard 静态分析 0 error/warning；真实 Android 设备未验证 |
-| MITM（Surge/Loon/Quantumult X 模块、脚本改写、地图本地） | 核心阻断（Standard/Lite） | Mihomo `v1.19.36` 候选与 Meow 稳定 `v0.33.3` 分别按稳定源码核对；官方 rolling Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 是独立比较源，其预览专属 TUIC/MITM 不写成已进入 Meow 稳定版。Concord 保留独立实现。 |
-| Tailscale 入网、每配置上游、状态页 | Standard 候选 / Lite 待核运行能力 | Mihomo `v1.19.36` 为来源候选；Meow `v0.33.3` 的实际编译能力须按固定 build feature/二进制核对。未据预览源扩大 Lite 能力表。 |
+| MITM / HTTPS session（Surge modules） | Standard 核心阻断；Lite Android 未启用 | Meow Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 含 Surge/HTTPS MITM 实现，但 JavaScriptCore 仅 Apple target；当前 Android session 脚本处理未启用。不得将 Android 未启用表述成上游全面缺失，也不得写成 Lite Android 已可用。Concord 保留独立实现。 |
+| Tailscale 入网、每配置上游、状态页 | Standard 候选 / Lite 核心阻断 | Mihomo `v1.19.36` 为来源候选；Meow Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12` 的固定 parser/proxy 目录未发现 Tailscale 实现。未据该源增加 Lite 入口。 |
 | 手工代理字段（NaiveProxy、Sudoku v2 等） | 字段适配已补，运行能力分层验收 | 当前客户端已适配 Naive 与 Sudoku v2 字段；Stable Meow 默认特性是否启用相应协议仍按编译 feature 与实际核心验收，不以表单存在证明能力。 |
-| 规则集混合域名/IP、规则提供者省略 `behavior`/`format`、严格准入变更 | Lite 固定 Meow `v0.33.3`，宿主侧按当前能力表复核 | 属于核心/校验契约演进；Mihomo 与 Meow 行为按固定源码和实际 feature 分别核实，不能在共享 UI 单边放宽，需由宿主校验器和能力表分别约束 |
+| 规则集混合域名/IP、规则提供者省略 `behavior`/`format`、严格准入变更 | Lite 固定 Meow Alpha `965877fa7674d28e8d6c1ffee05103c20b54ca12`，宿主侧按当前能力表复核 | 属于核心/校验契约演进；Mihomo 与 Meow 行为按固定源码和实际 feature 分别核实，不能在共享 UI 单边放宽，需由宿主校验器和能力表分别约束 |
 | 桌面 helper/托盘/服务启动、Android VPN 重启协同、Windows TUN/进程规则修复 | 不适用或后续 | Concord/FlClash 自有服务结构；本仓库 Standard/Lite 平台所有者不同，需按各自模块核对，不直接移植 |
 | 订阅畸形 `filename*`、age 密钥大小写、备份校验、代理/规则提供者延迟完善等修复 | 逐项核对 | 已适配畸形文件名与凭据编码；其余属于核心版本或备份模块，后续随对应模块验证 |
 
