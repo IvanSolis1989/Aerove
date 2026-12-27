@@ -32,7 +32,7 @@ fn command(epoch: &str, operation: &str, value: serde_json::Value) -> String {
 async fn startup_hot_policy_private_api_real_same_connection_heads_and_cancelled_owner_rejects() {
     let roots = root_fixture::Roots::new();
     let private = TcpListener::bind("127.0.0.1:0").await.unwrap(); let address = private.local_addr().unwrap();
-    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap(); drop(private); drop(mixed);
+    let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap(); let mixed_address = mixed.local_addr().unwrap();
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap(); let target_address = target.local_addr().unwrap();
     let target_task = tokio::spawn(async move {
         for requests in [1,2] {
@@ -52,8 +52,16 @@ async fn startup_hot_policy_private_api_real_same_connection_heads_and_cancelled
         "physicalNetwork":{"handle":null,"dns":{"defaultInterface":"fixture","interfaces":{"fixture":["127.0.0.1"]}}},
         "hostPolicyYaml":"global-ua: Aerove/policy\ncheck-certificate: true\nunified-delay: false\ntcp-concurrent: false\n",
         "profileId":null,"revision":null,"resourceGeneration":null,"resourceReadRoot":roots.read.to_str().unwrap(),"cacheRoot":roots.cache.to_str().unwrap()});
+    // Keep both reservations until the echo target owns a distinct port.
+    drop((private, mixed));
     let session = Registry::start_owned(plan.to_string(),None,network,None).unwrap();
-    let ready = timeout(Duration::from_secs(5),session.ready()).await.unwrap().unwrap(); assert!(ready.api_ready && !ready.user_listeners_ready);
+    let ready = timeout(Duration::from_secs(5), session.ready())
+        .await.expect("parked runtime readiness timed out")
+        .unwrap_or_else(|error| {
+            let cause = session.owned_runtime().and_then(|owner| owner.status().error);
+            panic!("parked runtime readiness failed at {address}: {error:?}; owner error: {cause:?}");
+        });
+    assert!(ready.api_ready && !ready.user_listeners_ready);
     let owner = session.owned_runtime().unwrap(); let before = owner.listener_status(); assert!(!before.unified_delay && !before.tcp_concurrent);
     let path = format!("/proxies/DIRECT/delay?url=http%3A%2F%2F127.0.0.1%3A{}%2Fobserved-policy&timeout=2000",target_address.port());
     get(address,&path).await;
