@@ -166,7 +166,14 @@ pub extern "system" fn Java_dev_aerove_lite_core_MeowNativeCore_stop<'local>(mut
         let session = session(handle)?;
         let result = executor()?.block_on(session.stop());
         match session.owned_runtime() {
-            Some(owner) if owner.cleanup_confirmed() => Ok(()),
+            Some(owner) if owner.cleanup_confirmed() => {
+                // Preserve the stop ABI. This error certifies the join before
+                // Kotlin releases its lease, even if it has to retry release.
+                match owner.failure().filter(|failure| failure.code == "fakeIpPersistFailed") {
+                    Some(failure) => Err(BridgeError(format!("runtimeCleanupConfirmed: {failure}"))),
+                    None => Ok(()),
+                }
+            },
             Some(_) => Err(failure(&session,"runtimeCleanupUnconfirmed")),
             None => result.map(|_| ()).map_err(|error| failure(&session,error.code)),
         }

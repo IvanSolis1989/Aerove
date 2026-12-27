@@ -662,6 +662,9 @@ class MeowTunnelBackendTest {
         }
         assertEquals(1, f.native.stops); assertEquals(0, f.released)
         f.native.onStop = {}; f.backend.stopAndJoinRetained()
+        assertEquals(1, f.native.statusReads)
+        assertEquals(2, f.native.stops)
+        assertEquals(1, f.released)
     }
 
     @Test fun externalCancellationStillStopsAndJoinsTheBlockingReadinessOwner() = runBlocking<Unit> {
@@ -846,6 +849,30 @@ class MeowTunnelBackendTest {
         entered.entered();ready.cancel();withTimeout(3000){ready.join()}
         assertEquals(1,f.native.stops);assertEquals(1,f.released);assertNull(session.initialListenerReadback)
     }
+    @Test fun confirmedPersistenceFailureSurvivesLeaseReleaseRetryWithoutNativeStatusRead() = runBlocking<Unit> {
+        val f = Fixture()
+        val session = f.backend.open(f.plan)
+        val persistence = ConfirmedTunnelStopFailure("fakeIpPersistFailed: profile.store-fake-ip: disk unavailable")
+        f.native.onStop = { throw persistence }
+        f.failRelease = true
+        val release = runCatching { session.stop() }.exceptionOrNull()
+        assertEquals("lease cleanup pending", release?.message)
+        assertEquals(0, f.released)
+        assertEquals(1, f.native.stops)
+        assertEquals(0, f.native.statusReads)
+
+        f.failRelease = false
+        val failure = runCatching { session.stop() }.exceptionOrNull()
+        assertTrue(failure is ConfirmedTunnelStopFailure)
+        assertEquals(persistence.message, failure?.message)
+        assertEquals(1, f.released)
+        assertEquals(1, f.native.stops)
+        assertEquals(0, f.native.statusReads)
+        f.native.onStop = {}
+        f.backend.open(f.plan).stop()
+        assertEquals(2, f.released)
+    }
+
     @Test fun unconfirmedJoinRetainsLeaseAndBlocksReplacementUntilRetrySucceeds()=runBlocking<Unit>{
         val f=Fixture();val session=f.backend.open(f.plan)
         f.native.onStop={throw java.io.IOException("join unconfirmed")}

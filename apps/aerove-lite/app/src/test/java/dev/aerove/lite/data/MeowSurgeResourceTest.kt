@@ -47,7 +47,7 @@ class MeowSurgeResourceTest {
         assertEquals(sha256(rules), record.getString("sha256"))
         assertEquals(rules, File(first.directory, record.getString("file")).readText())
 
-        File(home, "imports/$profile/modules/local.sgmodule").writeText("[Unrecognized]\n")
+        manager.importLocal(profile, "modules/local.sgmodule", "[Unrecognized]\n".byteInputStream())
         try {
             manager.prepare(profile, source, first, setOf("*"))
             fail("A rejected module reached the published generation")

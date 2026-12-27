@@ -95,7 +95,16 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
         override fun awaitExit(handle: Long) = MeowNativeCore.awaitExit(handle)
         override fun status(handle: Long) = MeowNativeCore.readStatus(handle)
         override fun listeners(handle: Long) = MeowNativeCore.readListenerStatus(handle)
-        override fun stop(handle: Long) = MeowNativeCore.stop(handle)
+        override fun stop(handle: Long) {
+            try {
+                MeowNativeCore.stop(handle)
+            } catch (failure: RuntimeException) {
+                val message = failure.message ?: throw failure
+                val confirmed = "runtimeCleanupConfirmed: "
+                if (!message.startsWith(confirmed + "fakeIpPersistFailed: ")) throw failure
+                throw ConfirmedTunnelStopFailure(message.removePrefix(confirmed))
+            }
+        }
         override fun hostPolicy(handle: Long, request: String) = MeowNativeCore.hostPolicyCommand(handle, request)
         override fun listener(handle: Long, action: String, fd: Int) =
             MeowStatusCodec.listeners(MeowNativeCore.listenerCommand(handle, action, fd))
@@ -164,7 +173,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
         private val listenerIntent = java.util.concurrent.atomic.AtomicLong()
         @Volatile private var stopping = false
         private var joined = false
-        private var joinedStopReport: Result<String?>? = null
+        private var joinedStopFailure: ConfirmedTunnelStopFailure? = null
         private var released = false
         private var identityObserved = false
         private var identityObserver: AutoCloseable? = null
@@ -473,11 +482,12 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
             listenerIntent.incrementAndGet()
             cleanup.withLock {
                 if (!joined) {
-                    commands.stop(handle)
-                    joined = true
-                    joinedStopReport = runCatching {
-                        commands.status(handle).error?.takeIf { it.startsWith("fakeIpPersistFailed: ") }
+                    try {
+                        commands.stop(handle)
+                    } catch (failure: ConfirmedTunnelStopFailure) {
+                        joinedStopFailure = failure
                     }
+                    joined = true
                 }
                 geoEntry?.takeIf { !it.resourcesReleased }?.let { entry ->
                     entry.discard()
@@ -486,9 +496,10 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 identityObserver?.close(); identityObserver = null; identityEvents.close()
                 if (!released) { release(lease); released = true }
                 synchronized(gate) { retained -= this@Session }
-                val report = joinedStopReport
-                joinedStopReport = null
-                report?.getOrThrow()?.let { throw ConfirmedTunnelStopFailure(it) }
+                joinedStopFailure?.let { failure ->
+                    joinedStopFailure = null
+                    throw failure
+                }
             }
         }
     }
