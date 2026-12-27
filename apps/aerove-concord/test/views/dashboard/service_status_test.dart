@@ -894,6 +894,9 @@ void main() {
     expect(tester.widget<IconButton>(checkAllButton()).onPressed, isNotNull);
   });
 
+  ProviderContainer containerOf(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byType(ServiceStatusCard)));
+
   AppSettingProps settingsOf(WidgetTester tester) =>
       containerOf(tester).read(appSettingProvider);
 
@@ -1143,9 +1146,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getCenter(find.text('Check failed')).dy, checking);
   });
-
-  ProviderContainer containerOf(WidgetTester tester) =>
-      ProviderScope.containerOf(tester.element(find.byType(ServiceStatusCard)));
 
   void setStarted(WidgetTester tester, bool started) {
     final runTime = containerOf(tester).read(runTimeProvider.notifier);
