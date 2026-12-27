@@ -97,6 +97,26 @@ void main() {
       );
     });
 
+    test('keeps the source written for a live profile or for none', () {
+      final profiles = makeDir('profiles');
+      final sources = join(profiles.path, profileSourcesDirectoryName);
+      writeFile(join(sources, '1.yaml'), 'keep');
+      writeFile(join(sources, '$emptySourceName.yaml'), 'keep');
+      writeFile(join(sources, '2.yaml'), 'drop');
+
+      final orphans = shakeOrphanFiles(
+        profileIds: [1],
+        scriptIds: const [],
+        profilesDirPath: profiles.path,
+        providersDirPath: join(root.path, 'missing'),
+        scriptsDirPath: join(root.path, 'missing'),
+        providerFileNames: const [],
+        providerCacheDirPath: join(root.path, 'missing'),
+      );
+
+      expect(orphans, [join(sources, '2.yaml')]);
+    });
+
     test('treats an unparsable file name as an orphan', () {
       final profiles = makeDir('profiles');
       writeFile(join(profiles.path, 'stray.yaml'), 'drop');
@@ -199,9 +219,8 @@ void main() {
         final script = data.snapshot!.scripts.single;
         expect(script.label, 'A');
         expect(
-          File(
-            join(target.path, 'scripts', '${script.id}.js'),
-          ).readAsStringSync(),
+          File(join(target.path, 'scripts', '${script.id}.js'))
+              .readAsStringSync(),
           'export default 1;',
         );
       },
@@ -256,9 +275,8 @@ void main() {
       final profile = data.snapshot!.profiles.single;
       expect(profile.label, 'Legacy');
       expect(
-        File(
-          join(target.path, 'profiles', '${profile.id}.yaml'),
-        ).readAsStringSync(),
+        File(join(target.path, 'profiles', '${profile.id}.yaml'))
+            .readAsStringSync(),
         'proxies: []',
       );
     });
@@ -640,9 +658,9 @@ void main() {
       expect(data.configMap?['version'], 1);
       expect(
         BackupEntries.ofData(data.snapshot!).map(
-          (entry) => File(
-            BackupEntries.resolve(staging.path, entry),
-          ).readAsStringSync(),
+          (entry) =>
+              File(BackupEntries.resolve(staging.path, entry))
+                  .readAsStringSync(),
         ),
         ['proxies: []', 'body', 'payload: []'],
       );
@@ -692,9 +710,9 @@ void main() {
       ]);
       expect(
         BackupEntries.ofData(data.snapshot!).map(
-          (entry) => File(
-            BackupEntries.resolve(staging.path, entry),
-          ).readAsStringSync(),
+          (entry) =>
+              File(BackupEntries.resolve(staging.path, entry))
+                  .readAsStringSync(),
         ),
         ['local module', '{}'],
       );

@@ -5,7 +5,9 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/common.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -170,9 +172,8 @@ class ProxiesTabViewState extends ConsumerState<ProxiesTabView>
       proxiesStyleSettingProvider.select((state) => state.layout),
     );
     final isSearching = ref.watch(
-      queryProvider(
-        QueryTag.proxies,
-      ).select((query) => SearchQuery(query).isNotEmpty),
+      queryProvider(QueryTag.proxies)
+          .select((query) => SearchQuery(query).isNotEmpty),
     );
     _pruneScrollControllers(groups);
     final controller = _tabController;
@@ -253,38 +254,67 @@ class ProxyGroupView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final proxies = group.all;
+    final mobile = ViewScope.isMobileOf(context);
+    final busy =
+        mobile &&
+        ref.watch(
+          delayTestingGroupsProvider.select(
+            (busy) => busy.contains(group.name),
+          ),
+        );
     return Scrollbar(
       controller: controller,
       thumbVisibility: true,
       child: ArrivalCacheExtentBuilder(
-        builder: (cacheExtent) => GridView.builder(
+        builder: (cacheExtent) => RefreshScrollView(
+          glyph: AppGlyphs.bolt,
+          label: context.appLocalizations.delayTest,
+          refreshingLabel: context.appLocalizations.testingDelay,
+          refreshing: busy,
+          onRefresh: mobile
+              ? () {
+                  HapticFeedback.selectionClick();
+                  return ref
+                      .read(proxiesActionProvider.notifier)
+                      .delayTestPageGroup(group.name);
+                }
+              : null,
+          semanticChildCount: proxies.length,
           key: _getPageStorageKey(ref),
           controller: controller,
           scrollCacheExtent: cacheExtent,
           padding: context.listInsets.page(bottom: 16 + context.bottomInset),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: proxyGridSpacing,
-            crossAxisSpacing: 8,
-            mainAxisExtent: getItemHeight(cardType),
+          sliver: SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: proxyGridSpacing,
+              crossAxisSpacing: 8,
+              mainAxisExtent: getItemHeight(cardType),
+            ),
+            itemCount: proxies.length,
+            addAutomaticKeepAlives: false,
+            findChildIndexCallback: proxyIndexFinder(proxies),
+            itemBuilder: (_, index) {
+              final proxy = proxies[index];
+              return MemoBuilder(
+                key: ValueKey(proxy.name),
+                inputs: [
+                  proxy,
+                  group.name,
+                  group.type,
+                  group.testUrl,
+                  cardType,
+                ],
+                builder: (_) => ProxyCard(
+                  testUrl: group.testUrl,
+                  groupType: group.type,
+                  type: cardType,
+                  proxy: proxy,
+                  groupName: group.name,
+                ),
+              );
+            },
           ),
-          itemCount: proxies.length,
-          addAutomaticKeepAlives: false,
-          findChildIndexCallback: proxyIndexFinder(proxies),
-          itemBuilder: (_, index) {
-            final proxy = proxies[index];
-            return MemoBuilder(
-              key: ValueKey(proxy.name),
-              inputs: [proxy, group.name, group.type, group.testUrl, cardType],
-              builder: (_) => ProxyCard(
-                testUrl: group.testUrl,
-                groupType: group.type,
-                type: cardType,
-                proxy: proxy,
-                groupName: group.name,
-              ),
-            );
-          },
         ),
       ),
     );

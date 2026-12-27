@@ -26,6 +26,8 @@ class MitmListEdit {
 
   List<String> get values => [...before, ...after];
 
+  List<String>? get replacement => replace ? applyTo(const []) : null;
+
   List<String> applyTo(List<String> current) =>
       {...before, if (!replace) ...current, ...after}.toList();
 
@@ -166,29 +168,11 @@ class MitmNetwork {
         for (final module in modules) ...module.nameserverPolicy,
       },
       hosts: {for (final module in modules) ...module.hosts},
-      routeAddress: {
-        for (final module in modules) ...module.routeAddress,
-      }.toList(),
+      routeAddress: {for (final module in modules) ...module.routeAddress}
+          .toList(),
       routeExcludeAddress: fold((module) => module.routeExcludeAddress),
       bypassDomain: fold((module) => module.bypassDomain),
     );
-  }
-
-  /// Included routes only widen a list that names any: an empty one already
-  /// routes everything, and Surge adds them beside the default route.
-  void applyToTun(Map tun) {
-    final included = _listOf(tun[MitmNetworkKey.routeAddress.path]);
-    if (routeAddress.isNotEmpty && included.isNotEmpty) {
-      tun[MitmNetworkKey.routeAddress.path] = {
-        ...included,
-        ...routeAddress,
-      }.toList();
-    }
-    if (routeExcludeAddress case final edit?) {
-      tun[MitmNetworkKey.routeExcludeAddress.path] = edit.applyTo(
-        _listOf(tun[MitmNetworkKey.routeExcludeAddress.path]),
-      );
-    }
   }
 
   @override

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 void main() {
@@ -225,11 +226,19 @@ void main() {
     for (final finder in finders) {
       addTearDown(finder.dispose);
     }
+    final built = <FindController>[];
     Future<void> pump(int index) => pumpEditor(
       tester,
       controller,
       undoController: undos[index],
       findController: finders[index],
+      finderBuilder: (_, finder) {
+        built.add(finder);
+        return const PreferredSize(
+          preferredSize: Size.zero,
+          child: SizedBox.shrink(),
+        );
+      },
     );
     await pump(0);
     await focusEditor(tester);
@@ -242,12 +251,12 @@ void main() {
     expect(undos[0].undo(), isFalse);
     expect(controller.text, 'a: 123');
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    expect(finders[1].isActive, isTrue);
-    expect(finders[0].isActive, isFalse);
+    for (final finder in finders) {
+      finder.show();
+    }
     await settle(tester, 2);
+    expect(built, isNotEmpty);
+    expect(built.every((finder) => identical(finder, finders[1])), isTrue);
   });
 
   testWidgets('a released undo controller leaves the document alone', (

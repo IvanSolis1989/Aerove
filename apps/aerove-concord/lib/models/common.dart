@@ -77,8 +77,10 @@ extension PackagesExt on List<Package> {
       AccessSortType.name => (Package a, Package b) => a.label.compareTo(
         b.label,
       ),
-      AccessSortType.time =>
-        (Package a, Package b) => b.lastUpdateTime.compareTo(a.lastUpdateTime),
+      AccessSortType.time => (
+        Package a,
+        Package b,
+      ) => b.lastUpdateTime.compareTo(a.lastUpdateTime),
     };
     if (compare != null) {
       first.sort(compare);
@@ -500,10 +502,8 @@ String _decodeDavPassword(String? value) {
   }
 }
 
-@Freezed(toStringOverride: false)
+@freezed
 abstract class DAVProps with _$DAVProps {
-  const DAVProps._();
-
   const factory DAVProps({
     required String uri,
     required String user,
@@ -515,10 +515,6 @@ abstract class DAVProps with _$DAVProps {
 
   factory DAVProps.fromJson(Map<String, Object?> json) =>
       _$DAVPropsFromJson(json);
-
-  @override
-  String toString() =>
-      'DAVProps(uri: $uri, user: $user, password: ***, fileName: $fileName)';
 }
 
 @freezed
@@ -1014,13 +1010,6 @@ extension IconSetExt on IconSet {
   String get updatingKey => 'icon_set_$id';
 }
 
-bool _isHttpUrl(String value) {
-  final uri = Uri.tryParse(value);
-  return uri != null &&
-      (uri.isScheme('http') || uri.isScheme('https')) &&
-      uri.host.isNotEmpty;
-}
-
 /// Reads the icon gallery format Quantumult X and Loon subscribe to:
 /// `{"name": ..., "icons": [{"name": ..., "url": ...}]}`.
 ({String name, List<IconSetIcon> icons}) parseIconSet(String content) {
@@ -1035,7 +1024,7 @@ bool _isHttpUrl(String value) {
       continue;
     }
     final url = item['url'];
-    if (url is! String || !_isHttpUrl(url) || !seen.add(url)) {
+    if (url is! String || httpUri(url) == null || !seen.add(url)) {
       continue;
     }
     final name = item['name'];

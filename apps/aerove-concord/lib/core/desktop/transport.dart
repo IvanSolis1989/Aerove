@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
-import 'package:rust_api/rust_api.dart';
+import 'package:native/native.dart';
 
 import 'ipc_auth.dart';
 

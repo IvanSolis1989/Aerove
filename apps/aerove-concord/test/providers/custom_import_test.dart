@@ -799,11 +799,9 @@ rules: ["MATCH,A"]
     expect(result.rules.single.realTarget, 'A');
   });
 
-  test(
-    'reuses identical nodes and does not confuse a projected name with a skipped reference',
-    () {
-      final result = _read(
-        '''
+  test('reuses identical nodes and does not confuse a projected name with a skipped reference', () {
+    final result = _read(
+      '''
 proxies:
   - {name: HK, type: unsupported}
   - {name: A, type: http, server: p, dialer-proxy: DIRECT}
@@ -811,21 +809,20 @@ proxies:
 proxy-groups: [{name: Pick, type: select, proxies: [A,B], default-selected: A, empty-fallback: B}]
 rules: ["MATCH,B"]
 ''',
-        _app(
-          proxies: [
-            {'name': 'HK', 'type': 'http', 'server': 'p'},
-          ],
-        ),
-      );
-      expect(result.skipped, 3);
-      expect(result.proxies, isEmpty);
-      final group = result.proxyGroups.single;
-      expect(group.proxies, ['HK']);
-      expect(group.defaultSelected, 'HK');
-      expect(group.emptyFallback, 'HK');
-      expect(result.rules.single.realTarget, 'HK');
-    },
-  );
+      _app(
+        proxies: [
+          {'name': 'HK', 'type': 'http', 'server': 'p'},
+        ],
+      ),
+    );
+    expect(result.skipped, 3);
+    expect(result.proxies, isEmpty);
+    final group = result.proxyGroups.single;
+    expect(group.proxies, ['HK']);
+    expect(group.defaultSelected, 'HK');
+    expect(group.emptyFallback, 'HK');
+    expect(result.rules.single.realTarget, 'HK');
+  });
 
   test('a generated group name avoids trimmed skipped rule targets', () {
     final result = _read(
@@ -1052,15 +1049,13 @@ rules: ["SUB-RULE,(NETWORK,tcp),sub", "MATCH,A"]
       );
       inspectedUrls = [];
       final mocks = core = coreMocks();
-      when(
-        () => mocks.api.validateConfig(any()),
-      ).thenAnswer((_) async => const []);
-      when(
-        () => mocks.api.inspectRuleSet(any(), url: any(named: 'url')),
-      ).thenAnswer((invocation) async {
-        inspectedUrls.add(invocation.namedArguments[#url] as String? ?? '');
-        return const RuleSetInfoDto(behavior: 'classical', format: 'text');
-      });
+      when(() => mocks.api.checkFile())
+          .thenAnswer((_) async => const ProfilePreview());
+      when(() => mocks.api.inspectRuleSet(any(), url: any(named: 'url')))
+          .thenAnswer((invocation) async {
+            inspectedUrls.add(invocation.namedArguments[#url] as String? ?? '');
+            return const RuleSetInfoDto(behavior: 'classical', format: 'text');
+          });
       container = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([custom])),
@@ -1492,14 +1487,17 @@ proxy-groups:
           request.response.statusCode = 404;
           await request.response.close();
         });
-        when(() => core.api.validateConfig(any())).thenAnswer(
-          (call) async =>
-              File(
-                call.positionalArguments.single as String,
-              ).readAsStringSync().contains('BAD')
-              ? const [IssueInfo(message: 'refused')]
-              : const [],
-        );
+        when(() => core.api.checkFile()).thenAnswer((call) async {
+          if (File((call.positionalArguments.single as Recipe).source)
+              .readAsStringSync()
+              .contains('BAD')) {
+            throw const CoreMethodException(
+              code: 'rejected',
+              message: 'refused',
+            );
+          }
+          return const ProfilePreview();
+        });
         when(() => core.api.convertSubscription(any())).thenThrow(Exception());
         logs = [];
         final previous = debugPrint;

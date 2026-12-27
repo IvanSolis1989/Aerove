@@ -67,9 +67,7 @@ class _TakeoverRow extends ConsumerWidget {
     final title = _titleOf(context, kind);
     final value = systemProxy
         ? ref.watch(networkSettingProvider.select((state) => state.systemProxy))
-        : ref.watch(
-            patchClashConfigProvider.select((state) => state.tun.enable),
-          );
+        : ref.watch(patchClashConfigProvider.select((s) => s.tun.enable));
     final on = systemProxy
         ? appLocalizations.portValue(
             ref.watch(
@@ -81,9 +79,7 @@ class _TakeoverRow extends ConsumerWidget {
         ? ref
               .read(networkSettingProvider.notifier)
               .update((state) => state.copyWith(systemProxy: value))
-        : ref
-              .read(patchClashConfigProvider.notifier)
-              .update((state) => state.copyWith.tun(enable: value));
+        : ref.read(setupActionProvider.notifier).setTun(value);
     return DashboardSwitchRow(
       glyph: systemProxy ? AppGlyphs.shuffle : AppGlyphs.vpn,
       title: title,
@@ -245,9 +241,8 @@ class VpnCard extends ConsumerWidget {
     void change(bool value) => _setVpn(ref, value);
     return DashboardCard(
       semanticLabel: 'VPN',
-      padding: dashboardCardPadding(
-        DashboardDensityScope.of(context),
-      ).copyWith(top: 16, bottom: 16),
+      padding: dashboardCardPadding(DashboardDensityScope.of(context))
+          .copyWith(top: 16, bottom: 16),
       onTap: () => change(!enabled),
       child: Row(
         spacing: 14,

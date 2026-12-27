@@ -237,9 +237,8 @@ Future<_TestProfileRules> _pumpRules(WidgetTester tester) async {
       profilesProvider.overrideWith(() => TestProfiles([profile])),
       currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
       profileRulesProvider.overrideWith2((_) => notifier),
-      customProfileDataProvider(
-        profile.id,
-      ).overrideWithValue(const CustomProfileData(ruleTargets: {'DIRECT'})),
+      customProfileDataProvider(profile.id)
+          .overrideWithValue(const CustomProfileData(ruleTargets: {'DIRECT'})),
     ],
   );
   addTearDown(container.dispose);
@@ -536,7 +535,6 @@ void main() {
     testWidgets('a row only drags by its handle in sort mode', (tester) async {
       final notifier = await _pumpProxyGroups(tester);
       final rowHeight = tester.getSize(find.byType(DecorationListItem).first);
-
       final pressed = await tester.startGesture(
         tester.getCenter(find.text('Group 0')),
         kind: PointerDeviceKind.mouse,
@@ -551,7 +549,6 @@ void main() {
       await tester.tap(find.byGlyph(AppGlyphs.sort));
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox).hitTestable(), findsNothing);
-
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(SortHandle).first),
       );
@@ -565,7 +562,9 @@ void main() {
 
       expect(menu, findsNothing);
       expect(notifier.orders.single.$1, 0);
-
+      await tester.tap(find.byGlyph(AppGlyphs.sortDone));
+      await tester.pumpAndSettle();
+      expect(find.byGlyph(AppGlyphs.sort), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -947,9 +946,8 @@ void main() {
     ) async {
       final form = await openNewGroup(tester);
       final checked = Completer<Map<int, String>>();
-      when(
-        () => mocks.api.validateFilters(any()),
-      ).thenAnswer((_) => checked.future);
+      when(() => mocks.api.validateFilters(any()))
+          .thenAnswer((_) => checked.future);
       form.update(
         (state) => state.copyWith(
           name: 'Mine',
@@ -963,9 +961,8 @@ void main() {
       );
       await tester.pump();
       form.update((state) => state.copyWith(name: 'Later'));
-      when(
-        () => mocks.api.validateFilters(any()),
-      ).thenAnswer((_) async => const {});
+      when(() => mocks.api.validateFilters(any()))
+          .thenAnswer((_) async => const {});
       checked.complete(const {});
       await _expectClosesWithoutIssues(tester);
 
@@ -994,9 +991,8 @@ void main() {
     ];
     final mocks = coreMocks();
     registerFallbackValue(<String>[]);
-    when(
-      () => mocks.api.validateFilters(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateFilters(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1267,9 +1263,8 @@ void main() {
     final proxies = RecordingCustomProxies();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) => validated.future);
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) => validated.future);
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1284,9 +1279,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -1341,9 +1335,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -1374,9 +1367,8 @@ void main() {
     _setViewport(tester);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {0: 'missing server'});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {0: 'missing server'});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1391,9 +1383,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     final rejected = find.descendant(
       of: find.byType(ErrorBanner),
       matching: find.textContaining('missing server'),
@@ -1431,9 +1422,8 @@ void main() {
     _setViewport(tester);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => throw Exception('core down'));
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => throw Exception('core down'));
     final proxies = RecordingCustomProxies();
     final container = ProviderContainer(
       overrides: [
@@ -1449,9 +1439,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     final rejected = find.descendant(
       of: find.byType(ErrorBanner),
       matching: find.textContaining('core down'),
@@ -1492,9 +1481,8 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1509,9 +1497,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     Finder row(String title) => find.widgetWithText(FormRow, title);
     Finder fieldIn(String title) =>
         find.descendant(of: row(title), matching: find.byType(TextFormField));
@@ -1530,7 +1517,7 @@ void main() {
     expect(row(l10n.server), findsNothing);
     expect(row(l10n.port), findsNothing);
     expect(
-      find.descendant(of: row(l10n.peers), matching: find.text(l10n.none)),
+      find.descendant(of: row(l10n.peers), matching: find.text(l10n.required)),
       findsOneWidget,
     );
 
@@ -1597,9 +1584,8 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1666,9 +1652,8 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1683,9 +1668,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     Finder row(String title) => find.widgetWithText(FormRow, title);
     Finder fieldIn(String title) =>
         find.descendant(of: row(title), matching: find.byType(TextFormField));
@@ -1784,9 +1768,8 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1857,9 +1840,8 @@ void main() {
     final action = RecordingClashProvidersAction();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1872,9 +1854,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -1908,9 +1889,8 @@ void main() {
     final action = RecordingClashProvidersAction();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(
-      () => mocks.api.validateProxies(any()),
-    ).thenAnswer((_) async => const {});
+    when(() => mocks.api.validateProxies(any()))
+        .thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -2055,9 +2035,8 @@ void main() {
         profilesProvider.overrideWith(() => TestProfiles([profile])),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         proxyGroupsProvider.overrideWith2((_) => _TestProxyGroups(const [])),
-        customProfileDataProvider(
-          profile.id,
-        ).overrideWithValue(const CustomProfileData()),
+        customProfileDataProvider(profile.id)
+            .overrideWithValue(const CustomProfileData()),
       ],
     );
     addTearDown(container.dispose);

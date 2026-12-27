@@ -185,9 +185,8 @@ class _MemoryOverview extends StatelessWidget {
     final total = bytes?.traffic;
     final desktop = DashboardDensity.of(MediaQuery.sizeOf(context)).isDesktop;
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.listInsets.leading,
-      ).copyWith(top: infoSectionContentGap),
+      padding: EdgeInsets.symmetric(horizontal: context.listInsets.leading)
+          .copyWith(top: infoSectionContentGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -284,7 +283,7 @@ class _MemoryRows {
       );
     }
     final applied = switch (globalState.appliedConfig) {
-      AppliedRunning(:final built?) => built.inputs.$2,
+      AppliedRunning(:final built) => built.inputs.$2,
       _ => null,
     };
     final mitm =

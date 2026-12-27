@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:code_forge/code_forge.dart' show CodeForgeControllerEditing;
 import 'package:file_picker/file_picker.dart';
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/core/api/dto.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/features/form/form.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -17,7 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart' show any, when;
+import 'package:mocktail/mocktail.dart' show when;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' show join;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -190,9 +191,8 @@ void main() {
       tester,
     ) async {
       final mocks = coreMocks();
-      when(
-        () => mocks.api.validateConfig(any()),
-      ).thenAnswer((_) async => const []);
+      when(() => mocks.api.checkFile())
+          .thenAnswer((_) async => const ProfilePreview());
       await pumpEditProfile(
         tester,
         profile: profile,
@@ -293,9 +293,8 @@ void main() {
       addTearDown(() => FilePickerPlatform.instance = picker);
       FilePickerPlatform.instance = _Picker();
       final mocks = coreMocks();
-      when(
-        () => mocks.api.validateConfig(any()),
-      ).thenAnswer((_) async => const []);
+      when(() => mocks.api.checkFile())
+          .thenAnswer((_) async => const ProfilePreview());
       // Made where the real clock runs, or completing them waits on a pump.
       late final Completer<void> arrived;
       late final Completer<void> release;

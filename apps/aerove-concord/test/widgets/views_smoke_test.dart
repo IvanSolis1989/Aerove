@@ -1,4 +1,3 @@
-import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/features/form/form.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -8,7 +7,6 @@ import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/database.dart';
 import 'package:aerove_concord/providers/state.dart';
 import 'package:aerove_concord/state.dart';
-import 'package:aerove_concord/views/config/advanced.dart';
 import 'package:aerove_concord/views/config/dns.dart';
 import 'package:aerove_concord/views/config/filters.dart';
 import 'package:aerove_concord/views/config/general.dart';
@@ -22,13 +20,13 @@ import 'package:aerove_concord/views/config/tun.dart';
 import 'package:aerove_concord/views/config/user_agents.dart';
 import 'package:aerove_concord/views/hotkey.dart';
 import 'package:aerove_concord/views/profiles/custom/custom.dart';
+import 'package:aerove_concord/views/profiles/resources.dart';
 import 'package:aerove_concord/views/profiles/custom/custom_proxies.dart';
 import 'package:aerove_concord/views/profiles/custom/rules.dart';
 import 'package:aerove_concord/views/proxies/list.dart';
 import 'package:aerove_concord/views/proxies/tab.dart';
 import 'package:aerove_concord/views/theme.dart';
 import 'package:aerove_concord/views/views.dart';
-import 'package:aerove_concord/views/navigation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,7 +35,10 @@ import '../helpers/test_app.dart';
 import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
 import '../helpers/host_scaffold.dart';
+
 import 'package:prism_ui/prism_ui.dart';
+
+import '../helpers/mitm_fakes.dart';
 
 Finder _portField(String label) => find.descendant(
   of: find.widgetWithText(FormRow, label),
@@ -60,7 +61,7 @@ void main() {
     'sniffer config': SnifferView(1),
     'tun config': TunView(1),
     'network config': const HostScaffold(body: NetworkListView()),
-    'advanced config': const AdvancedConfigView(),
+    'profile resources': const ProfileResourcesView(),
     'on demand config': const OnDemandView(),
     'theme': const ThemeView(),
     'backup and restore': const BackupAndRestore(),
@@ -81,6 +82,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          noMitmCertificate,
           profilesProvider.overrideWith(TestProfiles.new),
           scriptsProvider.overrideWith(TestScripts.new),
           globalRulesProvider.overrideWith(TestGlobalRules.new),
@@ -116,104 +118,7 @@ void main() {
     });
   }
 
-  final toolDestinations = <String, Type>{
-    'Theme': ThemeView,
-    'Backup and restore': BackupAndRestore,
-    'General': GeneralView,
-    'Advanced configuration': AdvancedConfigView,
-  };
-
-  for (final entry in toolDestinations.entries) {
-    testWidgets('tools opens ${entry.key}', (tester) async {
-      tester.view.physicalSize = const Size(1400, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final container = ProviderContainer(
-        overrides: [profilesProvider.overrideWith(TestProfiles.new)],
-      );
-      addTearDown(container.dispose);
-      globalState.container = container;
-      container
-          .read(viewSizeProvider.notifier)
-          .update((_) => const Size(1400, 1000));
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const TestApp(child: ToolsView()),
-        ),
-      );
-      await tester.pump();
-
-      final target = find.text(entry.key);
-      await tester.scrollUntilVisible(
-        target,
-        500,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(target);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(entry.value), findsOneWidget);
-      expect(tester.takeException(), null);
-    });
-  }
-
-  testWidgets('tools opens the logs without rebuilding for each log', (
-    tester,
-  ) async {
-    const window = Size(390, 844);
-    tester.view.physicalSize = window;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final container = ProviderContainer(
-      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
-    );
-    addTearDown(container.dispose);
-    globalState.container = container;
-    navigationPort = navigation;
-    addTearDown(() => navigationPort = null);
-    container.read(viewSizeProvider.notifier).update((_) => window);
-    container
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(openLogs: true));
-    final logs = container.read(logsProvider.notifier);
-    for (var i = 0; i < 3; i++) {
-      logs.add(Log(payload: 'log $i', dateTime: '2024-01-01 12:00:0$i'));
-    }
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const TestApp(child: ToolsView()),
-      ),
-    );
-    await tester.pump();
-
-    var rebuilt = 0;
-    debugOnRebuildDirtyWidget = (element, _) {
-      if (element.findAncestorWidgetOfExactType<ToolsView>() != null) {
-        rebuilt++;
-      }
-    };
-    addTearDown(() => debugOnRebuildDirtyWidget = null);
-    logs.add(const Log(payload: 'log 3', dateTime: '2024-01-01 12:00:03'));
-    await tester.pump();
-    debugOnRebuildDirtyWidget = null;
-    expect(rebuilt, 0);
-
-    await tester.tap(find.text('Logs'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(LogsView), findsOneWidget);
-    expect(tester.takeException(), null);
-  });
-
-  testWidgets('custom resources list directly in advanced config', (
+  testWidgets('custom resources list directly in profile resources', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1400, 1000);
@@ -233,21 +138,13 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: ToolsView()),
+        child: const TestApp(child: ProfileResourcesView()),
       ),
     );
     await tester.pump();
 
-    final advanced = find.text('Advanced configuration');
-    await tester.scrollUntilVisible(
-      advanced,
-      500,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(advanced);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Custom'), findsOneWidget);
+    expect(find.text('Basic'), findsOneWidget);
+    expect(find.text('Advanced'), findsOneWidget);
 
     await tester.tap(find.text('Filters'));
     await tester.pumpAndSettle();

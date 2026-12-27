@@ -16,7 +16,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appName));
-    expect(pubspec['version'], '0.1.0-alpha.1+2026121501');
+    expect(pubspec['version'], '0.2.0-alpha.1+2026122701');
   });
 
   test('build config carries the AEROVE Concord product and core id', () {

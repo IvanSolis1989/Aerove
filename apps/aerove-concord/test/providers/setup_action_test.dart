@@ -10,8 +10,6 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/manager/android_manager.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/plugins/service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:aerove_concord/providers/action.dart';
 import 'package:aerove_concord/providers/app.dart';
 import 'package:aerove_concord/providers/config.dart';
@@ -29,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' show join;
 import 'package:riverpod/misc.dart' show Override, ProviderException;
 import 'package:riverpod/riverpod.dart';
 import 'package:yaml/yaml.dart';
@@ -36,6 +35,7 @@ import 'package:yaml/yaml.dart';
 import '../core/api/fake_concord_library.dart';
 import '../core/desktop/fakes.dart' show FakeProcessLease;
 import '../helpers/app_paths.dart';
+import '../helpers/core_compose.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/custom_profile_fakes.dart';
 import '../helpers/database.dart';
@@ -63,6 +63,17 @@ class _ListenerHandoffFailureSetupAction extends SetupAction {
     if (running) {
       throw StateError('listener handoff failed');
     }
+  }
+}
+
+class _ListeningSetupAction extends SetupAction {
+  final List<bool> listening = [];
+  StateError? handoffFailure;
+
+  @override
+  Future<void> setListening(bool running) async {
+    listening.add(running);
+    if (handoffFailure case final failure? when running) throw failure;
   }
 }
 
@@ -317,30 +328,83 @@ ConfigInputs _inputs([
   tailscale: const Tailscale(),
 );
 
-Future<List<WarningInfo>> _applied(MockCoreApi api) => api.applyConfig(
-  profilePath: any(named: 'profilePath'),
-  overlay: any(named: 'overlay'),
+Future<ConfigApplyResult> _applied(MockCoreApi api) => api.applyConfig(
+  profile: any(named: 'profile'),
   selection: any(named: 'selection'),
   options: any(named: 'options'),
   host: any(named: 'host'),
+  tailscaleInbound: any(named: 'tailscaleInbound'),
   generation: any(named: 'generation'),
 );
 
-ProfileInspect _inspected({
-  String digest = 'd',
-  Map<String, dynamic> config = const {},
+ProfilePreview _previewed({
+  String? digest = 'd',
   List<String> matchRules = const [],
   int proxies = 0,
   int proxyGroups = 0,
   int rules = 0,
-}) => ProfileInspect(
-  config: config,
-  digest: digest,
+}) => ProfilePreview(
+  proxies: [
+    for (var i = 0; i < proxies; i++) OutboundRef(name: 'p$i', type: 'ss'),
+  ],
+  proxyGroups: [
+    for (var i = 0; i < proxyGroups; i++)
+      OutboundRef(name: 'g$i', type: 'select'),
+  ],
   matchRules: matchRules,
-  proxies: proxies,
-  proxyGroups: proxyGroups,
   rules: rules,
+  digest: digest,
 );
+
+/// What the patch an apply carried writes over the top-level [key], null where
+/// it deletes the key or leaves it alone.
+Object? _patchedOf(Invocation call, String key) =>
+    (call.namedArguments[#profile] as ComposeProfile).recipe.patch
+        .where((entry) => pointerOf(entry.path) == '/$key')
+        .lastOrNull
+        ?.value;
+
+Map<String, dynamic> _sourceOf(Recipe recipe) =>
+    json.decode(json.encode(loadYaml(File(recipe.source).readAsStringSync())))
+        as Map<String, dynamic>;
+
+Future<Map<String, dynamic>> _composedSource(Recipe recipe) => composedByCore(
+  _sourceOf(recipe),
+  recipe.patch,
+  inbounds: recipe.inbounds,
+  system: recipe.system,
+  hostEffects: recipe.hostEffects,
+);
+
+/// The recipe the full preview of [setupState] hands the Core.
+Future<Recipe> _previewedRecipe(
+  ProviderContainer scoped,
+  MockCoreApi api,
+  SetupState setupState, [
+  ConfigInputs? inputs,
+]) async {
+  final preview = ProviderContainer(
+    parent: scoped,
+    overrides: [
+      setupActionProvider.overrideWith(SetupAction.new),
+      setupStateProvider.overrideWith((_, _) => setupState),
+      configInputsProvider.overrideWithValue(inputs ?? _inputs()),
+    ],
+  );
+  addTearDown(preview.dispose);
+  clearInteractions(api);
+  await preview
+      .read(setupActionProvider.notifier)
+      .getProfileWithId(setupState.profileId ?? 0);
+  return verify(() => api.previewProfile(captureAny(), document: true))
+          .captured
+          .last
+      as Recipe;
+}
+
+void _stubPreview(MockCoreApi api) =>
+    when(() => api.previewProfile(any(), document: any(named: 'document')))
+        .thenAnswer((_) async => _previewed());
 
 ProxyGroupsDto _listing(String group) => ProxyGroupsDto(
   order: [group, 'GLOBAL'],
@@ -365,15 +429,6 @@ GroupInfo _groupInfo(
   icon: '',
   emptyFallback: '',
 );
-
-class _PendingPreferences extends InMemorySharedPreferencesStore {
-  _PendingPreferences() : super.empty();
-
-  final opening = Completer<Map<String, Object>>();
-
-  @override
-  Future<Map<String, Object>> getAll() => opening.future;
-}
 
 class _Observations {
   static const channel = MethodChannel('$packageName/service/observation');
@@ -408,6 +463,7 @@ class _Observations {
     int? through,
     int? subscription,
     String? failure,
+    String? failureMessage,
     int? failed,
   }) async {
     await messenger.handlePlatformMessage(
@@ -423,6 +479,7 @@ class _Observations {
           'settled': settled,
           'owner': owner,
           'failure': failure,
+          'failureMessage': failureMessage,
           'failedOperation': failed,
           'run': actual == null ? null : {'generation': 44, 'serial': serial},
           'actual': actual,
@@ -471,6 +528,19 @@ void main() {
   setUpAll(() {
     registerFallbackValue(const CoreOptionsArg(testUrl: ''));
     registerFallbackValue(const ConfigPatch());
+    registerFallbackValue(const ComposeProfile(Recipe(source: '/')));
+    registerFallbackValue(const Recipe(source: '/'));
+    registerFallbackValue(
+      const HostSettings(
+        externalController: '',
+        secret: '',
+        externalControllerCors: ControllerCorsArg(
+          allowOrigins: [],
+          allowPrivateNetwork: false,
+        ),
+        hostCredential: '',
+      ),
+    );
   });
 
   late TestSetupAction action;
@@ -561,33 +631,36 @@ void main() {
       expect(action.applyProfileCalls, 1);
     });
 
-    test('safe mode runs the profile but never touches the listener', () async {
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          commonActionProvider.overrideWith(TestCommonAction.new),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      globalState.container = scoped;
-      scoped.read(setupActionProvider.notifier);
+    test(
+      'a Developer build runs the profile but never touches the listener',
+      () async {
+        final scopedAction = TestSetupAction();
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(TestProfiles.new),
+            setupActionProvider.overrideWith(() => scopedAction),
+            commonActionProvider.overrideWith(TestCommonAction.new),
+            isDeveloperBuildProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        globalState.container = scoped;
+        scoped.read(setupActionProvider.notifier);
 
-      await scoped
-          .read(setupActionProvider.notifier)
-          .setRunning(true, initialize: true);
+        await scoped
+            .read(setupActionProvider.notifier)
+            .setRunning(true, initialize: true);
 
-      expect(scopedAction.coreRunningCalls, isEmpty);
-      expect(scopedAction.applyProfileCalls, 1);
-      expect(scoped.read(isStartProvider), isTrue);
+        expect(scopedAction.coreRunningCalls, isEmpty);
+        expect(scopedAction.applyProfileCalls, 1);
+        expect(scoped.read(isStartProvider), isTrue);
 
-      await scoped.read(setupActionProvider.notifier).setRunning(false);
+        await scoped.read(setupActionProvider.notifier).setRunning(false);
 
-      expect(scopedAction.coreRunningCalls, isEmpty);
-      expect(scoped.read(isStartProvider), isFalse);
-    });
+        expect(scopedAction.coreRunningCalls, isEmpty);
+        expect(scoped.read(isStartProvider), isFalse);
+      },
+    );
 
     test('starts the core once initialization is done', () async {
       markInitialized();
@@ -773,9 +846,9 @@ void main() {
       return scoped.read(setupActionProvider.notifier);
     }
 
-    TrafficFeed trafficFeed() =>
-        (scoped.read(commonActionProvider.notifier) as TestCommonAction)
-            .trafficFeed;
+    TrafficFeed trafficFeed() => (scoped.read(
+      commonActionProvider.notifier,
+    ) as TestCommonAction).trafficFeed;
 
     int? runTime() => scoped.read(runTimeProvider);
 
@@ -1567,25 +1640,22 @@ void main() {
     });
 
     // Barrier: the restart fails before sending; the old run was never told anything.
-    test(
-      'a restart that fails before it is sent keeps the old run and its counters',
-      () async {
-        final setup = container.read(setupActionProvider.notifier);
-        await setup.setRunning(true);
-        final resets = action.trafficResets;
-        observedRun = (_) => snapshotOf(defaultVpnOptions);
-        holdOptions();
+    test('a restart that fails before it is sent keeps the old run and its counters', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      await setup.setRunning(true);
+      final resets = action.trafficResets;
+      observedRun = (_) => snapshotOf(defaultVpnOptions);
+      holdOptions();
 
-        final restarting = setup.restartVpn(clickTarget());
-        await settle();
-        optionsGate!.completeError(StateError('options unreadable'));
-        await expectLater(restarting, throwsStateError);
+      final restarting = setup.restartVpn(clickTarget());
+      await settle();
+      optionsGate!.completeError(StateError('options unreadable'));
+      await expectLater(restarting, throwsStateError);
 
-        expect(methods(), ['start']);
-        expect(container.read(isStartProvider), isTrue);
-        expect(action.trafficResets, resets);
-      },
-    );
+      expect(methods(), ['start']);
+      expect(container.read(isStartProvider), isTrue);
+      expect(action.trafficResets, resets);
+    });
 
     // Barrier: syncSuspend has read its options and not yet sent.
     test('a stop adopted while syncSuspend waits sends no start', () async {
@@ -1623,27 +1693,24 @@ void main() {
     });
 
     // Barrier: two starts wait on their options; the first is superseded, the second fails.
-    test(
-      'a start that fails before it is sent falls back to what the service confirmed',
-      () async {
-        final setup = container.read(setupActionProvider.notifier);
-        holdOptions();
+    test('a start that fails before it is sent falls back to what the service confirmed', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      holdOptions();
 
-        final first = setup.setRunning(true);
-        await settle();
-        final second = setup.setRunning(true);
-        await settle();
-        final failed = Future.wait([
-          expectLater(first, throwsStateError),
-          expectLater(second, throwsStateError),
-        ]);
-        optionsGate!.completeError(StateError('options unreadable'));
-        await failed;
+      final first = setup.setRunning(true);
+      await settle();
+      final second = setup.setRunning(true);
+      await settle();
+      final failed = Future.wait([
+        expectLater(first, throwsStateError),
+        expectLater(second, throwsStateError),
+      ]);
+      optionsGate!.completeError(StateError('options unreadable'));
+      await failed;
 
-        expect(methods(), isEmpty);
-        expect(container.read(isStartProvider), isFalse);
-      },
-    );
+      expect(methods(), isEmpty);
+      expect(container.read(isStartProvider), isFalse);
+    });
 
     test(
       'a restart syncs the options it is to run on before its command',
@@ -1724,47 +1791,56 @@ void main() {
       },
     );
 
-    testWidgets(
-      'only the current observed failure appears and replay is silent',
-      (tester) async {
+    for (final (title, failure, reason) in [
+      (
+        'only the current observed failure appears and replay is silent',
+        'vpn_permission',
+        null,
+      ),
+      (
+        'a service TUN failure shows the current run reason once',
+        'tun',
+        'tun poller failed',
+      ),
+    ]) {
+      testWidgets(title, (tester) async {
         loadAppLocalizations(const Locale('en'));
-        await tester.pumpWidget(
+        Future<void> showApp() => tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
             child: const TestApp(child: SizedBox()),
           ),
         );
+        Future<void> report(int revision) => observations.emit(
+          failure: failure,
+          failureMessage: reason,
+          failed: revision,
+        );
+        await showApp();
         await tester.runAsync(() async {
           await action.setRunning(true);
           observations.actual = null;
-          await observations.emit(failure: 'vpn_permission', failed: 0);
+          await report(0);
         });
-        await tester.pump();
         final message = find.text(
-          currentAppLocalizations.vpnPermissionNotGranted,
+          reason == null
+              ? currentAppLocalizations.vpnPermissionNotGranted
+              : '${currentAppLocalizations.disconnected}\n$reason',
         );
+        await tester.pump();
         expect(message, findsNothing);
-        await tester.runAsync(
-          () => observations.emit(failure: 'vpn_permission', failed: latest()),
-        );
+        await tester.runAsync(() => report(latest()));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(message, findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const TestApp(child: SizedBox()),
-          ),
-        );
-        await tester.runAsync(
-          () => observations.emit(failure: 'vpn_permission', failed: latest()),
-        );
+        await showApp();
+        await tester.runAsync(() => report(latest()));
         await tester.pump();
         expect(message, findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
+      });
+    }
 
     test(
       'a late failed preload cannot roll back a reconnect on the same run',
@@ -1936,31 +2012,28 @@ void main() {
     });
 
     // Barrier: the first start is sent and its reply is on the way when the second reads its options.
-    test(
-      'a run the service confirmed stays shown when a later start fails before it is sent',
-      () async {
-        final setup = container.read(setupActionProvider.notifier);
-        final actual = defaultVpnOptions.copyWith(port: 7999);
-        observedRun = (_) => snapshotOf(actual);
-        replyGate = Completer<void>();
-        final first = setup.setRunning(true);
-        await settle();
-        expect(methods(), ['start']);
-        holdOptions();
-        final second = setup.setRunning(true);
-        await settle();
+    test('a run the service confirmed stays shown when a later start fails before it is sent', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      final actual = defaultVpnOptions.copyWith(port: 7999);
+      observedRun = (_) => snapshotOf(actual);
+      replyGate = Completer<void>();
+      final first = setup.setRunning(true);
+      await settle();
+      expect(methods(), ['start']);
+      holdOptions();
+      final second = setup.setRunning(true);
+      await settle();
 
-        replyGate!.complete();
-        await first;
-        final failed = expectLater(second, throwsStateError);
-        optionsGate!.completeError(StateError('options unreadable'));
-        await failed;
+      replyGate!.complete();
+      await first;
+      final failed = expectLater(second, throwsStateError);
+      optionsGate!.completeError(StateError('options unreadable'));
+      await failed;
 
-        expect(methods(), ['start']);
-        expect(container.read(isStartProvider), isTrue);
-        expect(runningOptions(), actual);
-      },
-    );
+      expect(methods(), ['start']);
+      expect(container.read(isStartProvider), isTrue);
+      expect(runningOptions(), actual);
+    });
 
     // Barrier: the start waits on a consent dialog that nobody answers.
     test(
@@ -2042,31 +2115,28 @@ void main() {
     );
 
     // Barrier: the stop is superseded before it is sent, and the service answers the start from the run it has.
-    test(
-      'a start the service answers from its running instance shows that instance time',
-      () async {
-        final setup = container.read(setupActionProvider.notifier);
-        observedStart = DateTime.now().subtract(const Duration(hours: 1));
-        await setup.setRunning(true);
-        final stopping = setup.setRunning(false);
-        await setup.setRunning(true);
-        await stopping;
-        expect(methods(), ['start', 'stop', 'start']);
-        observedRun = (_) => snapshotOf(defaultVpnOptions);
-        holdOptions();
-        final failing = setup.setRunning(true);
-        await settle();
-        final failed = expectLater(failing, throwsStateError);
-        optionsGate!.completeError(StateError('options unreadable'));
-        await failed;
+    test('a start the service answers from its running instance shows that instance time', () async {
+      final setup = container.read(setupActionProvider.notifier);
+      observedStart = DateTime.now().subtract(const Duration(hours: 1));
+      await setup.setRunning(true);
+      final stopping = setup.setRunning(false);
+      await setup.setRunning(true);
+      await stopping;
+      expect(methods(), ['start', 'stop', 'start']);
+      observedRun = (_) => snapshotOf(defaultVpnOptions);
+      holdOptions();
+      final failing = setup.setRunning(true);
+      await settle();
+      final failed = expectLater(failing, throwsStateError);
+      optionsGate!.completeError(StateError('options unreadable'));
+      await failed;
 
-        expect(container.read(isStartProvider), isTrue);
-        expect(
-          container.read(runTimeProvider),
-          greaterThan(const Duration(minutes: 59).inMilliseconds),
-        );
-      },
-    );
+      expect(container.read(isStartProvider), isTrue);
+      expect(
+        container.read(runTimeProvider),
+        greaterThan(const Duration(minutes: 59).inMilliseconds),
+      );
+    });
 
     test(
       'a lost Core session and late reply leave the observed service running',
@@ -2314,18 +2384,16 @@ void main() {
       expect(action.applyProfileCalls, 1);
     });
 
-    test('takes over a run the service already has without pushing the config '
-        'it runs again, which would make url-test groups re-pick', () async {
+    test('takes over a run the service already has and pushes its config '
+        'again', () async {
       final appliedConfig = globalState.appliedConfig;
       addTearDown(() => globalState.appliedConfig = appliedConfig);
-      await mockPreferences({appliedConfigMd5Key: 'running'});
       action.serviceStart = DateTime.now().subtract(const Duration(minutes: 1));
 
       await container.read(setupActionProvider.notifier).initStatus();
 
       expect(action.coreRunningCalls, [true]);
-      expect(action.appliedForce, [false]);
-      expect(globalState.lastConfigMd5, 'running');
+      expect(action.appliedForce, [true]);
       expect(container.read(isStartProvider), isTrue);
     });
   });
@@ -2338,22 +2406,25 @@ void main() {
       expect(container.read(tunAuthorizationStateProvider), isA<TunUnasked>());
     });
 
-    test('safe mode never asks, whatever the tun setting says', () async {
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      scoped.read(setupActionProvider.notifier);
+    test(
+      'a Developer build never asks, whatever the tun setting says',
+      () async {
+        final scopedAction = TestSetupAction();
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(TestProfiles.new),
+            setupActionProvider.overrideWith(() => scopedAction),
+            isDeveloperBuildProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        scoped.read(setupActionProvider.notifier);
 
-      expect(await scopedAction.requestAdmin(true), isNull);
-      expect(scopedAction.authorizeCalls, 0);
-      expect(scoped.read(tunAuthorizationStateProvider), isA<TunUnasked>());
-    });
+        expect(await scopedAction.requestAdmin(true), isNull);
+        expect(scopedAction.authorizeCalls, 0);
+        expect(scoped.read(tunAuthorizationStateProvider), isA<TunUnasked>());
+      },
+    );
 
     test(
       'a grant answered after TUN was turned off for this run is dropped',
@@ -2377,6 +2448,35 @@ void main() {
         expect(scoped.read(tunAuthorizationStateProvider), isA<TunDisabled>());
       },
     );
+
+    test('TUN turned on again while a request is out waits on it, and only '
+        'its caller hears it throw', () async {
+      final first = Completer<AuthorizeCode>();
+      final scopedAction = _ScriptedGrantSetupAction([
+        () => first.future,
+        () async => AuthorizeCode.none,
+      ]);
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          setupActionProvider.overrideWith(() => scopedAction),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped.read(setupActionProvider.notifier);
+
+      final earlier = scopedAction.requestAdmin(true);
+      scopedAction.disableTunThisRun('fault');
+      scopedAction.setTun(true);
+      final later = scopedAction.requestAdmin(true);
+      expect(scopedAction.authorizeCalls, 1);
+
+      first.completeError(StateError('dialog gone'));
+      await expectLater(earlier, throwsStateError);
+      expect(await later, isNull);
+      expect(scopedAction.authorizeCalls, 1);
+      expect(scoped.read(tunAuthorizationStateProvider), isA<TunUnasked>());
+    });
 
     test('does not ask again once the state left unasked', () async {
       container.read(tunAuthorizationStateProvider.notifier).value = TunGrant(
@@ -2425,9 +2525,8 @@ void main() {
       await scopedAction.updateConfig();
       await scopedAction.updateConfig();
 
-      final patches = verify(
-        () => mocks.api.patchConfig(captureAny()),
-      ).captured.cast<ConfigPatch>();
+      final patches = verify(() => mocks.api.patchConfig(captureAny())).captured
+          .cast<ConfigPatch>();
       expect(patches.map((patch) => patch.tun?.enable), [false, false]);
       expect(scoped.read(patchClashConfigProvider).tun.enable, isTrue);
       expect(scoped.read(tunAuthorizationStateProvider), isA<TunDisabled>());
@@ -2437,6 +2536,49 @@ void main() {
       final restarted = ProviderContainer();
       addTearDown(restarted.dispose);
       expect(restarted.read(tunAuthorizationStateProvider), isA<TunUnasked>());
+    });
+
+    test('cycling TUN after failed authorization asks again', () async {
+      loadAppLocalizations(const Locale('en'));
+      final printed = <String>[];
+      final previousPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
+      addTearDown(() => debugPrint = previousPrint);
+      final mocks = coreMocks();
+      when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
+      final scopedAction = TestSetupAction()
+        ..authorizeResult = AuthorizeCode.error;
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          setupActionProvider.overrideWith(() => scopedAction),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped.read(setupActionProvider.notifier);
+      Iterable<String> banners() =>
+          printed.where((line) => line.contains('banner:'));
+
+      scopedAction.setTun(true);
+      await scopedAction.updateConfig();
+      expect(scoped.read(trayStateProvider).tunEnable, isTrue);
+      expect(banners(), hasLength(1));
+
+      scopedAction.setTun(false);
+      scopedAction.setTun(true);
+      await scopedAction.updateConfig();
+      expect(scopedAction.authorizeCalls, 2);
+      expect(banners(), hasLength(2));
+      expect(scoped.read(trayStateProvider).tunEnable, isTrue);
+      expect(scoped.read(patchClashConfigProvider).tun.enable, isTrue);
+
+      expect(
+        verify(() => mocks.api.patchConfig(captureAny())).captured
+            .cast<ConfigPatch>()
+            .map((patch) => patch.tun?.enable),
+        [false, false],
+      );
     });
   });
 
@@ -2480,9 +2622,8 @@ void main() {
       return (
         scoped: scoped,
         action: scopedAction,
-        patches: verify(
-          () => mocks.api.patchConfig(captureAny()),
-        ).captured.cast<ConfigPatch>(),
+        patches: verify(() => mocks.api.patchConfig(captureAny())).captured
+            .cast<ConfigPatch>(),
         banners: printed.where((line) => line.contains('banner:')).toList(),
       );
     }
@@ -2535,44 +2676,72 @@ void main() {
       expect(run.scoped.read(vpnSettingProvider), vpnProps);
     });
 
-    test(
-      'an insecure install directory turns tun off for this run with its own tip',
-      () async {
-        loadAppLocalizations(const Locale('en'));
-        final printed = <String>[];
-        final previousPrint = debugPrint;
-        debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
-        addTearDown(() => debugPrint = previousPrint);
-        container
-            .read(patchClashConfigProvider.notifier)
-            .update((state) => state.copyWith.tun(enable: true));
-        action.authorizeResult = AuthorizeCode.insecureInstallDir;
+    test('an insecure install directory turns tun off for this run with its own tip', () async {
+      loadAppLocalizations(const Locale('en'));
+      final printed = <String>[];
+      final previousPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
+      addTearDown(() => debugPrint = previousPrint);
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith.tun(enable: true));
+      action.authorizeResult = AuthorizeCode.insecureInstallDir;
 
-        expect(await action.requestAdmin(true), isNull);
-        expect(
-          container.read(tunAuthorizationStateProvider),
-          isA<TunDisabled>(),
-        );
-        expect(
-          printed.any(
-            (line) =>
-                line.contains(currentAppLocalizations.helperInsecureDirTip),
-          ),
-          isTrue,
-        );
-        expect(
-          printed.any(
-            (line) =>
-                line.contains(currentAppLocalizations.tunAuthorizationFailed),
-          ),
-          isFalse,
-        );
-      },
-    );
+      expect(await action.requestAdmin(true), isNull);
+      expect(container.read(tunAuthorizationStateProvider), isA<TunDisabled>());
+      expect(
+        printed.any(
+          (line) => line.contains(currentAppLocalizations.helperInsecureDirTip),
+        ),
+        isTrue,
+      );
+      expect(
+        printed.any(
+          (line) =>
+              line.contains(currentAppLocalizations.tunAuthorizationFailed),
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('updateConfig', () {
-    test('safe mode pushes tun disabled even once authorized', () async {
+    test(
+      'a Developer build pushes tun disabled even once authorized',
+      () async {
+        final mocks = coreMocks();
+        when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
+        final scopedAction = TestSetupAction();
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(TestProfiles.new),
+            setupActionProvider.overrideWith(() => scopedAction),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            isDeveloperBuildProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        scoped.read(setupActionProvider.notifier);
+        scoped
+            .read(patchClashConfigProvider.notifier)
+            .update(
+              (state) => state.copyWith(tun: state.tun.copyWith(enable: true)),
+            );
+        scoped.read(tunAuthorizationStateProvider.notifier).value = TunGrant(
+          null,
+        );
+
+        await scopedAction.updateConfig();
+
+        final patch =
+            verify(() => mocks.api.patchConfig(captureAny())).captured.single
+                as ConfigPatch;
+        expect(patch.tun?.enable, isFalse);
+        expect(scopedAction.authorizeCalls, 0);
+      },
+    );
+
+    test('a Developer build closes the external controller', () async {
       final mocks = coreMocks();
       when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
       final scopedAction = TestSetupAction();
@@ -2581,39 +2750,7 @@ void main() {
           profilesProvider.overrideWith(TestProfiles.new),
           setupActionProvider.overrideWith(() => scopedAction),
           coreHandlerProvider.overrideWithValue(mocks.controller),
-          safeModeProvider.overrideWithValue(true),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      scoped.read(setupActionProvider.notifier);
-      scoped
-          .read(patchClashConfigProvider.notifier)
-          .update(
-            (state) => state.copyWith(tun: state.tun.copyWith(enable: true)),
-          );
-      scoped.read(tunAuthorizationStateProvider.notifier).value = TunGrant(
-        null,
-      );
-
-      await scopedAction.updateConfig();
-
-      final patch =
-          verify(() => mocks.api.patchConfig(captureAny())).captured.single
-              as ConfigPatch;
-      expect(patch.tun?.enable, isFalse);
-      expect(scopedAction.authorizeCalls, 0);
-    });
-
-    test('safe mode closes the external controller', () async {
-      final mocks = coreMocks();
-      when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
-      final scopedAction = TestSetupAction();
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(TestProfiles.new),
-          setupActionProvider.overrideWith(() => scopedAction),
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          safeModeProvider.overrideWithValue(true),
+          isDeveloperBuildProvider.overrideWithValue(true),
         ],
       );
       addTearDown(scoped.dispose);
@@ -2767,9 +2904,8 @@ void main() {
     });
 
     test('leaving global alone keeps the selected group', () {
-      final profile = Profile.normal(
-        label: 'p',
-      ).copyWith(id: 1, currentGroupName: 'Manual');
+      final profile = Profile.normal(label: 'p')
+          .copyWith(id: 1, currentGroupName: 'Manual');
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -2785,9 +2921,8 @@ void main() {
     });
 
     test('global mode also selects the global group', () {
-      final profile = Profile.normal(
-        label: 'p',
-      ).copyWith(id: 1, currentGroupName: 'Manual');
+      final profile = Profile.normal(label: 'p')
+          .copyWith(id: 1, currentGroupName: 'Manual');
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -2929,7 +3064,7 @@ void main() {
       late Completer<SetupState> build;
       late Completer<void> building;
       late Completer<void> applying;
-      late Completer<List<WarningInfo>> apply;
+      late Completer<ConfigApplyResult> apply;
       late Completer<int?>? receipt;
       late Completer<VpnOptions>? options;
       late String? held;
@@ -3000,6 +3135,7 @@ void main() {
           return 0;
         });
         api = MockCoreApi();
+        _stubPreview(api);
         when(() => api.resetTraffic()).thenAnswer((_) async {});
         when(() => api.providers()).thenAnswer((_) async => const []);
         when(() => api.lastWarnings()).thenAnswer((_) async => const []);
@@ -3038,7 +3174,9 @@ void main() {
 
       tearDown(() async {
         if (!build.isCompleted) build.complete(nullProfileSetupState);
-        if (!apply.isCompleted) apply.complete(const []);
+        if (!apply.isCompleted) {
+          apply.complete(const ConfigApplyResult(digest: 'd'));
+        }
         await setup.setRunning(false);
         scoped.dispose();
         globalState.container = container;
@@ -3171,7 +3309,7 @@ void main() {
           await clicked;
           if (applyingCore != null) {
             build.complete(nullProfileSetupState);
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             expect(await applyingCore, isTrue);
           }
           expect(names(), [
@@ -3210,7 +3348,7 @@ void main() {
             await changeTarget(revert ? x : y);
             held = null;
             receipt!.complete(0);
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             expect(await preparing, isTrue);
             expect(names(), ['claim', 'start', 'resume', 'start']);
             verifyNever(() => api.resetTraffic());
@@ -3238,7 +3376,7 @@ void main() {
               frames.connect();
             }
             build.complete(nullProfileSetupState);
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             expect(await applyingCore, isTrue);
             if (change == 'none') {
               expect(names(), ['claim', 'start', 'restart']);
@@ -3272,31 +3410,26 @@ void main() {
         expect(number(messages.last), number(messages[2]));
       });
 
-      test(
-        'rapid start taps merge until native intent and stop beats authorization',
-        () async {
-          options = Completer();
-          final toggle = scoped
-              .read(commonActionProvider.notifier)
-              .toggleRunning;
-          toggle();
-          toggle();
-          toggle();
-          expect(scoped.read(androidServiceViewProvider).animation, isTrue);
-          expect(scoped.read(isStartProvider), isFalse);
-          await pumpEventQueue();
-          expect(names(), ['claim']);
-          expect(scoped.read(isStartProvider), isTrue);
-          expect(scoped.read(runTimeProvider), isNull);
-          toggle();
-          await pumpEventQueue();
-          options!.complete(defaultVpnOptions);
-          await pumpEventQueue();
-          expect(names(), ['claim', 'stop']);
-          expect(scoped.read(isStartProvider), isFalse);
-          expect(scoped.read(androidServiceViewProvider).animation, isNull);
-        },
-      );
+      test('rapid start taps merge until native intent and stop beats authorization', () async {
+        options = Completer();
+        final toggle = scoped.read(commonActionProvider.notifier).toggleRunning;
+        toggle();
+        toggle();
+        toggle();
+        expect(scoped.read(androidServiceViewProvider).animation, isTrue);
+        expect(scoped.read(isStartProvider), isFalse);
+        await pumpEventQueue();
+        expect(names(), ['claim']);
+        expect(scoped.read(isStartProvider), isTrue);
+        expect(scoped.read(runTimeProvider), isNull);
+        toggle();
+        await pumpEventQueue();
+        options!.complete(defaultVpnOptions);
+        await pumpEventQueue();
+        expect(names(), ['claim', 'stop']);
+        expect(scoped.read(isStartProvider), isFalse);
+        expect(scoped.read(androidServiceViewProvider).animation, isNull);
+      });
 
       test(
         'disconnected service keeps proxy and the primary button only stops',
@@ -3332,7 +3465,7 @@ void main() {
         final result = setup.restartCore();
         await building.future;
         build.complete(nullProfileSetupState);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         expect(await result, isTrue);
         expect(scoped.read(androidServiceViewProvider).last!.run, old.run);
         expect(scoped.read(runTimeProvider), since);
@@ -3362,7 +3495,7 @@ void main() {
           final result = setup.restartCore();
           await building.future;
           build.complete(nullProfileSetupState);
-          apply.complete(const []);
+          apply.complete(const ConfigApplyResult(digest: 'd'));
           expect(await result, isTrue);
           expect(names(), ['claim', 'start', 'restart', 'resume', 'start']);
           expect(expected(messages[3]), number(messages[0]));
@@ -3402,7 +3535,7 @@ void main() {
         ));
         expect(names(), ['claim', 'start']);
         build.complete(nullProfileSetupState);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         expect(await result, isTrue);
         expect(names(), ['claim', 'start', 'restart']);
         expect(expected(messages.last), number(messages[0]));
@@ -3427,7 +3560,7 @@ void main() {
             await pumpEventQueue();
             expect(names(), ['claim', 'stop', 'claim', 'start']);
             expect(number(messages.last), number(messages[2]));
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             expect(await result, isTrue);
           },
         );
@@ -3456,7 +3589,7 @@ void main() {
             await pumpEventQueue();
             expect(names(), ['claim', 'stop', 'take', 'start']);
             expect(number(messages.last), number(messages[2]));
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             expect(await result, isTrue);
           },
         );
@@ -3479,7 +3612,7 @@ void main() {
           );
           launch.complete();
           build.complete(nullProfileSetupState);
-          apply.complete(const []);
+          apply.complete(const ConfigApplyResult(digest: 'd'));
           await setup.restartCore();
           expect(names(), ['claim']);
         },
@@ -3512,43 +3645,40 @@ void main() {
         },
       );
 
-      test(
-        'Tailnet waits for the Android stop receipt before allowing an idle edit',
-        () async {
-          scoped.listen(tailscaleSettingProvider, (_, _) {});
-          final settings = scoped.read(tailscaleSettingProvider.notifier);
-          settings.value = const Tailscale(enable: true, hostname: 'desk');
-          var prompts = 0;
-          Future<void> edit() => setup.updateTailnet(
-            (s) => s.ephemeral,
-            (s) => s.copyWith(ephemeral: true),
-            confirm: (_, _, _) async {
-              prompts++;
-              return false;
-            },
-          );
-          held = 'stop';
-          receipt = Completer();
-          final stop = setup.setRunning(false);
-          await pumpEventQueue();
-          await edit();
-          final pending = (
-            prompts,
-            scoped.read(tailscaleSettingProvider).ephemeral,
-          );
-          receipt!.complete(0);
-          await stop;
-          expect(pending, (1, false));
-          await observations.emit(settled: false);
-          await edit();
-          expect(prompts, 2);
-          expect(scoped.read(tailscaleSettingProvider).ephemeral, isFalse);
-          await observations.emit();
-          await edit();
-          expect(prompts, 2);
-          expect(scoped.read(tailscaleSettingProvider).ephemeral, isTrue);
-        },
-      );
+      test('Tailnet waits for the Android stop receipt before allowing an idle edit', () async {
+        scoped.listen(tailscaleSettingProvider, (_, _) {});
+        final settings = scoped.read(tailscaleSettingProvider.notifier);
+        settings.value = const Tailscale(enable: true, hostname: 'desk');
+        var prompts = 0;
+        Future<void> edit() => setup.updateTailnet(
+          (s) => s.ephemeral,
+          (s) => s.copyWith(ephemeral: true),
+          confirm: (_, _, _) async {
+            prompts++;
+            return false;
+          },
+        );
+        held = 'stop';
+        receipt = Completer();
+        final stop = setup.setRunning(false);
+        await pumpEventQueue();
+        await edit();
+        final pending = (
+          prompts,
+          scoped.read(tailscaleSettingProvider).ephemeral,
+        );
+        receipt!.complete(0);
+        await stop;
+        expect(pending, (1, false));
+        await observations.emit(settled: false);
+        await edit();
+        expect(prompts, 2);
+        expect(scoped.read(tailscaleSettingProvider).ephemeral, isFalse);
+        await observations.emit();
+        await edit();
+        expect(prompts, 2);
+        expect(scoped.read(tailscaleSettingProvider).ephemeral, isTrue);
+      });
 
       test(
         'a stop already in the old Dart queue can clear later global samples',
@@ -3616,7 +3746,7 @@ void main() {
         final beforeReply = names();
         receipt!.complete(1000);
         build.complete(nullProfileSetupState);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         expect(await taking, isTrue);
         await result;
         expect(beforeReply, ['restore', 'take', 'start']);
@@ -3637,7 +3767,7 @@ void main() {
         receipt!.complete(1000);
         await building.future;
         build.complete(nullProfileSetupState);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         await result;
         expect(names(), ['restore', 'pause']);
         expect(expected(messages.last), number(messages.first));
@@ -3651,7 +3781,7 @@ void main() {
         receipt!.complete(1);
         await building.future;
         build.complete(nullProfileSetupState);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         await Future.wait<void>([original, next.then((_) {})]);
         expect(names(), ['restore', 'claim', 'start']);
         expect(number(messages.last), number(messages[1]));
@@ -3693,7 +3823,7 @@ void main() {
             await Future.any([applying.future, result]);
             await pumpEventQueue();
             final early = scoped.read(initProvider);
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             await result;
             if (next != null) expect(await next, isTrue);
             expect(early, isFalse);
@@ -3707,34 +3837,6 @@ void main() {
           },
         );
       }
-
-      test(
-        'a replacement while the applied mark loads keeps its own target',
-        () async {
-          snapshot = 1000;
-          final store = _PendingPreferences();
-          SharedPreferences.setMockInitialValues({});
-          SharedPreferencesStorePlatform.instance = store;
-          final opening = preferences.rebind();
-          addTearDown(() => mockPreferences());
-          globalState.appliedConfig = const AppliedRunning('new');
-          final result = setup.initStatus();
-          await pumpEventQueue();
-          expect(names(), ['restore']);
-          expect(building.isCompleted, isFalse);
-          await setup.setRunning(true);
-          store.opening.complete({'flutter.$appliedConfigMd5Key': 'old'});
-          await opening;
-          await building.future;
-          expect(names(), ['restore', 'claim']);
-          expect(globalState.lastConfigMd5, 'new');
-          build.complete(nullProfileSetupState);
-          apply.complete(const []);
-          await result;
-          expect(names(), ['restore', 'claim', 'start']);
-          expect(number(messages.last), number(messages[1]));
-        },
-      );
 
       for (final entry in ['auto', 'adopt', 'relaunch', 'click']) {
         test('rollback on $entry follows the resumed receipt', () async {
@@ -3786,7 +3888,7 @@ void main() {
               isTrue,
             );
             build.complete(nullProfileSetupState);
-            apply.complete(const []);
+            apply.complete(const ConfigApplyResult(digest: 'd'));
             await result;
             expect(names(), ['restore']);
             expect(scoped.read(isStartProvider), isFalse);
@@ -3794,30 +3896,28 @@ void main() {
         );
       }
 
-      test(
-        'a short SSID exclusion as options arrive cannot strand a pending auto start',
-        () async {
-          scoped.read(appSettingProvider.notifier).value =
-              const AppSettingProps(autoRun: true);
-          snapshot = 0;
-          options = Completer();
-          final result = setup.initStatus();
-          expect((messages.single.arguments as Map)['autoRun'], isTrue);
-          await building.future;
-          build.complete(nullProfileSetupState);
-          await applying.future;
-          await pumpEventQueue();
-          network('Office');
-          options!.complete(defaultVpnOptions);
-          await pumpEventQueue();
-          network('Home');
-          await Future<void>.delayed(const Duration(milliseconds: 650));
-          expect(names(), ['restore', 'pause', 'resume', 'start']);
-          expect(number(messages.last), number(messages[2]));
-          apply.complete(const []);
-          await result;
-        },
-      );
+      test('a short SSID exclusion as options arrive cannot strand a pending auto start', () async {
+        scoped.read(appSettingProvider.notifier).value = const AppSettingProps(
+          autoRun: true,
+        );
+        snapshot = 0;
+        options = Completer();
+        final result = setup.initStatus();
+        expect((messages.single.arguments as Map)['autoRun'], isTrue);
+        await building.future;
+        build.complete(nullProfileSetupState);
+        await applying.future;
+        await pumpEventQueue();
+        network('Office');
+        options!.complete(defaultVpnOptions);
+        await pumpEventQueue();
+        network('Home');
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        expect(names(), ['restore', 'pause', 'resume', 'start']);
+        expect(number(messages.last), number(messages[2]));
+        apply.complete(const ConfigApplyResult(digest: 'd'));
+        await result;
+      });
 
       test('leaving before preload resumes only after building', () async {
         final result = setup.setRunning(true, initialize: true);
@@ -3831,7 +3931,7 @@ void main() {
         await applying.future;
         await pumpEventQueue();
         expect(names(), ['claim', 'pause', 'resume', 'start']);
-        apply.complete(const []);
+        apply.complete(const ConfigApplyResult(digest: 'd'));
         expect(await result, isTrue);
       });
 
@@ -3899,29 +3999,6 @@ void main() {
 
     group('subscription inbounds', () {
       const profileId = 7;
-      const inbounds = <String, dynamic>{
-        'listeners': [
-          {'type': 'mixed', 'name': 'extra', 'port': 1234},
-        ],
-        'tunnels': ['tcp,127.0.0.1:1235,example.com:443,DIRECT'],
-        'ss-config': 'ss://cipher:password@:1236',
-        'vmess-config': 'vmess://uuid@:1237',
-        'tuic-server': {'enable': true, 'listen': '127.0.0.1:1238'},
-      };
-      const systemEffects = <String, dynamic>{
-        'iptables': {'enable': true},
-        'ntp': {'enable': true, 'write-to-system': true},
-        'tls': {
-          'custom-certificates': ['cert'],
-        },
-      };
-      const closed = <String, dynamic>{
-        'listeners': <Object>[],
-        'tunnels': <Object>[],
-        'ss-config': '',
-        'vmess-config': '',
-        'tuic-server': {'enable': false},
-      };
 
       SetupState stateOf(ProfileType type, {required bool trusted}) =>
           nullProfileSetupState.copyWith(
@@ -3932,79 +4009,67 @@ void main() {
 
       CoreMocks mocksReading() {
         final mocks = coreMocks();
-        when(() => mocks.api.inspectProfile(any())).thenAnswer(
-          (_) async =>
-              _inspected(config: const {...inbounds, ...systemEffects}),
-        );
+        when(
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
         return mocks;
       }
 
-      Future<BuiltProfile> build(
+      Future<Recipe> recipeOf(
         ProfileType type, {
         bool trusted = false,
-        bool safeMode = false,
-      }) {
+        bool developerBuild = false,
+      }) async {
+        final mocks = mocksReading();
         final scoped = ProviderContainer(
           overrides: [
-            coreHandlerProvider.overrideWithValue(mocksReading().controller),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
             setupActionProvider.overrideWith(SetupAction.new),
-            safeModeProvider.overrideWithValue(safeMode),
+            isDeveloperBuildProvider.overrideWithValue(developerBuild),
           ],
         );
         addTearDown(scoped.dispose);
-        return scoped
-            .read(setupActionProvider.notifier)
-            .getProfile(
-              setupState: stateOf(type, trusted: trusted),
-              inputs: _inputs(),
-            );
+        final built = await _previewedRecipe(
+          scoped,
+          mocks.api,
+          stateOf(type, trusted: trusted),
+          _inputs(),
+        );
+        return built;
       }
 
-      Map<String, dynamic> inboundsOf(BuiltProfile built) => {
-        for (final key in inbounds.keys) key: built.base!.overlay[key],
-      };
+      test('of a subscription are closed with its system changes', () async {
+        final recipe = await recipeOf(ProfileType.url);
 
-      void expectSystemEffectsOff(BuiltProfile built) {
-        final overlay = built.base!.overlay;
-        expect(overlay['iptables'], {'enable': false});
-        expect(overlay['ntp'], {'enable': true, 'write-to-system': false});
-        expect(overlay, isNot(contains('tls')));
-      }
-
-      test('of a subscription are closed and counted by default', () async {
-        final built = await build(ProfileType.url);
-
-        expect(inboundsOf(built), closed);
-        expect(built.ignoredInbounds, 5);
-        expectSystemEffectsOff(built);
+        expect(
+          [recipe.inbounds, recipe.system, recipe.hostEffects],
+          [false, false, true],
+        );
       });
 
       test('of a trusted subscription stay, and nothing else does', () async {
-        final built = await build(ProfileType.url, trusted: true);
+        final recipe = await recipeOf(ProfileType.url, trusted: true);
 
-        expect(inboundsOf(built), inbounds);
-        expect(built.ignoredInbounds, 0);
-        expectSystemEffectsOff(built);
+        expect([recipe.inbounds, recipe.system], [true, false]);
       });
 
-      test('of a trusted subscription are closed in safe mode', () async {
-        final built = await build(
-          ProfileType.url,
-          trusted: true,
-          safeMode: true,
-        );
+      test('a Developer build keeps every profile off the host', () async {
+        for (final type in [ProfileType.url, ProfileType.file]) {
+          final recipe = await recipeOf(
+            type,
+            trusted: true,
+            developerBuild: true,
+          );
 
-        expect(inboundsOf(built), closed);
+          expect(recipe.hostEffects, isFalse, reason: '$type');
+        }
       });
 
       test('of a local profile are left as written', () async {
-        final built = await build(ProfileType.file);
+        final recipe = await recipeOf(ProfileType.file);
 
-        expect(inboundsOf(built), inbounds);
-        expect(built.ignoredInbounds, 0);
-        for (final entry in systemEffects.entries) {
-          expect(built.base!.overlay[entry.key], entry.value);
-        }
+        expect([recipe.inbounds, recipe.system], [true, true]);
       });
 
       test('that an apply drops are reported until it keeps them', () async {
@@ -4012,7 +4077,11 @@ void main() {
         addTearDown(() => mockPreferences());
         var trusted = false;
         final mocks = mocksReading();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api)).thenAnswer(
+          (_) async => ConfigApplyResult(
+            compose: ComposeReport(inbounds: trusted ? 0 : 5),
+          ),
+        );
         when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
         final scoped = ProviderContainer(
           overrides: [
@@ -4046,36 +4115,66 @@ void main() {
     });
 
     test(
-      'a refresh failure still runs core.setupConfig and preloadInvoke',
+      'a refresh failure still applies and hands the start its listeners',
       () async {
         final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
         final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-        var preloadRan = false;
+        when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         final scoped = ProviderContainer(
           overrides: [
             profilesProvider.overrideWith(() => TestProfiles([profile])),
             currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
             setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
             coreHandlerProvider.overrideWithValue(mocks.controller),
-            setupActionProvider.overrideWith(SetupAction.new),
+            setupActionProvider.overrideWith(_ListeningSetupAction.new),
           ],
         );
         addTearDown(scoped.dispose);
 
-        await scoped
-            .read(setupActionProvider.notifier)
-            .applyProfile(
-              force: true,
-              preloadInvoke: () async {
-                preloadRan = true;
-              },
-            );
+        final action =
+            scoped.read(setupActionProvider.notifier) as _ListeningSetupAction;
 
-        expect(preloadRan, isTrue);
+        expect(await action.setRunning(true, initialize: true), isTrue);
+
+        expect(action.listening, [true]);
         verify(() => _applied(mocks.api)).called(1);
       },
     );
+
+    test('D1 an apply the core took is settled though the start fails to '
+        'hand its listeners over, and the start still fails', () async {
+      final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
+      final mocks = coreMocks();
+      when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(_ListeningSetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      final appliedConfig = globalState.appliedConfig;
+      addTearDown(() => globalState.appliedConfig = appliedConfig);
+      globalState.appliedConfig = const AppliedUnknown();
+
+      final action =
+          scoped.read(setupActionProvider.notifier) as _ListeningSetupAction
+            ..handoffFailure = StateError('handoff failed');
+
+      expect(await action.setRunning(true, initialize: true), isFalse);
+
+      verify(() => _applied(mocks.api)).called(1);
+      expect(globalState.appliedConfig, isA<AppliedRunning>());
+      expect(action.listening, [true, false]);
+      expect(scoped.read(runTimeProvider), isNull);
+    });
 
     test('F2209 a missing config is still fetched after its details were '
         'read', () async {
@@ -4093,10 +4192,10 @@ void main() {
         url: 'http://127.0.0.1:${server.port}/u',
       );
       final mocks = coreMocks();
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-      when(
-        () => mocks.api.validateConfig(any()),
-      ).thenAnswer((_) async => const []);
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
+      when(() => mocks.api.checkFile())
+          .thenAnswer((_) async => const ProfilePreview());
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -4143,10 +4242,10 @@ void main() {
         );
         final file = File(await appPath.getProfilePath('${profile.id}'));
         final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-        when(
-          () => mocks.api.validateConfig(any()),
-        ).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
+        when(() => mocks.api.checkFile())
+            .thenAnswer((_) async => const ProfilePreview());
         when(() => mocks.api.clearEffect(any())).thenAnswer((_) async {});
         final scoped = ProviderContainer(
           overrides: [
@@ -4200,7 +4299,8 @@ void main() {
         await providersRoot.writeAsString('');
         addTearDown(() => providersRoot.delete());
         final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         final scoped = ProviderContainer(
           overrides: [
             profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -4227,7 +4327,8 @@ void main() {
       () async {
         final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
         final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
         when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
         final scoped = ProviderContainer(
@@ -4259,17 +4360,17 @@ void main() {
         final host =
             verify(
                   () => mocks.api.applyConfig(
-                    profilePath: any(named: 'profilePath'),
-                    overlay: any(named: 'overlay'),
+                    profile: any(named: 'profile'),
                     selection: any(named: 'selection'),
                     options: any(named: 'options'),
                     host: captureAny(named: 'host'),
+                    tailscaleInbound: any(named: 'tailscaleInbound'),
                   ),
                 ).captured.single
-                as Map<String, Object?>;
-        expect(host['externalController'], '127.0.0.1:9090');
-        expect(host['secret'], 's');
-        expect(host['hostCredential'], 'h:s');
+                as HostSettings;
+        expect(host.externalController, '127.0.0.1:9090');
+        expect(host.secret, 's');
+        expect(host.hostCredential, 'h:s');
         verifyNever(() => mocks.api.patchConfig(any()));
       },
     );
@@ -4278,7 +4379,8 @@ void main() {
         'Core the external controller and the host credential', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
       final mocks = coreMocks();
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
       when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
       final scoped = ProviderContainer(
@@ -4348,11 +4450,10 @@ void main() {
             },
           });
         }
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
-      when(
-        () => mocks.api.lastWarnings(),
-      ).thenAnswer((_) async => currentWarnings);
+      when(() => mocks.api.lastWarnings())
+          .thenAnswer((_) async => currentWarnings);
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -4384,10 +4485,13 @@ void main() {
       );
     });
 
-    test('a rejected config with preloadInvoke clears stale warnings, marks '
+    test('a rejected config on a start clears stale warnings, marks '
         'sync rejected, and shows the rejection message', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
       final mocks = coreMocks();
+      when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+      when(() => mocks.api.watchTraffic(intervalMs: any(named: 'intervalMs')))
+          .thenAnswer((_) => const Stream.empty());
       const warningInfo = WarningInfo(
         level: 'warning',
         path: 'inbound-tfo',
@@ -4413,23 +4517,23 @@ void main() {
             },
           });
         }
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
-      when(
-        () => mocks.api.lastWarnings(),
-      ).thenAnswer((_) async => currentWarnings);
+      when(() => mocks.api.lastWarnings())
+          .thenAnswer((_) async => currentWarnings);
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
           setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
           coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
+          setupActionProvider.overrideWith(_ListeningSetupAction.new),
         ],
       );
       addTearDown(scoped.dispose);
       scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
-      final setupAction = scoped.read(setupActionProvider.notifier);
+      final setupAction =
+          scoped.read(setupActionProvider.notifier) as _ListeningSetupAction;
 
       expect(await setupAction.applyProfile(force: true), isTrue);
       expect(scoped.read(configWarningsStateProvider), [warning]);
@@ -4441,21 +4545,8 @@ void main() {
 
       rejecting = true;
       currentWarnings = const [];
-      var preloaded = false;
-      await expectLater(
-        setupAction.applyProfile(
-          force: true,
-          preloadInvoke: () async => preloaded = true,
-        ),
-        throwsA(
-          isA<MessageException>().having(
-            (e) => e.message,
-            'message',
-            'rules[0] error: proxy [Missing] not found',
-          ),
-        ),
-      );
-      expect(preloaded, isTrue);
+      expect(await setupAction.setRunning(true, initialize: true), isFalse);
+      expect(setupAction.listening.first, isTrue);
       expect(scoped.read(coreStateSyncProvider).rejected, isTrue);
       expect(scoped.read(configWarningsStateProvider), isEmpty);
       expect(
@@ -4468,10 +4559,13 @@ void main() {
       );
     });
 
-    test('an apply that succeeds while preloadInvoke fails clears rejected and '
+    test('an apply that succeeds while the start handoff fails clears rejected and '
         'resumes state sync', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
       final mocks = coreMocks();
+      when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+      when(() => mocks.api.watchTraffic(intervalMs: any(named: 'intervalMs')))
+          .thenAnswer((_) => const Stream.empty());
       var rejecting = true;
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
@@ -4486,7 +4580,7 @@ void main() {
             },
           });
         }
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
       final scoped = ProviderContainer(
@@ -4495,12 +4589,13 @@ void main() {
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
           setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
           coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
+          setupActionProvider.overrideWith(_ListeningSetupAction.new),
         ],
       );
       addTearDown(scoped.dispose);
       scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
-      final setupAction = scoped.read(setupActionProvider.notifier);
+      final setupAction =
+          scoped.read(setupActionProvider.notifier) as _ListeningSetupAction;
       final sync = scoped.read(coreStateSyncProvider);
 
       expect(await setupAction.applyProfile(force: true), isFalse);
@@ -4508,30 +4603,25 @@ void main() {
       expect(sync.resync(), isNull);
 
       rejecting = false;
-      await expectLater(
-        setupAction.applyProfile(
-          force: true,
-          preloadInvoke: () async => throw StateError('vpn refused'),
-        ),
-        throwsA(
-          isA<StateError>().having((e) => e.message, 'message', 'vpn refused'),
-        ),
-      );
+      setupAction.handoffFailure = StateError('vpn refused');
+      expect(await setupAction.setRunning(true, initialize: true), isFalse);
       expect(sync.rejected, isFalse);
       expect(sync.profileId, profile.id);
       expect(sync.resync(), isNotNull);
     });
 
     test('a profile build failure that applies empty config while '
-        'preloadInvoke fails marks sync rejected', () async {
+        'the start\'s handoff fails marks sync rejected', () async {
       await mockPreferences();
       addTearDown(() => mockPreferences());
       final profile = Profile.normal(label: 'broken');
       final mocks = coreMocks();
+      when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
       when(
-        () => mocks.api.inspectProfile(any()),
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
       ).thenThrow(Exception('broken yaml'));
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -4541,79 +4631,65 @@ void main() {
                 nullProfileSetupState.copyWith(profileId: profileId),
           ),
           coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
+          setupActionProvider.overrideWith(_ListeningSetupAction.new),
         ],
       );
       addTearDown(scoped.dispose);
       final sync = scoped.read(coreStateSyncProvider);
 
-      await expectLater(
-        scoped
-            .read(setupActionProvider.notifier)
-            .applyProfile(
-              force: true,
-              preloadInvoke: () async => throw StateError('vpn refused'),
-            ),
-        throwsA(
-          isA<StateError>().having((e) => e.message, 'message', 'vpn refused'),
-        ),
-      );
+      final action =
+          scoped.read(setupActionProvider.notifier) as _ListeningSetupAction
+            ..handoffFailure = StateError('vpn refused');
+      expect(await action.setRunning(true, initialize: true), isFalse);
       expect(sync.rejected, isTrue);
       expect(sync.profileId, isNull);
       expect(sync.resync(), isNull);
-      expect(
-        await preferences.getAppliedConfigMark(),
-        const AppliedConfigMark.emptyFallback(),
-      );
     });
 
-    test('an empty config the Core took while preloadInvoke fails marks the '
-        'fallback but records nothing as applied', () async {
-      await mockPreferences();
-      addTearDown(() => mockPreferences());
-      final profile = Profile.normal(label: 'broken');
-      final mocks = coreMocks();
-      when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenThrow(Exception('broken yaml'));
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-      final scoped = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(() => TestProfiles([profile])),
-          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-          setupStateProvider.overrideWith(
-            (_, profileId) =>
-                nullProfileSetupState.copyWith(profileId: profileId),
-          ),
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-
-      await expectLater(
-        scoped
-            .read(setupActionProvider.notifier)
-            .applyProfile(
-              force: true,
-              preloadInvoke: () async => throw StateError('vpn refused'),
+    test(
+      'a fallback the Core took while the start handoff fails is recorded as '
+      'a fallback',
+      () async {
+        await mockPreferences();
+        addTearDown(() => mockPreferences());
+        final profile = Profile.normal(label: 'broken');
+        final mocks = coreMocks();
+        when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
+        when(
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenThrow(Exception('broken yaml'));
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  nullProfileSetupState.copyWith(profileId: profileId),
             ),
-        throwsStateError,
-      );
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(_ListeningSetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
 
-      expect(globalState.lastConfigCounts, isNull);
-      expect(globalState.lastConfigMd5, isNull);
-      expect(
-        await preferences.getAppliedConfigMark(),
-        const AppliedConfigMark.emptyFallback(),
-      );
-    });
+        final action =
+            scoped.read(setupActionProvider.notifier) as _ListeningSetupAction
+              ..handoffFailure = StateError('vpn refused');
+        expect(await action.setRunning(true, initialize: true), isFalse);
+
+        expect(globalState.appliedConfig, isA<AppliedFallback>());
+      },
+    );
 
     test('a resume that finds the config already applied still shows the '
         'warnings the Core kept from it', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
       final mocks = coreMocks();
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
       when(() => mocks.api.lastWarnings()).thenAnswer(
         (_) async => const [
@@ -4652,7 +4728,8 @@ void main() {
         'it', () async {
       final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
       final mocks = coreMocks();
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       when(() => mocks.api.lastWarnings()).thenAnswer(
         (_) async => const [
           WarningInfo(level: 'warning', path: 'proxies[1]', message: 'x'),
@@ -4682,7 +4759,8 @@ void main() {
       () async {
         final profile = Profile.normal(label: 'p', url: 'http://127.0.0.1:9/');
         final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         when(() => mocks.api.lastWarnings()).thenThrow(
           const CoreMethodException(code: 'core_unavailable', message: 'gone'),
         );
@@ -4708,21 +4786,20 @@ void main() {
     );
 
     test(
-      'a profile that fails to build still pushes the empty config to core',
+      'a profile that fails to build has the Core install its fallback',
       () async {
         await mockPreferences();
         addTearDown(() => mockPreferences());
         final profile = Profile.normal(label: 'p');
         final mocks = coreMocks();
         when(
-          () => mocks.api.inspectProfile(any()),
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
         ).thenThrow(Exception('broken yaml'));
-        String? pushedConfig;
-        when(() => _applied(mocks.api)).thenAnswer((_) async {
-          pushedConfig = await File(
-            await appPath.configFilePath,
-          ).readAsString();
-          return const [];
+        ApplyProfile? pushed;
+        when(() => _applied(mocks.api)).thenAnswer((call) async {
+          pushed = call.namedArguments[#profile] as ApplyProfile;
+          return const ConfigApplyResult(digest: 'd');
         });
         final scoped = ProviderContainer(
           overrides: [
@@ -4750,135 +4827,35 @@ void main() {
             .applyProfile(force: true);
 
         expect(succeeded, isFalse);
-        expect(pushedConfig, isEmpty);
+        expect(
+          pushed,
+          isA<FallbackProfile>().having(
+            (profile) => profile.reason,
+            'reason',
+            contains('broken yaml'),
+          ),
+        );
         expect(scoped.read(currentProfileIdProvider), profile.id);
         expect(sync.rejected, isTrue);
         expect(sync.resync(), isNull);
         expect(resyncs, 0);
-        expect(
-          await preferences.getAppliedConfigMark(),
-          const AppliedConfigMark.emptyFallback(),
-        );
       },
     );
 
     test(
-      'applied config mark updates from emptyFallback to valid and clears on '
-      'Core rejection',
-      () async {
-        await mockPreferences();
-        addTearDown(() => mockPreferences());
-        final profile = Profile.normal(label: 'p');
-        final mocks = coreMocks();
-        var failBuild = true;
-        var coreRejects = false;
-        when(() => mocks.api.inspectProfile(any())).thenAnswer((_) async {
-          if (failBuild) {
-            throw Exception('broken script');
-          }
-          return _inspected();
-        });
-        when(() => _applied(mocks.api)).thenAnswer((_) async {
-          if (coreRejects) {
-            throw CoreMethodException.fromError({
-              'message': 'rejected',
-              'data': {
-                'kind': 'rejected',
-                'issues': [
-                  {'message': 'rejected'},
-                ],
-                'fellBack': true,
-              },
-            });
-          }
-          return const [];
-        });
-        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
-        final scoped = ProviderContainer(
-          overrides: [
-            profilesProvider.overrideWith(() => TestProfiles([profile])),
-            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-            setupStateProvider.overrideWith(
-              (_, profileId) =>
-                  nullProfileSetupState.copyWith(profileId: profileId),
-            ),
-            coreHandlerProvider.overrideWithValue(mocks.controller),
-            setupActionProvider.overrideWith(SetupAction.new),
-          ],
-        );
-        addTearDown(scoped.dispose);
-        final setup = scoped.read(setupActionProvider.notifier);
-
-        expect(await setup.applyProfile(force: true), isFalse);
-        expect(
-          await preferences.getAppliedConfigMark(),
-          const AppliedConfigMark.emptyFallback(),
-        );
-
-        failBuild = false;
-        expect(await setup.applyProfile(force: true), isTrue);
-        final validMark = await preferences.getAppliedConfigMark();
-        expect(validMark.kind, AppliedConfigKind.valid);
-        expect(validMark.md5, isNotEmpty);
-
-        coreRejects = true;
-        expect(await setup.applyProfile(force: true), isFalse);
-        expect(
-          await preferences.getAppliedConfigMark(),
-          const AppliedConfigMark.none(),
-        );
-      },
-    );
-
-    test(
-      'a config write failure reports setup as failed without calling core',
-      () async {
-        final configPath = await appPath.configFilePath;
-        final configFile = File(configPath);
-        if (await configFile.exists()) {
-          await configFile.delete();
-        }
-        final configAsDirectory = Directory(configPath);
-        await configAsDirectory.create(recursive: true);
-
-        final mocks = coreMocks();
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-        final scoped = ProviderContainer(
-          overrides: [
-            currentProfileProvider.overrideWithValue(null),
-            setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
-            coreHandlerProvider.overrideWithValue(mocks.controller),
-            setupActionProvider.overrideWith(SetupAction.new),
-          ],
-        );
-        addTearDown(scoped.dispose);
-
-        try {
-          final succeeded = await scoped
-              .read(setupActionProvider.notifier)
-              .applyProfile(force: true);
-
-          expect(succeeded, isFalse);
-          verifyNever(() => _applied(mocks.api));
-        } finally {
-          await configAsDirectory.delete(recursive: true);
-        }
-      },
-    );
-
-    test(
-      'safe mode writes a closed external controller into the profile',
+      'a Developer build sends a recipe that keeps the profile off the host',
       () async {
         final profile = Profile.normal(label: 'p');
         final mocks = coreMocks();
         when(
-          () => mocks.api.inspectProfile(any()),
-        ).thenAnswer((_) async => _inspected());
-        Map<String, dynamic>? pushedOverlay;
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
+        Recipe? pushed;
         when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-          pushedOverlay =
-              invocation.namedArguments[#overlay] as Map<String, dynamic>?;
-          return const [];
+          pushed =
+              (invocation.namedArguments[#profile] as ComposeProfile).recipe;
+          return const ConfigApplyResult(digest: 'd');
         });
         final scoped = ProviderContainer(
           overrides: [
@@ -4890,7 +4867,7 @@ void main() {
             ),
             coreHandlerProvider.overrideWithValue(mocks.controller),
             setupActionProvider.overrideWith(SetupAction.new),
-            safeModeProvider.overrideWithValue(true),
+            isDeveloperBuildProvider.overrideWithValue(true),
           ],
         );
         addTearDown(scoped.dispose);
@@ -4907,31 +4884,21 @@ void main() {
             .applyProfile(force: true);
 
         expect(succeeded, isTrue);
-        expect(pushedOverlay?['external-controller'], '');
-        expect(jsonEncode(pushedOverlay), isNot(contains('9090')));
+        expect(pushed?.hostEffects, isFalse);
+        expect(jsonEncode(pushed?.toJson()), isNot(contains('9090')));
       },
     );
 
-    test('custom exits of a merged profile read its outbounds once per '
-        'profile file', () async {
+    test('custom exits go mapped, or to resolve by default', () async {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
-      var digest = 'd1';
-      when(() => mocks.api.inspectProfile(any())).thenAnswer(
-        (_) async => _inspected(digest: digest, matchRules: ['MATCH,Final']),
-      );
-      when(() => mocks.api.profileOutbounds(any())).thenAnswer(
-        (_) async => const ProfileOutbounds(
-          proxies: [OutboundRef(name: 'HK', type: 'ss')],
-          proxyGroups: [OutboundRef(name: 'Final', type: 'select')],
-        ),
-      );
-      final overlays = <Map<String, dynamic>?>[];
+      when(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
+      Recipe? pushed;
       when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-        overlays.add(
-          invocation.namedArguments[#overlay] as Map<String, dynamic>?,
-        );
-        return const [];
+        pushed = (invocation.namedArguments[#profile] as ComposeProfile).recipe;
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -4954,7 +4921,7 @@ void main() {
                   customExit: true,
                 ),
               ],
-              exitTargets: const {'AI': 'HK', 'Media': 'Gone'},
+              exitTargets: const {'AI': 'HK'},
             ),
           ),
           coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -4962,19 +4929,24 @@ void main() {
         ],
       );
       addTearDown(scoped.dispose);
-      final setupAction = scoped.read(setupActionProvider.notifier);
 
-      expect(await setupAction.applyProfile(force: true), isTrue);
-      expect(overlays.last?['rules'], [
-        'DOMAIN,a.example,Final',
+      expect(
+        await scoped
+            .read(setupActionProvider.notifier)
+            .applyProfile(force: true),
+        isTrue,
+      );
+      final rules = pushed!.patch.singleWhere(
+        (entry) => entry.op == PatchOp.prepend && entry.path.single == 'rules',
+      );
+      expect(rules.value, [
+        {
+          'rule': 'DOMAIN,a.example',
+          'outbound': ['Media'],
+          'otherwise': 'match',
+        },
         'DOMAIN,b.example,HK',
       ]);
-      await setupAction.applyProfile(force: true);
-      verify(() => mocks.api.profileOutbounds(any())).called(1);
-
-      digest = 'd2';
-      await setupAction.applyProfile(force: true);
-      verify(() => mocks.api.profileOutbounds(any())).called(1);
     });
 
     test('leaving an editor rebuilds the profile only once its inputs '
@@ -4982,9 +4954,10 @@ void main() {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       var setupState = nullProfileSetupState.copyWith(profileId: profile.id);
       final scoped = ProviderContainer(
         overrides: [
@@ -5006,15 +4979,21 @@ void main() {
       }
 
       await setupAction.applyProfile(force: true);
-      verify(() => mocks.api.inspectProfile(any())).called(1);
+      verify(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).called(1);
 
       await leaveEditor();
-      verifyNever(() => mocks.api.inspectProfile(any()));
+      verifyNever(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      );
 
       setupState = setupState.copyWith(exitTargets: {'MATCH': 'DIRECT'});
       scoped.invalidate(setupStateProvider);
       await leaveEditor();
-      verify(() => mocks.api.inspectProfile(any())).called(1);
+      verify(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).called(1);
       // Queued behind the rebuild: one that outlasts the pump would compare
       // against the md5 tearDown resets and push into a disposed container.
       await setupAction.applyProfile();
@@ -5025,11 +5004,11 @@ void main() {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         await Future<void>.delayed(const Duration(seconds: 1));
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -5052,9 +5031,13 @@ void main() {
 
       setupAction.applyProfileDebounce(silence: true, force: true);
       await Future<void>.delayed(const Duration(milliseconds: 800));
-      verifyNever(() => mocks.api.inspectProfile(any()));
+      verifyNever(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      );
       await Future<void>.delayed(const Duration(seconds: 1));
-      verify(() => mocks.api.inspectProfile(any())).called(1);
+      verify(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).called(1);
       // Queued behind the forced push, so the container outlives it.
       await setupAction.applyProfile();
     });
@@ -5064,11 +5047,11 @@ void main() {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         await Future<void>.delayed(const Duration(seconds: 1));
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -5089,18 +5072,20 @@ void main() {
 
       setupAction.applyProfileDebounce(silence: true, force: true);
       await Future<void>.delayed(const Duration(milliseconds: 650));
-      verify(() => mocks.api.inspectProfile(any())).called(1);
+      verify(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).called(1);
       await setupAction.applyProfile();
     });
 
-    test('a config the Core already runs is not pushed again, while the start '
-        'riding on it still opens the listeners', () async {
+    test('a config the Core already runs is not pushed again', () async {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
-      when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -5117,17 +5102,8 @@ void main() {
       await setupAction.applyProfile(force: true);
       final counts = globalState.lastConfigCounts;
       expect(counts, isNotNull);
-      globalState.appliedConfig = AppliedRunning(globalState.lastConfigMd5!);
 
-      var listenersOpened = false;
-      final applied = await setupAction.applyProfile(
-        preloadInvoke: () async {
-          listenersOpened = true;
-        },
-      );
-
-      expect(applied, isTrue);
-      expect(listenersOpened, isTrue);
+      expect(await setupAction.applyProfile(), isTrue);
       expect(globalState.lastConfigCounts, counts);
       verify(() => _applied(mocks.api)).called(1);
     });
@@ -5156,8 +5132,8 @@ void main() {
       final worker = ProxyWorker();
       addTearDown(worker.close);
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
       when(() => mocks.api.providers()).thenAnswer((_) async => []);
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (rejecting) {
@@ -5174,7 +5150,7 @@ void main() {
           });
         }
         coreProxies = profileProxies;
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -5232,8 +5208,8 @@ void main() {
       final mocks = coreMocks();
       var failing = false;
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
       when(() => _applied(mocks.api)).thenAnswer((_) async {
         if (failing) {
           throw const CoreMethodException(
@@ -5241,7 +5217,7 @@ void main() {
             message: 'gone',
           );
         }
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -5268,7 +5244,7 @@ void main() {
       failing = true;
       setHosts({'example.com': '127.0.0.1'});
       expect(await setupAction.applyProfile(), isFalse);
-      expect(globalState.lastConfigMd5, isNull);
+      expect(globalState.appliedConfig, isA<AppliedUnknown>());
 
       failing = false;
       setHosts(originalHosts);
@@ -5279,23 +5255,21 @@ void main() {
     group('Tailscale upstream', () {
       const id = 847;
       const overrides = ProfileOverrides(tailscaleDialerProxy: 'X');
-      const raw = ConfigReadOutput(
-        config: {
-          'proxies': [
-            {'name': 'X', 'type': 'direct'},
-            {'name': 'Y', 'type': 'direct'},
-          ],
-          'mesh': {
-            'tailscale': {'auth-key': 'foreign'},
-          },
+      const raw = <String, Object?>{
+        'proxies': [
+          {'name': 'X', 'type': 'direct'},
+          {'name': 'Y', 'type': 'direct'},
+        ],
+        'mesh': {
+          'tailscale': {'auth-key': 'foreign'},
         },
-      );
+      };
       late ProviderContainer scoped;
       late CoreMocks core;
       late SetupAction setup;
       late Profile profile;
-      late ConfigReadOutput read;
-      late List<String> pushes;
+      late Map<String, Object?> source;
+      late List<Map<String, dynamic>> pushes;
 
       const groups = [
         ProxyGroup(id: 1, name: 'G', type: GroupType.Selector, proxies: ['X']),
@@ -5304,14 +5278,58 @@ void main() {
         CustomProxy(id: 2, definition: {'name': 'X', 'type': 'direct'}),
         CustomProxy(id: 3, definition: {'name': 'unused', 'type': 'direct'}),
       ];
-      const listing = ProfileOutbounds(
-        proxies: [OutboundRef(name: 'Y', type: 'ss')],
-        proxyGroups: [OutboundRef(name: 'G', type: 'select')],
-      );
+
+      /// Makes the profile [recipe] asks for, as the Core would: a custom
+      /// profile's source is the file the app wrote, and a script renames X.
+      Future<Map<String, dynamic>> compose(Recipe recipe) async {
+        final script = recipe.script;
+        if (script != null && !File(script).existsSync()) {
+          throw CoreMethodException.fromError({
+            'message': 'script: no such file',
+            'data': {
+              'kind': 'rejected',
+              'reason': 'compose_script',
+              'issues': [
+                {'message': 'script: no such file'},
+              ],
+              'fellBack': true,
+            },
+          });
+        }
+        final read = profile.type == ProfileType.custom
+            ? json.decode(
+                json.encode(loadYaml(File(recipe.source).readAsStringSync())),
+              ) as Map<String, Object?>
+            : source;
+        final scripted = script == null
+            ? read
+            : json.decode(json.encode(read).replaceAll('"X"', '"Z"'))
+                  as Map<String, Object?>;
+        try {
+          return await composedByCore(
+            scripted,
+            recipe.patch,
+            inbounds: recipe.inbounds,
+            system: recipe.system,
+            hostEffects: recipe.hostEffects,
+          );
+        } on StateError catch (error) {
+          throw CoreMethodException.fromError({
+            'message': error.message,
+            'data': {'kind': 'rejected', 'fellBack': true},
+          });
+        }
+      }
+
+      List<OutboundRef> refsOf(Object? items) => [
+        for (final item in (items as List?) ?? const [])
+          OutboundRef(name: item['name'], type: item['type']),
+      ];
 
       Future<void> start({
         ProfileType type = ProfileType.file,
         Script? script,
+        bool applies = true,
       }) async {
         await mockPreferences();
         addTearDown(() => mockPreferences());
@@ -5326,25 +5344,38 @@ void main() {
         if (type == ProfileType.url) {
           (await profile.file).createSync(recursive: true);
         }
-        read = raw;
+        source = raw;
         pushes = [];
         core = coreMocks();
-        when(() => core.api.readConfig(any())).thenAnswer((_) async => read);
         when(() => core.api.lastWarnings()).thenAnswer((_) async => const []);
         when(() => core.api.providers()).thenAnswer((_) async => const []);
         when(() => core.api.patchConfig(any())).thenAnswer((_) async => 1);
         when(() => core.api.watchTailnet()).thenAnswer(
           (_) => Stream.value(const MeshStatus(state: MeshState.needsLogin)),
         );
-        when(() => _applied(core.api)).thenAnswer((call) async {
-          expect(call.namedArguments[#profilePath], isNull);
-          expect(call.namedArguments[#overlay], isNull);
-          pushes.add(await File(await appPath.configFilePath).readAsString());
-          return const [];
-        });
         when(
-          () => core.api.profileOutbounds(any()),
-        ).thenAnswer((_) async => listing);
+          () =>
+              core.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((call) async {
+          final config = await compose(
+            call.positionalArguments.single as Recipe,
+          );
+          return ProfilePreview(
+            proxies: refsOf(config['proxies']),
+            proxyGroups: refsOf(config['proxy-groups']),
+            digest: json.encode(config).toMd5(),
+          );
+        });
+        when(() => _applied(core.api)).thenAnswer((call) async {
+          final recipe =
+              (call.namedArguments[#profile] as ComposeProfile).recipe;
+          final config = await compose(recipe);
+          pushes.add(config);
+          return ConfigApplyResult(
+            digest: json.encode(config).toMd5(),
+            compose: const ComposeReport(),
+          );
+        });
         scoped = ProviderContainer(
           overrides: [
             profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -5376,7 +5407,8 @@ void main() {
         scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
         setup = scoped.read(setupActionProvider.notifier);
         scoped.listen(tailnetStatusProvider, (_, _) {});
-        expect(await setup.applyProfile(force: true), isTrue);
+        expect(await setup.applyProfile(force: true), applies);
+        if (!applies) return;
         expect(scoped.read(tailnetAppliedProvider), isTrue);
         expect(
           (await scoped.read(tailnetStatusProvider.future))?.state,
@@ -5384,44 +5416,50 @@ void main() {
         );
       }
 
-      test('custom groups only expose their own named nodes', () async {
+      Object? dialerOf(Map<String, dynamic> config) =>
+          config['mesh']['tailscale']['dialer-proxy'];
+
+      composedTest('a source write failure reports setup as failed', () async {
+        await start(type: ProfileType.custom);
+        final sources = await appPath.profileSourcesDirPath;
+        Directory(sources).deleteSync(recursive: true);
+        File(sources).createSync();
+        addTearDown(() => File(sources).deleteSync());
+        scoped
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith(mixedPort: 7899));
+
+        expect(await setup.applyProfile(force: true), isFalse);
+        expect(pushes, hasLength(1));
+      });
+
+      composedTest('custom groups only expose their own named nodes', () async {
         await start(type: ProfileType.custom);
         scoped.listen(tailnetTargetsProvider(id), (_, _) {});
         final names = await scoped.read(tailnetTargetsProvider(id).future);
         expect(names.groups.keys, ['G']);
         expect(names.nodes, {'X': 'direct'});
-        expect(pushes.single, contains('dialer-proxy: "X"'));
-        expect(pushes.single, isNot(contains('unused')));
-        verifyNever(() => core.api.profileOutbounds(any()));
+        expect(dialerOf(pushes.single), 'X');
+        expect(json.encode(pushes.single), isNot(contains('unused')));
       });
 
-      test(
-        'script targets follow the evaluated URL, missing script fails',
+      composedTest(
+        'script targets follow what the script leaves, missing script fails',
         () async {
           final script = Script.create(label: 's');
           await File(await script.path).writeAsStringAtomically('rename');
-          final original = scriptEvaluator;
-          addTearDown(() => scriptEvaluator = original);
-          var runs = 0;
-          scriptEvaluator =
-              ({required String script, required String config}) async {
-                runs++;
-                return config.replaceAll('"X"', '"Z"');
-              };
-          await start(type: ProfileType.url, script: script);
-          expect(runs, 1);
-          expect((globalState.appliedConfig as AppliedRunning).via, isNull);
+          await start(type: ProfileType.url, script: script, applies: false);
+          expect(globalState.appliedConfig, isA<AppliedFallback>());
           scoped.listen(tailnetTargetsProvider(id), (_, _) {});
           final names = await scoped.read(tailnetTargetsProvider(id).future);
           expect(names.nodes.keys, ['Z', 'Y']);
-          expect(runs, 2);
           await File(await script.path).delete();
           expect(await setup.applyProfile(force: true), isFalse);
           expect(globalState.appliedConfig, isA<AppliedFallback>());
         },
       );
 
-      test(
+      composedTest(
         'confirmation rechecks the candidate and edits only the latest row',
         () async {
           await start();
@@ -5441,19 +5479,18 @@ void main() {
                 },
               );
           final rows = scoped.read(profilesProvider.notifier);
-          when(() => core.api.profileOutbounds(any())).thenAnswer(
-            (_) async => const ProfileOutbounds(proxies: [], proxyGroups: []),
-          );
+          source = const {};
           await choose(() async {
             rows.put(profile.copyWith(lastUpdateDate: DateTime(2026)));
             expect((await scoped.read(targets.future)).nodes, isEmpty);
           });
           expect(scoped.read(currentProfileProvider)!.overrides, overrides);
-          when(
-            () => core.api.profileOutbounds(any()),
-          ).thenAnswer((_) async => listing);
+          source = raw;
           rows.put(profile);
-          expect((await scoped.read(targets.future)).groups, {'G': 'select'});
+          expect((await scoped.read(targets.future)).nodes, {
+            'X': 'direct',
+            'Y': 'direct',
+          });
           await choose(() => rows.put(profile.copyWith(label: 'new')));
           expect(asked, 2);
           final saved = scoped.read(currentProfileProvider)!;
@@ -5462,53 +5499,25 @@ void main() {
         },
       );
 
-      test('clearing a missing name follows the applied direct path', () async {
-        await start();
-        read = const ConfigReadOutput(config: {});
-        expect(await setup.applyProfile(), isTrue);
-        expect((globalState.appliedConfig as AppliedRunning).via, isNull);
-        await setup.updateTailnet(
-          (s) => s.enable,
-          (s) => s,
-          pick: (profile: profile, name: null, valid: () => true),
-          confirm: (_, _, _) async => fail('already direct'),
-        );
-        expect(
-          scoped.read(currentProfileProvider)!.overrides.tailscaleDialerProxy,
-          isNull,
-        );
-      });
-
       for (final type in [ProfileType.url, ProfileType.file]) {
-        test('$type uses the saved name only while present', () async {
+        composedTest('$type is refused while the saved name is missing, and an '
+            'unchanged profile is not applied again', () async {
           await start(type: type);
-          expect(pushes.single, contains('dialer-proxy: "X"'));
-          expect(pushes.single, isNot(contains('foreign')));
-          read = const ConfigReadOutput(config: {});
-          expect(await setup.applyProfile(), isTrue);
-          expect(
-            loadYaml(pushes.last)['mesh']['tailscale']['dialer-proxy'],
-            isNull,
-          );
+          expect(dialerOf(pushes.single), 'X');
+          expect(json.encode(pushes.single), isNot(contains('foreign')));
+          expect((globalState.appliedConfig as AppliedRunning).via, 'X');
+          source = const {};
+          expect(await setup.applyProfile(), isFalse);
+          expect(globalState.appliedConfig, isA<AppliedFallback>());
+          expect(pushes, hasLength(1));
           expect(scoped.read(currentProfileProvider)!.overrides, overrides);
-          read = raw;
+          source = raw;
           expect(await setup.applyProfile(), isTrue);
           expect(pushes.last, pushes.first);
           expect(await setup.applyProfile(), isTrue);
-          expect(pushes, hasLength(3));
-          verifyNever(() => core.api.inspectProfile(any()));
-          verifyNever(() => core.api.profileOutbounds(any()));
-          verify(() => core.api.readConfig(any())).called(4);
+          expect(pushes, hasLength(2));
         });
       }
-
-      test('a missing response cannot prove direct', () async {
-        await start();
-        read = const ConfigReadOutput();
-        expect(await setup.applyProfile(), isFalse);
-        expect(globalState.appliedConfig, isA<AppliedFallback>());
-        expect(scoped.read(tailnetAppliedProvider), isFalse);
-      });
     });
 
     group('Tailscale exit', () {
@@ -5526,6 +5535,8 @@ void main() {
       final pushed = <Object?>[];
       late Completer<void> sent;
       late Completer<void> reply;
+      Exception? refusal;
+      var gated = false;
 
       Future<void> start({
         String exit = '',
@@ -5535,21 +5546,25 @@ void main() {
         sent = Completer<void>();
         reply = Completer<void>();
         pushed.clear();
+        refusal = null;
+        gated = false;
         mocks = coreMocks();
         when(
-          () => mocks.api.inspectProfile(any()),
-        ).thenAnswer((_) async => _inspected());
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
         when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
         when(() => mocks.api.providers()).thenAnswer((_) async => const []);
         when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
         when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-          final overlay = invocation.namedArguments[#overlay] as Map;
-          pushed.add(overlay['mesh']?['tailscale']?['exit-node']);
-          return const [];
-        });
-        when(() => mocks.api.setExitNode(any())).thenAnswer((_) async {
-          sent.complete();
-          await reply.future;
+          final mesh = _patchedOf(invocation, 'mesh') as Map?;
+          if (gated) {
+            sent.complete();
+            await reply.future;
+          }
+          if (refusal case final refusal?) throw refusal;
+          pushed.add(mesh?['tailscale']?['exit-node']);
+          return const ConfigApplyResult(digest: 'd');
         });
         when(() => mocks.api.watchTailnet()).thenAnswer(
           (_) =>
@@ -5597,23 +5612,30 @@ void main() {
       }
 
       test(
-        'the status and exit eligibility are withdrawn together until the next apply',
+        'inbound ports waiting for their apply leave the node as it is',
         () async {
           await start();
-          reply.complete();
-          expect(await action.selectTailnetExit(peer), isTrue);
+          settings.update(
+            (s) => s.copyWith(inbound: const TailscaleInbound(tcp: [22])),
+          );
           await scoped.pump();
-          expect(scoped.read(tailnetStatusProvider).current, isNull);
-          expect(await action.selectTailnetExit(null), isFalse);
-          expect(await action.applyProfile(), isTrue);
+          expect(scoped.read(tailnetAppliedProvider), isTrue);
           expect(
-            (await scoped.read(tailnetStatusProvider.future))?.state,
+            scoped.read(tailnetStatusProvider).current?.state,
             MeshState.running,
           );
-          when(() => mocks.api.setExitNode('')).thenAnswer((_) async {});
-          expect(await action.selectTailnetExit(null), isTrue);
-          await scoped.pump();
-          expect(scoped.read(tailnetStatusProvider).current, isNull);
+          settings.update((s) => s.copyWith(acceptRoutes: true));
+          var asked = false;
+          await action.updateTailnet(
+            (s) => s.acceptRoutes,
+            (s) => s.copyWith(acceptRoutes: false),
+            confirm: (_, _, _) async {
+              asked = true;
+              return true;
+            },
+          );
+          expect(asked, isFalse);
+          expect(scoped.read(tailscaleSettingProvider).acceptRoutes, isFalse);
         },
       );
 
@@ -5643,7 +5665,7 @@ void main() {
           when(() => _applied(mocks.api)).thenAnswer((_) async {
             applying.complete();
             await release.future;
-            return const [];
+            return const ConfigApplyResult(digest: 'd');
           });
           final apply = action.applyProfile(force: true);
           await applying.future;
@@ -5766,64 +5788,54 @@ void main() {
           expect(saved().enable, isFalse);
         });
 
-        test(
-          'a coalesced disable and prefill still compare against the running input',
-          () async {
-            await start();
-            await edit((s) => s.enable, (s) => s.copyWith(enable: false));
-            await edit((s) => s.ephemeral, (s) => s.copyWith(ephemeral: true));
-            expect(prompts, [(MeshState.running, true, false)]);
-            accept = false;
-            await edit((s) => s.enable, (s) => s.copyWith(enable: true));
-            expect(prompts.last, (null, false, true));
-            expect(prompts, hasLength(2));
-            expect(saved().enable, isFalse);
-            expect(saved().ephemeral, isTrue);
-            expect(pushed, [null]);
-          },
-        );
+        test('a coalesced disable and prefill still compare against the running input', () async {
+          await start();
+          await edit((s) => s.enable, (s) => s.copyWith(enable: false));
+          await edit((s) => s.ephemeral, (s) => s.copyWith(ephemeral: true));
+          expect(prompts, [(MeshState.running, true, false)]);
+          accept = false;
+          await edit((s) => s.enable, (s) => s.copyWith(enable: true));
+          expect(prompts.last, (null, false, true));
+          expect(prompts, hasLength(2));
+          expect(saved().enable, isFalse);
+          expect(saved().ephemeral, isTrue);
+          expect(pushed, [null]);
+        });
 
-        test(
-          'clearing the name to its default and restoring the same node need no warning',
-          () async {
-            await start();
-            await edit((s) => s.hostname, (s) => s.copyWith(hostname: ''));
-            expect(saved().hostname, isEmpty);
-            settings.update((s) => s.copyWith(enable: false));
-            await edit((s) => s.enable, (s) => s.copyWith(enable: true));
-            expect(saved().enable, isTrue);
-            expect(prompts, isEmpty);
-            expect(await action.applyProfile(), isTrue);
-            expect(pushed, [null]);
-            expect(
-              (await scoped.read(tailnetStatusProvider.future))?.state,
-              MeshState.running,
-            );
-            await edit(
-              (s) => s.controlUrl,
-              (s) =>
-                  s.copyWith(controlUrl: 'https://controlplane.tailscale.com'),
-            );
-            expect(prompts, [(MeshState.running, false, true)]);
-          },
-        );
+        test('clearing the name to its default and restoring the same node need no warning', () async {
+          await start();
+          await edit((s) => s.hostname, (s) => s.copyWith(hostname: ''));
+          expect(saved().hostname, isEmpty);
+          settings.update((s) => s.copyWith(enable: false));
+          await edit((s) => s.enable, (s) => s.copyWith(enable: true));
+          expect(saved().enable, isTrue);
+          expect(prompts, isEmpty);
+          expect(await action.applyProfile(), isTrue);
+          expect(pushed, [null]);
+          expect(
+            (await scoped.read(tailnetStatusProvider.future))?.state,
+            MeshState.running,
+          );
+          await edit(
+            (s) => s.controlUrl,
+            (s) => s.copyWith(controlUrl: 'https://controlplane.tailscale.com'),
+          );
+          expect(prompts, [(MeshState.running, false, true)]);
+        });
 
-        test(
-          'after disable really applies, enabling a new identity has no session to interrupt',
-          () async {
-            await start();
-            await edit((s) => s.enable, (s) => s.copyWith(enable: false));
-            expect(await action.applyProfile(), isTrue);
-            expect(appliedTailnet?.enable, isFalse);
-            await edit(
-              (s) => s.controlUrl,
-              (s) => s.copyWith(controlUrl: 'https://other.example'),
-            );
-            await edit((s) => s.enable, (s) => s.copyWith(enable: true));
-            expect(saved().enable, isTrue);
-            expect(prompts, [(MeshState.running, true, false)]);
-          },
-        );
+        test('after disable really applies, enabling a new identity has no session to interrupt', () async {
+          await start();
+          await edit((s) => s.enable, (s) => s.copyWith(enable: false));
+          expect(await action.applyProfile(), isTrue);
+          expect(appliedTailnet?.enable, isFalse);
+          await edit(
+            (s) => s.controlUrl,
+            (s) => s.copyWith(controlUrl: 'https://other.example'),
+          );
+          await edit((s) => s.enable, (s) => s.copyWith(enable: true));
+          expect(saved().enable, isTrue);
+          expect(prompts, [(MeshState.running, true, false)]);
+        });
 
         test(
           'an applied empty name also matches an explicit default',
@@ -5835,35 +5847,29 @@ void main() {
           },
         );
 
-        test(
-          'neither an adopted hash nor a lost channel proves an idle node',
-          () async {
-            await start();
-            final applied = globalState.appliedConfig;
-            accept = false;
-            for (final mark in [
-              AppliedRunning(globalState.lastConfigMd5!),
-              const AppliedFallback(),
-              const AppliedUnknown(),
-            ]) {
-              globalState.appliedConfig = mark;
-              await edit(
-                (s) => s.acceptRoutes,
-                (s) => s.copyWith(acceptRoutes: true),
-              );
-            }
-            globalState.appliedConfig = applied;
-            scoped.read(coreStatusProvider.notifier).value =
-                CoreStatus.disconnected;
+        test('neither an apply without a record nor a lost channel proves an '
+            'idle node', () async {
+          await start();
+          final applied = globalState.appliedConfig;
+          accept = false;
+          for (final mark in const [AppliedFallback(), AppliedUnknown()]) {
+            globalState.appliedConfig = mark;
             await edit(
               (s) => s.acceptRoutes,
               (s) => s.copyWith(acceptRoutes: true),
             );
-            expect(prompts, hasLength(4));
-            expect(prompts.map((p) => p.$1), everyElement(isNull));
-            expect(saved().acceptRoutes, isFalse);
-          },
-        );
+          }
+          globalState.appliedConfig = applied;
+          scoped.read(coreStatusProvider.notifier).value =
+              CoreStatus.disconnected;
+          await edit(
+            (s) => s.acceptRoutes,
+            (s) => s.copyWith(acceptRoutes: true),
+          );
+          expect(prompts, hasLength(3));
+          expect(prompts.map((p) => p.$1), everyElement(isNull));
+          expect(saved().acceptRoutes, isFalse);
+        });
 
         test(
           'only an established stop permits editing without disruption',
@@ -5914,78 +5920,54 @@ void main() {
             await edit((s) => s.exitNode, (s) => s.copyWith(exitNode: ''));
             expect(prompts, hasLength(1));
             expect(saved().exitNode, peer.addrs.first);
-            verifyNever(() => mocks.api.setExitNode(any()));
           },
         );
       });
 
       for (final clearing in [false, true]) {
         test(
-          'an online ${clearing ? "clear" : "pick"} must push when an offline edit restores the old YAML',
+          'an online ${clearing ? "clear" : "pick"} is applied, and an offline edit back is pushed again',
           () async {
             final original = clearing ? peer.addrs.first : '';
+            final picked = clearing ? '' : peer.addrs.first;
             await start(exit: original);
-            final operation = action.selectTailnetExit(clearing ? null : peer);
-            await sent.future;
-            expect((await preferences.getAppliedConfigMark()).md5, isNull);
-            reply.complete();
-            expect(await operation, isTrue);
             expect(
-              scoped.read(tailscaleSettingProvider).exitNode,
-              clearing ? '' : peer.addrs.first,
+              await action.selectTailnetExit(clearing ? null : peer),
+              isTrue,
             );
+            expect(scoped.read(tailscaleSettingProvider).exitNode, picked);
             settings.update((s) => s.copyWith(exitNode: original));
             expect(await action.inputsApplied(), isFalse);
             expect(await action.applyProfile(), isTrue);
-            expect(pushed, List.filled(2, original.isEmpty ? null : original));
-            globalState.appliedConfig = AppliedRunning(
-              globalState.lastConfigMd5!,
-            );
-            expect(await action.applyProfile(), isTrue);
-            expect(pushed, hasLength(2));
+            String? sent(String exit) => exit.isEmpty ? null : exit;
+            expect(pushed, [sent(original), sent(picked), sent(original)]);
             expect(appliedTailnet?.exitNode, original);
           },
         );
       }
 
-      test(
-        'the pending force survives adoption of the original hash',
-        () async {
-          await start();
-          final md5 = globalState.lastConfigMd5!;
-          reply.complete();
-          expect(await action.selectTailnetExit(peer), isTrue);
-          settings.update((s) => s.copyWith(exitNode: ''));
-          globalState.appliedConfig = AppliedRunning(md5);
-          action.applyProfileDebounce();
-          debouncer.flush(FunctionTag.applyProfile);
-          expect(await action.applyProfile(), isTrue);
-          expect(pushed, [null, null]);
-        },
-      );
+      test('a refusal puts the exit back', () async {
+        await start();
+        refusal = const CoreMethodException(
+          code: 'rejected',
+          message: 'not an exit',
+        );
+        expect(await action.selectTailnetExit(peer), isFalse);
+        expect(scoped.read(tailscaleSettingProvider).exitNode, isEmpty);
+        expect(pushed, [null]);
+      });
 
-      test(
-        'a refusal permits retry, a lost reply does not establish the exit',
-        () async {
-          await start();
-          when(() => mocks.api.setExitNode(any())).thenThrow(
-            const CoreMethodException(code: 'invalid', message: 'not an exit'),
-          );
-          await expectLater(
-            action.selectTailnetExit(peer),
-            throwsA(isA<CoreMethodException>()),
-          );
-          expect(scoped.read(tailscaleSettingProvider).exitNode, isEmpty);
-          when(
-            () => mocks.api.setExitNode(any()),
-          ).thenThrow(TimeoutException('lost'));
-          expect(await action.selectTailnetExit(peer), isFalse);
-          verify(() => mocks.api.setExitNode(any())).called(2);
-          expect(scoped.read(tailscaleSettingProvider).exitNode, isEmpty);
-          expect(await action.applyProfile(), isTrue);
-          expect(pushed, [null, null]);
-        },
-      );
+      test('a lost reply leaves the exit as asked', () async {
+        await start();
+        refusal = TimeoutException('lost');
+        expect(await action.selectTailnetExit(peer), isFalse);
+        expect(
+          scoped.read(tailscaleSettingProvider).exitNode,
+          peer.addrs.first,
+        );
+        expect(globalState.appliedConfig, isA<AppliedUnknown>());
+        expect(pushed, [null]);
+      });
 
       test(
         'stale candidates cannot become another device by address',
@@ -5997,66 +5979,27 @@ void main() {
             ),
             isFalse,
           );
-          verifyNever(() => mocks.api.setExitNode(any()));
         },
       );
 
-      test(
-        'a queued apply builds with the acknowledged exit after the initiating page leaves',
-        () async {
-          await start();
-          final listener = scoped.listen(tailnetExitProvider, (_, _) {});
-          final operation = scoped
-              .read(tailnetExitProvider.notifier)
-              .select(peer);
-          await sent.future;
-          listener.close();
-          final apply = action.applyProfile();
-          await scoped.pump();
-          expect(pushed, [null]);
-          reply.complete();
-          await operation;
-          expect(await apply, isTrue);
-          expect(pushed, [null, peer.addrs.first]);
-        },
-      );
-
-      test('an exit reply cannot cross a local node change', () async {
-        final events = StreamController<MeshStatus>();
-        addTearDown(events.close);
-        MeshStatus running(String id) => MeshStatus(
-          state: MeshState.running,
-          own: MeshPeer(id: id, name: 'local'),
-          peers: const [peer],
-        );
-        events.add(running('a'));
-        await start(events: events.stream);
-        final operation = action.selectTailnetExit(peer);
+      test('a queued apply builds with the acknowledged exit after the initiating page leaves', () async {
+        await start();
+        gated = true;
+        final listener = scoped.listen(tailnetExitProvider, (_, _) {});
+        final operation = scoped
+            .read(tailnetExitProvider.notifier)
+            .select(peer);
         await sent.future;
-        events.add(running('b'));
+        gated = false;
+        listener.close();
+        final apply = action.applyProfile();
         await scoped.pump();
+        expect(pushed, [null]);
         reply.complete();
-        expect(await operation, isFalse);
-        expect(scoped.read(tailscaleSettingProvider).exitNode, isEmpty);
+        await operation;
+        expect(await apply, isTrue);
+        expect(pushed, [null, peer.addrs.first]);
       });
-
-      test(
-        'a reply from a previous network never commits its exit or proves the old hash',
-        () async {
-          await start();
-          final operation = action.selectTailnetExit(peer);
-          await sent.future;
-          settings.update(
-            (s) => s.copyWith(controlUrl: 'https://other.example'),
-          );
-          reply.complete();
-          expect(await operation, isFalse);
-          expect(scoped.read(tailscaleSettingProvider).exitNode, isEmpty);
-          settings.update((s) => s.copyWith(controlUrl: ''));
-          expect(await action.applyProfile(), isTrue);
-          expect(pushed, [null, null]);
-        },
-      );
 
       test(
         'an old menu cannot submit after the network changes before dispatch',
@@ -6065,7 +6008,6 @@ void main() {
           final operation = action.selectTailnetExit(peer);
           settings.update((s) => s.copyWith(ephemeral: true));
           expect(await operation, isFalse);
-          verifyNever(() => mocks.api.setExitNode(any()));
         },
       );
     });
@@ -6075,12 +6017,12 @@ void main() {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
-      Map<String, dynamic>? overlay;
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
+      Map<Object?, Object?>? mesh;
       when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-        overlay = invocation.namedArguments[#overlay] as Map<String, dynamic>?;
-        return const [];
+        mesh = _patchedOf(invocation, 'mesh') as Map?;
+        return const ConfigApplyResult(digest: 'd');
       });
       final scoped = ProviderContainer(
         overrides: [
@@ -6102,18 +6044,248 @@ void main() {
       addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
       await scoped.read(setupActionProvider.notifier).applyProfile(force: true);
 
-      final mesh = overlay!['mesh'] as Map;
-      expect((mesh['tailscale'] as Map)['hostname'], 'desk');
+      expect((mesh!['tailscale'] as Map)['hostname'], 'desk');
     });
 
-    test('a profile file leaves its bulk sections in the Core and records '
-        'what the Core was handed', () async {
+    test(
+      'an edit to an enabled module is applied with the text read',
+      () async {
+        final profile = Profile.normal(label: 'p');
+        final mocks = coreMocks();
+        when(
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
+        final sent = <Object?>[];
+        when(() => _applied(mocks.api)).thenAnswer((invocation) async {
+          final mitm = _patchedOf(invocation, 'mitm') as Map;
+          final modules = mitm['modules'] as List?;
+          sent.add([for (final module in modules ?? []) module['text']]);
+          return const ConfigApplyResult(digest: 'd');
+        });
+        when(() => mocks.api.providers()).thenAnswer((_) async => const []);
+        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
+        var text = '#!name=a';
+        final scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) => nullProfileSetupState.copyWith(
+                profileId: profileId,
+                mitmModules: [
+                  MitmModuleSource(
+                    name: '7',
+                    path: 'modules/7.txt',
+                    text: text,
+                  ),
+                ],
+              ),
+            ),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
+        scoped.listen(patchClashConfigProvider, (_, _) {});
+        scoped.read(patchClashConfigProvider.notifier).value =
+            const PatchClashConfig(mitm: Mitm(enable: true));
+        final setup = scoped.read(setupActionProvider.notifier);
+        expect(await setup.applyProfile(force: true), isTrue);
+
+        text = '#!name=b';
+        scoped.invalidate(setupStateProvider);
+        expect(await setup.applyProfile(), isTrue);
+
+        expect(sent, [
+          ['#!name=a'],
+          ['#!name=b'],
+        ]);
+      },
+    );
+
+    test('every apply carries the inbound ports, and a change of them alone '
+        'is applied', () async {
+      final profile = Profile.normal(label: 'p');
+      final mocks = coreMocks();
+      when(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
+      final sent = <Object?>[];
+      when(() => _applied(mocks.api)).thenAnswer((invocation) async {
+        sent.add(invocation.namedArguments[#tailscaleInbound]);
+        return const ConfigApplyResult(digest: 'd');
+      });
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          setupStateProvider.overrideWith(
+            (_, profileId) =>
+                nullProfileSetupState.copyWith(profileId: profileId),
+          ),
+          tailscaleSettingProvider.overrideWithBuild(
+            (_, _) => const Tailscale(enable: true, hostname: 'desk'),
+          ),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      addTearDown(() => globalState.appliedConfig = const AppliedUnknown());
+      scoped.listen(tailscaleSettingProvider, (_, _) {});
+      final settings = scoped.read(tailscaleSettingProvider.notifier);
+      final action = scoped.read(setupActionProvider.notifier);
+      Map<String, Object> ports(List<int> tcp, List<int> udp) => {
+        'tcp': tcp,
+        'udp': udp,
+      };
+
+      expect(await action.applyProfile(force: true), isTrue);
+      expect(sent, [ports([], [])]);
+      settings.update(
+        (s) => s.copyWith(
+          inbound: const TailscaleInbound(tcp: [22], udp: [53]),
+        ),
+      );
+      expect(await action.applyProfile(), isTrue);
+      expect(sent.skip(1), [
+        ports([22], [53]),
+      ]);
+      expect(await action.applyProfile(), isTrue);
+      expect(sent, hasLength(2));
+      settings.update(
+        (s) => s.copyWith(inbound: const TailscaleInbound(tcp: [22])),
+      );
+      expect(await action.applyProfile(), isTrue);
+      expect(sent.skip(2), [
+        ports([22], []),
+      ]);
+    });
+
+    group('a rejection that left the Core on its config', () {
+      late CoreMocks mocks;
+      late ProviderContainer scoped;
+      late SetupAction action;
+      late TailscaleSetting settings;
+      late DesktopCoreSession session;
+      late bool refusing;
+      late int pushes;
+
+      void ports(List<int> tcp) => settings.update(
+        (s) => s.copyWith(inbound: TailscaleInbound(tcp: tcp)),
+      );
+
+      setUp(() async {
+        await mockPreferences();
+        addTearDown(() => mockPreferences());
+        final old = globalState.appliedConfig;
+        addTearDown(() => globalState.appliedConfig = old);
+        final profile = Profile.normal(label: 'p');
+        mocks = coreMocks();
+        session = _session(1);
+        refusing = false;
+        pushes = 0;
+        when(() => mocks.backend.session).thenAnswer((_) => session);
+        when(
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
+        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
+        when(() => mocks.api.patchConfig(any())).thenAnswer((_) async => 1);
+        when(() => mocks.api.providers()).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api)).thenAnswer((_) async {
+          pushes++;
+          if (refusing) {
+            throw CoreMethodException.fromError({
+              'message': 'port 7890 is where this core listens',
+              'data': {
+                'kind': 'rejected',
+                'issues': [
+                  {'message': 'port 7890 is where this core listens'},
+                ],
+              },
+            });
+          }
+          return const ConfigApplyResult(digest: 'd');
+        });
+        scoped = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+            setupStateProvider.overrideWith(
+              (_, profileId) =>
+                  nullProfileSetupState.copyWith(profileId: profileId),
+            ),
+            tailscaleSettingProvider.overrideWithBuild(
+              (_, _) => const Tailscale(enable: true, hostname: 'desk'),
+            ),
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+        scoped.listen(tailscaleSettingProvider, (_, _) {});
+        scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+        settings = scoped.read(tailscaleSettingProvider.notifier);
+        action = scoped.read(setupActionProvider.notifier);
+        expect(await action.applyProfile(force: true), isTrue);
+      });
+
+      test('keeps the applied config, and is shown', () async {
+        final applied = globalState.appliedConfig;
+        final banners = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
+        addTearDown(() => debugPrint = print);
+
+        refusing = true;
+        ports([7890]);
+        expect(await action.applyProfile(), isFalse);
+
+        expect(pushes, 2);
+        expect(
+          banners,
+          contains('[APP] banner: port 7890 is where this core listens'),
+        );
+        expect(globalState.appliedConfig, same(applied));
+        expect(scoped.read(coreStateSyncProvider).rejected, isFalse);
+        ports([]);
+        expect(await action.applyProfile(), isTrue);
+        expect(pushes, 2);
+      });
+
+      test('a push that fails any other way leaves nothing recorded', () async {
+        when(() => _applied(mocks.api)).thenThrow(StateError('gone'));
+        ports([7890]);
+        expect(await action.applyProfile(), isFalse);
+        expect(globalState.appliedConfig, isA<AppliedUnknown>());
+      });
+
+      test('keeps nothing recorded for the Core before a restart', () async {
+        refusing = true;
+        session = _session(2);
+        ports([7890]);
+        expect(await action.applyProfile(), isFalse);
+
+        expect(globalState.appliedConfig, isA<AppliedUnknown>());
+        refusing = false;
+        ports([]);
+        expect(await action.applyProfile(), isTrue);
+        expect(pushes, 3);
+      });
+    });
+
+    test('a profile file stays in the Core, which is handed its recipe and '
+        'not handed it again while nothing changed', () async {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       var digest = 'first';
-      when(() => mocks.api.inspectProfile(any())).thenAnswer(
-        (_) async => _inspected(
-          config: const {'mixed-port': 1},
+      when(
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer(
+        (_) async => _previewed(
           digest: digest,
           matchRules: const ['MATCH,DIRECT', 'MATCH,Proxy'],
           proxies: 3,
@@ -6121,18 +6293,14 @@ void main() {
           rules: 5,
         ),
       );
-      final pushed = <({String? path, Map<String, dynamic>? overlay})>[];
+      final pushed = <Recipe>[];
       when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-        pushed.add((
-          path: invocation.namedArguments[#profilePath] as String?,
-          overlay: invocation.namedArguments[#overlay] as Map<String, dynamic>?,
-        ));
-        return const [];
+        pushed.add(
+          (invocation.namedArguments[#profile] as ComposeProfile).recipe,
+        );
+        return ConfigApplyResult(digest: digest);
       });
-      when(() => mocks.api.profileOutbounds(any())).thenAnswer(
-        (_) async => const ProfileOutbounds(proxies: [], proxyGroups: []),
-      );
-      final configFile = File(await appPath.configFilePath);
+      final configFile = File(join(await appPath.homeDirPath, 'config.yaml'));
       await configFile.writeAsString('previous');
       final scoped = ProviderContainer(
         overrides: [
@@ -6142,9 +6310,8 @@ void main() {
             (_, profileId) => nullProfileSetupState.copyWith(
               profileId: profileId,
               addedRules: [
-                Rule.parse(
-                  'DOMAIN,added.test,MATCH',
-                ).copyWith(customExit: true),
+                Rule.parse('DOMAIN,added.test,MATCH')
+                    .copyWith(customExit: true),
               ],
             ),
           ),
@@ -6158,13 +6325,26 @@ void main() {
 
       expect(await setupAction.applyProfile(force: true), isTrue);
 
-      final base = pushed.single;
-      expect(base.path, await appPath.getProfilePath(profile.id.toString()));
-      final overlay = base.overlay!;
-      expect(overlay['rules'], ['DOMAIN,added.test,Proxy']);
-      expect(overlay['mixed-port'], isNot(1));
+      final recipe = pushed.single;
+      expect(recipe.source, await appPath.getProfilePath('${profile.id}'));
+      expect(
+        recipe.patch
+            .singleWhere((entry) => entry.op == PatchOp.prepend)
+            .toJson(),
+        {
+          'op': 'prepend',
+          'path': '/rules',
+          'value': [
+            {
+              'rule': 'DOMAIN,added.test',
+              'outbound': ['MATCH'],
+              'otherwise': 'match',
+            },
+          ],
+        },
+      );
       expect(await configFile.readAsString(), 'previous');
-      expect(globalState.lastConfigCounts, (groups: 2, proxies: 3, rules: 6));
+      expect(globalState.lastConfigCounts, (groups: 2, proxies: 3, rules: 5));
 
       await setupAction.applyProfile();
       expect(pushed, hasLength(1));
@@ -6172,6 +6352,12 @@ void main() {
       digest = 'second';
       await setupAction.applyProfile();
       expect(pushed, hasLength(2));
+
+      scoped
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith(mixedPort: 7899));
+      await setupAction.applyProfile();
+      expect(pushed, hasLength(3));
 
       when(() => _applied(mocks.api)).thenAnswer(
         (_) async => throw CoreMethodException.fromError({
@@ -6188,6 +6374,71 @@ void main() {
       digest = 'third';
       expect(await setupAction.applyProfile(), isFalse);
       expect(globalState.lastConfigCounts, (groups: 0, proxies: 0, rules: 0));
+    });
+
+    group('an apply is skipped', () {
+      const recipe = Recipe(source: '/p.yaml');
+      const options = CoreOptions(testUrl: 'https://a.test');
+      ApplyKey key({
+        String? digest = 'd',
+        Recipe recipe = recipe,
+        TailscaleInbound inbound = const TailscaleInbound(),
+        Map<String, Object?> host = const {'secret': 's'},
+        CoreOptions options = options,
+      }) => (
+        digest: digest,
+        recipe: recipe,
+        tailscaleInbound: inbound,
+        host: host,
+        options: options,
+      );
+      AppliedConfig running(ApplyKey key) => AppliedRunning(key, (
+        counts: noConfigCounts,
+        inputs: (nullProfileSetupState, _inputs(), options),
+      ));
+
+      test('only for the same digest, recipe and settings beside them', () {
+        expect(canSkipApply(running(key()), key()), isTrue);
+        expect(canSkipApply(running(key()), key(digest: 'e')), isFalse);
+        expect(
+          canSkipApply(
+            running(key()),
+            key(
+              recipe: recipe.withPatch(const [
+                PatchEntry.replace(['mode'], 'global'),
+              ], hostEffects: true),
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          canSkipApply(
+            running(key()),
+            key(inbound: const TailscaleInbound(tcp: [22])),
+          ),
+          isFalse,
+        );
+        expect(
+          canSkipApply(running(key()), key(host: const {'secret': 't'})),
+          isFalse,
+        );
+        expect(
+          canSkipApply(
+            running(key()),
+            key(options: const CoreOptions(testUrl: 'https://b.test')),
+          ),
+          isFalse,
+        );
+      });
+
+      test('never without a digest or a running config', () {
+        expect(
+          canSkipApply(running(key(digest: null)), key(digest: null)),
+          isFalse,
+        );
+        expect(canSkipApply(const AppliedFallback(), key()), isFalse);
+        expect(canSkipApply(const AppliedUnknown(), key()), isFalse);
+      });
     });
 
     group('the progress bar', () {
@@ -6211,17 +6462,15 @@ void main() {
         final atApply = <bool>[];
         late ProviderContainer scoped;
         bool loading() => scoped.read(loadingProvider(LoadingTag.proxies));
-        when(() => api.inspectProfile(any())).thenAnswer((_) async {
-          atInspect.add(loading());
-          return _inspected(config: const {'mixed-port': 1});
-        });
+        when(() => api.previewProfile(any(), document: any(named: 'document')))
+            .thenAnswer((_) async {
+              atInspect.add(loading());
+              return _previewed();
+            });
         when(() => _applied(api)).thenAnswer((_) async {
           atApply.add(loading());
-          return const [];
+          return const ConfigApplyResult(digest: 'd');
         });
-        when(() => api.profileOutbounds(any())).thenAnswer(
-          (_) async => const ProfileOutbounds(proxies: [], proxyGroups: []),
-        );
         when(() => api.providers()).thenAnswer((_) async => const []);
         scoped = ProviderContainer(
           overrides: [
@@ -6299,9 +6548,8 @@ void main() {
       test('ends when the push fails', () async {
         final mocks = coreMocks();
         final run = await scene(mocks, Profile.normal(label: 'p'));
-        when(
-          () => _applied(mocks.api),
-        ).thenAnswer((_) async => throw StateError('refused'));
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => throw StateError('refused'));
 
         expect(await run.action.applyProfile(force: true), isFalse);
 
@@ -6310,15 +6558,15 @@ void main() {
       });
     });
 
-    test('the preview shows the config the Core merges', () async {
+    test('the preview shows the config the Core makes', () async {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
-      when(
-        () => mocks.api.buildProfile(any(), any()),
-      ).thenAnswer((_) async => const TextOutput(text: 'proxies: []\n'));
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((call) async {
+        final document = call.namedArguments[#document] as bool;
+        return ProfilePreview(document: document ? 'proxies: []\n' : null);
+      });
       final scoped = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -6336,7 +6584,6 @@ void main() {
           .read(setupActionProvider.notifier)
           .getProfileWithId(profile.id);
 
-      verifyNever(() => mocks.api.readConfig(any()));
       expect(yaml, 'proxies: []\n');
     });
 
@@ -6345,8 +6592,11 @@ void main() {
       () async {
         final profile = Profile.normal(label: 'p');
         final mocks = coreMocks();
-        when(() => mocks.api.profileOutbounds(any())).thenAnswer(
-          (_) async => const ProfileOutbounds(
+        when(
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer(
+          (_) async => const ProfilePreview(
             proxies: [OutboundRef(name: 'a', type: 'ss')],
             proxyGroups: [OutboundRef(name: 'g', type: 'select')],
           ),
@@ -6363,7 +6613,6 @@ void main() {
           clashConfigProvider(profile.id).future,
         );
 
-        verifyNever(() => mocks.api.readConfig(any()));
         expect(
           {
             for (final proxy in config.proxies) proxy.name: proxy.type,
@@ -6417,9 +6666,11 @@ void main() {
         final profile = Profile.normal(label: 'p');
         final mocks = coreMocks();
         when(
-          () => mocks.api.inspectProfile(any()),
-        ).thenAnswer((_) async => _inspected());
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+          () =>
+              mocks.api.previewProfile(any(), document: any(named: 'document')),
+        ).thenAnswer((_) async => _previewed());
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         when(() => mocks.api.startEngine()).thenAnswer((_) async {});
         when(() => mocks.api.stopEngine()).thenAnswer((_) async {});
         when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
@@ -6462,18 +6713,16 @@ void main() {
       final profile = Profile.normal(label: 'p');
       final mocks = coreMocks();
       when(
-        () => mocks.api.inspectProfile(any()),
-      ).thenAnswer((_) async => _inspected());
+        () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer((_) async => _previewed());
       final meshes = <Object?>[];
       final reapplied = Completer<void>();
       when(() => _applied(mocks.api)).thenAnswer((invocation) async {
-        final overlay =
-            invocation.namedArguments[#overlay] as Map<String, dynamic>?;
-        meshes.add(overlay?['mesh']);
+        meshes.add(_patchedOf(invocation, 'mesh'));
         if (meshes.length == 2) {
           reapplied.complete();
         }
-        return const [];
+        return const ConfigApplyResult(digest: 'd');
       });
       when(() => mocks.api.startEngine()).thenAnswer((_) async {});
       when(() => mocks.api.stopEngine()).thenAnswer((_) async {});
@@ -6512,57 +6761,55 @@ void main() {
       await setupAction.setRunning(false);
     });
 
-    test(
-      'a batch reapply retries the missing rule set and logs its name and error',
-      () async {
-        final testDatabase = useTestDatabase();
-        final profile = Profile.custom(label: 'p');
-        await testDatabase.profiles.put(profile.toCompanion());
-        const label = 'https://user:pass@a.test/r?token=private-value';
-        const remote = 'https://example.com/missing';
-        final mocks = coreMocks();
-        final attempts = <String>[];
-        when(
-          () => mocks.api.inspectRuleSet(any(), url: any(named: 'url')),
-        ).thenAnswer((call) async {
-          if (call.namedArguments[#url] == remote) {
-            attempts.add('download');
-            throw const CoreMethodException(
-              code: 'rule_set_invalid',
-              message: 'private-message',
-              details: 'private-detail',
-            );
-          }
-          return const RuleSetInfoDto(behavior: 'domain', format: 'yaml');
-        });
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
-        when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
-        when(() => mocks.api.providers()).thenAnswer((_) async => const []);
-        final setup = _ObservedReapply();
-        final scoped = ProviderContainer(
-          overrides: [
-            profilesProvider.overrideWith(() => TestProfiles([profile])),
-            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-            coreHandlerProvider.overrideWithValue(mocks.controller),
-            setupActionProvider.overrideWith(() => setup),
-          ],
-        );
-        addTearDown(scoped.dispose);
-        scoped
-          ..listen(customProxiesProvider, (_, _) {})
-          ..listen(clashProvidersProvider, (_, _) {})
-          ..listen(proxyGroupsProvider(profile.id), (_, _) {})
-          ..listen(profileRulesProvider(profile.id), (_, _) {})
-          ..listen(proxyDialersProvider(profile.id), (_, _) {});
-        await pumpEventQueue();
-        final logs = <String>[];
-        final previous = debugPrint;
-        addTearDown(() => debugPrint = previous);
-        debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
-        final profiles = scoped.read(profilesActionProvider.notifier);
-        final config = await profiles.readCustomImport(
-          profile.id,
-          utf8.encode('''
+    test('a batch reapply retries the missing rule set and logs its name and error', () async {
+      final testDatabase = useTestDatabase();
+      final profile = Profile.custom(label: 'p');
+      await testDatabase.profiles.put(profile.toCompanion());
+      const label = 'https://user:pass@a.test/r?token=private-value';
+      const remote = 'https://example.com/missing';
+      final mocks = coreMocks();
+      final attempts = <String>[];
+      when(() => mocks.api.inspectRuleSet(any(), url: any(named: 'url')))
+          .thenAnswer((call) async {
+            if (call.namedArguments[#url] == remote) {
+              attempts.add('download');
+              throw const CoreMethodException(
+                code: 'rule_set_invalid',
+                message: 'private-message',
+                details: 'private-detail',
+              );
+            }
+            return const RuleSetInfoDto(behavior: 'domain', format: 'yaml');
+          });
+      when(() => _applied(mocks.api))
+          .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
+      when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
+      when(() => mocks.api.providers()).thenAnswer((_) async => const []);
+      final setup = _ObservedReapply();
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(() => setup),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      scoped
+        ..listen(customProxiesProvider, (_, _) {})
+        ..listen(clashProvidersProvider, (_, _) {})
+        ..listen(proxyGroupsProvider(profile.id), (_, _) {})
+        ..listen(profileRulesProvider(profile.id), (_, _) {})
+        ..listen(proxyDialersProvider(profile.id), (_, _) {});
+      await pumpEventQueue();
+      final logs = <String>[];
+      final previous = debugPrint;
+      addTearDown(() => debugPrint = previous);
+      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+      final profiles = scoped.read(profilesActionProvider.notifier);
+      final config = await profiles.readCustomImport(
+        profile.id,
+        utf8.encode('''
 rule-providers:
   Local: {type: inline, payload: [example.com]}
   "$label": {type: http, url: $remote}
@@ -6570,27 +6817,27 @@ rules:
   - RULE-SET,Local,DIRECT
   - "RULE-SET,$label,REJECT"
 '''),
-        );
-        await profiles.importCustomProfile(profile.id, config);
-        await pumpEventQueue();
-        expect(attempts, ['download']);
-        debouncer.flush(FunctionTag.applyProfile);
-        expect(await setup.reapplied, isTrue);
-        expect(attempts, ['download', 'download']);
-        verify(() => _applied(mocks.api)).called(1);
-        expect(
-          logs.join(),
-          contains(
-            'prepare rule set $label: CoreMethodException(rule_set_invalid, private-message, private-detail)',
-          ),
-        );
-      },
-    );
+      );
+      await profiles.importCustomProfile(profile.id, config);
+      await pumpEventQueue();
+      expect(attempts, ['download']);
+      debouncer.flush(FunctionTag.applyProfile);
+      expect(await setup.reapplied, isTrue);
+      expect(attempts, ['download', 'download']);
+      verify(() => _applied(mocks.api)).called(1);
+      expect(
+        logs.join(),
+        contains(
+          'prepare rule set $label: CoreMethodException(rule_set_invalid, private-message, private-detail)',
+        ),
+      );
+    });
 
     test('a custom profile declares only the proxies and providers it names, '
         'without a profile file', () async {
       final profile = Profile.custom(label: 'p');
       final mocks = coreMocks();
+      _stubPreview(mocks.api);
       const appProxy = CustomProxy(
         id: 11,
         definition: {'name': 'mine', 'type': 'socks5', 'server': '::1'},
@@ -6657,32 +6904,34 @@ rules:
       );
       addTearDown(scoped.dispose);
 
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(setupState: setupState, inputs: _inputs());
-      final config = loadYaml(res.yaml) as YamlMap;
-      final proxyProviders = config['proxy-providers'] as YamlMap;
+      final res = await _previewedRecipe(
+        scoped,
+        mocks.api,
+        setupState,
+        _inputs(),
+      );
+      final config = _sourceOf(res);
+      final proxyProviders = config['proxy-providers'] as Map;
 
-      verifyNever(() => mocks.api.readConfig(any()));
       expect(proxyProviders.keys, {'sub'});
-      expect((config['proxies'] as YamlList).single['name'], 'mine');
+      expect((config['proxies'] as List).single['name'], 'mine');
       expect(proxyProviders['sub']['type'], 'file');
       expect(proxyProviders['sub']['path'], await appPath.getProfilePath('42'));
-      expect((config['proxy-groups'] as YamlList).single['name'], 'g');
+      expect((config['proxy-groups'] as List).single['name'], 'g');
       expect(config['rules'], [
         'RULE-SET,appRules,DIRECT',
         'RULE-SET,localRules,DIRECT',
         'AND,((RULE-SET,nestedRules),(NETWORK,UDP)),REJECT',
       ]);
       expect(config['rule-providers'].containsKey('nestedRules'), isTrue);
-      final remote = config['rule-providers']['appRules'] as YamlMap;
+      final remote = config['rule-providers']['appRules'] as Map;
       expect(remote['type'], 'file');
       expect(remote.containsKey('url'), isFalse);
       expect(remote.containsKey('behavior'), isFalse);
       expect(remote.containsKey('format'), isFalse);
       expect(remote['path'], source.path);
       expect(config['rule-providers'].containsKey('unused'), isFalse);
-      final local = config['rule-providers']['localRules'] as YamlMap;
+      final local = config['rule-providers']['localRules'] as Map;
       expect(local['type'], 'file');
       expect(local.containsKey('url'), isFalse);
       expect(
@@ -6691,9 +6940,10 @@ rules:
       );
     });
 
-    test('with no profile the config carries the settings and MITM, '
+    composedTest('with no profile the config carries the settings and MITM, '
         'and no rule or proxy, so everything goes direct', () async {
       final mocks = coreMocks();
+      _stubPreview(mocks.api);
       final scoped = ProviderContainer(
         overrides: [
           coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -6702,32 +6952,32 @@ rules:
       );
       addTearDown(scoped.dispose);
 
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState,
-            inputs: _inputs(
-              const PatchClashConfig(
-                mitm: Mitm(enable: true, hostname: ['a.example']),
-              ),
-            ),
-          );
-      final config = loadYaml(res.yaml) as YamlMap;
+      final res = await _previewedRecipe(
+        scoped,
+        mocks.api,
+        nullProfileSetupState,
+        _inputs(
+          const PatchClashConfig(
+            mitm: Mitm(enable: true, hostname: ['a.example']),
+          ),
+        ),
+      );
+      final config = await _composedSource(res);
 
-      verifyNever(() => mocks.api.readConfig(any()));
-      expect(res.base, isNull);
+      expect(res.source, await appPath.getProfileSourcePath(emptySourceName));
       expect(config['mitm']['enable'], isTrue);
       expect(config['mitm']['hostname'], contains('a.example'));
-      expect(config['tun'], isA<YamlMap>());
-      expect(config['dns'], isA<YamlMap>());
+      expect(config['tun'], isA<Map>());
+      expect(config['dns'], isA<Map>());
       expect(config['mode'], 'rule');
       expect(config['rules'], isEmpty);
-      expect(config.containsKey('proxies'), isFalse);
+      expect(config['proxies'] ?? const [], isEmpty);
     });
 
     test('a provider a custom profile names carries its options', () async {
       final profile = Profile.custom(label: 'p');
       final mocks = coreMocks();
+      _stubPreview(mocks.api);
       final setupState = nullProfileSetupState.copyWith(
         profileId: profile.id,
         profileType: ProfileType.custom,
@@ -6758,10 +7008,13 @@ rules:
       );
       addTearDown(scoped.dispose);
 
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(setupState: setupState, inputs: _inputs());
-      final providers = (loadYaml(res.yaml) as YamlMap)['proxy-providers'];
+      final res = await _previewedRecipe(
+        scoped,
+        mocks.api,
+        setupState,
+        _inputs(),
+      );
+      final providers = _sourceOf(res)['proxy-providers'];
 
       expect(providers['sub']['filter'], 'HK');
       expect(providers['sub']['exclude-filter'], 'expire');
@@ -6771,13 +7024,14 @@ rules:
         'interval': 600,
       });
       expect(providers['sub']['type'], 'file');
-      expect((providers['plain'] as YamlMap).keys, {'type', 'path'});
+      expect((providers['plain'] as Map).keys, {'type', 'path'});
     });
 
     test('a custom profile group taking in every proxy or provider declares '
         'none the profile does not name', () async {
       final profile = Profile.custom(label: 'p');
       final mocks = coreMocks();
+      _stubPreview(mocks.api);
       final setupState = nullProfileSetupState.copyWith(
         profileId: profile.id,
         profileType: ProfileType.custom,
@@ -6812,179 +7066,27 @@ rules:
       );
       addTearDown(scoped.dispose);
 
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(setupState: setupState, inputs: _inputs());
-      final config = loadYaml(res.yaml) as YamlMap;
+      final res = await _previewedRecipe(
+        scoped,
+        mocks.api,
+        setupState,
+        _inputs(),
+      );
+      final config = _sourceOf(res);
 
-      expect((config['proxy-providers'] as YamlMap).keys, {'sub'});
+      expect((config['proxy-providers'] as Map).keys, {'sub'});
       expect([for (final proxy in config['proxies']) proxy['name']], ['mine']);
-      final group = (config['proxy-groups'] as YamlList).first as YamlMap;
+      final group = (config['proxy-groups'] as List).first as Map;
       expect(group['include-all-proxies'], isTrue);
       expect(group['include-all-providers'], isTrue);
     });
 
-    test('without a profile the Core still opens the mixed port the Android '
-        'VPN advertises as its HTTP proxy', () async {
-      final mocks = coreMocks();
-      final scoped = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState,
-            inputs: _inputs(const PatchClashConfig(mixedPort: 7899)),
-          );
-      final config = loadYaml(res.yaml) as YamlMap;
-
-      verifyNever(() => mocks.api.readConfig(any()));
-      expect(config['mixed-port'], 7899);
-      expect(config['skip-auth-prefixes'], isEmpty);
-      expect(res.md5, isNotEmpty);
-    });
-
-    test('only a subscription profile runs its script extension', () async {
-      final engine = scriptEvaluator;
-      addTearDown(() => scriptEvaluator = engine);
-      final evaluated = <String>[];
-      scriptEvaluator =
-          ({required String script, required String config}) async {
-            evaluated.add(script);
-            return config;
-          };
-      final script = Script(
-        id: 77,
-        label: 'script',
-        lastUpdateTime: DateTime(2026),
-      );
-      await File(
-        await script.path,
-      ).writeAsStringAtomically('const main = (config) => config;');
-      final mocks = coreMocks();
-      when(() => mocks.api.readConfig(any())).thenAnswer(
-        (_) async => ConfigReadOutput(config: Map<String, dynamic>.of({})),
-      );
-      final scoped = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-      Future<void> build(ProfileType type) => scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState.copyWith(
-              profileId: 5,
-              profileType: type,
-              script: script,
-            ),
-            inputs: _inputs(),
-          );
-
-      await build(ProfileType.custom);
-      expect(evaluated, isEmpty);
-      verifyNever(() => mocks.api.readConfig(any()));
-
-      await build(ProfileType.file);
-      expect(evaluated, hasLength(1));
-      verify(() => mocks.api.readConfig(any())).called(1);
-    });
-
-    test('puts the added rules ahead of what the script returns', () async {
-      final engine = scriptEvaluator;
-      addTearDown(() => scriptEvaluator = engine);
-      scriptEvaluator =
-          ({required String script, required String config}) async =>
-              json.encode({
-                'rules': ['DOMAIN,script.com,DIRECT', 'MATCH,FromScript'],
-              });
-      final script = Script(
-        id: 78,
-        label: 'script',
-        lastUpdateTime: DateTime(2026),
-      );
-      await File(
-        await script.path,
-      ).writeAsStringAtomically('const main = (config) => config;');
-      final mocks = coreMocks();
-      when(() => mocks.api.readConfig(any())).thenAnswer(
-        (_) async => ConfigReadOutput(
-          config: Map<String, dynamic>.of({
-            'rules': ['MATCH,FromProfile'],
-          }),
-        ),
-      );
-      final scoped = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          setupActionProvider.overrideWith(SetupAction.new),
-        ],
-      );
-      addTearDown(scoped.dispose);
-
-      final res = await scoped
-          .read(setupActionProvider.notifier)
-          .getProfile(
-            setupState: nullProfileSetupState.copyWith(
-              profileId: 5,
-              script: script,
-              addedRules: [
-                Rule.parse('DOMAIN,added.com,REJECT', id: 1),
-                Rule.parse(
-                  'DOMAIN,placeholder.com,MATCH',
-                  id: 2,
-                ).copyWith(customExit: true),
-              ],
-            ),
-            inputs: _inputs(),
-          );
-
-      expect((loadYaml(res.yaml) as YamlMap)['rules'], [
-        'DOMAIN,added.com,REJECT',
-        'DOMAIN,placeholder.com,FromScript',
-        'DOMAIN,script.com,DIRECT',
-        'MATCH,FromScript',
-      ]);
-    });
-
-    test(
-      'sanitizes only remote subscriptions and runs before the override script',
+    composedTest(
+      'without a profile the Core still opens the mixed port the Android '
+      'VPN advertises as its HTTP proxy',
       () async {
-        final engine = scriptEvaluator;
-        addTearDown(() => scriptEvaluator = engine);
-        final scriptInputs = <Map>[];
-        scriptEvaluator =
-            ({required String script, required String config}) async {
-              scriptInputs.add(json.decode(config) as Map);
-              return config;
-            };
-        final script = Script(
-          id: 79,
-          label: 'script',
-          lastUpdateTime: DateTime(2026),
-        );
-        await File(
-          await script.path,
-        ).writeAsStringAtomically('const main = (config) => config;');
         final mocks = coreMocks();
-        const rawPayload = {
-          'tls': {
-            'custom-certificates': ['profile-ca'],
-          },
-        };
-        when(
-          () => mocks.api.inspectProfile(any()),
-        ).thenAnswer((_) async => _inspected(config: rawPayload));
-        when(
-          () => mocks.api.readConfig(any()),
-        ).thenAnswer((_) async => const ConfigReadOutput(config: rawPayload));
+        _stubPreview(mocks.api);
         final scoped = ProviderContainer(
           overrides: [
             coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -6992,23 +7094,108 @@ rules:
           ],
         );
         addTearDown(scoped.dispose);
-        final setup = scoped.read(setupActionProvider.notifier);
 
-        Future<YamlMap> profileOf(ProfileType type) async => loadYaml(
-          (await setup.getProfile(
-            setupState: nullProfileSetupState.copyWith(
-              profileId: 5,
-              profileType: type,
-              script: script,
-            ),
-            inputs: _inputs(),
-          )).yaml,
+        final res = await _previewedRecipe(
+          scoped,
+          mocks.api,
+          nullProfileSetupState,
+          _inputs(const PatchClashConfig(mixedPort: 7899)),
         );
+        final config = await _composedSource(res);
 
-        expect((await profileOf(ProfileType.url))['tls'], isNull);
-        expect(scriptInputs.last.containsKey('tls'), isFalse);
-        expect((await profileOf(ProfileType.file))['tls'], isNotNull);
-        expect(scriptInputs.last.containsKey('tls'), isTrue);
+        expect(config['mixed-port'], 7899);
+        expect(config['skip-auth-prefixes'], isEmpty);
+      },
+    );
+
+    test('only a profile with a file of its own has its script run', () async {
+      final script = Script(
+        id: 77,
+        label: 'script',
+        lastUpdateTime: DateTime(2026),
+      );
+      await File(await script.path)
+          .writeAsStringAtomically('const main = (config) => config;');
+      final mocks = coreMocks();
+      _stubPreview(mocks.api);
+      final scoped = ProviderContainer(
+        overrides: [
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(SetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      Future<Recipe> recipeOf(ProfileType type) => (_previewedRecipe(
+        scoped,
+        mocks.api,
+        nullProfileSetupState.copyWith(
+          profileId: 5,
+          profileType: type,
+          script: script,
+        ),
+        _inputs(),
+      ));
+
+      expect((await recipeOf(ProfileType.custom)).script, isNull);
+      for (final type in [ProfileType.file, ProfileType.url]) {
+        expect((await recipeOf(type)).script, await script.path);
+      }
+    });
+
+    composedTest(
+      'puts the added rules ahead of what the script returns',
+      () async {
+        final script = Script(
+          id: 78,
+          label: 'script',
+          lastUpdateTime: DateTime(2026),
+        );
+        await File(await script.path)
+            .writeAsStringAtomically('const main = (config) => config;');
+        final mocks = coreMocks();
+        _stubPreview(mocks.api);
+        final scoped = ProviderContainer(
+          overrides: [
+            coreHandlerProvider.overrideWithValue(mocks.controller),
+            setupActionProvider.overrideWith(SetupAction.new),
+          ],
+        );
+        addTearDown(scoped.dispose);
+
+        final res = await _previewedRecipe(
+          scoped,
+          mocks.api,
+          nullProfileSetupState.copyWith(
+            profileId: 5,
+            script: script,
+            addedRules: [
+              Rule.parse('DOMAIN,added.com,REJECT', id: 1),
+              Rule.parse(
+                'DOMAIN,placeholder.com,MATCH',
+                id: 2,
+              ).copyWith(customExit: true),
+            ],
+          ),
+          _inputs(),
+        );
+        final scripted = await composedByCore({
+          'proxy-groups': [
+            {
+              'name': 'FromScript',
+              'type': 'select',
+              'proxies': ['DIRECT'],
+            },
+          ],
+          'rules': ['DOMAIN,script.com,DIRECT', 'MATCH,FromScript'],
+        }, res.patch);
+
+        expect(res.script, await script.path);
+        expect(scripted['rules'], [
+          'DOMAIN,added.com,REJECT',
+          'DOMAIN,placeholder.com,FromScript',
+          'DOMAIN,script.com,DIRECT',
+          'MATCH,FromScript',
+        ]);
       },
     );
 
@@ -7041,7 +7228,8 @@ rules:
       () async {
         final mocks = coreMocks();
         when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
-        when(() => _applied(mocks.api)).thenAnswer((_) async => const []);
+        when(() => _applied(mocks.api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         final scoped = ProviderContainer(
           overrides: [
             currentProfileProvider.overrideWithValue(null),
@@ -7053,9 +7241,9 @@ rules:
           ],
         );
         addTearDown(scoped.dispose);
-        final handoffAction =
-            scoped.read(setupActionProvider.notifier)
-                as _ListenerHandoffFailureSetupAction;
+        final handoffAction = scoped.read(
+          setupActionProvider.notifier,
+        ) as _ListenerHandoffFailureSetupAction;
 
         await handoffAction.setRunning(true, initialize: true);
 
@@ -7070,9 +7258,8 @@ rules:
       () async {
         final mocks = coreMocks();
         when(() => mocks.api.resetTraffic()).thenAnswer((_) async {});
-        when(
-          () => mocks.api.watchTraffic(intervalMs: any(named: 'intervalMs')),
-        ).thenAnswer((_) => const Stream.empty());
+        when(() => mocks.api.watchTraffic(intervalMs: any(named: 'intervalMs')))
+            .thenAnswer((_) => const Stream.empty());
         when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
         when(() => _applied(mocks.api)).thenAnswer(
           (_) async => throw CoreMethodException.fromError({
@@ -7107,9 +7294,9 @@ rules:
         final print = debugPrint;
         debugPrint = (message, {wrapWidth}) => banners.add(message ?? '');
         addTearDown(() => debugPrint = print);
-        final messageAction =
-            scoped.read(setupActionProvider.notifier)
-                as _MessageFailureSetupAction;
+        final messageAction = scoped.read(
+          setupActionProvider.notifier,
+        ) as _MessageFailureSetupAction;
 
         await messageAction.setRunning(true, initialize: true);
 
@@ -7146,9 +7333,8 @@ rules:
         coreAction?.submit = () => ++revision;
         when(() => backend.session).thenAnswer((_) => session);
         when(() => backend.lifecycleRevision).thenAnswer((_) => revision);
-        when(
-          () => api.patchConfig(any(), generation: any(named: 'generation')),
-        ).thenAnswer((_) async => 1);
+        when(() => api.patchConfig(any(), generation: any(named: 'generation')))
+            .thenAnswer((_) async => 1);
         when(() => api.lastWarnings()).thenAnswer((_) async => const []);
         final scoped = ProviderContainer(
           overrides: [
@@ -7192,7 +7378,8 @@ rules:
         final coreAction = _StubLifecycleCoreAction();
         final restartGate = coreAction.restartGate = Completer<void>();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
 
         final restart = scoped.read(coreActionProvider.notifier).restartCore();
         await pumpEventQueue();
@@ -7212,7 +7399,8 @@ rules:
           coreAction: coreAction,
         );
         scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         final restartsAtTake = <int>[];
         when(() => api.takeUsage()).thenAnswer((_) async {
           restartsAtTake.add(coreAction.lifecycleRestarts);
@@ -7231,12 +7419,12 @@ rules:
         ]);
         final coreAction = _StubLifecycleCoreAction();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
-        final firstApply = Completer<List<WarningInfo>>();
+        final firstApply = Completer<ConfigApplyResult>();
         final firstApplyStarted = Completer<void>();
         var applies = 0;
         when(() => _applied(api)).thenAnswer((_) {
           if (++applies > 1) {
-            return Future.value(const []);
+            return Future.value(const ConfigApplyResult(digest: 'd'));
           }
           firstApplyStarted.complete();
           return firstApply.future;
@@ -7247,7 +7435,7 @@ rules:
         setTun(scoped, enable: true);
         final patch = setupAction.updateConfig();
         await pumpEventQueue();
-        firstApply.complete(const []);
+        firstApply.complete(const ConfigApplyResult(digest: 'd'));
         await Future.wait([restart, patch]).timeout(const Duration(seconds: 5));
         await pumpEventQueue();
 
@@ -7269,12 +7457,12 @@ rules:
           scoped.listen(vpnOptionsProvider, (_, _) {});
           await scoped.read(vpnOptionsProvider.future);
           setupAction.resumeOnRestart();
-          final firstApply = Completer<List<WarningInfo>>();
+          final firstApply = Completer<ConfigApplyResult>();
           final firstApplyStarted = Completer<void>();
           var applies = 0;
           when(() => _applied(api)).thenAnswer((_) {
             if (++applies > 1) {
-              return Future.value(const []);
+              return Future.value(const ConfigApplyResult(digest: 'd'));
             }
             firstApplyStarted.complete();
             return firstApply.future;
@@ -7299,12 +7487,10 @@ rules:
             setupAction.serviceStart = null;
             return session = _session(revision);
           };
-          firstApply.complete(const []);
+          firstApply.complete(const ConfigApplyResult(digest: 'd'));
           expect(
-            await Future.wait([
-              restart,
-              joined,
-            ]).timeout(const Duration(seconds: 5)),
+            await Future.wait([restart, joined])
+                .timeout(const Duration(seconds: 5)),
             [true, true],
           );
           await pumpEventQueue();
@@ -7369,8 +7555,12 @@ rules:
 
       test('a grant that joins a running restart waits for its end and is '
           'taken back when it is superseded', () async {
+        final asked = Completer<void>();
         final setupAction = _ScriptedGrantSetupAction([
-          () async => AuthorizeCode.success,
+          () async {
+            asked.complete();
+            return AuthorizeCode.success;
+          },
         ]);
         final coreAction = _StubLifecycleCoreAction()
           ..outcome = CoreLifecycleOutcome.superseded;
@@ -7384,7 +7574,9 @@ rules:
         final applied = setupAction
             .applyProfile(force: true)
             .whenComplete(() => settled = true);
+        await asked.future;
         await pumpEventQueue();
+        expect(authorization(scoped), isA<TunGrant>());
         expect(settled, isFalse);
         restartGate.complete();
 
@@ -7412,7 +7604,8 @@ rules:
           ..onRestart = () => session = _session(revision);
         final restartGate = coreAction.restartGate = Completer<void>();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         session = _session(1);
         revision = 1;
         setTun(scoped, enable: true);
@@ -7551,7 +7744,8 @@ rules:
               : CoreProcessOwner.direct,
           helperDemand: revision > 1 ? setupAction.helperDemand() : null,
         );
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
 
         final restart = scoped.read(coreActionProvider.notifier).restartCore();
         await pumpEventQueue();
@@ -7562,11 +7756,11 @@ rules:
         expect(coreAction.lifecycleRestarts, 2);
         final applied = verify(
           () => api.applyConfig(
-            profilePath: any(named: 'profilePath'),
-            overlay: any(named: 'overlay'),
+            profile: any(named: 'profile'),
             selection: any(named: 'selection'),
             options: any(named: 'options'),
             host: any(named: 'host'),
+            tailscaleInbound: any(named: 'tailscaleInbound'),
             generation: captureAny(named: 'generation'),
           ),
         ).captured;
@@ -7685,7 +7879,8 @@ rules:
         coreAction.onRestart = () => revision > 1
             ? throw StateError('launch failed')
             : session = _session(revision);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         setupAction.resumeOnRestart();
 
         final restart = scoped.read(coreActionProvider.notifier).restartCore();
@@ -7719,7 +7914,8 @@ rules:
         final coreAction = _StubLifecycleCoreAction();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         session = _session(1);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         expect(await setupAction.setRunning(true, initialize: true), isTrue);
         coreAction.onRestart = () => session = _session(2);
         when(() => _applied(api)).thenThrow(StateError('rejected'));
@@ -7737,7 +7933,8 @@ rules:
         final coreAction = _StubLifecycleCoreAction();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         session = _session(1);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         when(() => api.resetTraffic()).thenAnswer((_) async {});
         expect(await setupAction.setRunning(true, initialize: true), isTrue);
         coreAction.onRestart = () => session = _session(2);
@@ -7774,7 +7971,7 @@ rules:
         when(() => _applied(api)).thenAnswer((_) async {
           if (!applying.isCompleted) applying.complete();
           await applied.future;
-          return const [];
+          return const ConfigApplyResult(digest: 'd');
         });
         setup.resumeOnRestart();
         final restart = scoped.read(coreActionProvider.notifier).restartCore();
@@ -7819,7 +8016,8 @@ rules:
           },
         );
         session = _session(1);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         when(() => api.resetTraffic()).thenAnswer((_) async {});
         expect(await setupAction.setRunning(true, initialize: true), isTrue);
         coreAction.onRestart = () => session = _session(2);
@@ -7851,7 +8049,8 @@ rules:
           final coreAction = _StubLifecycleCoreAction();
           final scoped = scopedWith(setupAction, coreAction: coreAction);
           session = _session(1);
-          when(() => _applied(api)).thenAnswer((_) async => const []);
+          when(() => _applied(api))
+              .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
           when(() => api.resetTraffic()).thenAnswer((_) async {});
           scoped.read(initProvider.notifier).value = true;
           // A start reads these before sending, and has to be sent while the
@@ -7928,7 +8127,8 @@ rules:
         final restartGate = coreAction.restartGate = Completer<void>();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         coreAction.onRestart = () => session = _session(revision);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
 
         final action = scoped.read(coreActionProvider.notifier);
         final restart = action.restartCore();
@@ -7956,7 +8156,8 @@ rules:
         final restartGate = coreAction.restartGate = Completer<void>();
         final scoped = scopedWith(setupAction, coreAction: coreAction);
         when(() => backend.bindsSessions).thenReturn(true);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
 
         await setupAction.updateConfig();
         verifyNever(
@@ -7978,11 +8179,11 @@ rules:
         expect(await restart, isTrue);
         final generations = verify(
           () => api.applyConfig(
-            profilePath: any(named: 'profilePath'),
-            overlay: any(named: 'overlay'),
+            profile: any(named: 'profile'),
             selection: any(named: 'selection'),
             options: any(named: 'options'),
             host: any(named: 'host'),
+            tailscaleInbound: any(named: 'tailscaleInbound'),
             generation: captureAny(named: 'generation'),
           ),
         ).captured;
@@ -8037,7 +8238,7 @@ rules:
         final sent = <String>[];
         when(() => _applied(api)).thenAnswer((_) async {
           sent.add('apply');
-          return const [];
+          return const ConfigApplyResult(digest: 'd');
         });
         when(
           () => api.patchConfig(any(), generation: any(named: 'generation')),
@@ -8074,15 +8275,14 @@ rules:
         final mocks = coreMocks();
         api = mocks.api;
         watches = [];
-        when(
-          () => api.inspectProfile(any()),
-        ).thenAnswer((_) async => _inspected());
+        when(() => api.previewProfile(any(), document: any(named: 'document')))
+            .thenAnswer((_) async => _previewed());
         when(() => api.providers()).thenAnswer((_) async => []);
-        when(() => _applied(api)).thenAnswer((_) async => const []);
+        when(() => _applied(api))
+            .thenAnswer((_) async => const ConfigApplyResult(digest: 'd'));
         registerFallbackValue(const ConfigPatch());
-        when(
-          () => api.patchConfig(any(), generation: any(named: 'generation')),
-        ).thenAnswer((_) async => 1);
+        when(() => api.patchConfig(any(), generation: any(named: 'generation')))
+            .thenAnswer((_) async => 1);
         when(() => api.watchProxies()).thenAnswer((_) {
           final watch = StreamController<ProxyUpdate>.broadcast();
           addTearDown(watch.close);
@@ -8169,20 +8369,10 @@ rules:
       test('an apply that pushes nothing still ends only once the Core has '
           'listed its groups', () async {
         await expectApplied(setup.applyProfile(force: true));
-        globalState.appliedConfig = AppliedRunning(globalState.lastConfigMd5!);
         proxies.openGroupsFeed();
-        var listenersOpened = false;
         var ended = false;
-        final result = setup
-            .applyProfile(
-              preloadInvoke: () async {
-                listenersOpened = true;
-              },
-            )
-            .whenComplete(() => ended = true);
-        await until(() => ended || listenersOpened);
+        final result = setup.applyProfile().whenComplete(() => ended = true);
         await settle();
-        expect(listenersOpened, isTrue);
         expect(ended, isFalse);
         verify(
           () => api.patchConfig(any(), generation: any(named: 'generation')),
@@ -8234,17 +8424,19 @@ rules:
 
       test('a profile picked while the app is still starting is applied after '
           'the start\'s own apply', () async {
-        final held = Completer<List<WarningInfo>>();
+        final held = Completer<ConfigApplyResult>();
         var pushes = 0;
         when(() => _applied(api)).thenAnswer(
-          (_) => ++pushes == 1 ? held.future : Future.value(const []),
+          (_) => ++pushes == 1
+              ? held.future
+              : Future.value(const ConfigApplyResult(digest: 'd')),
         );
         final starting = setup.initStatus();
         await until(() => pushes == 1);
 
         scoped.read(currentProfileIdProvider.notifier).value = second.id;
         final switching = setup.fullSetup();
-        held.complete(const []);
+        held.complete(const ConfigApplyResult(digest: 'd'));
 
         await starting.timeout(const Duration(seconds: 5));
         await expectApplied(switching);
@@ -8259,13 +8451,6 @@ class _ObservedReapply extends SetupAction {
   late final Future<bool> reapplied;
 
   @override
-  Future<bool> applyProfile({
-    bool silence = false,
-    bool force = false,
-    Future<void> Function()? preloadInvoke,
-  }) => reapplied = super.applyProfile(
-    silence: silence,
-    force: force,
-    preloadInvoke: preloadInvoke,
-  );
+  Future<bool> applyProfile({bool silence = false, bool force = false}) =>
+      reapplied = super.applyProfile(silence: silence, force: force);
 }

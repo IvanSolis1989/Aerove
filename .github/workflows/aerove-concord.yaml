@@ -2,14 +2,16 @@ name: AEROVE Concord verification
 
 on:
   push:
-    branches: [codex/three-edition-20261215]
+    branches:
+      - codex/three-edition-20261215
+      - 'codex/build-concord-android-*'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_VERSION: '3.50.3'
   GO_VERSION: '1.27.3'
   NDK_VERSION: r28c
   CA_BUNDLE: cacert-2026-09-25.pem
@@ -21,6 +23,7 @@ defaults:
 
 jobs:
   dart:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/codex/build-concord-android-')
     name: Concord Dart analyze and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -41,7 +44,7 @@ jobs:
           toolchain: 1.100.0
           components: rustfmt, clippy
 
-      - name: Install the Rust toolchain pinned by rust_api
+      - name: Install the Rust toolchain pinned by the native plugin
         run: rustup toolchain install 1.99.0 --profile minimal
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
@@ -77,18 +80,19 @@ jobs:
         working-directory: apps/aerove-concord
         run: flutter analyze --no-fatal-infos
 
-      - name: Allow widget tests without the setup native asset hook
+      - name: Disable native asset hooks for widget tests
         working-directory: apps/aerove-concord
         run: |
           python3 - <<'PY'
           from pathlib import Path
           path = Path('pubspec.yaml')
           text = path.read_text(encoding='utf-8')
-          old = '    setup:\n      build_assets: true'
-          new = '    setup:\n      build_assets: false'
-          if old not in text:
-              raise SystemExit('setup.build_assets is no longer true')
-          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          for package in ('setup', 'native'):
+              old = f'    {package}:\n      build_assets: true'
+              if text.count(old) != 1:
+                  raise SystemExit(f'Expected one enabled {package}.build_assets hook')
+              text = text.replace(old, f'    {package}:\n      build_assets: false', 1)
+          path.write_text(text, encoding='utf-8')
           PY
 
       - name: Run Flutter tests
@@ -96,20 +100,59 @@ jobs:
         run: flutter test --no-pub --reporter expanded
 
   android:
-    name: Concord Android Rust/JNI unit build
+    name: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/build-concord-android-') && 'Concord ARM64 private test candidate' || 'Concord Android Rust/JNI unit build' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      BUILD_CANDIDATE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/build-concord-android-') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: ${{ env.BUILD_CANDIDATE == 'true' && 2 || 1 }}
           persist-credentials: false
           submodules: false
+
+      - name: Verify the delivery commit and pin the actual PR source
+        if: env.BUILD_CANDIDATE == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          source=${GITHUB_REF#refs/heads/codex/build-concord-android-}
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $source"
+
+          # The branch contributes one public recipient certificate. Build its exact parent.
+          certificate_path=.github/concord-candidate-transport.pem
+          test "$(git diff-tree -r --no-commit-id --name-status --no-renames "$source" HEAD)" = "A"$'\t'"$certificate_path"
+          test "$(git ls-tree HEAD -- "$certificate_path" | cut -d ' ' -f 1)" = 100644
+          certificate="$RUNNER_TEMP/concord-transport.pem"
+          git show "HEAD:$certificate_path" > "$certificate"
+          openssl x509 -in "$certificate" -noout -checkend 0
+          fingerprint=$(openssl x509 -in "$certificate" -outform DER | sha256sum | cut -d ' ' -f 1)
+          openssl cms -encrypt -aes-256-gcm -binary -outform DER -in /dev/null -out /dev/null "$certificate"
+          git switch --detach "$source"
+          printf 'CANDIDATE_SOURCE=%s\nCONCORD_RECIPIENT_SHA256=%s\n' "$source" "$fingerprint" >> "$GITHUB_ENV"
 
       - name: Initialize pinned Concord and Prism UI
         run: |
           git submodule update --init --recursive \
             apps/aerove-concord/concord \
             apps/aerove-concord/plugins/prism_ui
+
+      - name: Verify pinned checkout before preparing build inputs
+        if: env.BUILD_CANDIDATE == 'true'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/concord-source-evidence"
+          mkdir "$evidence"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          git diff --exit-code --ignore-submodules=none HEAD --
+          git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui > "$evidence/submodules.txt"
+          test "$(grep -c '^ ' "$evidence/submodules.txt")" = "$(wc -l < "$evidence/submodules.txt")"
+          for module in apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui; do
+            test "$(git ls-tree HEAD -- "$module" | cut -d ' ' -f 1)" = 160000
+            test "$(git ls-tree HEAD -- "$module" | cut -d ' ' -f 3 | cut -f 1)" = "$(git -C "$module" rev-parse HEAD)"
+          done
 
       - name: Ensure the CA bundle expected by Concord assets
         working-directory: apps/aerove-concord
@@ -132,8 +175,12 @@ jobs:
           targets: aarch64-linux-android
           components: rustfmt
 
-      - name: Install the Rust toolchain pinned by rust_api
-        run: rustup toolchain install 1.99.0 --profile minimal
+      - name: Install the Rust toolchain pinned by the native plugin
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          if [ "$BUILD_CANDIDATE" = true ]; then
+            rustup target add --toolchain 1.99.0 aarch64-linux-android
+          fi
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
@@ -147,7 +194,7 @@ jobs:
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: platform-tools
+          packages: ${{ env.BUILD_CANDIDATE == 'true' && 'platform-tools platforms;android-37 build-tools;37.0.0' || 'platform-tools' }}
           log-accepted-android-sdk-licenses: false
           cmdline-tools-version: '16111833'
 
@@ -162,10 +209,12 @@ jobs:
           cache-read-only: true
 
       - name: Resolve dependencies
+        if: env.BUILD_CANDIDATE != 'true'
         working-directory: apps/aerove-concord
         run: flutter pub get
 
       - name: Run Android unit tests (builds the arm64 Rust core)
+        if: env.BUILD_CANDIDATE != 'true'
         working-directory: apps/aerove-concord/android
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -201,6 +250,164 @@ jobs:
           test -d "$wrapper" || flutter precache
           cp -R "$wrapper/." .
           chmod +x gradlew
-          ./gradlew :common:testDebugUnitTest :service:testDebugUnitTest :app:testDebugUnitTest :core:testDebugUnitTest \
+          ./gradlew :common:testDebugUnitTest :observer:testDebugUnitTest :service:testDebugUnitTest :app:testDebugUnitTest :core:testDebugUnitTest \
             -Ptarget-platform=android-arm64 \
             -x :app:compileFlutterBuildDebug -x :app:copyFlutterAssetsDebug
+
+      - uses: ./.github/actions/maven-central-mirror
+        if: env.BUILD_CANDIDATE == 'true'
+
+      - name: Build the ARM64 candidate with a fresh Android debug key
+        if: env.BUILD_CANDIDATE == 'true'
+        working-directory: apps/aerove-concord
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset AEROVE_CONCORD_KEYSTORE AEROVE_CONCORD_STORE_PASSWORD AEROVE_CONCORD_KEY_ALIAS AEROVE_CONCORD_KEY_PASSWORD
+          test ! -e android/app/aerove-concord-release.jks
+          mkdir -p "$HOME/.android"
+          rm -f "$HOME/.android/debug.keystore"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=AEROVE Concord Candidate'
+
+          # The Flutter setup action changes its own mode on Linux. Verify its bytes before restoring the mode.
+          setup_script=.github/actions/flutter/setup.sh
+          test "$(git -C "$GITHUB_WORKSPACE" hash-object "$setup_script")" = "$(git rev-parse "HEAD:$setup_script")"
+          chmod 644 "$GITHUB_WORKSPACE/$setup_script"
+
+          # Let Flutter resolve dependencies and recreate its Android plugin registrant in release mode.
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Record exact generated changes and verify source pins
+        id: source_evidence
+        if: env.BUILD_CANDIDATE == 'true'
+        run: |
+          set -euo pipefail
+          export evidence="$RUNNER_TEMP/concord-source-evidence"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          git diff --cached --exit-code HEAD --
+          git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui > "$evidence/submodules-after.txt"
+          cmp "$evidence/submodules.txt" "$evidence/submodules-after.txt"
+          rm "$evidence/submodules-after.txt"
+          ca_bundle=apps/aerove-concord/concord/assets/ca-certificates.crt
+          test ! -L "$ca_bundle"
+          echo "$CA_BUNDLE_SHA256  $ca_bundle" | sha256sum -c -
+          printf '%s  %s\n' "$CA_BUNDLE_SHA256" "$ca_bundle" > "$evidence/ca-bundle.sha256"
+
+          git diff --binary --full-index --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD -- > "$evidence/generated.patch"
+          locale_glob=apps/aerove-concord/lib/l10n/l10n*.dart
+          git diff --name-status --no-renames --ignore-submodules=dirty HEAD -- . ":(exclude,glob)$locale_glob" > "$evidence/unexpected-paths.txt"
+          git diff --name-status --no-renames --diff-filter=ACDRTUXB HEAD -- ":(glob)$locale_glob" >> "$evidence/unexpected-paths.txt"
+          git ls-files --others --exclude-standard >> "$evidence/unexpected-paths.txt"
+          git submodule foreach --recursive '
+            set -eu
+            git diff --cached --exit-code HEAD --
+            output="$evidence/submodule-diffs/$displaypath"
+            mkdir -p "$output"
+            git diff --binary --full-index --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD -- > "$output/generated.patch"
+            if [ "$displaypath" = apps/aerove-concord/concord ]; then
+              set -- ":(exclude)assets/ca-certificates.crt"
+            else
+              set --
+            fi
+            git diff --name-status --no-renames --ignore-submodules=dirty HEAD -- . "$@" > "$output/unexpected-paths.txt"
+            git ls-files --others --exclude-standard >> "$output/unexpected-paths.txt"
+            if [ -s "$output/unexpected-paths.txt" ]; then
+              printf "See submodule-diffs/%s/unexpected-paths.txt\n" "$displaypath" >> "$evidence/unexpected-paths.txt"
+            fi
+          '
+
+          registrant=apps/aerove-concord/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+          test -s "$registrant"
+          if grep -Fq integration_test "$registrant"; then
+            echo 'Release registrant contains the integration_test package' >&2
+            exit 1
+          fi
+          cp "$registrant" "$evidence/GeneratedPluginRegistrant.java"
+
+          review_required=false
+          if [ -s "$evidence/unexpected-paths.txt" ]; then
+            review_required=true
+          fi
+          printf 'review_required=%s\n' "$review_required" >> "$GITHUB_OUTPUT"
+
+      - name: Verify and encrypt the APK for private delivery
+        if: env.BUILD_CANDIDATE == 'true'
+        working-directory: apps/aerove-concord
+        env:
+          SOURCE_REVIEW_REQUIRED: ${{ steps.source_evidence.outputs.review_required }}
+        run: |
+          set -euo pipefail
+          umask 077
+          bundle_dir=$(mktemp -d "$RUNNER_TEMP/concord-candidate.XXXXXX")
+          trap 'rm -rf "$bundle_dir"' EXIT
+
+          app_id=dev.aerove.concord.dev
+          version=$(git show "$CANDIDATE_SOURCE:apps/aerove-concord/pubspec.yaml" | sed -nE 's/^version:[[:space:]]+([^[:space:]#]+)[[:space:]]*$/\1/p')
+          [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\+([1-9][0-9]*)$ ]]
+          version_name=${BASH_REMATCH[1]}
+          version_code=${BASH_REMATCH[3]}
+          abi=arm64-v8a
+          apk="AEROVE-Concord-Android-$abi.apk"
+          build_tools="$ANDROID_HOME/build-tools/37.0.0"
+          cp build/app/outputs/flutter-apk/app-release.apk "$bundle_dir/$apk"
+          "$build_tools/aapt" dump badging "$bundle_dir/$apk" > "$bundle_dir/apk-badging.txt"
+          grep -F "package: name='$app_id' versionCode='$version_code' versionName='$version_name'" "$bundle_dir/apk-badging.txt"
+          grep -E "^native-code: '$abi'[[:space:]]*$" "$bundle_dir/apk-badging.txt"
+          unzip -Z1 "$bundle_dir/$apk" | awk -F / '$1 == "lib" && NF > 2 && $NF != ""' > "$bundle_dir/apk-native-libraries.txt"
+          for library in libapp.so libflutter.so libconcord.so libconcord_tsnet.so libcore_jni.so; do
+            grep -Fx "lib/$abi/$library" "$bundle_dir/apk-native-libraries.txt"
+          done
+          test "$(cut -d / -f 2 "$bundle_dir/apk-native-libraries.txt" | sort -u)" = "$abi"
+
+          "$build_tools/apksigner" verify --verbose --print-certs "$bundle_dir/$apk" > "$bundle_dir/apk-signature.txt"
+          signer_sha=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$bundle_dir/apk-signature.txt")
+          debug_signer_sha=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)
+          test "${signer_sha,,}" = "$debug_signer_sha"
+
+          certificate="$RUNNER_TEMP/concord-transport.pem"
+          fingerprint=$(openssl x509 -in "$certificate" -outform DER | sha256sum | cut -d ' ' -f 1)
+          test "$fingerprint" = "$CONCORD_RECIPIENT_SHA256"
+          cp -R "$RUNNER_TEMP/concord-source-evidence" "$bundle_dir/source-evidence"
+          jq -n \
+            --arg source "$CANDIDATE_SOURCE" --arg tree "$(git rev-parse HEAD^{tree})" \
+            --arg workflowCommit "$GITHUB_SHA" --arg workflowRun "$GITHUB_RUN_ID" --arg workflowAttempt "$GITHUB_RUN_ATTEMPT" \
+            --arg core "$(git -C concord rev-parse HEAD)" --arg prism "$(git -C plugins/prism_ui rev-parse HEAD)" \
+            --arg appId "$app_id" --arg versionName "$version_name" --argjson versionCode "$version_code" \
+            --arg abi "$abi" --arg signerSha256 "$debug_signer_sha" --arg transportRecipientSha256 "$fingerprint" \
+            --argjson sourceReviewRequired "$SOURCE_REVIEW_REQUIRED" \
+            '{source: $source, tree: $tree, workflowCommit: $workflowCommit, workflowRun: $workflowRun, workflowAttempt: $workflowAttempt,
+              submodules: {concord: $core, prismUi: $prism}, applicationId: $appId, versionName: $versionName,
+              versionCode: $versionCode, abi: $abi, buildMode: "release", signing: "ephemeral Concord debug key",
+              signerSha256: $signerSha256, transportRecipientSha256: $transportRecipientSha256,
+              qualification: "private Android test candidate", sourceReviewRequired: $sourceReviewRequired,
+              unverified: ["Flutter and Android unit tests in this build job", "Flutter Rust Bridge native asset loading on Android",
+                "Android device acceptance", "production signing and release"]}' > "$bundle_dir/BUILD_INFO.json"
+          (
+            cd "$bundle_dir"
+            find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/concord-candidate.SHA256SUMS"
+            mv "$RUNNER_TEMP/concord-candidate.SHA256SUMS" SHA256SUMS
+            tar -cf - -- "$apk" BUILD_INFO.json apk-badging.txt apk-native-libraries.txt apk-signature.txt source-evidence SHA256SUMS |
+              openssl cms -encrypt -aes-256-gcm -binary -outform DER \
+                -out "$RUNNER_TEMP/AEROVE-Concord-Android-arm64-v8a.tar.cms" "$certificate"
+          )
+          printf 'Candidate recipient certificate SHA-256: %s\n' "$fingerprint"
+
+      - name: Upload encrypted Concord ARM64 test candidate
+        if: env.BUILD_CANDIDATE == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AEROVE-Concord-Android-arm64-test-candidate-${{ env.CANDIDATE_SOURCE }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/AEROVE-Concord-Android-arm64-v8a.tar.cms
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Require review of unexpected generated changes
+        if: env.BUILD_CANDIDATE == 'true' && steps.source_evidence.outputs.review_required == 'true'
+        run: |
+          echo '::error::Review the unexpected paths and patches inside the encrypted test candidate before accepting source provenance.'
+          exit 1

@@ -108,6 +108,20 @@ void main() {
     await settle(tester);
   }
 
+  Future<void> openByKey(
+    WidgetTester tester, [
+    LogicalKeyboardKey key = LogicalKeyboardKey.select,
+  ]) async {
+    final inner = find.descendant(
+      of: find.byType(LiveStatusButton),
+      matching: find.byType(Row),
+    );
+    Focus.of(tester.element(inner.first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(key);
+    await settle(tester);
+  }
+
   Finder front(String text) => find.text(text).hitTestable();
 
   Finder badge(String label) => find.byWidgetPredicate(
@@ -238,29 +252,36 @@ void main() {
     Rect cardRect(WidgetTester tester) =>
         tester.getRect(find.byKey(const ValueKey<Object>(_ListStatus)).last);
 
-    testWidgets('grows down from under the bar on a desktop, scrolls by key '
-        'and shrinks back', (tester) async {
-      await openList(tester, const Size(1200, 900));
-      final rest = cardRect(tester);
-      expect(rest.height, 300);
-      expect(find.byType(LandOnArrival), findsNothing);
+    testWidgets(
+      'grows down from under the bar on a desktop, scrolls by key and shrinks '
+      'back',
+      (tester) async {
+        await openList(tester, const Size(1200, 900));
+        final rest = cardRect(tester);
+        expect(rest.height, 300);
 
-      await tester.tap(front('All'));
-      await settle(tester);
-      final open = cardRect(tester);
-      expect(open.top, rest.top);
-      expect(open.height, liveStatusMaxCardHeight);
-      expect(front('Less'), findsOneWidget);
+        await tester.tap(front('All'));
+        await settle(tester);
+        final open = cardRect(tester);
+        expect(open.top, rest.top);
+        expect(open.height, liveStatusMaxCardHeight);
+        expect(front('Less'), findsOneWidget);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await settle(tester);
-      final list = tester.state<ScrollableState>(find.byType(Scrollable).last);
-      expect(list.position.pixels, greaterThan(0));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await settle(tester);
+        expect(Focus.of(tester.element(front('Less'))).hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await settle(tester);
+        final list = tester.state<ScrollableState>(
+          find.byType(Scrollable).last,
+        );
+        expect(list.position.pixels, greaterThan(0));
 
-      await tester.tap(front('Less'));
-      await settle(tester);
-      expect(cardRect(tester), rest);
-    });
+        await tester.tap(front('Less'));
+        await settle(tester);
+        expect(cardRect(tester), rest);
+      },
+    );
 
     testWidgets('grows about its center on a phone', (tester) async {
       await openList(tester, const Size(390, 844));
@@ -274,64 +295,70 @@ void main() {
     });
   });
 
-  group('by a TV remote', () {
-    Future<void> openDeck(
-      WidgetTester tester,
-      List<LiveStatus>? statuses, {
-      bool separateCore = false,
-    }) async {
-      separate = separateCore;
-      tester.view.physicalSize = const Size(960, 540);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      container.read(viewSizeProvider.notifier).value = const Size(960, 540);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: TestApp(
-            locale: const Locale('en'),
-            remoteFocus: true,
-            child: HostScaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => Navigator.of(context).push(
-                    LiveStatusRoute(
-                      anchor: const Rect.fromLTWH(900, 8, 44, 44),
-                      barrierColor: const Color(0x80000000),
-                      barrierLabel: 'Close',
-                      watch: statuses == null
-                          ? watchLiveStatuses
-                          : (_) => statuses,
-                    ),
+  Future<void> openDeck(
+    WidgetTester tester,
+    List<LiveStatus>? statuses, {
+    bool separateCore = false,
+    bool remote = true,
+    bool byTouch = false,
+  }) async {
+    separate = separateCore;
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    container.read(viewSizeProvider.notifier).value = const Size(960, 540);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          locale: const Locale('en'),
+          remoteFocus: remote,
+          child: HostScaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  LiveStatusRoute(
+                    anchor: const Rect.fromLTWH(900, 8, 44, 44),
+                    barrierColor: const Color(0x80000000),
+                    barrierLabel: 'Close',
+                    watch: statuses == null
+                        ? watchLiveStatuses
+                        : (_) => statuses,
                   ),
-                  child: const Text('Open'),
                 ),
+                child: const Text('Open'),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
+    if (byTouch) {
+      await tester.tap(find.text('Open'));
+    } else {
       Focus.of(tester.element(find.text('Open'))).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await settle(tester);
     }
+    await settle(tester);
+  }
 
-    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
-      await tester.sendKeyEvent(key);
-      await settle(tester);
-    }
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await settle(tester);
+  }
 
-    bool focused(WidgetTester tester, Finder finder) =>
-        Focus.of(tester.element(finder)).hasPrimaryFocus;
+  bool focused(WidgetTester tester, Finder finder) =>
+      Focus.of(tester.element(finder)).hasPrimaryFocus;
 
+  const ready = UpdateStatus(UpdateReady('v0.9.4', '/tmp/update'));
+  const running = CoreLiveStatus(CoreStatus.connected);
+
+  group('by a TV remote', () {
     final discard = find.descendant(
       of: find.byType(DashboardIconButton),
       matching: find.byType(GlyphIcon),
     );
-
-    const ready = UpdateStatus(UpdateReady('v0.9.4', '/tmp/update'));
-    const running = CoreLiveStatus(CoreStatus.connected);
 
     testWidgets('lands on the action and reaches the close button', (
       tester,
@@ -454,6 +481,211 @@ void main() {
       await press(tester, LogicalKeyboardKey.select);
       expect(focused(tester, front('Force restart')), isTrue);
     });
+  });
+
+  group('by keys on any device', () {
+    Future<void> pumpTwoCards(WidgetTester tester) async {
+      container.read(coreStatusProvider.notifier).value =
+          CoreStatus.disconnected;
+      container.read(appUpdateStateProvider.notifier).value =
+          const UpdateDownloading('v0.9.4', received: 25, total: 100);
+      await pumpButton(tester);
+    }
+
+    Future<void> openTwoByKey(
+      WidgetTester tester, [
+      LogicalKeyboardKey key = LogicalKeyboardKey.select,
+    ]) async {
+      await pumpTwoCards(tester);
+      await openByKey(tester, key);
+    }
+
+    testWidgets('lands on the action and reaches the next card by arrows', (
+      tester,
+    ) async {
+      await openTwoByKey(tester);
+      expect(focused(tester, front('Restart core')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Cancel')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(tester, front('Restart core')), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(focused(tester, find.byType(GlyphIcon).first), isTrue);
+    });
+
+    testWidgets('waits for a key when the deck opens by touch', (tester) async {
+      await pumpTwoCards(tester);
+      await open(tester);
+      expect(focused(tester, front('Restart core')), isFalse);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Restart core')), isTrue);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Cancel')), isTrue);
+    });
+
+    for (final key in [
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      testWidgets('lands on the only card opened by touch at the first '
+          '${key.keyLabel}', (tester) async {
+        await openDeck(
+          tester,
+          const [CoreLiveStatus(CoreStatus.disconnected)],
+          remote: false,
+          byTouch: true,
+        );
+        expect(focused(tester, front('Restart core')), isFalse);
+
+        await press(tester, key);
+        expect(focused(tester, front('Restart core')), isTrue);
+      });
+    }
+
+    testWidgets('lands on a question asked by touch at the first arrow', (
+      tester,
+    ) async {
+      await openDeck(tester, const [running], remote: false, byTouch: true);
+      await tester.tap(front('Force restart'));
+      await settle(tester);
+      expect(focused(tester, front('Cancel')), isFalse);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Cancel')), isTrue);
+    });
+
+    testWidgets('flips past a card with no control opened by touch', (
+      tester,
+    ) async {
+      await openDeck(
+        tester,
+        const [CoreLiveStatus(CoreStatus.connecting), ready],
+        remote: false,
+        byTouch: true,
+      );
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(tester, front('Install update')), isTrue);
+    });
+
+    testWidgets('waits for the first arrow on a TV opened by pointer', (
+      tester,
+    ) async {
+      await openDeck(tester, const [ready], byTouch: true);
+      expect(focused(tester, front('Install update')), isFalse);
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(tester, front('Install update')), isTrue);
+    });
+
+    for (final remote in [false, true]) {
+      testWidgets('keeps every arrow inside the deck beside the sidebar'
+          '${remote ? ' on a TV' : ''}', (tester) async {
+        container.read(coreStatusProvider.notifier).value =
+            CoreStatus.connected;
+        container.read(appUpdateStateProvider.notifier).value =
+            const UpdateReady('v0.9.4', '/tmp/update');
+        separate = true;
+        tester.view.physicalSize = const Size(960, 540);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: TestApp(
+              locale: const Locale('en'),
+              remoteFocus: remote,
+              child: Row(
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('Side')),
+                  Expanded(
+                    child: FocusTraversalGroup(
+                      policy: PageTraversalPolicy(),
+                      child: Navigator(
+                        onGenerateRoute: (_) => PageRouteBuilder<void>(
+                          pageBuilder: (_, _, _) => const HostScaffold(
+                            body: Padding(
+                              padding: EdgeInsets.only(left: 400, top: 40),
+                              child: SizedBox(
+                                height: 44,
+                                child: LiveStatusButton(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+        bool inDeck() =>
+            FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<LiveStatusDeck>() !=
+            null;
+        Focus.of(tester.element(find.byType(GlyphIcon).first)).requestFocus();
+        await tester.pump();
+        await press(tester, LogicalKeyboardKey.select);
+        expect(focused(tester, front('Install update')), isTrue);
+
+        for (final key in [
+          LogicalKeyboardKey.arrowLeft,
+          LogicalKeyboardKey.arrowRight,
+        ]) {
+          await press(tester, key);
+          expect(focused(tester, front('Install update')), isTrue);
+        }
+
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.select);
+        expect(focused(tester, front('Cancel')), isTrue);
+        for (final key in [
+          LogicalKeyboardKey.arrowLeft,
+          LogicalKeyboardKey.arrowUp,
+          LogicalKeyboardKey.arrowDown,
+        ]) {
+          await press(tester, key);
+          expect(inDeck(), isTrue, reason: '$key');
+        }
+      });
+    }
+
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      testWidgets(
+        'takes a desktop keyboard opening by ${key.debugName} through the '
+        'controls first',
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+        (tester) async {
+          await openTwoByKey(tester, key);
+          expect(focused(tester, front('Restart core')), isTrue);
+
+          await press(tester, LogicalKeyboardKey.arrowDown);
+          expect(focused(tester, front('Cancel')), isTrue);
+        },
+      );
+    }
+
+    for (final remote in [false, true]) {
+      testWidgets('keeps Tab on the only control'
+          '${remote ? ' on a TV' : ''}', (tester) async {
+        await openDeck(tester, const [
+          CoreLiveStatus(CoreStatus.disconnected),
+        ], remote: remote);
+        expect(focused(tester, front('Restart core')), isTrue);
+
+        await press(tester, LogicalKeyboardKey.tab);
+        expect(focused(tester, front('Restart core')), isTrue);
+      });
+    }
   });
 
   testWidgets('is gone while nothing is happening', (tester) async {
@@ -673,6 +905,53 @@ void main() {
           scheme.onPrimary,
         );
       });
+    }
+
+    final rings = <String, ({CoreStatus core, bool update, bool primary})>{
+      'stopped': (core: CoreStatus.disconnected, update: false, primary: false),
+      'running': (core: CoreStatus.connected, update: false, primary: false),
+      'starting alone': (
+        core: CoreStatus.connecting,
+        update: false,
+        primary: false,
+      ),
+      'starting with a count': (
+        core: CoreStatus.connecting,
+        update: true,
+        primary: true,
+      ),
+    };
+    for (final glass in [false, true]) {
+      for (final MapEntry(key: name, value: pill) in rings.entries) {
+        final ring = pill.primary ? 'onSurface' : 'primary';
+        testWidgets('rings the $name button in $ring (glass $glass)', (
+          tester,
+        ) async {
+          container.read(coreStatusProvider.notifier).value = pill.core;
+          if (pill.update) {
+            container.read(appUpdateStateProvider.notifier).value =
+                const UpdateReady('v0.9.4', '/tmp/update');
+          }
+          await pumpButton(tester, separateCore: true, glass: glass);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await settle(tester);
+
+          final surface = tester.widget<CardSurface>(
+            find.descendant(
+              of: find.byType(FilledButton),
+              matching: find.byType(CardSurface),
+            ),
+          );
+          final scheme = tester.element(find.byType(FilledButton)).colorScheme;
+          expect(surface.side.width, 2);
+          expect(
+            surface.side.color,
+            pill.primary ? scheme.onSurface : scheme.primary,
+          );
+          await tester.pump(HeldCoreStatus.minimumStart);
+        });
+      }
     }
 
     testWidgets('uses the bar icon colors while starting', (tester) async {
@@ -941,7 +1220,7 @@ void main() {
     container.read(appUpdateStateProvider.notifier).value =
         const UpdateDownloading('v0.9.4', received: 25, total: 100);
     await pumpButton(tester);
-    await open(tester);
+    await openByKey(tester);
 
     expect(front('Restart core'), findsOneWidget);
     expect(front('Cancel'), findsNothing);
@@ -963,7 +1242,7 @@ void main() {
     container.read(appUpdateStateProvider.notifier).value =
         const UpdateDownloading('v0.9.4', received: 25, total: 100);
     await pumpButton(tester);
-    await open(tester);
+    await openByKey(tester);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await settle(tester);
@@ -986,7 +1265,7 @@ void main() {
     container.read(appUpdateStateProvider.notifier).value =
         const UpdateDownloading('v0.9.4', received: 25, total: 100);
     await pumpButton(tester);
-    await open(tester);
+    await openByKey(tester);
     final card = find.byKey(const ValueKey<Object>(CoreLiveStatus)).last;
     Offset topOf() => tester.getTopLeft(find.text('Core stopped').last);
 
@@ -1058,7 +1337,7 @@ void main() {
     await tester.tap(front('Cancel'));
     await settle(tester);
 
-    expect(find.text('Stop downloading the update?'), findsNothing);
+    expect(front('Stop downloading the update?'), findsNothing);
     expect(front('Cancel'), findsOneWidget);
     expect(front('Stop'), findsNothing);
   });
@@ -1129,8 +1408,8 @@ void main() {
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([_profile])),
           for (final id in [1, 2])
-            mitmModuleContentProvider(id).overrideWith(
-              (ref) async =>
+            mitmModuleContentProvider(id).overrideWithBuild(
+              (ref, _) async =>
                   moduleDetails('', moduleRead(declaredScripts: const [1])),
             ),
         ],
@@ -1147,7 +1426,7 @@ void main() {
           find.text(currentAppLocalizations.mitmScriptRiskTitle),
           findsOneWidget,
         );
-        await tester.tap(find.text(currentAppLocalizations.cancel));
+        await tester.tap(front(currentAppLocalizations.cancel));
       }
       await settle(tester);
 
@@ -1250,6 +1529,113 @@ void main() {
     expect(find.text('The app lost its connection to the core'), findsNothing);
   });
 
+  group('a focused button that leaves', () {
+    Finder neighbor() => find.text('Neighbor');
+    Finder earlier() => find.text('Earlier');
+
+    bool holdsFocus(WidgetTester tester, Finder finder) =>
+        Focus.of(tester.element(finder)).hasPrimaryFocus;
+
+    Future<void> pumpBar(WidgetTester tester, {required bool remote}) async {
+      container.read(coreStatusProvider.notifier).value =
+          CoreStatus.disconnected;
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: TestApp(
+            locale: const Locale('en'),
+            remoteFocus: remote,
+            child: HostScaffold(
+              body: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const SizedBox(height: 44, child: LiveStatusButton()),
+                      TextButton(
+                        onPressed: () {},
+                        child: const Text('Neighbor'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 300),
+                  TextButton(onPressed: () {}, child: const Text('Earlier')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      Focus.of(tester.element(earlier())).requestFocus();
+      await tester.pump();
+    }
+
+    Future<void> clear(WidgetTester tester) async {
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(LiveStatusDeck), findsNothing);
+      expect(find.byTooltip('Live status'), findsNothing);
+    }
+
+    for (final remote in [false, true]) {
+      final device = remote ? ' on a TV' : '';
+
+      testWidgets(
+        'for its closing deck hands focus to the next control$device',
+        (tester) async {
+          await pumpBar(tester, remote: remote);
+          await openByKey(tester);
+          expect(find.byType(LiveStatusDeck), findsOneWidget);
+
+          await clear(tester);
+
+          expect(holdsFocus(tester, neighbor()), isTrue);
+          expect(holdsFocus(tester, earlier()), isFalse);
+        },
+      );
+
+      testWidgets(
+        'with its last status hands focus to the next control$device',
+        (tester) async {
+          await pumpBar(tester, remote: remote);
+          final inner = find.descendant(
+            of: find.byType(LiveStatusButton),
+            matching: find.byType(Row),
+          );
+          final button = Focus.of(tester.element(inner.first));
+          button.requestFocus();
+          await tester.pump();
+          expect(button.hasPrimaryFocus, isTrue);
+
+          container.read(coreStatusProvider.notifier).value =
+              CoreStatus.connected;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          expect(find.byTooltip('Live status'), findsOneWidget);
+          expect(holdsFocus(tester, neighbor()), isTrue);
+
+          await clear(tester);
+          expect(holdsFocus(tester, neighbor()), isTrue);
+        },
+      );
+    }
+
+    testWidgets('takes no focus it did not hold', (tester) async {
+      await pumpBar(tester, remote: false);
+
+      await clear(tester);
+
+      expect(holdsFocus(tester, earlier()), isTrue);
+    });
+  });
+
   testWidgets('a tap outside the deck closes it', (tester) async {
     container.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;
     await pumpButton(tester);
@@ -1263,12 +1649,12 @@ void main() {
 
   testWidgets('centers the front card where an alert sits', (tester) async {
     container.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;
-    await pumpButton(tester);
+    await pumpButton(tester, size: const Size(600, 900));
     await open(tester);
 
     expect(
       tester.getCenter(find.byKey(const ValueKey<Object>(CoreLiveStatus)).last),
-      const Offset(400, 450),
+      const Offset(300, 450),
     );
   });
 
@@ -1310,7 +1696,7 @@ void main() {
 
       expect(badge('Services not started, 2'), findsOneWidget);
 
-      await open(tester);
+      await openByKey(tester);
       expect(front('View all'), findsOneWidget);
       expect(front('Cancel'), findsNothing);
 
@@ -1454,7 +1840,7 @@ void main() {
 
       expect(badge('Downloading update, 25%'), findsOneWidget);
 
-      await open(tester);
+      await openByKey(tester);
 
       expect(front('Cancel'), findsOneWidget);
 
@@ -1491,7 +1877,7 @@ void main() {
       container.read(appUpdateStateProvider.notifier).value =
           const UpdateDownloading('v0.9.4', received: 25, total: 100);
       await pumpButton(tester);
-      await open(tester);
+      await openByKey(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
       final card = find.byKey(const ValueKey<Object>(WarningsStatus)).last;
@@ -1560,7 +1946,7 @@ void main() {
       container.read(appUpdateStateProvider.notifier).value =
           const UpdateDownloading('v0.9.4', received: 25, total: 100);
       await settle(tester);
-      await open(tester);
+      await openByKey(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
 
@@ -1595,7 +1981,7 @@ void main() {
       container.read(appUpdateStateProvider.notifier).value =
           const UpdateDownloading('v0.9.4', received: 25, total: 100);
       await settle(tester);
-      await open(tester);
+      await openByKey(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
 
@@ -1646,7 +2032,7 @@ void main() {
       container.read(appUpdateStateProvider.notifier).value =
           const UpdateDownloading('v0.9.4', received: 25, total: 100);
       await pumpButton(tester);
-      await open(tester);
+      await openByKey(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
 
@@ -1684,7 +2070,7 @@ void main() {
 
       expect(badge('Downloading update, 25%'), findsOneWidget);
 
-      await open(tester);
+      await openByKey(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
 

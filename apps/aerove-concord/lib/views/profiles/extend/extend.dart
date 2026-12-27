@@ -51,9 +51,8 @@ class _ExtendViewState extends ConsumerState<ExtendView> {
   List<Object?>? _watchInputs() {
     final profileId = widget.profileId;
     final profile = ref.watch(
-      profileProvider(
-        profileId,
-      ).select((state) => (state?.scriptId, state?.exitTargets)),
+      profileProvider(profileId)
+          .select((state) => (state?.scriptId, state?.exitTargets)),
     );
     final rules = ref.watch(profileRulesProvider(profileId)).value;
     final disabledRuleIds = ref
@@ -123,11 +122,10 @@ class _ExtendViewState extends ConsumerState<ExtendView> {
             behavior: const ShowBarScrollBehavior(),
             child: CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(
-                  child: SizedBox(height: context.sectionsTopPadding),
+                const SliverSections(
+                  padded: false,
+                  slivers: [ScriptContent(), AddedRulesContent()],
                 ),
-                const ScriptContent(),
-                const AddedRulesContent(),
                 SliverToBoxAdapter(
                   child: SizedBox(height: context.bottomInset),
                 ),

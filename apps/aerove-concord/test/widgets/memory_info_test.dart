@@ -427,9 +427,8 @@ void main() {
     tester,
   ) async {
     final mocks = coreMocks();
-    when(
-      () => mocks.api.stats(view: StatsView.summary),
-    ).thenAnswer((_) async => const CoreStats(rss: 4096));
+    when(() => mocks.api.stats(view: StatsView.summary))
+        .thenAnswer((_) async => const CoreStats(rss: 4096));
     final container = _containerWith(mocks.controller, CoreStatus.connected);
     addTearDown(container.dispose);
 
@@ -443,9 +442,8 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    verify(
-      () => mocks.api.stats(view: StatsView.summary),
-    ).called(greaterThanOrEqualTo(1));
+    verify(() => mocks.api.stats(view: StatsView.summary))
+        .called(greaterThanOrEqualTo(1));
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -493,9 +491,8 @@ void main() {
     tester,
   ) async {
     final mocks = coreMocks();
-    when(
-      () => mocks.api.stats(view: StatsView.summary),
-    ).thenAnswer((_) async => const CoreStats(rss: 4096));
+    when(() => mocks.api.stats(view: StatsView.summary))
+        .thenAnswer((_) async => const CoreStats(rss: 4096));
     final container = _containerWith(mocks.controller, CoreStatus.disconnected);
     addTearDown(container.dispose);
 
@@ -1057,74 +1054,75 @@ void main() {
   }
 
   for (final shared in [true, false]) {
-    testWidgets('history keeps its deadlines across remounts (shared=$shared)', (
-      tester,
-    ) async {
-      final container = _containerWith(
-        coreMocks().controller,
-        CoreStatus.connected,
-      );
-      addTearDown(container.dispose);
-      container.listen(appSettingProvider, (_, _) {});
-      container
-          .read(appSettingProvider.notifier)
-          .update((s) => s.copyWith(memoryTrend: true));
-      var reads = 0;
-      final slow = Completer<MemorySnapshot>();
-      const sample = MemorySnapshot(app: 100);
-      Future<void> mount(bool visible) async {
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: TestApp(
-              homeBuilder: _scaffoldBody,
-              child: visible
-                  ? MemoryInfo(
-                      coreInProcess: shared,
-                      memoryReader: () async {
-                        reads++;
-                        if (reads == 1) throw StateError('unavailable');
-                        if (reads == 12) return slow.future;
-                        return sample;
-                      },
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
+    testWidgets(
+      'history keeps its deadlines across remounts (shared=$shared)',
+      (tester) async {
+        final container = _containerWith(
+          coreMocks().controller,
+          CoreStatus.connected,
         );
-        await tester.pump();
-      }
+        addTearDown(container.dispose);
+        container.listen(appSettingProvider, (_, _) {});
+        container
+            .read(appSettingProvider.notifier)
+            .update((s) => s.copyWith(memoryTrend: true));
+        var reads = 0;
+        final slow = Completer<MemorySnapshot>();
+        const sample = MemorySnapshot(app: 100);
+        Future<void> mount(bool visible) async {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: TestApp(
+                homeBuilder: _scaffoldBody,
+                child: visible
+                    ? MemoryInfo(
+                        coreInProcess: shared,
+                        memoryReader: () async {
+                          reads++;
+                          if (reads == 1) throw StateError('unavailable');
+                          if (reads == 12) return slow.future;
+                          return sample;
+                        },
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          );
+          await tester.pump();
+        }
 
-      await mount(true);
-      expect(reads, 1);
-      // Initial failure retries after 1s on trend cadence.
-      await tester.pump(const Duration(milliseconds: 999));
-      expect(reads, 1);
-      await tester.pump(const Duration(milliseconds: 1));
-      expect(reads, 2);
-      for (var i = 1; i <= 10; i++) {
-        await tester.pump(const Duration(seconds: 1));
-        expect(reads, i + 2);
-      }
-      // Slow 12th read at t=10s (elapsed=10s -> next due is 12s) completes late at 13s.
-      await tester.pump(const Duration(seconds: 3));
-      expect(reads, 12);
-      slow.complete(sample);
-      await tester.pump();
-      await tester.pump(Duration.zero);
-      await tester.pump();
-      expect(reads, 13);
-      expect(_graphRange('13s ago'), findsOneWidget);
-      await mount(false);
-      await tester.pump(const Duration(milliseconds: 500));
-      await mount(true);
-      expect(reads, 14);
-      await tester.pump(const Duration(milliseconds: 499));
-      expect(reads, 14);
-      await tester.pump(const Duration(milliseconds: 1));
-      expect(reads, 15);
-      await mount(false);
-    });
+        await mount(true);
+        expect(reads, 1);
+        // Initial failure retries after 1s on trend cadence.
+        await tester.pump(const Duration(milliseconds: 999));
+        expect(reads, 1);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(reads, 2);
+        for (var i = 1; i <= 10; i++) {
+          await tester.pump(const Duration(seconds: 1));
+          expect(reads, i + 2);
+        }
+        // Slow 12th read at t=10s (elapsed=10s -> next due is 12s) completes late at 13s.
+        await tester.pump(const Duration(seconds: 3));
+        expect(reads, 12);
+        slow.complete(sample);
+        await tester.pump();
+        await tester.pump(Duration.zero);
+        await tester.pump();
+        expect(reads, 13);
+        expect(_graphRange('13s ago'), findsOneWidget);
+        await mount(false);
+        await tester.pump(const Duration(milliseconds: 500));
+        await mount(true);
+        expect(reads, 14);
+        await tester.pump(const Duration(milliseconds: 499));
+        expect(reads, 14);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(reads, 15);
+        await mount(false);
+      },
+    );
   }
 
   for (final slow in [true, false]) {
@@ -2068,7 +2066,7 @@ void main() {
         status,
       );
       addTearDown(container.dispose);
-      tester.view.physicalSize = Size(800, height);
+      tester.view.physicalSize = Size(600, height);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -2514,7 +2512,7 @@ void main() {
         container
             .read(patchClashConfigProvider.notifier)
             .update((s) => s.copyWith(mitm: s.mitm.copyWith(enable: true)));
-        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.physicalSize = const Size(600, 3000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
@@ -3232,9 +3230,8 @@ void main() {
       'the sheet requests the detailed view and the card the summary',
       (tester) async {
         final mocks = coreMocks();
-        when(
-          () => mocks.api.stats(view: StatsView.summary),
-        ).thenAnswer((_) async => const CoreStats(rss: 10));
+        when(() => mocks.api.stats(view: StatsView.summary))
+            .thenAnswer((_) async => const CoreStats(rss: 10));
         when(
           () => mocks.api.stats(view: StatsView.detail),
         ).thenAnswer((_) async => const CoreStats(rss: 20, sharedIdleBytes: 5));
@@ -3293,9 +3290,8 @@ void main() {
             mainTableBytes: 0,
           ),
         );
-        when(
-          () => mocks.api.stats(view: StatsView.detail),
-        ).thenAnswer((_) => detail.future);
+        when(() => mocks.api.stats(view: StatsView.detail))
+            .thenAnswer((_) => detail.future);
         final container = _containerWith(
           mocks.controller,
           CoreStatus.connected,
@@ -5000,9 +4996,8 @@ void main() {
 
         final mocks = coreMocks();
         var releaseDelay = const Duration(seconds: 3);
-        when(
-          () => mocks.api.releaseMemory(),
-        ).thenAnswer((_) => Future<void>.delayed(releaseDelay));
+        when(() => mocks.api.releaseMemory())
+            .thenAnswer((_) => Future<void>.delayed(releaseDelay));
         final container = _containerWith(
           mocks.controller,
           CoreStatus.connected,

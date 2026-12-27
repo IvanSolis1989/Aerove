@@ -17,6 +17,7 @@ import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_database_providers.dart';
 import '../helpers/host_scaffold.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 class _RecordingGlobalRules extends TestGlobalRules {
@@ -114,6 +115,26 @@ void main() {
     expect(find.byType(NullStatus), findsNothing);
     expect(find.text('a.com'), findsOneWidget);
     expect(find.text('b.com'), findsOneWidget);
+  });
+
+  testWidgets('the TAILSCALE policy is valid only while Tailscale is on', (
+    tester,
+  ) async {
+    await pumpRules(tester, const [
+      Rule(id: 1, content: 'ts.net', ruleTarget: tailscaleOutbound, order: '1'),
+    ]);
+    final invalid = find.byTooltip(currentAppLocalizations.tip);
+    expect(invalid, findsOneWidget);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale(
+      enable: true,
+    );
+    await tester.pumpAndSettle();
+    expect(invalid, findsNothing);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale();
+    await tester.pumpAndSettle();
+    expect(invalid, findsOneWidget);
   });
 
   testWidgets('checking a rule enters selection mode', (tester) async {

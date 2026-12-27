@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'usage.dart';
+import 'usage_bars.dart';
 import 'usage_summary.dart';
 
 void showUsageDetail(
@@ -221,7 +222,7 @@ class _Card extends StatelessWidget {
             sum: detail.sum,
             caption: scope,
             style: AppTextStyle.title1,
-            ringSize: 60,
+            ringSize: 70,
           ),
           if (detail.bars.isNotEmpty)
             UsageBars(

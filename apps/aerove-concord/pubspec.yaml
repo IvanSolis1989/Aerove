@@ -1,7 +1,7 @@
 name: aerove_concord
-description: AEROVE Concord, the independent AEROVE edition built on the Rust/Concord core and aligned with FlClash v0.9.6-pre.4.
+description: AEROVE Concord, the independent AEROVE edition built on the Rust/Concord core and aligned with FlClash v0.9.7.
 publish_to: 'none'
-version: 0.1.0-alpha.1+2026121501
+version: 0.2.0-alpha.1+2026122701
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'
@@ -10,7 +10,7 @@ hooks:
   user_defines:
     setup:
       build_assets: true
-    rust_api:
+    native:
       build_assets: true
 
 dependencies:
@@ -51,8 +51,8 @@ dependencies:
   yaml: ^3.1.4
   drift: ^2.35.1
   drift_flutter: ^0.3.1
-  rust_api:
-    path: plugins/rust_api
+  native:
+    path: plugins/native
   dynamic_color:
     path: plugins/dynamic_color
   prism_ui:
@@ -77,9 +77,12 @@ dev_dependencies:
   sqlite3: ^3.7.0
   cross_file: ^0.3.5+5
   mocktail: ^1.0.5
+  xml: ^7.0.1
 
 flutter:
   generate: true
+  shaders:
+    - shaders/flag_globe.frag
   assets:
     - assets/data/
     - assets/fonts/

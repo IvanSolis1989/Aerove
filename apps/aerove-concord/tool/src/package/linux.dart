@@ -55,18 +55,19 @@ Map<String, String> debFiles(
     'DEBIAN/control':
         '${[for (final MapEntry(:key, :value) in control.entries)
           if (value != null && value != '') '$key: $value'].join('\n')}\n',
-    'usr/share/applications/$binary.desktop': _desktopEntry({
-      'Type': 'Application',
-      'Name': config['display_name'],
-      'GenericName': config['generic_name'],
-      'Icon': binary,
-      'Exec': '$binary %U',
-      'MimeType': _joined(stringList(config['supported_mime_type'])),
-      'Categories': _joined(stringList(config['categories'])),
-      'Keywords': _joined(stringList(config['keywords'])),
-      'StartupNotify': config['startup_notify'],
-      'StartupWMClass': context.linuxApplicationId,
-    }),
+    'usr/share/applications/${context.linuxApplicationId}.desktop':
+        _desktopEntry({
+          'Type': 'Application',
+          'Name': config['display_name'],
+          'GenericName': config['generic_name'],
+          'Icon': binary,
+          'Exec': '$binary %U',
+          'MimeType': _joined(stringList(config['supported_mime_type'])),
+          'Categories': _joined(stringList(config['categories'])),
+          'Keywords': _joined(stringList(config['keywords'])),
+          'StartupNotify': config['startup_notify'],
+          'StartupWMClass': context.linuxApplicationId,
+        }),
     'DEBIAN/postinst': [
       '#!/usr/bin/env sh',
       'ln -s /opt/$binary/$binary /usr/bin/$binary',
@@ -107,9 +108,8 @@ TargetPlan planDeb(PackageContext context) {
           for (final size in ['128x128', '256x256']) {
             final dir = p.join(stage, 'usr/share/icons/hicolor/$size/apps');
             Directory(dir).createSync(recursive: true);
-            File(
-              context.path(icon),
-            ).copySync(p.join(dir, '$binary${p.extension(icon)}'));
+            File(context.path(icon))
+                .copySync(p.join(dir, '$binary${p.extension(icon)}'));
           }
         }
       }),
@@ -174,7 +174,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
       'mkdir -p %{buildroot}%{_datadir}/pixmaps',
       'cp -r $binary/* %{buildroot}%{_datadir}/%{name}',
       'ln -s %{_datadir}/%{name}/$binary %{buildroot}%{_bindir}/%{name}',
-      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop',
+      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/${context.linuxApplicationId}.desktop',
       'cp -r $binary.png %{buildroot}%{_datadir}/pixmaps/%{name}.png',
       'cp -r $binary*.xml %{buildroot}%{_datadir}/metainfo/%{name}.appdata.xml || :',
     ].join('\n'),
@@ -189,7 +189,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
     '%files': [
       '%{_bindir}/%{name}',
       '%{_datadir}/%{name}',
-      '%{_datadir}/applications/%{name}.desktop',
+      '%{_datadir}/applications/${context.linuxApplicationId}.desktop',
       '%{_datadir}/metainfo',
     ].join('\n'),
   };
@@ -201,9 +201,8 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
         if (value != null && value != '') '$key: $value',
     ].join('\n'),
     '\n\n',
-    [
-      for (final MapEntry(:key, :value) in body.entries) '$key\n$value\n',
-    ].join('\n'),
+    [for (final MapEntry(:key, :value) in body.entries) '$key\n$value\n']
+        .join('\n'),
     '\n\n',
     '%defattr(-,root,root)\n',
     '\n',
@@ -254,14 +253,12 @@ TargetPlan planRpm(PackageContext context) {
         }
         Directory(buildRoot).createSync(recursive: true);
         if (icon != null) {
-          File(
-            context.path(icon),
-          ).copySync(p.join(build, '$binary${p.extension(icon)}'));
+          File(context.path(icon))
+              .copySync(p.join(build, '$binary${p.extension(icon)}'));
         }
         File(spec).writeAsStringSync(rpmSpec(context, config));
-        File(
-          p.join(build, '$binary.desktop'),
-        ).writeAsStringSync(rpmDesktopEntry(context, config));
+        File(p.join(build, '$binary.desktop'))
+            .writeAsStringSync(rpmDesktopEntry(context, config));
       }),
       Command('cp', ['-r', '${linuxBundlePath(context)}/.', buildRoot]),
       normalizePermissions(buildRoot),
@@ -286,9 +283,10 @@ TargetPlan planRpm(PackageContext context) {
         environment: {'QA_RPATHS': '${0x0001 | 0x0010}'},
       ),
       Task('copy the rpm to ${context.outputPath(name)}', () async {
-        final rpms = Directory(
-          p.join(top, 'RPMS', rpmArch(context)),
-        ).listSync().whereType<File>().toList();
+        final rpms = Directory(p.join(top, 'RPMS', rpmArch(context)))
+            .listSync()
+            .whereType<File>()
+            .toList();
         if (rpms.length != 1) {
           throw PackageError('rpmbuild wrote ${rpms.length} rpms, expected 1');
         }
@@ -389,12 +387,10 @@ TargetPlan planAppImage(PackageContext context) {
       Command('cp', ['-r', linuxBundlePath(context), appDir]),
       normalizePermissions(appDir),
       Task('write the desktop entry, AppRun and icons into $appDir', () async {
-        File(
-          p.join(appDir, '$binary.desktop'),
-        ).writeAsStringSync(appImageDesktopEntry(context, config));
-        File(
-          p.join(appDir, 'AppRun'),
-        ).writeAsStringSync(appImageAppRun(binary));
+        File(p.join(appDir, '$binary.desktop'))
+            .writeAsStringSync(appImageDesktopEntry(context, config));
+        File(p.join(appDir, 'AppRun'))
+            .writeAsStringSync(appImageAppRun(binary));
         final iconFile = File(context.path(icon));
         iconFile.copySync(p.join(appDir, '$binary${p.extension(icon)}'));
         for (final size in ['128x128', '256x256']) {

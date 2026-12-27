@@ -8,6 +8,7 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/custom_profile_import.dart';
 import 'package:aerove_concord/models/models.dart';
+import 'package:aerove_concord/providers/mitm.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
@@ -20,9 +21,11 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/glyph_finders.dart';
+import '../helpers/module_reads.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
@@ -146,11 +149,7 @@ class _RecordingSetupAction extends SetupAction {
   }
 
   @override
-  Future<bool> applyProfile({
-    bool silence = false,
-    bool force = false,
-    Future<void> Function()? preloadInvoke,
-  }) async {
+  Future<bool> applyProfile({bool silence = false, bool force = false}) async {
     applyCalls++;
     return true;
   }
@@ -195,8 +194,9 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      (container.read(setupActionProvider.notifier) as _RecordingSetupAction)
-          .autoApplyCalls,
+      (container.read(
+        setupActionProvider.notifier,
+      ) as _RecordingSetupAction).autoApplyCalls,
       1,
     );
   }
@@ -341,9 +341,8 @@ void main() {
     (tester) async {
       setViewport(tester);
       final edited = DateTime(2020);
-      final profile = Profile.custom(
-        label: 'mine',
-      ).copyWith(lastUpdateDate: edited);
+      final profile = Profile.custom(label: 'mine')
+          .copyWith(lastUpdateDate: edited);
       final container = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -383,6 +382,7 @@ void main() {
       WidgetTester tester, {
       List<ProxyGroup> groups = const [],
       _ImportAction? action,
+      List<Override> overrides = const [],
     }) async {
       setViewport(tester);
       final profile = Profile.custom(label: 'mine').copyWith(
@@ -396,6 +396,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          ...overrides,
           if (action != null) profilesActionProvider.overrideWith(() => action),
           profilesProvider.overrideWith(() => TestProfiles([profile])),
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
@@ -568,6 +569,47 @@ void main() {
         tester.getTopLeft(tile('DNS')).dy,
         lessThan(tester.getTopLeft(find.text(l.proxyGroupEmpty)).dy),
       );
+    });
+
+    testWidgets('lists no exit of a MITM module', (tester) async {
+      await pumpCustom(
+        tester,
+        overrides: [
+          enabledMitmModulesProvider.overrideWith(
+            (_) async => [
+              (
+                module: MitmModule(
+                  id: 1,
+                  name: 'Sample',
+                  lastUpdateTime: DateTime(2026),
+                  order: 0,
+                ),
+                details: moduleDetails(
+                  '',
+                  moduleRead(
+                    rules: [
+                      moduleRule(
+                        1,
+                        'DOMAIN,a.example',
+                        'Streaming',
+                        builtin: false,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final l = currentAppLocalizations;
+      await tester.tap(tile(l.more));
+      await tester.pumpAndSettle();
+
+      expect(find.text('NTP'), findsOneWidget);
+      expect(find.text(l.outboundExit), findsNothing);
+      expect(find.text('Streaming'), findsNothing);
     });
 
     testWidgets('gathers the rarely changed sections on a more page', (

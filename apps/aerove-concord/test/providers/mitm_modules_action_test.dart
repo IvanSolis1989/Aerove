@@ -72,9 +72,8 @@ void main() {
     testDatabase = useTestDatabase();
     reads = {};
     mocks = coreMocks();
-    when(
-      () => mocks.api.fetchMitmModule(name: any(named: 'name')),
-    ).thenAnswer((_) async {});
+    when(() => mocks.api.fetchMitmModule(name: any(named: 'name')))
+        .thenAnswer((_) async {});
     stubModuleReads(mocks.api, (text, arguments) {
       final read = reads[text];
       if (read == null) {
@@ -86,6 +85,11 @@ void main() {
       overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
     );
     addTearDown(container.dispose);
+    // A save leaves a clean running; after the database is restored it would
+    // open the app's own database file inside `home`.
+    addTearDown(
+      () => container.read(mitmModulesActionProvider.notifier).clean(),
+    );
     globalState.container = container;
     container.listen(mitmModulesProvider, (_, _) {});
     container.listen(patchClashConfigProvider, (_, _) {});
@@ -226,9 +230,8 @@ hostname = %APPEND% example.com
     final saved = (await stored()).single;
     expect(saved.url, urlOf('/moved.sgmodule'));
     expect(
-      await File(
-        join(await appPath.mitmModulesDirPath, saved.fileName),
-      ).readAsString(),
+      await File(join(await appPath.mitmModulesDirPath, saved.fileName))
+          .readAsString(),
       bodies['/moved.sgmodule'],
     );
   });
@@ -495,9 +498,8 @@ Extra = type=http-response,pattern=^https://b,script-path=${urlOf('/extra.js')},
     await container
         .read(mitmModulesProvider.notifier)
         .add(added.copyWith(id: added.id + 1));
-    await File(
-      join(await appPath.mitmModulesDirPath, added.fileName),
-    ).writeAsString('[General]\ndns-server = 223.5.5.5\n');
+    await File(join(await appPath.mitmModulesDirPath, added.fileName))
+        .writeAsString('[General]\ndns-server = 223.5.5.5\n');
     reads['[General]\ndns-server = 223.5.5.5\n'] = dnsRead;
     expect(
       [for (final item in await stored()) item.asksConsent],
@@ -515,9 +517,8 @@ Extra = type=http-response,pattern=^https://b,script-path=${urlOf('/extra.js')},
       serve(['Sample']);
       final added = await action().addFromUrl(urlOf('/sample.sgmodule'));
       expect(added.enabled, isTrue);
-      await File(
-        join(await appPath.mitmModulesDirPath, added.fileName),
-      ).writeAsString('[General]\ndns-server = 223.5.5.5\n');
+      await File(join(await appPath.mitmModulesDirPath, added.fileName))
+          .writeAsString('[General]\ndns-server = 223.5.5.5\n');
       reads['[General]\ndns-server = 223.5.5.5\n'] = dnsRead;
 
       await action().recheckConsent();
@@ -531,9 +532,8 @@ Extra = type=http-response,pattern=^https://b,script-path=${urlOf('/extra.js')},
   test('a restore that cannot read a module leaves it on', () async {
     serve(['Sample']);
     final added = await action().addFromUrl(urlOf('/sample.sgmodule'));
-    await File(
-      join(await appPath.mitmModulesDirPath, added.fileName),
-    ).writeAsString('unread\n');
+    await File(join(await appPath.mitmModulesDirPath, added.fileName))
+        .writeAsString('unread\n');
 
     await action().recheckConsent();
 
@@ -617,9 +617,8 @@ Sample = type=http-response,pattern=^https://a,script-path=${urlOf('/sample.js')
     });
 
     test('is told apart from one that only widens the hosts', () async {
-      bodies['/sample.sgmodule'] = module(
-        'Sample',
-      ).replaceFirst('example.com', 'example.com, *.example.org');
+      bodies['/sample.sgmodule'] = module('Sample')
+          .replaceFirst('example.com', 'example.com, *.example.org');
       reads[bodies['/sample.sgmodule']!] = (_) => moduleReadOf('Sample');
 
       final updated = (await action().updateModule((await stored()).single))!;
@@ -880,9 +879,8 @@ Sample = type=http-response,pattern=$pattern,script-path=${urlOf('/sample.js')}
     expect(modules.first.isRemote, isFalse);
     expect(modules.first.enabled, isTrue);
     expect(
-      await File(
-        join(await appPath.mitmModulesDirPath, created.fileName),
-      ).readAsString(),
+      await File(join(await appPath.mitmModulesDirPath, created.fileName))
+          .readAsString(),
       '#!name=Mine\n[URL Rewrite]\n',
     );
   });
@@ -935,16 +933,14 @@ Sample = type=http-response,pattern=$pattern,script-path=${urlOf('/sample.js')}
       final saved = (await stored()).single;
       final kept = saved.resources['ad.json']!;
       expect(
-        await File(
-          join(await appPath.mitmModulesDirPath, saved.fileName),
-        ).readAsString(),
+        await File(join(await appPath.mitmModulesDirPath, saved.fileName))
+            .readAsString(),
         contains('data=ad.json'),
       );
       expect(mitmAttachments(saved), {'ad.json': kept});
       expect(
-        await File(
-          join(await appPath.mitmResourcesDirPath, kept),
-        ).readAsString(),
+        await File(join(await appPath.mitmResourcesDirPath, kept))
+            .readAsString(),
         '{"ad":0}',
       );
     },

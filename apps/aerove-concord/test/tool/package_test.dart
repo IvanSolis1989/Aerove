@@ -108,7 +108,7 @@ hooks:
   user_defines:
     setup:
       build_assets: false
-    rust_api:
+    native:
       build_assets: true
 ''';
 
@@ -208,6 +208,7 @@ hooks:
       'concord-v0.9.6-pre.1',
       'concord-v0.9.6-pre.1+2',
       'concord-v0.1.0-alpha.1+2026121501',
+      'concord-v0.2.0-alpha.1+2026122701',
     ]) {
       expect(checkReleaseTag(tag), tag);
     }
@@ -429,6 +430,26 @@ hooks:
     expect(
       appImageDesktopEntry(context, context.makeConfig('appimage')),
       contains(wmClass),
+    );
+  });
+
+  test('deb and rpm install the desktop entry under the application id', () {
+    final context = _context(ReleaseOs.linux);
+    final id = context.linuxApplicationId;
+
+    expect(
+      debFiles(
+        context,
+        context.makeConfig('deb'),
+      ).keys.where((path) => path.endsWith('.desktop')),
+      ['usr/share/applications/$id.desktop'],
+    );
+    final spec = rpmSpec(context, context.makeConfig('rpm'));
+    expect(
+      RegExp(r'/applications/(\S+)\.desktop')
+          .allMatches(spec)
+          .map((match) => match[1]),
+      [id, id],
     );
   });
 

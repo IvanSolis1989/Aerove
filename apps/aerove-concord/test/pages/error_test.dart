@@ -1,14 +1,18 @@
 import 'dart:io';
 
+import 'package:aerove_concord/main.dart';
 import 'package:aerove_concord/pages/error.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
+
 import '../helpers/test_app.dart';
 
-final _stack = StackTrace.fromString('#0 boot (package:aerove_concord/main.dart:1)');
+final _stack = StackTrace.fromString(
+  '#0 boot (package:aerove_concord/main.dart:1)',
+);
 
 Widget _screen({
   ThemeData? theme,
@@ -138,6 +142,41 @@ void main() {
       'exit',
     ], reason: 'the cleared data is only reread on the next launch');
   });
+
+  testWidgets('a held Escape does not dismiss a clear data confirmation '
+      'opened under it', (tester) async {
+    await tester.pumpWidget(
+      guardedRoot(
+        InitErrorApp(
+          error: StateError('boot failed'),
+          stack: _stack,
+          onClearData: () async {},
+          onExit: () async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    const escape = LogicalKeyboardKey.escape;
+
+    await tester.tap(find.text('Clear data'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('Clear data'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyRepeatEvent(escape);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.sendKeyUpEvent(escape);
+    await tester.sendKeyEvent(escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('a failed clear stays on the screen and says why', (
     tester,

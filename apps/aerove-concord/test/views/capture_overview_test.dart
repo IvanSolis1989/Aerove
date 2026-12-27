@@ -65,54 +65,45 @@ MitmExchangeSummary _request(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'the host window counts connections, sums both directions and only averages measured dials',
-    () {
-      final log = ConnectionLog(2000).open([
-        for (var i = 0; i < 20000; i++) _entry(i, 'old.test'),
-        for (var i = 0; i < 97; i++)
-          _entry(i + 20000, 'x.test', exit: 'REJECT'),
-        _entry(20097, 'B.test', dial: 0),
-        _entry(20098, 'b.test', dial: 3000, exit: 'Exit'),
-        _entry(20099, 'a.test', bytes: 99),
-      ]);
-      final recent = RecentConnections(log);
-      expect((recent.direct, recent.blocked, recent.other), (2, 97, 1));
-      final hosts = recent.ranked(byTraffic: false);
-      expect(hosts.map((v) => v.host), ['x.test', 'b.test', 'a.test']);
-      expect(hosts[1].exit, isNull);
-      expect(hosts[1].handshakeMs, 2);
-      expect(hosts.first.handshakeMs, isNull);
-      final sorted = recent.ranked(byTraffic: true);
-      expect(sorted.first.bytes, 100);
-      expect(sorted.first.host, 'a.test');
-    },
-  );
+  test('the host window counts connections, sums both directions and only averages measured dials', () {
+    final log = ConnectionLog(2000).open([
+      for (var i = 0; i < 20000; i++) _entry(i, 'old.test'),
+      for (var i = 0; i < 97; i++) _entry(i + 20000, 'x.test', exit: 'REJECT'),
+      _entry(20097, 'B.test', dial: 0),
+      _entry(20098, 'b.test', dial: 3000, exit: 'Exit'),
+      _entry(20099, 'a.test', bytes: 99),
+    ]);
+    final recent = RecentConnections(log);
+    expect((recent.direct, recent.blocked, recent.other), (2, 97, 1));
+    final hosts = recent.ranked(byTraffic: false);
+    expect(hosts.map((v) => v.host), ['x.test', 'b.test', 'a.test']);
+    expect(hosts[1].exit, isNull);
+    expect(hosts[1].handshakeMs, 2);
+    expect(hosts.first.handshakeMs, isNull);
+    final sorted = recent.ranked(byTraffic: true);
+    expect(sorted.first.bytes, 100);
+    expect(sorted.first.host, 'a.test');
+  });
 
-  test(
-    'quality distinguishes zero delay, pending requests, failures and absent data',
-    () {
-      final dns = FixedList<DnsQuery>(2);
-      expect(dnsQuality(dns).meanMs, isNull);
-      dns.add(
-        DnsQuery(domain: 'a.test', time: _start, type: 'A', cached: true),
-      );
-      expect(dnsQuality(dns), (count: 1, meanMs: 0, fraction: 1.0));
-      expect(
-        httpQuality([_request(9, 'a.test', pending: true)]).fraction,
-        isNull,
-      );
-      expect(
-        httpQuality([
-          _request(200, 'old.test'),
-          for (var i = 0; i < 98; i++) _request(i, 'a.test', pending: true),
-          _request(0, 'b.test'),
-          _request(10, 'b.test', status: 503),
-        ]),
-        (count: 101, meanMs: 5, fraction: .5),
-      );
-    },
-  );
+  test('quality distinguishes zero delay, pending requests, failures and absent data', () {
+    final dns = FixedList<DnsQuery>(2);
+    expect(dnsQuality(dns).meanMs, isNull);
+    dns.add(DnsQuery(domain: 'a.test', time: _start, type: 'A', cached: true));
+    expect(dnsQuality(dns), (count: 1, meanMs: 0, fraction: 1.0));
+    expect(
+      httpQuality([_request(9, 'a.test', pending: true)]).fraction,
+      isNull,
+    );
+    expect(
+      httpQuality([
+        _request(200, 'old.test'),
+        for (var i = 0; i < 98; i++) _request(i, 'a.test', pending: true),
+        _request(0, 'b.test'),
+        _request(10, 'b.test', status: 503),
+      ]),
+      (count: 101, meanMs: 5, fraction: .5),
+    );
+  });
 
   late ProviderContainer container;
   late ValueNotifier<bool> visible;
@@ -449,6 +440,53 @@ void main() {
       await close(t);
     },
   );
+
+  for (final scale in [1.0, 1.5]) {
+    testWidgets('empty hosts use the full pane at text scale $scale', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(t, size: const Size(1260, 1000));
+      final pane = find.byType(CaptureHosts);
+      final empty = find.descendant(
+        of: overview(find.byType(SliverPadding)),
+        matching: find.text('No data'),
+      );
+      final card = find.ancestor(
+        of: inPane('Top hosts'),
+        matching: find.byType(DashboardCard),
+      );
+      final emptyHeight = 3 * 38 * scale;
+      final spare =
+          t.getBottomLeft(pane).dy -
+          t.getCenter(empty).dy -
+          emptyHeight / 2 -
+          12;
+      for (final delta in [0.0, -1.0]) {
+        t.view.physicalSize = Size(1260, 1000 - spare + delta);
+        await t.pumpAndSettle();
+        final position = t
+            .state<ScrollableState>(overview(find.byType(Scrollable)))
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await t.pumpAndSettle();
+        expect(inPane('Top hosts'), findsOneWidget);
+        expect(inPane('Host'), findsOneWidget);
+        expect(
+          inPane('Select a record for details or a host to filter the list'),
+          findsNothing,
+        );
+        expect(card, delta == 0 ? findsOneWidget : findsNothing);
+        expect(position.maxScrollExtent, -delta);
+        expect(
+          t.getBottomLeft(pane).dy - t.getCenter(empty).dy,
+          emptyHeight / 2 + 12,
+        );
+      }
+      await close(t);
+    });
+  }
 
   for (final height in [480.0, 800.0]) {
     testWidgets(

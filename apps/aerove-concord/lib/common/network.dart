@@ -2,13 +2,23 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-typedef NetworkInterfaceLister =
-    Future<List<NetworkInterface>> Function({bool includeLoopback});
+typedef NetworkInterfaceLister = Future<List<NetworkInterface>> Function({
+  bool includeLoopback,
+});
 
 @visibleForTesting
-NetworkInterfaceLister listNetworkInterfaces =
-    ({bool includeLoopback = false}) =>
-        NetworkInterface.list(includeLoopback: includeLoopback);
+NetworkInterfaceLister listNetworkInterfaces = ({
+  bool includeLoopback = false,
+}) => NetworkInterface.list(includeLoopback: includeLoopback);
+
+Uri? httpUri(String text) {
+  final uri = Uri.tryParse(text);
+  return uri != null &&
+          (uri.isScheme('http') || uri.isScheme('https')) &&
+          uri.host.isNotEmpty
+      ? uri
+      : null;
+}
 
 extension NetworkInterfaceExt on NetworkInterface {
   bool get isWifi {

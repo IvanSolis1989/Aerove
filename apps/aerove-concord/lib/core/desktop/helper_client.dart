@@ -7,9 +7,10 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:aerove_concord/common/constant.dart';
 import 'package:aerove_concord/common/print.dart';
+import 'package:aerove_concord/common/system.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:path/path.dart' as p;
-import 'package:rust_api/rust_api.dart' as rust_api;
+import 'package:native/native.dart' as native;
 
 import 'core_manifest.dart';
 
@@ -113,7 +114,7 @@ final class HelperClient {
       return 'http://$appHelperService';
     }
     final port = Platform.isWindows
-        ? rust_api.readLocalMachineDword(
+        ? native.readLocalMachineDword(
             key: helperPortKey,
             value: helperPortValue,
           )
@@ -145,20 +146,11 @@ final class HelperClient {
     );
   }
 
-  /// The Windows service runs from a copy the elevated install made under Program
-  /// Files, named after the service like the Helper names it.
   static String _defaultHelperPath() {
     if (!Platform.isWindows) {
       return _packagedHelper();
     }
-    final programFiles = rust_api.programFilesDir();
-    return programFiles == null
-        ? ''
-        : _pathContext.join(
-            programFiles,
-            appHelperService,
-            '$appHelperService.exe',
-          );
+    return windowsHelperCopyPath() ?? '';
   }
 
   Future<bool> _installedCopyIsCurrent(String installedPath) async {

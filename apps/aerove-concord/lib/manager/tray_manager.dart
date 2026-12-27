@@ -9,7 +9,7 @@ import 'package:aerove_concord/providers/app.dart';
 import 'package:aerove_concord/providers/state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rust_api/tray.dart';
+import 'package:native/tray.dart';
 
 class TrayManager extends ConsumerStatefulWidget {
   final Widget child;

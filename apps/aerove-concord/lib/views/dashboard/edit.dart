@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'layout.dart';
 import 'style.dart';
 import 'widget_registry.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 // A medium iOS widget's: Home screen edit mode in .agents/ios-measurements.md.
@@ -250,30 +251,31 @@ Future<void> showDashboardEditorSheet(BuildContext context, Widget sheet) {
     context: context,
     props: SheetProps(
       backgroundColor: DashboardColors.of(context).page,
-      sideMaxWidth: system.isDesktop ? 400 : null,
+      sideMaxWidth: 400,
     ),
     builder: (_) =>
         DashboardDensityScope(density: density, scale: scale, child: sheet),
   );
 }
 
-/// A float hung past its card's top end corner, clear of the content. Its
-/// [size] square, flush with the disc's outer corner, is its tap target.
 class DashboardEditBadge extends StatelessWidget {
   const DashboardEditBadge({
     super.key,
     required this.glyph,
     required this.tooltip,
     this.color,
+    this.paired = false,
     required this.onPressed,
   });
 
   static const size = 44.0;
   static const overhang = 6.0;
   static const _disc = 26.0;
+  static const pairedStep = _disc + 8;
 
   static const room = EdgeInsetsDirectional.only(top: overhang, end: overhang);
 
+  final bool paired;
   final Glyph glyph;
   final String tooltip;
   final Color? color;
@@ -295,7 +297,10 @@ class DashboardEditBadge extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onPressed,
-            child: Align(
+            child: Container(
+              padding: paired
+                  ? const EdgeInsetsDirectional.only(end: size - pairedStep)
+                  : null,
               alignment: AlignmentDirectional.topEnd,
               child: TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.01, end: 1),

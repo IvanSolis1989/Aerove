@@ -1,13 +1,16 @@
 import 'dart:convert';
 
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/core/error_message.dart';
 import 'package:aerove_concord/common/mitm_module_file.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/features/features.dart';
+import 'package:aerove_concord/l10n/l10n.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/action.dart';
 import 'package:aerove_concord/providers/app.dart';
 import 'package:aerove_concord/providers/database.dart';
+import 'package:aerove_concord/providers/mitm.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
@@ -53,9 +56,9 @@ class MitmModulesView extends ConsumerWidget {
       return;
     }
     final modules = ref.read(mitmModulesProvider).value ?? const [];
-    final urls = mitmModuleUrls(
-      input,
-    ).where((url) => !modules.any((module) => module.url == url)).toSet();
+    final urls = mitmModuleUrls(input)
+        .where((url) => !modules.any((module) => module.url == url))
+        .toSet();
     if (urls.isEmpty) {
       dialogs.showBanner(
         appLocalizations.existsTip(appLocalizations.mitmModule),
@@ -195,10 +198,27 @@ class _MitmModuleRow extends ConsumerWidget {
     await action.deleteModule(module);
   }
 
+  String? _unreadReason(WidgetRef ref, AppLocalizations appLocalizations) {
+    final connected = ref.watch(
+      coreStatusProvider.select((status) => status == CoreStatus.connected),
+    );
+    if (!connected) return null;
+    return switch (ref.watch(mitmModuleContentProvider(module.id))) {
+      AsyncValue(:final error?) => appLocalizations.mitmModuleReadFailed(
+        userFacingErrorMessage(error, appLocalizations),
+      ),
+      AsyncData(value: null) => appLocalizations.mitmModuleFileMissing,
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final isUpdating = ref.watch(isUpdatingProvider(module.updatingKey));
+    final unread = module.enabled && !isUpdating
+        ? _unreadReason(ref, appLocalizations)
+        : null;
     return SortableItem(
       index: index,
       child: ContextMenuRegion(
@@ -244,12 +264,21 @@ class _MitmModuleRow extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: Text(
-              module.isRemote
-                  ? appLocalizations.remote
-                  : appLocalizations.local,
-              style: context.listCaptionStyle,
-            ),
+            subtitle: unread == null
+                ? Text(
+                    module.isRemote
+                        ? appLocalizations.remote
+                        : appLocalizations.local,
+                    style: context.listCaptionStyle,
+                  )
+                : Text(
+                    unread,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.listCaptionStyle.copyWith(
+                      color: context.colorScheme.error,
+                    ),
+                  ),
             trailing: isUpdating
                 ? const ActivityIndicator(size: 24)
                 : Switch(

@@ -8,6 +8,7 @@ import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
+import 'package:aerove_concord/ui/percent_ring.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -470,7 +471,7 @@ class _DownloadHero extends StatelessWidget {
       child: SizedBox.square(
         dimension: 132,
         child: CustomPaint(
-          painter: _TicksPainter(
+          painter: PercentRingPainter(
             value: value ?? 0,
             on: colorScheme.primary,
             off: colorScheme.primary.withValues(alpha: 0.22),
@@ -506,47 +507,6 @@ class _DownloadHero extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TicksPainter extends CustomPainter {
-  const _TicksPainter({
-    required this.value,
-    required this.on,
-    required this.off,
-  });
-
-  static const _count = 60;
-
-  final double value;
-  final Color on;
-  final Color off;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final outer = size.shortestSide / 2 - 4;
-    final lit = (value.clamp(0.0, 1.0) * _count).round();
-    final paint = Paint()
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < _count; i++) {
-      final angle = i / _count * math.pi * 2 - math.pi / 2;
-      final inner = outer - (i % 5 == 0 ? 13 : 8);
-      final direction = Offset(math.cos(angle), math.sin(angle));
-      paint.color = i < lit ? on : off;
-      canvas.drawLine(
-        center + direction * outer,
-        center + direction * inner,
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_TicksPainter oldDelegate) =>
-      oldDelegate.value != value ||
-      oldDelegate.on != on ||
-      oldDelegate.off != off;
 }
 
 class _ReadyHero extends StatelessWidget {

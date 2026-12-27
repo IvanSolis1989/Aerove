@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:aerove_concord/common/recipe.dart';
 import 'package:aerove_concord/core/core.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:mocktail/mocktail.dart';
@@ -44,6 +45,11 @@ GeneralStateDto generalState(
 
 class MockCoreApi extends Mock implements CoreApi {}
 
+extension FileCheck on CoreApi {
+  /// What `CoreController` asks the Core before it imports a file.
+  Future<ProfilePreview> checkFile() => previewProfile(any(), document: true);
+}
+
 class MockCoreBackend extends Mock implements CoreBackend {}
 
 typedef CoreMocks = ({
@@ -61,6 +67,11 @@ CoreMocks coreMocks() {
   when(() => backend.lifecycleRevision).thenReturn(0);
   when(() => backend.bindsSessions).thenReturn(false);
   when(() => backend.crashes).thenAnswer((_) => const Stream<String>.empty());
+  registerFallbackValue(const Recipe(source: ''));
+  // Every build asks the Core what its recipe makes; a test that cares
+  // answers for itself.
+  when(() => api.previewProfile(any(), document: any(named: 'document')))
+      .thenAnswer((_) async => const ProfilePreview(digest: 'd'));
   return (
     backend: backend,
     api: api,
@@ -84,15 +95,13 @@ void stubSilentFeeds(MockCoreApi api) {
       selections: const {},
     ),
   );
-  when(
-    () => api.watchConnections(maxBatchMs: any(named: 'maxBatchMs')),
-  ).thenAnswer((_) => const Stream.empty());
+  when(() => api.watchConnections(maxBatchMs: any(named: 'maxBatchMs')))
+      .thenAnswer((_) => const Stream.empty());
   when(() => api.watchProxies()).thenAnswer((_) => const Stream.empty());
   when(() => api.watchRoute()).thenAnswer((_) => const Stream.empty());
   when(() => api.watchEngineStatus()).thenAnswer((_) => const Stream.empty());
-  when(
-    () => api.watchLogs(level: any(named: 'level')),
-  ).thenAnswer((_) => const Stream.empty());
+  when(() => api.watchLogs(level: any(named: 'level')))
+      .thenAnswer((_) => const Stream.empty());
   when(
     () => api.watchTraffic(
       intervalMs: any(named: 'intervalMs'),

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'models.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 part 'generated/config.freezed.dart';
@@ -477,6 +478,8 @@ abstract class VpnProps with _$VpnProps {
     @Default(false) bool ipv6,
     @Default(true) bool allowBypass,
     @Default(false) bool dnsHijacking,
+    @Default('') String inet4Address,
+    @Default('') String inet6Address,
     @Default(defaultAccessControlProps) AccessControlProps accessControlProps,
   }) = _VpnProps;
 
@@ -625,6 +628,17 @@ abstract class ThemeProps with _$ThemeProps {
 }
 
 @freezed
+abstract class TailscaleInbound with _$TailscaleInbound {
+  const factory TailscaleInbound({
+    @Default([]) List<int> tcp,
+    @Default([]) List<int> udp,
+  }) = _TailscaleInbound;
+
+  factory TailscaleInbound.fromJson(Map<String, Object?> json) =>
+      _$TailscaleInboundFromJson(json);
+}
+
+@freezed
 abstract class Tailscale with _$Tailscale {
   const factory Tailscale({
     @Default(false) bool enable,
@@ -635,6 +649,7 @@ abstract class Tailscale with _$Tailscale {
     @Default(false) bool acceptRoutes,
     @Default('') String exitNode,
     @Default(false) bool exitNodeAllowLanAccess,
+    @Default(TailscaleInbound()) TailscaleInbound inbound,
   }) = _Tailscale;
 
   factory Tailscale.fromJson(Map<String, Object?> json) =>
@@ -643,7 +658,16 @@ abstract class Tailscale with _$Tailscale {
 
 const tailscaleOutbound = 'TAILSCALE';
 
+List<String> meshOutboundsOf(bool tailscale) => [
+  if (tailscale) tailscaleOutbound,
+];
+
 extension TailscaleExt on Tailscale {
+  List<String> get outbounds => meshOutboundsOf(enable);
+
+  TailscaleInbound openInbound({required bool developerBuild}) =>
+      enable && !developerBuild ? inbound : const TailscaleInbound();
+
   Future<Tailscale> withDefaultHostname(
     Future<String> Function() defaultHostname,
   ) async {
@@ -670,11 +694,12 @@ String defaultTailscaleHostname(List<String> deviceNames) => deviceNames
     .firstWhere((label) => label.contains(RegExp('[a-z]')), orElse: () => '');
 
 // `SanitizeLabel` of tailscale's util/dnsname/dnsname.go.
-String _dnsLabel(String name) => String.fromCharCodes(name.codeUnits.take(63))
-    .replaceAll(RegExp(r'^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$'), '')
-    .replaceAll(RegExp('[ .@_]'), '-')
-    .replaceAll(RegExp('[^a-zA-Z0-9-]'), '')
-    .toLowerCase();
+String _dnsLabel(String name) =>
+    String.fromCharCodes(name.codeUnits.take(63))
+        .replaceAll(RegExp(r'^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$'), '')
+        .replaceAll(RegExp('[ .@_]'), '-')
+        .replaceAll(RegExp('[^a-zA-Z0-9-]'), '')
+        .toLowerCase();
 
 @freezed
 abstract class Config with _$Config {

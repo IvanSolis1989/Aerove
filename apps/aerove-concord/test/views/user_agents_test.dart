@@ -13,6 +13,7 @@ import '../helpers/context_menu.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 void main() {
@@ -94,7 +95,7 @@ void main() {
     expect(selected(), isNull);
     expect(find.byType(PopupMenu), findsNothing);
 
-    final sortButton = find.widgetWithGlyph(IconButton, AppGlyphs.sort);
+    final sortButton = find.widgetWithGlyph(IconButton, AppGlyphs.sortDone);
     expect(tester.widget<IconButton>(sortButton).isSelected, isTrue);
     await tester.tap(sortButton);
     await tester.pumpAndSettle();

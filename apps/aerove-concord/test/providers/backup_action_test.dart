@@ -137,9 +137,8 @@ void main() {
       database = testDatabase = Database.onFile(file);
       try {
         await seedTarget();
-        await actionOf(
-          targetWith(strategy),
-        ).restore(RestoreOption.all, (_) async => source);
+        await actionOf(targetWith(strategy))
+            .restore(RestoreOption.all, (_) async => source);
       } finally {
         await testDatabase.close();
         database = testDatabase = previous;
@@ -189,9 +188,8 @@ void main() {
         sql: [broken, broken.replaceFirst("2, 'future'", "4, 'file'")],
       );
       await seedTarget();
-      await actionOf(
-        targetWith(RestoreStrategy.override),
-      ).restore(RestoreOption.all, (_) async => source);
+      await actionOf(targetWith(RestoreStrategy.override))
+          .restore(RestoreOption.all, (_) async => source);
       expect(
         await testDatabase.profilesDao.ids().get(),
         unorderedEquals([4, 9]),
@@ -209,9 +207,8 @@ void main() {
           },
         );
         await seedTarget();
-        await actionOf(
-          targetWith(RestoreStrategy.override),
-        ).restore(RestoreOption.all, (_) async => source);
+        await actionOf(targetWith(RestoreStrategy.override))
+            .restore(RestoreOption.all, (_) async => source);
         expect(await testDatabase.profilesDao.ids().get(), [9]);
         expect(
           (await testDatabase.scriptsDao.query().get()).single.label,
@@ -339,9 +336,8 @@ void main() {
           oldSet.toCompanion(),
           remote.toCompanion(),
         ]);
-        await actionOf(
-          targetWith(strategy),
-        ).restore(option, (_) async => archive);
+        await actionOf(targetWith(strategy))
+            .restore(option, (_) async => archive);
         expect(
           (await testDatabase.iconSetsDao.query().get()).map(
             (item) => item.name,
@@ -360,9 +356,8 @@ void main() {
       );
       await seedTarget();
       await testDatabase.iconSetsDao.putAll([oldSet.toCompanion()]);
-      await actionOf(
-        targetWith(RestoreStrategy.override),
-      ).restore(RestoreOption.all, (_) async => archive);
+      await actionOf(targetWith(RestoreStrategy.override))
+          .restore(RestoreOption.all, (_) async => archive);
       expect(await testDatabase.profilesDao.ids().get(), [9]);
       expect(
         (await testDatabase.iconSetsDao.query().get()).map((item) => item.id),
@@ -378,9 +373,8 @@ void main() {
         "CREATE TRIGGER fail BEFORE INSERT ON scripts BEGIN SELECT RAISE(ABORT, 'stop'); END",
       );
       await expectLater(
-        actionOf(
-          targetWith(RestoreStrategy.override),
-        ).restore(RestoreOption.all, (_) async => archive),
+        actionOf(targetWith(RestoreStrategy.override))
+            .restore(RestoreOption.all, (_) async => archive),
         throwsA(predicate((error) => error.toString().contains('stop'))),
       );
       expect(await testDatabase.profilesDao.ids().get(), [9]);
@@ -426,9 +420,8 @@ void main() {
       await testDatabase.delete(testDatabase.profiles).go();
       profileFile.deleteSync();
       final target = buildContainer();
-      final restored = await actionOf(
-        target,
-      ).restore(RestoreOption.all, (_) async => archivePath);
+      final restored = await actionOf(target)
+          .restore(RestoreOption.all, (_) async => archivePath);
 
       expect(restored, isTrue);
       final stored = await testDatabase.profilesDao.query().get();
@@ -459,9 +452,8 @@ void main() {
       own.deleteSync();
       final stale = File(join(resources, 'stale.json'))..writeAsStringSync('');
       final target = buildContainer();
-      final restored = await actionOf(
-        target,
-      ).restore(RestoreOption.all, (_) async => archivePath);
+      final restored = await actionOf(target)
+          .restore(RestoreOption.all, (_) async => archivePath);
 
       expect(restored, isTrue);
       expect(own.readAsStringSync(), '{}');
@@ -472,9 +464,8 @@ void main() {
       final container = buildContainer();
 
       await expectLater(
-        actionOf(
-          container,
-        ).backup((_) async => throw const SocketException('offline')),
+        actionOf(container)
+            .backup((_) async => throw const SocketException('offline')),
         throwsA(isA<SocketException>()),
       );
 
@@ -484,9 +475,8 @@ void main() {
     test('a cancelled fetch changes nothing', () async {
       final container = buildContainer();
 
-      final restored = await actionOf(
-        container,
-      ).restore(RestoreOption.all, (_) async => null);
+      final restored = await actionOf(container)
+          .restore(RestoreOption.all, (_) async => null);
 
       expect(restored, isFalse);
     });
@@ -785,9 +775,8 @@ void main() {
       final configMap = configMapOf(source);
 
       final target = buildContainer();
-      await actionOf(
-        target,
-      ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+      await actionOf(target)
+          .applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
 
       expect(target.read(currentProfileIdProvider), 42);
       expect(target.read(appSettingProvider).autoLaunch, isTrue);
@@ -832,11 +821,34 @@ void main() {
       final target = buildContainer();
       target.read(davSettingProvider.notifier).value = dav;
 
-      await actionOf(
-        target,
-      ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+      await actionOf(target)
+          .applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
 
       expect(target.read(davSettingProvider), dav);
+    });
+
+    test('keeps this device\'s Tailscale inbound ports', () async {
+      const theirs = TailscaleInbound(tcp: [22], udp: [53]);
+      const own = TailscaleInbound(tcp: [8080]);
+      final source = buildContainer();
+      source
+          .read(tailscaleSettingProvider.notifier)
+          .update((state) => state.copyWith(enable: true, inbound: theirs));
+      final configMap = configMapOf(source);
+
+      for (final kept in [own, const TailscaleInbound()]) {
+        final target = buildContainer();
+        target
+            .read(tailscaleSettingProvider.notifier)
+            .update((state) => state.copyWith(inbound: kept));
+
+        await actionOf(
+          target,
+        ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+
+        expect(target.read(tailscaleSettingProvider).enable, isTrue);
+        expect(target.read(tailscaleSettingProvider).inbound, kept);
+      }
     });
 
     test('keeps the picked apps when the backup lists none', () async {
@@ -851,9 +863,8 @@ void main() {
           .read(vpnSettingProvider.notifier)
           .update((state) => state.copyWith(accessControlProps: picked));
 
-      await actionOf(
-        target,
-      ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+      await actionOf(target)
+          .applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
 
       expect(target.read(vpnSettingProvider).accessControlProps, picked);
     });
@@ -879,9 +890,8 @@ void main() {
             ),
           );
 
-      await actionOf(
-        target,
-      ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+      await actionOf(target)
+          .applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
 
       expect(target.read(vpnSettingProvider).accessControlProps, listed);
     });

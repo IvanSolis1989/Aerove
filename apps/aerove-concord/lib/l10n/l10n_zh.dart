@@ -327,6 +327,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get update => '更新';
 
   @override
+  String get updatingProfiles => '正在更新订阅';
+
+  @override
   String get add => '添加';
 
   @override
@@ -494,11 +497,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get systemProxy => '系统代理';
 
   @override
-  String get safeMode => '安全模式';
+  String systemProxyFailed(Object reason) {
+    return '系统代理设置失败：$reason';
+  }
 
   @override
-  String safeModeAppTitle(Object appName) {
-    return '$appName（安全模式）';
+  String get developerNoSystemChanges => '不修改系统设置';
+
+  @override
+  String developerAppTitle(Object appName) {
+    return '$appName Developer';
   }
 
   @override
@@ -515,7 +523,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get desc =>
-      'AEROVE Concord 是 AEROVE 基于 Concord 内核的独立版本，基线对齐 FlClash v0.9.6-pre.4，简单易用、开源无广告。';
+      'AEROVE Concord 是 AEROVE 基于 Concord 内核的独立版本，基线对齐 FlClash v0.9.7，简单易用、开源无广告。';
 
   @override
   String get startVpn => '正在启动VPN…';
@@ -701,9 +709,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get captureByTraffic => '按流量';
-
-  @override
-  String get captureHint => '选择左侧记录查看详情，点击主机筛选当前列表';
 
   @override
   String get captureBlocked => '拦截';
@@ -1806,9 +1811,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get none => '无';
 
   @override
-  String get advancedConfig => '进阶配置';
-
-  @override
   String get addRule => '添加规则';
 
   @override
@@ -1822,6 +1824,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get customExit => '自定义出口';
+
+  @override
+  String get existingExits => '已有出口';
 
   @override
   String get inputExitName => '输入出口名称';
@@ -2290,9 +2295,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get customProfile => '自定义';
 
   @override
-  String get customResources => '自定义';
-
-  @override
   String get unknownNetworkError => '未知网络错误';
 
   @override
@@ -2380,6 +2382,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get delayTest => '延迟测试';
+
+  @override
+  String get testingDelay => '正在测试延迟';
 
   @override
   String get proxyGroupEmpty => '策略组为空';
@@ -2654,6 +2659,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get invalidDscpContent => 'DSCP 标记不能超过 63';
+
+  @override
+  String vpnAddress(Object family) {
+    return '$family 地址（CIDR）';
+  }
+
+  @override
+  String invalidVpnAddress(Object family) {
+    return '请输入有效的 $family 地址和前缀。';
+  }
+
+  @override
+  String get vpnAddressHint => '自定义地址需避开 fake-ip 范围。';
+
+  @override
+  String get vpnAddressSpace4 => '地址和 DNS（+1）须为可用主机地址';
+
+  @override
+  String get vpnAddressSpace6 => 'DNS（+1）超出网段';
 
   @override
   String get invalidCidrContent => '请输入 CIDR 格式的 IP 段，如 192.168.0.0/16';
@@ -3766,6 +3790,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usedShort => '已用';
 
   @override
+  String get proxyGroupsShort => '策略组';
+
+  @override
   String profileUpdatedAt(Object time) {
     return '更新于 $time';
   }
@@ -4255,8 +4282,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String mitmExitModules(Object modules) {
-    return '来自模块：$modules';
+  String mitmExitProfileNote(Object name) {
+    return '仅对当前配置「$name」生效，切换配置后按各自的设置';
   }
 
   @override
@@ -4477,6 +4504,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mitmModuleHostsUnread => '无法读取此模块的主机名';
 
   @override
+  String mitmModuleReadFailed(Object error) {
+    return '读取失败：$error';
+  }
+
+  @override
+  String get mitmModuleFileMissing => '找不到模块文件';
+
+  @override
   String get skipServerCertVerify => '跳过服务器证书验证';
 
   @override
@@ -4531,6 +4566,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateInstallFailed => '无法安装更新，可以前往发布页手动下载。';
+
+  @override
+  String get updateInstallPermissionRequired => '需要授权';
+
+  @override
+  String get updateInstallPermissionDesc =>
+      'AEROVE Concord 还没有安装应用的权限，系统会拦下这次更新。请在系统设置中为 AEROVE Concord 打开“安装未知应用”，然后回来安装更新。';
 
   @override
   String get updateNotVerified => '下载的更新未通过校验。';
@@ -4760,9 +4802,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get httpConditionTip => '同一字段的条件满足其一即可，不同字段的都要满足。';
 
   @override
-  String get meshNetworks => '组网';
-
-  @override
   String get enableTailscale => '启用 Tailscale';
 
   @override
@@ -4799,6 +4838,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailnetStartHint => 'AEROVE Concord 服务启动后，Tailscale 会自动连接。';
+
+  @override
+  String get tailnetSuspendedDesc => 'AEROVE Concord 挂起结束后，Tailscale 会自动连接。';
 
   @override
   String get tailnetRetryHint => '重试会重新读取 Tailscale 状态，不会重新连接。';
@@ -4850,6 +4892,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailnetRouting => '路由';
+
+  @override
+  String get tailnetInboundPorts => '入站端口';
+
+  @override
+  String get tailnetInboundPortsNote => 'tailnet 设备可经本机 Tailscale 地址访问这些本机端口。';
+
+  @override
+  String get tailnetInboundPortInvalid => '请输入 1 到 65535 的端口，用逗号分隔。';
+
+  @override
+  String get tailnetInboundTcpReserved => 'TCP 端口 1 由 Tailscale 使用。';
 
   @override
   String get tailnetOfficial => 'Tailscale 官方';
@@ -4924,10 +4978,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get meshExitNodeNote => '出口节点只用于规则或代理组中指向 TAILSCALE 的流量。';
-
-  @override
-  String get meshSubnetBypassNote =>
-      '开启“绕过私有路由地址”时，10.0.0.0/8 和 192.168.0.0/16 内的子网路由不经过 AEROVE Concord。';
 
   @override
   String get deviceName => '设备名称';
@@ -5051,4 +5101,31 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get profileResources => '配置资源';
+
+  @override
+  String get resourcesBasic => '基础';
+
+  @override
+  String get resourcesAdvanced => '进阶';
+
+  @override
+  String get coreGroup => '核心';
+
+  @override
+  String get mitmTrustUnknown => '状态未知';
+
+  @override
+  String get certificate => '证书';
+
+  @override
+  String get mitmNoCertificateTip => '解密 HTTPS 需要 AEROVE Concord 在本机生成的根证书。';
+
+  @override
+  String get generate => '生成';
+
+  @override
+  String get mitmTrustNotGenerated => '未生成';
 }

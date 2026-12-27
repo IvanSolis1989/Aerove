@@ -8,7 +8,6 @@ import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:aerove_concord/core/desktop/privilege.dart';
 import 'package:aerove_concord/database/backup.dart';
 import 'package:aerove_concord/models/custom_profile_import.dart';
-import 'package:aerove_concord/models/custom_profile_issues.dart';
 import 'package:aerove_concord/models/custom_proxy_names.dart';
 import 'package:aerove_concord/providers/app_data.dart';
 import 'package:aerove_concord/common/common.dart';
@@ -23,7 +22,11 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/plugins/app.dart';
 import 'package:aerove_concord/plugins/service.dart';
+import 'package:aerove_concord/providers/actions/setup_apply.dart';
+import 'package:aerove_concord/providers/actions/setup_profile.dart';
+import 'package:aerove_concord/providers/actions/setup_run.dart';
 import 'package:aerove_concord/providers/actions/setup_runtime.dart';
+import 'package:aerove_concord/providers/actions/setup_service.dart';
 import 'package:aerove_concord/providers/actions/system_exit.dart';
 import 'package:aerove_concord/providers/mitm.dart';
 import 'package:aerove_concord/providers/providers.dart';
@@ -36,13 +39,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' show basename, basenameWithoutExtension, join;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+export 'package:aerove_concord/providers/actions/setup_apply.dart'
+    show SetupResult;
+export 'package:aerove_concord/providers/actions/setup_run.dart'
+    show VpnRestartTarget;
+
 part 'actions/common.dart';
 part 'actions/setup.dart';
-part 'actions/setup_profile.dart';
-part 'actions/setup_apply.dart';
 part 'actions/setup_tun.dart';
 part 'actions/setup_restart.dart';
-part 'actions/setup_run.dart';
+part 'actions/setup_tailnet.dart';
 part 'actions/run_clock.dart';
 part 'actions/core_general.dart';
 part 'actions/backup.dart';

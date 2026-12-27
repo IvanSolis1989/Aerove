@@ -1068,6 +1068,7 @@ enum TailnetPhase {
   /// The network only runs while FlClash does.
   idle,
   connecting,
+  suspended,
   needsLogin,
   needsApproval,
   connected,
@@ -1100,6 +1101,23 @@ enum RuleTarget {
   ]);
 
   static final Set<String> ruleTargets = Set.unmodifiable(ruleTargetNames);
+
+  /// Surge's and Loon's REJECT variants, which the core takes as it takes
+  /// REJECT though no picker offers them.
+  static const rejectReplies = {
+    'REJECT-NO-DROP',
+    'REJECT-TINYGIF',
+    'REJECT-IMG',
+    'REJECT-DICT',
+    'REJECT-ARRAY',
+    'REJECT-200',
+    'REJECT-VIDEO',
+  };
+
+  static final Set<String> builtinTargets = Set.unmodifiable({
+    ...ruleTargetNames,
+    ...rejectReplies,
+  });
 }
 
 enum ProviderKind { proxy, rule }
@@ -1124,6 +1142,7 @@ enum QueryTag { proxies, access }
 
 enum LoadingTag {
   profiles,
+  profilesRefresh,
   scripts,
   ruleProviders,
   iconSets,
@@ -1162,16 +1181,16 @@ enum CoreStatus { connecting, connected, disconnected }
 
 enum UpdatingScope { core, local }
 
-/// Why the Android service gave up a start, by the code `ServiceStateMachine`
-/// sends with its stopped report.
-enum ServiceStartFailure {
+/// Why the Android service stopped, as reported by `ServiceStateMachine`.
+enum ServiceFailure {
   vpnPermission('vpn_permission'),
-  service('service');
+  service('service'),
+  tun('tun');
 
   final String code;
 
-  const ServiceStartFailure(this.code);
+  const ServiceFailure(this.code);
 
-  static ServiceStartFailure? fromCode(Object? code) =>
+  static ServiceFailure? fromCode(Object? code) =>
       values.where((it) => it.code == code).firstOrNull;
 }

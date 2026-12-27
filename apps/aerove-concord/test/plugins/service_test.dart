@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:aerove_concord/common/constant.dart';
 import 'package:aerove_concord/core/api/channels/ffi_channel.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -159,14 +160,12 @@ void main() {
         final options = _options.copyWith(
           enable: true,
           ipv6: ipv6,
+          inet4Address: name == 'all' ? '10.1.2.1/24' : '',
+          inet6Address: name == 'all' ? 'fd12::1/64' : '',
           routeAddress: await tun.vpnRouteAddress(bypassPrivateRoute: bypass),
         );
         await Service().syncState(
           SharedState(
-            setupParams: const SetupParams(
-              selectedMap: {},
-              options: CoreOptions(testUrl: ''),
-            ),
             stopTip: '',
             startTip: '',
             currentProfileName: '',
@@ -184,16 +183,13 @@ void main() {
       expect(sent, json.decode(await fixture.readAsString()));
     });
 
-    test(
-      'adopting a legacy run reports full routes instead of the requested empty set',
-      () async {
-        final reply = await File('test/fixtures/vpn_run.json').readAsString();
-        final requested = _options.copyWith(enable: true, ipv6: true);
-        final run = observed(jsonDecode(reply) as Map<String, dynamic>);
-        expect(run.options.effective.routeAddress, ['0.0.0.0/0', '::/0']);
-        expect(run.options.effective, isNot(requested.effective));
-      },
-    );
+    test('adopting a legacy run reports full routes instead of the requested empty set', () async {
+      final reply = await File('test/fixtures/vpn_run.json').readAsString();
+      final requested = _options.copyWith(enable: true, ipv6: true);
+      final run = observed(jsonDecode(reply) as Map<String, dynamic>);
+      expect(run.options.effective.routeAddress, ['0.0.0.0/0', '::/0']);
+      expect(run.options.effective, isNot(requested.effective));
+    });
 
     test('a restart requires the owning claim and the observed run', () async {
       for (final accepted in [true, false]) {
@@ -219,10 +215,6 @@ void main() {
       expect(
         await Service().syncState(
           const SharedState(
-            setupParams: SetupParams(
-              selectedMap: {},
-              options: CoreOptions(testUrl: ''),
-            ),
             stopTip: 'stopTip',
             startTip: 'startTip',
             currentProfileName: 'profile',
@@ -317,10 +309,6 @@ void main() {
     test('syncState sends the encoded shared state', () async {
       mockChannel((_) async => 'ok');
       const state = SharedState(
-        setupParams: SetupParams(
-          selectedMap: {},
-          options: CoreOptions(testUrl: ''),
-        ),
         stopTip: 'stopTip',
         startTip: 'startTip',
         currentProfileName: 'profile',

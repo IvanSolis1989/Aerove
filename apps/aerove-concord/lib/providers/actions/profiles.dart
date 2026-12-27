@@ -128,6 +128,8 @@ class ProfilesAction extends _$ProfilesAction {
   Future<void> updateProfiles() async {
     if (_updatingAll) return;
     _updatingAll = true;
+    final loading = loadingProvider(LoadingTag.profilesRefresh);
+    ref.read(loading.notifier).start();
     final failures = <UpdatingMessage>[];
     try {
       await Future.wait([
@@ -144,6 +146,7 @@ class ProfilesAction extends _$ProfilesAction {
       ]);
     } finally {
       _updatingAll = false;
+      unawaited(ref.read(loading.notifier).stop());
     }
     dialogs.showFailures(failures);
   }
@@ -513,11 +516,14 @@ class ProfilesAction extends _$ProfilesAction {
   }
 
   Future<void> clearEffect(int profileId) async {
-    final profilePath = await appPath.getProfilePath(profileId.toString());
-    final profileFile = File(profilePath);
-    final isExists = await profileFile.exists();
-    if (isExists) {
-      await profileFile.safeDelete(recursive: true);
+    for (final path in [
+      await appPath.getProfilePath('$profileId'),
+      await appPath.getProfileSourcePath('$profileId'),
+    ]) {
+      final file = File(path);
+      if (await file.exists()) {
+        await file.safeDelete(recursive: true);
+      }
     }
     try {
       await _core.api.clearEffect(profileId);

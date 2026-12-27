@@ -2,7 +2,9 @@ import 'package:aerove_concord/database/usage.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/usage_period.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
+import 'package:aerove_concord/views/usage/usage_bars.dart';
 import 'package:aerove_concord/views/usage/usage_summary.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -50,8 +52,101 @@ void _expectHeader(WidgetTester tester, String first, String second) {
   );
 }
 
+class _PaintCount extends SingleChildRenderObjectWidget {
+  const _PaintCount({required this.count, super.child});
+
+  final List<int> count;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPaintCount(count);
+}
+
+class _RenderPaintCount extends RenderProxyBox {
+  _RenderPaintCount(this.count);
+
+  final List<int> count;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    count[0]++;
+    super.paint(context, offset);
+  }
+}
+
 void main() {
   setUpAll(initializeDateFormatting);
+
+  testWidgets('a switch moves the chart without repainting the card', (
+    tester,
+  ) async {
+    final paints = [0];
+    Future<void> show(UsagePeriod period) {
+      final range = UsageRange(period, 0, DateTime(2024, 3, 14));
+      return tester.pumpWidget(
+        TestApp(
+          wrapInProviderScope: true,
+          child: _PaintCount(
+            count: paints,
+            child: UsageSummary(
+              range: range,
+              bars: [
+                for (var index = 0; index < range.barCount; index++)
+                  UsageSum(proxyDown: index + 1),
+              ],
+              selected: null,
+              onSelect: (_) {},
+              onOlder: () {},
+              onNewer: () {},
+              wide: false,
+            ),
+          ),
+        ),
+      );
+    }
+
+    await show(UsagePeriod.day);
+    await tester.pumpAndSettle();
+    await show(UsagePeriod.week);
+    final atSwitch = paints[0];
+    final peak = find.descendant(
+      of: find.byType(UsageBars),
+      matching: find.byType(Text),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Text>(peak).data, dashboardTraffic(7));
+    expect(paints[0], atSwitch);
+  });
+
+  testWidgets('the ring distinguishes no traffic from direct-only traffic', (
+    tester,
+  ) async {
+    for (final (sum, value, label) in [
+      (const UsageSum(), '—', 'No traffic yet'),
+      (const UsageSum(directDown: 1), '0%', '0% proxied'),
+      (const UsageSum(proxyUp: 1, directDown: 99), '1%', '1% proxied'),
+      (const UsageSum(proxyDown: 1), '100%', '100% proxied'),
+    ]) {
+      await tester.pumpWidget(
+        TestApp(
+          child: Center(
+            child: SizedBox(
+              width: 260,
+              child: UsageFigures(sum: sum, ringSize: 70),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(value), findsOneWidget);
+      expect(
+        find.text('Proxy'),
+        sum.total == 0 ? findsNothing : findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+  });
 
   for (final (period, offset, first, second) in [
     (UsagePeriod.day, 0, 'Today', 'Mar 14 Thu'),

@@ -45,9 +45,8 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             curve: Curves.easeOutCubic,
             alignment: Alignment.topLeft,
             child: MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
@@ -138,11 +137,11 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
     final textScale = ref.watch(
       themeSettingProvider.select((state) => state.textScale),
     );
-    final systemScale = systemTextScaleOf(
-      context,
-    ).clamp(minTextScale, maxTextScale).toDouble();
+    final systemScale = systemTextScaleOf(context)
+        .clamp(minTextScale, maxTextScale)
+        .toDouble();
     final scale = _draft ?? (textScale.enable ? textScale.scale : systemScale);
-    final percent = '${(scale * 100).round()}%';
+    final percent = scale.percentText;
     final level = context.raisedSurfaceLevel;
     final divisions = ((maxTextScale - minTextScale) / ThemeTextScaleItem._step)
         .round();
@@ -156,7 +155,8 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
           ),
           actions: [
             if (textScale.enable && textScale.scale != 1)
-              ThemeResetButton(
+              themeResetAction(
+                context,
                 onPressed: () => _update((state) => state.copyWith(scale: 1)),
               ),
           ],
@@ -170,9 +170,8 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             spacing: segmentedControlOverhangY,
             children: [
               Container(
-                padding: EdgeInsets.all(
-                  context.listInsets.leading,
-                ).copyWith(bottom: infoSectionContentGap),
+                padding: EdgeInsets.all(context.listInsets.leading)
+                    .copyWith(bottom: infoSectionContentGap),
                 decoration: ShapeDecoration(
                   color: level.colorOf(colorScheme),
                   shape: AppShape.lg,

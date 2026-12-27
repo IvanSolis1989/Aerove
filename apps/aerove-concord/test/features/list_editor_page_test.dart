@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
+
 import 'package:prism_ui/prism_ui.dart';
+
 import '../helpers/host_scaffold.dart';
 
 class _EditorHarness extends StatelessWidget {
@@ -488,9 +490,7 @@ void main() {
     await tester.pumpWidget(
       TestApp(
         wrapInProviderScope: true,
-        overrides: [
-          viewSizeProvider.overrideWithBuild((_, _) => const Size(400, 600)),
-        ],
+        overrides: [testViewSize(tester, const Size(400, 600))],
         child: Builder(
           builder: (context) => TextButton(
             onPressed: () => BaseNavigator.push(context, page),
@@ -599,7 +599,7 @@ void main() {
         onAdd: () {},
         emptyLabel: 'Empty',
         idOf: (item) => item,
-        sectionsOf: (ref, query, {required atTop}) => const [],
+        sectionsOf: (ref, query) => const [],
       );
       await tester.pumpWidget(
         TestApp(
@@ -650,22 +650,21 @@ void main() {
           builder: (_, arrived, _) => ListEditorPage<String, String>(
             title: 'Editor',
             itemsOf: (_) => const ['a', 'b'],
-            itemBuilder:
-                (
-                  context,
-                  ref,
-                  item,
-                  index,
-                  isEditing,
-                  isSelected,
-                  onToggleSelected,
-                ) => _MountCounter(onMount: () => mounts++, child: Text(item)),
+            itemBuilder: (
+              context,
+              ref,
+              item,
+              index,
+              isEditing,
+              isSelected,
+              onToggleSelected,
+            ) => _MountCounter(onMount: () => mounts++, child: Text(item)),
             onReorder: (oldIndex, newIndex) {},
             onAdd: () {},
             emptyLabel: 'Empty',
             idOf: (item) => item,
             itemsTitle: 'Custom',
-            sectionsOf: (ref, query, {required atTop}) => arrived,
+            sectionsOf: (ref, query) => arrived,
           ),
         ),
       ),

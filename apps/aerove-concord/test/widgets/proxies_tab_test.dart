@@ -374,7 +374,7 @@ void main() {
     await pumpTabView(tester);
     await tester.pumpAndSettle();
     final tabs = tester.getRect(tabOf('B'));
-    final grid = tester.getRect(find.byType(GridView));
+    final grid = tester.getRect(find.byType(RefreshScrollView));
 
     expect(grid.top, tabs.bottom + 16);
     expect(tester.getRect(find.byType(ProxyCard).first).top, grid.top);
@@ -839,9 +839,8 @@ void main() {
       }
       expect(clippedCard, isNotNull);
 
-      final bg = Theme.of(
-        tester.element(find.byType(GroupTabs)),
-      ).scaffoldBackgroundColor;
+      final bg = Theme.of(tester.element(find.byType(GroupTabs)))
+          .scaffoldBackgroundColor;
       final dpr = tester.view.devicePixelRatio;
       final (edgeRgb, interiorRgb) = (await tester.runAsync(() async {
         final image = await captureImage(tester.element(find.byType(TestApp)));

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/core/api/dto.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/action.dart';
@@ -39,9 +40,8 @@ void main() {
 
   setUp(() {
     mocks = coreMocks();
-    when(
-      () => mocks.api.validateConfig(any()),
-    ).thenAnswer((_) async => const []);
+    when(() => mocks.api.checkFile())
+        .thenAnswer((_) async => const ProfilePreview());
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
@@ -53,9 +53,8 @@ void main() {
   });
 
   void decodesTo(String link, List<Map<String, dynamic>> proxies) {
-    when(
-      () => mocks.api.decodeLinks([link]),
-    ).thenAnswer((_) async => [proxies]);
+    when(() => mocks.api.decodeLinks([link]))
+        .thenAnswer((_) async => [proxies]);
   }
 
   Future<void> pumpHost(WidgetTester tester) async {
@@ -95,7 +94,7 @@ void main() {
       expect(await savedProxies(profile), [
         {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
       ]);
-      verify(() => mocks.api.validateConfig(any())).called(1);
+      verify(() => mocks.api.checkFile()).called(1);
     });
 
     test('names an unnamed proxy after its server', () async {
@@ -142,7 +141,7 @@ void main() {
 
       expect(find.text(currentAppLocalizations.shareLinksInvalid), findsOne);
       expect(container.read(profilesProvider), isEmpty);
-      verifyNever(() => mocks.api.validateConfig(any()));
+      verifyNever(() => mocks.api.checkFile());
     });
   });
 
@@ -232,9 +231,8 @@ void main() {
     });
 
     testWidgets('a decoder failure reports its reason', (tester) async {
-      when(
-        () => mocks.api.decodeLinks(links),
-      ).thenThrow(StateError('user:pass token=first-secret'));
+      when(() => mocks.api.decodeLinks(links))
+          .thenThrow(StateError('user:pass token=first-secret'));
       await expectBatchFailure(tester, links);
       expect(find.textContaining('user:pass token=first-secret'), findsOne);
     });
@@ -261,7 +259,7 @@ void main() {
         findsOne,
       );
       expect(container.read(profilesProvider), isEmpty);
-      verifyNever(() => mocks.api.validateConfig(any()));
+      verifyNever(() => mocks.api.checkFile());
     });
   });
 }

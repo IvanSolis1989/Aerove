@@ -734,9 +734,8 @@ void main() {
       container = buildContainer(
         _group().copyWith(id: -1, name: ''),
         overrides: [
-          customProfileDataProvider(
-            _profileId,
-          ).overrideWith((ref) => ref.watch(_pendingProfileDataProvider)),
+          customProfileDataProvider(_profileId)
+              .overrideWith((ref) => ref.watch(_pendingProfileDataProvider)),
         ],
       );
       final emptyName = _bannerText(
@@ -825,12 +824,11 @@ void main() {
       await tester.pumpAndSettle();
       final banner = _bannerText(l.customIssueNoProxySource);
       final top = tester.getTopLeft(banner).dy;
-      final general = tester.getTopLeft(find.text(l.general)).dy;
 
-      await tester.drag(find.text(l.nodes), const Offset(0, -200));
+      await tester.drag(find.text(l.nodes), const Offset(0, -600));
       await tester.pumpAndSettle();
 
-      expect(tester.getTopLeft(find.text(l.general)).dy, lessThan(general));
+      expect(find.text(l.general).hitTestable(), findsNothing);
       expect(tester.getTopLeft(banner).dy, top);
     });
 
@@ -1094,9 +1092,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(IconPickerView), findsOneWidget);
 
-      Navigator.of(
-        tester.element(find.byType(IconPickerView)),
-      ).pop('https://example.com/icon.png');
+      Navigator.of(tester.element(find.byType(IconPickerView)))
+          .pop('https://example.com/icon.png');
       await tester.pumpAndSettle();
 
       expect(

@@ -3,6 +3,7 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
+import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/proxy_groups.dart';
@@ -373,7 +374,7 @@ void main() {
     ),
   ]) {
     testWidgets('the sheet bar of the ${type.name} layout keeps search and '
-        'the delay test beside close', (tester) async {
+        'the layout actions beside close', (tester) async {
       container
           .read(proxiesStyleSettingProvider.notifier)
           .update((state) => state.copyWith(type: type));
@@ -406,6 +407,32 @@ void main() {
       await tester.tap(find.byType(ProxyGroupsSummaryCard));
       await tester.pumpAndSettle();
       expect(barButtons(), mobile);
+      if (type == ProxiesType.tab) {
+        final actions = inSheet(find.byType(AppBarActionButton).hitTestable());
+        final bolt = find.descendant(
+          of: actions,
+          matching: find.byWidgetPredicate(
+            (w) => w is GlyphIcon && w.glyph == AppGlyphs.bolt,
+          ),
+        );
+        expect(
+          tester.widget<GlyphIcon>(bolt).fill ??
+              IconTheme.of(tester.element(bolt)).fill,
+          1,
+        );
+        final testing = container.read(delayTestingGroupsProvider.notifier);
+        testing.start('Auto');
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: actions,
+            matching: find.byType(ActivityIndicator),
+          ),
+          findsOneWidget,
+        );
+        testing.stop('Auto');
+        await tester.pumpAndSettle();
+      }
       expect(inSheet(find.byType(SearchField)), findsOneWidget);
     });
   }

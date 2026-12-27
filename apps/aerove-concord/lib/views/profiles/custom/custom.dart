@@ -10,7 +10,6 @@ import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/config/dns.dart';
-import 'package:aerove_concord/views/profiles/extend/added_rules.dart';
 import 'package:aerove_concord/views/config/ntp.dart';
 import 'package:aerove_concord/views/config/sniffer.dart';
 import 'package:aerove_concord/views/config/tun.dart';
@@ -248,14 +247,12 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
     _loaded =
         _loaded ||
         (ref.watch(
-              customProfileDataProvider(
-                profileId,
-              ).select((state) => state != null),
+              customProfileDataProvider(profileId)
+                  .select((state) => state != null),
             ) &&
             !ref.watch(
-              profileRulesProvider(
-                profileId,
-              ).select((state) => state.isLoading),
+              profileRulesProvider(profileId)
+                  .select((state) => state.isLoading),
             ));
     if (_loaded) {
       _loadedInputs ??= _inputs;
@@ -310,19 +307,12 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
                 builder: (cacheExtent) => CustomScrollView(
                   scrollCacheExtent: cacheExtent,
                   slivers: [
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: context.sectionsTopPadding),
-                    ),
-                    SliverPadding(
-                      padding: context.listInsets.page().copyWith(
-                        bottom: 24 + context.bottomInset,
-                      ),
-                      sliver: SliverMainAxisGroup(
-                        slivers: [
-                          SliverToBoxAdapter(child: _overview),
-                          NextFrame.sliver(child: _groups),
-                        ],
-                      ),
+                    SliverSections(
+                      bottom: 24,
+                      slivers: [
+                        SliverToBoxAdapter(child: _overview),
+                        NextFrame.sliver(child: _groups),
+                      ],
                     ),
                   ],
                 ),
@@ -517,11 +507,7 @@ class _MoreSectionsView extends ConsumerWidget {
     );
     return Scaffold(
       title: appLocalizations.more,
-      body: ListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 16 + context.bottomInset,
-        ),
+      body: SectionsView(
         children: [
           generateSection(
             items: [
@@ -575,7 +561,6 @@ class _MoreSectionsView extends ConsumerWidget {
                 ),
             ],
           ),
-          ExitsSection(profileId, modulesOnly: true),
         ],
       ),
     );

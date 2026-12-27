@@ -18,7 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:rust_api/tray.dart';
+import 'package:native/tray.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/fake_tray_host.dart';
@@ -49,7 +49,7 @@ TrayState _trayState({
   bool autoLaunch = false,
   bool showTrayTitle = false,
   bool monochromeTrayIcon = true,
-  bool safeMode = false,
+  bool developerBuild = false,
   Mode mode = Mode.rule,
   List<Group> groups = const [],
   Map<String, String> selectedNames = const {},
@@ -61,12 +61,13 @@ TrayState _trayState({
     autoLaunch: autoLaunch,
     systemProxy: systemProxy,
     tunEnable: tunEnable,
+    tunActive: tunEnable,
     isStart: isStart,
     groups: groups,
     selectedNames: selectedNames,
     showTrayTitle: showTrayTitle,
     monochromeTrayIcon: monochromeTrayIcon,
-    safeMode: safeMode,
+    developerBuild: developerBuild,
     hotKeys: hotKeys,
   );
 }
@@ -92,9 +93,10 @@ Map<String, Object?> _item(TrayContent? content, String label) {
 }
 
 List<String> _labels(TrayContent? content) {
-  return _items(
-    content,
-  ).map((item) => item['label']).whereType<String>().toList();
+  return _items(content)
+      .map((item) => item['label'])
+      .whereType<String>()
+      .toList();
 }
 
 void main() {
@@ -231,9 +233,9 @@ void main() {
     expect(labels, contains(l10n.systemProxy));
   });
 
-  group('safe mode', () {
+  group('Developer build', () {
     test('keeps the full menu', () async {
-      await update(_trayState(isStart: true, safeMode: true));
+      await update(_trayState(isStart: true, developerBuild: true));
 
       final labels = _labels(showCall());
       final l10n = currentAppLocalizations;
@@ -243,12 +245,15 @@ void main() {
       expect(labels, contains(l10n.copyEnvVar));
     });
 
-    test('names the mode in the tooltip and ships the safe icon', () async {
-      await update(_trayState(isStart: true, safeMode: true));
+    test('names the build in the tooltip and ships the bug icon', () async {
+      await update(_trayState(isStart: true, developerBuild: true));
 
       final content = showCall()!;
       final l10n = currentAppLocalizations;
-      expect(content.toolTip, '$appName (${l10n.safeMode})');
+      expect(
+        content.toolTip,
+        '${l10n.developerAppTitle(appName)}\n${l10n.developerNoSystemChanges}',
+      );
       expect(
         content.image.pngs.first,
         File('assets/images/tray/macos/status_4.png').readAsBytesSync(),
@@ -330,9 +335,8 @@ void main() {
       ),
     );
 
-    final submenu = _items(
-      showCall(),
-    ).firstWhere((item) => item['type'] == 'submenu');
+    final submenu = _items(showCall())
+        .firstWhere((item) => item['type'] == 'submenu');
     expect(submenu['label'], 'Proxy');
     final children = (submenu['items'] as List).cast<Map<String, Object?>>();
     expect(children.map((item) => item['label']), contains('A'));
@@ -426,9 +430,8 @@ void main() {
     test(
       'the view-all entry opens the proxies page and nothing more',
       () async {
-        final profile = Profile.normal(
-          label: 'p',
-        ).copyWith(currentGroupName: 'Other', unfoldSet: {'Other'});
+        final profile = Profile.normal(label: 'p')
+            .copyWith(currentGroupName: 'Other', unfoldSet: {'Other'});
         container.dispose();
         container = ProviderContainer(
           overrides: [

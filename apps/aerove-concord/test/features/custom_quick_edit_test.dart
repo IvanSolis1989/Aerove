@@ -24,6 +24,7 @@ import 'package:yaml/yaml.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
+
 import 'package:prism_ui/prism_ui.dart';
 
 class _RecordingRules extends ProfileRules {
@@ -277,9 +278,8 @@ void main() {
 
     setUp(() {
       mocks = coreMocks();
-      when(
-        () => mocks.api.validateProxies(any()),
-      ).thenAnswer((_) async => const {});
+      when(() => mocks.api.validateProxies(any()))
+          .thenAnswer((_) async => const {});
     });
 
     void decodesTo(Map<String, List<Map<String, dynamic>>> proxiesByLink) {
@@ -311,9 +311,8 @@ void main() {
       );
       addTearDown(container.dispose);
       globalState.container = container;
-      container
-          .read(viewSizeProvider.notifier)
-          .update((_) => const Size(500, 1000));
+      setTestView(tester, const Size(500, 1000));
+      container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -358,9 +357,8 @@ void main() {
         id: 2,
         definition: {'name': 'WG', 'type': 'wireguard'},
       );
-      when(
-        () => mocks.api.encodeLinks(any()),
-      ).thenAnswer((_) async => ['ss://home#Home', '']);
+      when(() => mocks.api.encodeLinks(any()))
+          .thenAnswer((_) async => ['ss://home#Home', '']);
       decodesTo({
         'vless://new#New': [
           {'name': 'New', 'type': 'vless', 'server': 'n.example', 'port': 1},
@@ -393,9 +391,8 @@ void main() {
         id: 1,
         definition: {'name': 'Home', 'type': 'ss', 'server': 'a.example'},
       );
-      when(
-        () => mocks.api.encodeLinks(any()),
-      ).thenAnswer((_) async => ['ss://home#Home']);
+      when(() => mocks.api.encodeLinks(any()))
+          .thenAnswer((_) async => ['ss://home#Home']);
       decodesTo({
         'ss://home#Away': [
           {'name': 'Away', 'type': 'ss', 'server': 'a.example'},
@@ -555,9 +552,8 @@ void main() {
           'dialer-proxy': 'Relay',
         },
       );
-      when(
-        () => mocks.api.encodeLinks(any()),
-      ).thenAnswer((_) async => ['socks5://a.example:1080#Mine']);
+      when(() => mocks.api.encodeLinks(any()))
+          .thenAnswer((_) async => ['socks5://a.example:1080#Mine']);
       decodesTo({
         'trojan://pw@c.example:443': [
           {
@@ -831,9 +827,8 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpProxies(tester, [
         saved.copyWith(
-          definition: {
-            ...loadYaml(yaml.encode(saved.definition)) as YamlMap,
-          }.cast<String, dynamic>(),
+          definition: {...loadYaml(yaml.encode(saved.definition)) as YamlMap}
+              .cast<String, dynamic>(),
         ),
       ]);
       tester.view.physicalSize = const Size(1400, 2600);
@@ -1305,9 +1300,8 @@ void main() {
         expect(row(title), findsOneWidget, reason: title);
       }
 
-      when(
-        () => mocks.api.encodeLinks(any()),
-      ).thenAnswer((_) async => ['trojan://pw@a.example:443#Gate']);
+      when(() => mocks.api.encodeLinks(any()))
+          .thenAnswer((_) async => ['trojan://pw@a.example:443#Gate']);
       decodesTo({
         'trojan://pw@b.example:443#Gate': [
           {...linked, 'server': 'b.example'},
