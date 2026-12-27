@@ -304,6 +304,8 @@
   "fakeipRange6": "Fake-IP range (IPv6)",
   "fakeipFilterMode": "Fake-IP filter mode",
   "fakeipFilterModeDesc": "In Fake-IP filter mode, blacklist excludes matches, whitelist fakes only matches, and rule matches as rules.",
+  "fakeipDisableMapping": "Disable Fake-IP mapping",
+  "fakeipDisableMappingDesc": "Skip IP-to-domain mapping for real addresses returned by DNS in Fake-IP mode.",
   "fakeipTtl": "Fake-IP TTL",
   "reset": "Reset",
   "actionView": "Show/Hide",

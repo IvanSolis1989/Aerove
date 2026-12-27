@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/editor/clash_schema.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:test/test.dart';
 
@@ -59,6 +60,13 @@ void main() {
     expect(defaultDns.enhancedMode, DnsMode.redirHost);
     expect(valueOf('FakeIPFilterMode'), 'C.FilterBlackList');
     expect(defaultDns.fakeIpFilterMode, FakeIpFilterMode.blacklist);
+    expect(
+      RegExp(
+            r'\bFakeIPDisableMapping:\s*(true|false),',
+          ).firstMatch(body)?.group(1) ??
+          'false',
+      '${defaultDns.fakeIpDisableMapping}',
+    );
     expect(stringOf('FakeIPRange'), defaultDns.fakeIpRange);
     expect(stringOf('GeoIPCode'), isNotEmpty);
     expect(stringsOf('FakeIPFilter'), defaultDns.fakeIpFilter);
@@ -74,6 +82,37 @@ void main() {
       }),
       isEmpty,
     );
+  });
+
+  test(
+    'preserves a stored filter and round-trips an explicit mapping toggle',
+    () {
+      final legacy = Dns.fromJson({
+        'fake-ip-filter': ['dns.msftnsci.com', 'workspace.example'],
+      });
+      expect(legacy.fakeIpFilter, ['dns.msftnsci.com', 'workspace.example']);
+      expect(legacy.fakeIpDisableMapping, isFalse);
+      expect(legacy.overrideJson({}), isEmpty);
+      for (final enabled in [true, false]) {
+        final edited = legacy.applyOverrideYaml(
+          'fake-ip-disable-mapping: $enabled',
+        );
+        expect(edited.keys, {DnsOverrideKey.fakeIpDisableMapping});
+        expect(edited.dns.overrideJson(edited.keys), {
+          'fake-ip-disable-mapping': enabled,
+        });
+        final persisted =
+            jsonDecode(jsonEncode(edited.dns)) as Map<String, Object?>;
+        expect(Dns.fromJson(persisted).fakeIpDisableMapping, enabled);
+        expect(edited.dns.fakeIpFilter, legacy.fakeIpFilter);
+      }
+    },
+  );
+
+  test('DNS completion suggests mapping control only for Mihomo overrides', () {
+    const field = 'fake-ip-disable-mapping';
+    expect(EditorSchema.dns.root.fields[field]?.values, ['true', 'false']);
+    expect(EditorSchema.liteDns.root.fields.containsKey(field), isFalse);
   });
 
   group('Dns.overrideJson', () {

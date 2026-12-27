@@ -304,6 +304,8 @@
   "fakeipRange6": "Fake-IP范围（IPv6）",
   "fakeipFilterMode": "Fake-IP过滤模式",
   "fakeipFilterModeDesc": "Fake-IP 过滤模式中，blacklist 排除匹配项，whitelist 仅用于匹配项，rule 按规则匹配。",
+  "fakeipDisableMapping": "停用 Fake-IP 映射",
+  "fakeipDisableMappingDesc": "在 Fake-IP 模式下，不为 DNS 返回的真实 IP 地址记录 IP 到域名的映射。",
   "fakeipTtl": "Fake-IP TTL",
   "reset": "重置",
   "actionView": "显示/隐藏",

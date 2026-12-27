@@ -97,6 +97,7 @@ const _meowUnsupportedDnsPaths = {
   'cache-algorithm',
   'cache-max-size',
   'fake-ip-range6',
+  'fake-ip-disable-mapping',
   'fake-ip-ttl',
   'fallback-lazy-query',
   'proxy-server-nameserver-policy',

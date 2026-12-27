@@ -709,6 +709,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "fade": MessageLookupByLibrary.simpleMessage("淡入"),
     "failedCount": m30,
     "failedItem": m31,
+    "fakeipDisableMapping": MessageLookupByLibrary.simpleMessage(
+      "停用 Fake-IP 映射",
+    ),
+    "fakeipDisableMappingDesc": MessageLookupByLibrary.simpleMessage(
+      "在 Fake-IP 模式下，不为 DNS 返回的真实 IP 地址记录 IP 到域名的映射。",
+    ),
     "fakeipFilter": MessageLookupByLibrary.simpleMessage("Fake-IP过滤"),
     "fakeipFilterMode": MessageLookupByLibrary.simpleMessage("Fake-IP过滤模式"),
     "fakeipFilterModeDesc": MessageLookupByLibrary.simpleMessage(

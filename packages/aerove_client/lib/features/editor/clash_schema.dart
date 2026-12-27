@@ -85,6 +85,7 @@ class YamlSchema {
 enum EditorSchema {
   config(clashConfigSchema),
   dns(_dns, 'dns'),
+  liteDns(YamlSchema.map(_dnsFields), 'dns'),
   ntp(_ntp, 'ntp'),
   sniffer(_sniffer, 'sniffer'),
   proxy(_proxy),
@@ -1409,7 +1410,9 @@ const _ruleProvider = YamlSchema.map({
 
 const _rules = YamlSchema.list(YamlSchema.of(YamlScalar.rule));
 
-const _dns = YamlSchema.map({
+const _dns = YamlSchema.map({..._dnsFields, 'fake-ip-disable-mapping': _bool});
+
+const _dnsFields = {
   'enable': _bool,
   'listen': YamlSchema.scalar(['0.0.0.0:1053']),
   'listen-routing-mark': _str,
@@ -1443,7 +1446,7 @@ const _dns = YamlSchema.map({
     'ipcidr': _strList,
     'domain': _strList,
   }),
-});
+};
 
 const _ntp = YamlSchema.map({
   'enable': _bool,

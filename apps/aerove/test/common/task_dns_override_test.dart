@@ -56,6 +56,45 @@ Future<YamlMap> _dnsOf({
 }
 
 void main() {
+  test(
+    'Mihomo preserves inherited mapping and accepts an explicit false',
+    () async {
+      const source = {
+        'dns': {
+          'enable': true,
+          'fake-ip-disable-mapping': true,
+          'fake-ip-filter': ['dns.msftnsci.com', 'workspace.example'],
+        },
+      };
+      final inherited = await _dnsOf(rawConfig: source, keys: {});
+      expect(inherited['fake-ip-disable-mapping'], true);
+      final changed = await _dnsOf(
+        rawConfig: source,
+        keys: {DnsOverrideKey.fakeIpDisableMapping},
+      );
+      expect(changed['fake-ip-disable-mapping'], false);
+      expect(changed['fake-ip-filter'], inherited['fake-ip-filter']);
+    },
+  );
+
+  test('Meow rejects the explicit mapping override by path', () async {
+    const coreId = 'meow-rs';
+    await expectLater(
+      _dnsOf(
+        rawConfig: {},
+        keys: {DnsOverrideKey.fakeIpDisableMapping},
+        coreId: coreId,
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'field path',
+          contains(r'$.dns.fake-ip-disable-mapping'),
+        ),
+      ),
+    );
+  });
+
   for (final coreId in ['mihomo', 'meow-rs']) {
     test(
       '$coreId applies the selected DNS list before appending system DNS',

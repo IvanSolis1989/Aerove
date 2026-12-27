@@ -304,6 +304,8 @@
   "fakeipRange6": "Диапазон Fake-IP (IPv6)",
   "fakeipFilterMode": "Режим фильтра Fake-IP",
   "fakeipFilterModeDesc": "В режиме фильтра Fake-IP blacklist исключает совпадения, whitelist применяется только к ним, rule — по правилам.",
+  "fakeipDisableMapping": "Отключить сопоставление в режиме Fake-IP",
+  "fakeipDisableMappingDesc": "В режиме Fake-IP не сопоставляет реальные IP-адреса из ответов DNS с доменными именами.",
   "fakeipTtl": "TTL Fake-IP",
   "reset": "Сброс",
   "actionView": "Показать/Скрыть",

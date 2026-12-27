@@ -2440,6 +2440,26 @@ class AppLocalizations {
     );
   }
 
+  /// `Disable Fake-IP mapping`
+  String get fakeipDisableMapping {
+    return Intl.message(
+      'Disable Fake-IP mapping',
+      name: 'fakeipDisableMapping',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Skip IP-to-domain mapping for real addresses returned by DNS in Fake-IP mode.`
+  String get fakeipDisableMappingDesc {
+    return Intl.message(
+      'Skip IP-to-domain mapping for real addresses returned by DNS in Fake-IP mode.',
+      name: 'fakeipDisableMappingDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Fake-IP TTL`
   String get fakeipTtl {
     return Intl.message('Fake-IP TTL', name: 'fakeipTtl', desc: '', args: []);

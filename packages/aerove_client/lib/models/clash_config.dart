@@ -165,10 +165,14 @@ const baselineDnsOverrideKeys = {
 };
 const baselineDns = xclashDefaultDns;
 const defaultGeoXUrl = {
-  GeoResource.MMDB: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
-  GeoResource.ASN: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
-  GeoResource.GEOIP: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
-  GeoResource.GEOSITE: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+  GeoResource.MMDB:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+  GeoResource.ASN:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
+  GeoResource.GEOIP:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
+  GeoResource.GEOSITE:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
 };
 
 const defaultMixedPort = 7890;
@@ -1381,8 +1385,8 @@ abstract class Dns with _$Dns {
     String fakeIpRange,
     @Default('') @JsonKey(name: 'fake-ip-range6') String fakeIpRange6,
     @Default([
-      'dns.msftnsci.com',
-      'www.msftnsci.com',
+      'dns.msftncsi.com',
+      'www.msftncsi.com',
       'www.msftconnecttest.com',
     ])
     @JsonKey(name: 'fake-ip-filter')
@@ -1390,6 +1394,9 @@ abstract class Dns with _$Dns {
     @Default(FakeIpFilterMode.blacklist)
     @JsonKey(name: 'fake-ip-filter-mode')
     FakeIpFilterMode fakeIpFilterMode,
+    @Default(false)
+    @JsonKey(name: 'fake-ip-disable-mapping')
+    bool fakeIpDisableMapping,
     @Default(1) @JsonKey(name: 'fake-ip-ttl') int fakeIpTtl,
     @Default({})
     @JsonKey(name: 'nameserver-policy')
@@ -1621,10 +1628,9 @@ Map<String, Object?> _overrideJson<K extends OverrideKey>(
       result[key.path] = value;
       continue;
     }
-    final nested = result.putIfAbsent(
-      parent,
-      () => <String, Object?>{},
-    ) as Map<String, Object?>;
+    final nested =
+        result.putIfAbsent(parent, () => <String, Object?>{})
+            as Map<String, Object?>;
     nested[key.field] = value;
   }
   return result;

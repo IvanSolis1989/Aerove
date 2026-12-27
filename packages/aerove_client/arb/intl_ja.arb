@@ -304,6 +304,8 @@
   "fakeipRange6": "Fake-IP範囲（IPv6）",
   "fakeipFilterMode": "Fake-IPフィルターモード",
   "fakeipFilterModeDesc": "Fake-IP フィルターモードでは、blacklist は一致を除外、whitelist は一致のみ、rule はルールで判定します。",
+  "fakeipDisableMapping": "Fake-IP マッピングを無効化",
+  "fakeipDisableMappingDesc": "Fake-IP モードで DNS が返す実 IP アドレスの IP とドメイン名の対応付けを省略します。",
   "fakeipTtl": "Fake-IP TTL",
   "reset": "リセット",
   "actionView": "表示/非表示",

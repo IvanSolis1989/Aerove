@@ -4,6 +4,7 @@ import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/editor.dart';
+import 'package:fl_clash/product.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -29,6 +30,7 @@ extension on DnsOverrideKey {
     DnsOverrideKey.fakeIpRange6 => l.fakeipRange6,
     DnsOverrideKey.fakeIpFilter => l.fakeipFilter,
     DnsOverrideKey.fakeIpFilterMode => l.fakeipFilterMode,
+    DnsOverrideKey.fakeIpDisableMapping => l.fakeipDisableMapping,
     DnsOverrideKey.fakeIpTtl => l.fakeipTtl,
     DnsOverrideKey.defaultNameserver => 'Default Nameserver',
     DnsOverrideKey.nameserverPolicy => 'Nameserver Policy',
@@ -53,6 +55,7 @@ extension on DnsOverrideKey {
     DnsOverrideKey.listenRoutingMark => (l) => l.listenRoutingMarkDesc,
     DnsOverrideKey.respectRules => (l) => l.respectRulesDesc,
     DnsOverrideKey.fakeIpFilterMode => (l) => l.fakeipFilterModeDesc,
+    DnsOverrideKey.fakeIpDisableMapping => (l) => l.fakeipDisableMappingDesc,
     _ => null,
   };
 
@@ -73,6 +76,7 @@ extension on DnsOverrideKey {
     DnsOverrideKey.fakeIpRange6 ||
     DnsOverrideKey.fakeIpFilter ||
     DnsOverrideKey.fakeIpFilterMode ||
+    DnsOverrideKey.fakeIpDisableMapping ||
     DnsOverrideKey.fakeIpTtl => 'Fake-IP',
     DnsOverrideKey.defaultNameserver ||
     DnsOverrideKey.nameserverPolicy ||
@@ -159,8 +163,12 @@ class _DnsOverrideSpec extends OverrideSpec<DnsOverrideKey, Dns> {
   String title(AppLocalizations l) => 'DNS';
 
   @override
-  List<DnsOverrideKey> get values =>
-      keys == null ? DnsOverrideKey.values : [...?keys];
+  List<DnsOverrideKey> get values => [
+    for (final key in keys ?? DnsOverrideKey.values)
+      if (key != DnsOverrideKey.fakeIpDisableMapping || !_isMeow) key,
+  ];
+
+  bool get _isMeow => ClientProduct.current.expectedCoreId == 'meow-rs';
 
   @override
   NullStatusIllustration get illustration => NullStatusIllustration.dns;
@@ -257,6 +265,10 @@ class _DnsOverrideSpec extends OverrideSpec<DnsOverrideKey, Dns> {
       (dns) => dns.fakeIpFilterMode,
       (dns, value) => dns.copyWith(fakeIpFilterMode: value),
     ),
+    DnsOverrideKey.fakeIpDisableMapping => ToggleOverrideField(
+      (dns) => dns.fakeIpDisableMapping,
+      (dns, value) => dns.copyWith(fakeIpDisableMapping: value),
+    ),
     DnsOverrideKey.fakeIpTtl => NumberOverrideField(
       (dns) => dns.fakeIpTtl,
       (dns, value) => dns.copyWith(fakeIpTtl: value),
@@ -345,7 +357,7 @@ class _ProfileDnsOverrideSpec extends _DnsOverrideSpec
   }
 
   @override
-  EditorSchema get schema => EditorSchema.dns;
+  EditorSchema get schema => _isMeow ? EditorSchema.liteDns : EditorSchema.dns;
 }
 
 class _PolicyField extends ValueOverrideField<Dns, Map<String, String>> {

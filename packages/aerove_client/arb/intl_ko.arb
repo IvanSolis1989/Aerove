@@ -304,6 +304,8 @@
   "fakeipRange6": "Fake-IP 범위(IPv6)",
   "fakeipFilterMode": "Fake-IP 필터 모드",
   "fakeipFilterModeDesc": "Fake-IP 필터 모드에서 블랙리스트는 일치 항목을 제외하고, 화이트리스트는 일치 항목에만 가짜 IP를 사용하며, 규칙은 규칙에 따라 일치시킵니다.",
+  "fakeipDisableMapping": "Fake-IP 매핑 사용 안 함",
+  "fakeipDisableMappingDesc": "Fake-IP 모드에서 DNS가 반환한 실제 IP 주소를 도메인 이름에 매핑하지 않습니다.",
   "fakeipTtl": "Fake-IP TTL",
   "reset": "초기화",
   "actionView": "표시/숨기기",

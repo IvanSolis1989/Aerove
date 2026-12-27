@@ -305,6 +305,17 @@ void main() {
     buildNumber: '1',
   );
   test(
+    'Fake-IP mapping appears in DNS settings only when the core supports it',
+    () {
+      for (final view in [const DnsView(), DnsView.profile(7)]) {
+        expect(
+          view.spec.values.contains(DnsOverrideKey.fakeIpDisableMapping),
+          core == 'mihomo',
+        );
+      }
+    },
+  );
+  test(
     'subscription script sees the source before compatibility and inbound restrictions',
     () async {
       final home = await Directory.systemTemp.createTemp('script-source-');
@@ -1245,7 +1256,7 @@ rules: ['MATCH,Local']
   );
   if (core == 'meow-rs')
     test(
-      'all thirteen unsupported declarations reject while typed IPv6 survives the real producer and script',
+      'unsupported declarations reject while typed IPv6 survives the real producer and script',
       () async {
         final values = <String, dynamic>{
           'listen-routing-mark': 0,
@@ -1256,6 +1267,7 @@ rules: ['MATCH,Local']
           'cache-max-size': 4096,
           'fake-ip-range6': xclashDefaultDns.fakeIpRange6,
           'fake-ip-ttl': 1,
+          'fake-ip-disable-mapping': false,
           'fallback-lazy-query': false,
           'proxy-server-nameserver-policy': <String, dynamic>{},
           'direct-nameserver': <String>[],
