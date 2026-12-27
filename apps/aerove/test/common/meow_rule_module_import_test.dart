@@ -76,4 +76,92 @@ void main() {
       );
     },
   );
+
+  test(
+    'supplies the explicitly selected reference and preserves other source',
+    () {
+      const source =
+          'surge-modules:\n'
+          '  - {name: First, type: file, path: other/local.sgmodule} # untouched\n'
+          '  - name: Selected # module identity\n'
+          "    type: 'file' # source comment\n"
+          '    "path": "modules/local.sgmodule" # original path comment\n'
+          '    arguments: {policy: REJECT}\n'
+          '    enabled: false\n'
+          'rules: [MATCH,DIRECT] # fall-through\n';
+      final profile = bytes(source);
+      final references = meowRuleModuleReferences(profile);
+      expect(references.map((reference) => reference.path), [
+        'other/local.sgmodule',
+        'modules/local.sgmodule',
+      ]);
+      final updated = utf8.decode(
+        supplyMeowRuleModuleReference(
+          profile: profile,
+          reference: references.last,
+          filename: 'local.sgmodule',
+          module: bytes(rules),
+        ),
+      );
+      expect(
+        updated,
+        source
+            .replaceFirst(
+              "'file' # source comment",
+              "'inline' # source comment",
+            )
+            .replaceFirst(
+              '"path": "modules/local.sgmodule"',
+              '"content": ${jsonEncode(rules)}',
+            ),
+      );
+      expect(loadYaml(updated)['surge-modules'][1], {
+        'name': 'Selected',
+        'type': 'inline',
+        'content': rules,
+        'arguments': {'policy': 'REJECT'},
+        'enabled': false,
+      });
+      expect(utf8.decode(profile), source);
+    },
+  );
+
+  test(
+    'refuses a mismatched, stale, or aliased reference without altering input',
+    () {
+      const source =
+          '{module: [{name: first, type: file, path: local.sgmodule}], rules: []}';
+      final profile = bytes(source);
+      final reference = meowRuleModuleReferences(profile).single;
+      Uint8List supply(Uint8List input, String file) =>
+          supplyMeowRuleModuleReference(
+            profile: input,
+            reference: reference,
+            filename: file,
+            module: bytes(rules),
+          );
+      expect(() => supply(profile, 'other.sgmodule'), throwsFormatException);
+      expect(
+        () => supply(
+          bytes(source.replaceFirst('first', 'renamed')),
+          'local.sgmodule',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        meowRuleModuleReferences(
+          bytes(source.replaceFirst('local.sgmodule', '../outside.sgmodule')),
+        ),
+        isEmpty,
+      );
+      final sharedPath = bytes(
+        'storedPath: &shared local.sgmodule\nmodule: [{name: first, type: file, path: *shared}]\nrules: []\n',
+      );
+      expect(() => supply(sharedPath, 'local.sgmodule'), throwsFormatException);
+      final updated = utf8.decode(supply(profile, 'local.sgmodule'));
+      expect(loadYaml(updated)['module'][0]['content'], rules);
+      expect(loadYaml(updated)['rules'], isEmpty);
+      expect(utf8.decode(profile), source);
+    },
+  );
 }

@@ -289,23 +289,67 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   Future<void> _importRuleModule() async {
     final draft = _fileData;
     final imported = await globalState.safeRun<Uint8List?>(() async {
+      final profileData =
+          draft ??
+          await readMeowRuleModuleBytes((await widget.profile.file).openRead());
+      if (!mounted || !identical(draft, _fileData)) return null;
+      final references = meowRuleModuleReferences(profileData);
+      final labels = context.appLocalizations;
+      const addModule = -1;
+      final choice = references.isEmpty
+          ? addModule
+          : await Navigator.of(context).push(
+              PagedSheetRoute<int>(
+                builder: (sheetContext) => SelectionSheet<int>(
+                  title: labels.importFile,
+                  sections: [
+                    SelectionSection(
+                      items: [
+                        for (var index = 0; index < references.length; index++)
+                          index,
+                      ],
+                    ),
+                    const SelectionSection(items: [addModule]),
+                  ],
+                  labelBuilder: (index) => index == addModule
+                      ? labels.add
+                      : '${references[index].name} · ${references[index].path}',
+                  selectedOf: (_) => null,
+                  onSelected: (index) => Navigator.of(sheetContext).pop(index),
+                ),
+              ),
+            );
+      if (choice == null || !mounted || !identical(draft, _fileData)) {
+        return null;
+      }
+      final reference = choice == addModule ? null : references[choice];
       final selected = await picker.pickerFile();
-      if (selected == null || !mounted) return null;
+      if (selected == null || !mounted || !identical(draft, _fileData)) {
+        return null;
+      }
       if (selected.extension?.toLowerCase() != 'sgmodule') {
         throw const FormatException('Expected a .sgmodule file');
+      }
+      if (reference != null && selected.name != reference.filename) {
+        throw FormatException(
+          'Expected ${reference.filename} for the selected Surge module',
+        );
       }
       final content = await readMeowRuleModuleBytes(
         selected.readAsByteStream(),
       );
-      final data = appendMeowRuleModule(
-        profile:
-            draft ??
-            await readMeowRuleModuleBytes(
-              (await widget.profile.file).openRead(),
-            ),
-        filename: selected.name,
-        module: content,
-      );
+      final data = reference == null
+          ? appendMeowRuleModule(
+              profile: profileData,
+              filename: selected.name,
+              module: content,
+            )
+          : supplyMeowRuleModuleReference(
+              profile: profileData,
+              reference: reference,
+              filename: selected.name,
+              module: content,
+            );
       if (!mounted || !identical(draft, _fileData)) return null;
       final diagnostic = await ref
           .read(profilesActionProvider.notifier)
