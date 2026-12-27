@@ -230,7 +230,8 @@ class FixedSelectionTest(unittest.TestCase):
     def fixture(self):
         token = "qa-test"; stage = "vpn-active"; nonce = str(uuid4())
         info = dict(source="1" * 40, tree="2" * 40, apk_sha256="3" * 64,
-                    meow_overlay_sha256="4" * 64, meow_file_manifest_sha256="5" * 64)
+                    meow_overlay_sha256="4" * 64, meow_file_manifest_sha256="5" * 64,
+                    meow_source="965877fa7674d28e8d6c1ffee05103c20b54ca12")
         common = dict(schema=1, qaToken=token, stage=stage, nonce=nonce, source=info["source"], tree=info["tree"], apkSha256=info["apk_sha256"], pid=412)
         request = dict(common, expectedVpn=True, networkHandles=["123456789012"], expectedMixedPort=18081,
                        expectedBypassPrivateRoute=False, fixtureRouteTarget="10.0.2.2",
@@ -238,7 +239,7 @@ class FixedSelectionTest(unittest.TestCase):
         (self.root / "checkpoints").mkdir(); (self.root / "native-acks").mkdir(); (self.root / "native-state").mkdir()
         rp = self.root / "checkpoints" / (stage + ".json"); rp.write_text(json.dumps(request))
         native = dict(common, requestSha256=v.sha(rp), status="attested", producer="AcceptanceCheckpointRunner", readOnly=True,
-                      selectionComplete=True, rawSelectionMatchesSharedSql=True, coreCommit=v.CORE,
+                      selectionComplete=True, rawSelectionMatchesSharedSql=True, coreCommit=info["meow_source"],
                       overlaySha256=info["meow_overlay_sha256"], adaptedFileManifestSha256=info["meow_file_manifest_sha256"],
                       wireVerified=False, actualMixedPort=18081, actualBypassPrivateRoute=False, networkReadbackSha256="d"*64, coreEpoch="11", selectionWitnessId="1", intentEpoch=3, compiledSha256="a" * 64,
                       capabilitiesSha256="b" * 64, sourceDefinitionSha256="c" * 64, expectedVpn=True,
@@ -257,6 +258,16 @@ class FixedSelectionTest(unittest.TestCase):
         native = v.load(ep); native["serviceOwner"] = 0; ep.write_text(json.dumps(native))
         ack = v.load(ap); ack["evidenceSha256"] = v.sha(ep); ap.write_text(json.dumps(ack))
         with self.assertRaisesRegex(ValueError, "owner/session"):
+            v.checkpoint(self.root, stage, info, token)
+
+    def test_checkpoint_rejects_core_from_other_inspected_build(self):
+        info, token, stage, _, ep, ap = self.fixture()
+        native, ack = v.load(ep), v.load(ap)
+        native["coreCommit"] = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
+        ep.write_text(json.dumps(native))
+        ack["evidenceSha256"] = v.sha(ep)
+        ap.write_text(json.dumps(ack))
+        with self.assertRaisesRegex(ValueError, "Native owner/source/selection proof"):
             v.checkpoint(self.root, stage, info, token)
 
     def test_old_ack_modified_request_wrong_overlay_and_wrong_pid_are_rejected(self):
@@ -534,6 +545,78 @@ class FixedSelectionTest(unittest.TestCase):
             with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "canonical shared file changed"):
                 seal.shared_reuse(self.root)
             path.write_bytes(original)
+
+        info = dict(source="a"*40, tree="b"*40, apk_sha256="c"*64,
+                    workflow="https://github.com/own/repo/actions/runs/123",
+                    run_attempt=2, signer_sha256="d"*64)
+        test_sha = "e"*64
+        status = "packages/aerove_client/lib/views/dashboard/widgets/service_status.dart"
+        status_path = self.root / status
+        original = status_path.read_bytes()
+        status_path.write_bytes(b"new committed status UI")
+        committed = {relative: (self.root / relative).read_bytes() for relative in contract["files"]}
+
+        def git_blob(command, **kwargs):
+            if command[3] == "rev-parse":
+                self.assertEqual(command[-1], info["source"] + "^{tree}")
+                return info["tree"] + "\n"
+            self.assertEqual(command[3:5], ["cat-file", "blob"])
+            self.assertTrue(command[-1].startswith(info["source"] + ":"))
+            return committed[command[-1].split(":", 1)[1]]
+
+        with patch.object(seal.subprocess, "check_output", side_effect=git_blob):
+            binding = seal.shared_ui_build_binding(self.root, info, test_sha)
+            self.assertFalse(binding["liteAndroidAccepted"])
+            self.assertEqual(binding["changedFiles"], [status])
+            self.assertEqual(binding["files"][status], v.sha(status_path))
+            self.assertNotIn("standardApkSha256", binding)
+            seal.verify_shared_ui_binding(binding, info, test_sha, self.root)
+            for field, value in (("liteAndroidAccepted", True), ("changedFiles", []),
+                                 ("contractSha256", "0"*64), ("runAttempt", 3),
+                                 ("workflowRun", "789"), ("signerSha256", "0"*64),
+                                 ("tree", "0"*40), ("productionApkSha256", "0"*64),
+                                 ("testApkSha256", "0"*64), ("source", "0"*40)):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Shared UI"):
+                    seal.verify_shared_ui_binding(dict(binding, **{field: value}), info, test_sha, self.root)
+            with self.assertRaisesRegex(ValueError, "Shared UI"):
+                seal.verify_shared_ui_binding(dict(binding, files=dict(contract["files"])), info, test_sha, self.root)
+            with self.assertRaisesRegex(ValueError, "historical eligibility"):
+                seal.verify_shared_ui_binding(reused, info, test_sha, self.root)
+
+            status_path.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "uncommitted bytes"):
+                seal.shared_ui_build_binding(self.root, info, test_sha)
+            committed[status] = original
+            self.assertEqual(seal.shared_ui_build_binding(self.root, info, test_sha), reused)
+            seal.verify_shared_ui_binding(reused, info, test_sha, self.root)
+            for invalid in (binding, dict(reused, liteAndroidAccepted=0), dict(reused, liteAndroidAccepted=True)):
+                with self.assertRaisesRegex(ValueError, "historical eligibility"):
+                    seal.verify_shared_ui_binding(invalid, info, test_sha, self.root)
+
+    def test_current_shared_ui_android_proof_requires_raw_signer_and_installed_bytes(self):
+        info = dict(apk_sha256="a"*64, signer_sha256="b"*64)
+        platform_sha = "c"*64
+        receipt = dict(platformApkSha256=platform_sha, canonicalSharedEvidenceVerified=False)
+        (self.root / "BUILD_INFO.json").write_text(json.dumps(info))
+        signer = "Signer #1 certificate SHA-256 digest: " + info["signer_sha256"]
+        for label in ("app", "platform"):
+            (self.root / (label + "-signature.out")).write_text(signer)
+        for label, digest in (("dev.aerove.lite", info["apk_sha256"]), ("final-app", info["apk_sha256"]),
+                              ("dev.aerove.lite.platform.test", platform_sha)):
+            path = f"/data/app/{label}/base.apk"
+            (self.root / (label + "-path.out")).write_text("package:" + path)
+            (self.root / (label + "-installed-apk.out")).write_text(digest + "  " + path)
+        v.verify_current_shared_ui_install(self.root, receipt, info)
+        with self.assertRaisesRegex(ValueError, "pending shared coverage"):
+            v.verify_current_shared_ui_install(self.root, dict(receipt, canonicalSharedEvidenceVerified=True), info)
+        signature = self.root / "platform-signature.out"
+        signature.write_text("Signer #1 certificate SHA-256 digest: " + "d"*64)
+        with self.assertRaisesRegex(ValueError, "exact app/runner signer"):
+            v.verify_current_shared_ui_install(self.root, receipt, info)
+        signature.write_text(signer)
+        (self.root / "final-app-installed-apk.out").write_text("d"*64 + "  /data/app/final-app/base.apk")
+        with self.assertRaisesRegex(ValueError, "different APK bytes"):
+            v.verify_current_shared_ui_install(self.root, receipt, info)
 
     def test_same_target_sealer_rejects_wrong_signer_duplicate_app_graph_and_production_classes(self):
         app=self.root/"app.apk";app.write_bytes(b"unit parser fixture, not an APK")

@@ -63,7 +63,12 @@ jobs:
         ref: 47c02d2f94b08e3ca9b2d7744284ba06e2086882
         path: .ci-original-lite201-source
         persist-credentials: false
-        sparse-checkout: apps/aerove-lite/version.properties
+        sparse-checkout: |
+          apps/aerove-lite/version.properties
+          packages/aerove_client/lib/ui/dialog.dart
+          packages/aerove_client/lib/ui/liquid_glass.dart
+          packages/aerove_client/lib/views/aurora_settings.dart
+          packages/aerove_client/lib/views/dashboard/widgets/service_status.dart
         sparse-checkout-cone-mode: false
     - name: Read fixed original Flutter208 product identity without changing harness identity
       if: ${{ inputs.runtime_target == 'lite208-flutter-ui' }}
@@ -72,7 +77,12 @@ jobs:
         ref: dd63b430693cb8dd0f6b4661dd3af5ecfec590bf
         path: .ci-original-lite208-source
         persist-credentials: false
-        sparse-checkout: apps/aerove-lite/version.properties
+        sparse-checkout: |
+          apps/aerove-lite/version.properties
+          packages/aerove_client/lib/ui/dialog.dart
+          packages/aerove_client/lib/ui/liquid_glass.dart
+          packages/aerove_client/lib/views/aurora_settings.dart
+          packages/aerove_client/lib/views/dashboard/widgets/service_status.dart
         sparse-checkout-cone-mode: false
     - name: Prepare existing GDB and verify bounded owned host SIGILL capture
       if: ${{ inputs.runtime_target == 'lite208-flutter-ui' }}

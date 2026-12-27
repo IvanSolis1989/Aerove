@@ -130,17 +130,76 @@ def seal_abi(graph, mapping, references, rules_path, report_path, test_mapping, 
                 taskOrder=ordered,appR8Enabled=True,testR8Enabled=True)
 
 
-def shared_reuse(repository):
-    contract = json.loads(Path(__file__).with_name("android_shared_ui_reuse.json").read_text())
+SHARED_UI_CONTRACT = Path(__file__).with_name("android_shared_ui_reuse.json")
+CURRENT_SHARED_UI_SCOPE = "current-canonical-files-awaiting-android"
+
+
+def shared_ui_contract():
+    contract = json.loads(SHARED_UI_CONTRACT.read_text())
     require(contract.get("schema") == 1 and contract.get("scope") == "exact-four-canonical-files-only" and
             len(contract.get("files", {})) == 4 and contract.get("liteAndroidAccepted") is False,
             "Shared reuse must retain the original limited scope")
-    for relative, expected in contract["files"].items():
-        path = repository / relative
-        require(path.resolve() == path.absolute() and sha(path) == expected, "A canonical shared file changed: " + relative)
+    return contract
+
+
+def historical_shared_ui(contract):
     return dict(scope=contract["scope"], files=contract["files"], standardSource=contract["standardSource"],
                 standardRun=contract["standardRun"], standardApkSha256=contract["standardApkSha256"],
-                contractSha256=sha(Path(__file__).with_name("android_shared_ui_reuse.json")), liteAndroidAccepted=False)
+                contractSha256=sha(SHARED_UI_CONTRACT), liteAndroidAccepted=False)
+
+
+def shared_ui_files(repository, contract):
+    hashes = {}
+    for relative in contract["files"]:
+        path = repository / relative
+        require(path.resolve() == path.absolute() and path.is_file(), "Missing or linked shared UI source: " + relative)
+        hashes[relative] = sha(path)
+    return hashes
+
+
+def shared_reuse(repository):
+    contract = shared_ui_contract()
+    for relative, actual in shared_ui_files(repository, contract).items():
+        require(actual == contract["files"][relative], "A canonical shared file changed: " + relative)
+    return historical_shared_ui(contract)
+
+
+def current_shared_ui_binding(contract, files, info, test_sha):
+    return dict(scope=CURRENT_SHARED_UI_SCOPE, files=files,
+                changedFiles=sorted(path for path, old in contract["files"].items() if files[path] != old),
+                contractSha256=sha(SHARED_UI_CONTRACT), liteAndroidAccepted=False,
+                source=info["source"], tree=info["tree"], productionApkSha256=info["apk_sha256"],
+                testApkSha256=test_sha, signerSha256=info["signer_sha256"],
+                workflowRun=info["workflow"].rsplit("/", 1)[-1], runAttempt=info["run_attempt"])
+
+
+def committed_shared_ui_files(repository, contract, info):
+    source = info["source"]
+    require(isinstance(source, str) and re.fullmatch(r"[0-9a-f]{40}", source),
+            "Shared UI requires an exact Git source revision")
+    git = ["git", "-C", str(repository)]
+    tree = subprocess.check_output(git + ["rev-parse", source + "^{tree}"], text=True).strip()
+    require(tree == info["tree"], "Shared UI checkout differs from the inspected APK source tree")
+    return {relative: hashlib.sha256(subprocess.check_output(git + ["cat-file", "blob", f"{source}:{relative}"])).hexdigest()
+            for relative in contract["files"]}
+
+
+def shared_ui_build_binding(repository, info, test_sha):
+    contract = shared_ui_contract()
+    files = committed_shared_ui_files(repository, contract, info)
+    require(shared_ui_files(repository, contract) == files, "Shared UI checkout contains uncommitted bytes")
+    if files == contract["files"]:
+        return historical_shared_ui(contract)
+    return current_shared_ui_binding(contract, files, info, test_sha)
+
+
+def verify_shared_ui_binding(binding, info, test_sha, repository):
+    contract = shared_ui_contract()
+    files = committed_shared_ui_files(repository, contract, info)
+    expected = (historical_shared_ui(contract) if files == contract["files"]
+                else current_shared_ui_binding(contract, files, info, test_sha))
+    require(isinstance(binding, dict) and binding.get("liteAndroidAccepted") is False and binding == expected,
+            "Shared UI scope, source, APK, signing, or historical eligibility changed")
 
 
 def main():
@@ -185,7 +244,8 @@ def main():
             "Cancellation prerequisite is not this exact source/workflow/attempt")
     receipt["profileCancelPrerequisite"]=stage(Path(__file__).resolve().parents[3],args.profile_cancel_evidence,
         args.profile_cancel_implementation,args.profile_cancel_green,args.output/"profile-cancel-prerequisite")
-    receipt["sharedUiReuse"] = shared_reuse(Path(__file__).resolve().parents[3])
+    receipt["sharedUiReuse"] = shared_ui_build_binding(
+        Path(__file__).resolve().parents[3], actual_info, receipt["testApkSha256"])
     (args.output / "platform-runner-build.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 

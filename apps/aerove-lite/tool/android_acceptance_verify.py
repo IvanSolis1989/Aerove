@@ -8,9 +8,10 @@ from uuid import UUID
 
 from instrumentation_shards import parse_log, load_version_contract
 from flutter_android_qa import validate_capture, renderer, Producer
+from seal_platform_runner import CURRENT_SHARED_UI_SCOPE, verify_shared_ui_binding
+from verify_apk import signing_certificate
 
 CONTRACT = Path(__file__).with_name("android_acceptance_contract.json")
-CORE = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
 
 
 def require(condition, message):
@@ -35,6 +36,19 @@ def sealed_file(root, manifest, relative):
     rows = [row for row in manifest["files"] if row["path"] == relative]
     require(len(rows) == 1 and rows[0]["bytes"] == path.stat().st_size and rows[0]["sha256"] == sha(path), "Runtime file changed")
     return path
+
+
+def shared_ui_source_repository(info):
+    repository = Path(__file__).resolve().parents[3]
+    from emulator_original84 import ORIGINAL201_SOURCE, ORIGINAL208_SOURCE, LITE201_FLUTTER_UI, LITE208_FLUTTER_UI
+    for checkout, pin in ((ORIGINAL201_SOURCE, LITE201_FLUTTER_UI), (ORIGINAL208_SOURCE, LITE208_FLUTTER_UI)):
+        identity = pin["identity"]
+        if (repository / checkout / ".git").exists() and info["source"] == identity["sourceRevision"]:
+            require(info["tree"] == identity["sourceTree"] and info["run_attempt"] == identity["runAttempt"] and
+                    info["workflow"].rsplit("/", 1)[-1] == identity["workflowRun"],
+                    "Frozen shared UI source identity differs from its original run")
+            return repository / checkout
+    return repository
 
 
 def platform_binding(runtime, info):
@@ -79,12 +93,8 @@ def platform_binding(runtime, info):
     for path in cancel_root.rglob("*"):
         if path.is_file():sealed_file(runtime,manifest,path.relative_to(runtime).as_posix())
     require(receipt.get("profileCancelPrerequisite")==prerequisite(cancel_root),"Build cancellation prerequisite changed")
-    reuse = receipt.get("sharedUiReuse", {})
-    expected_reuse = load(Path(__file__).with_name("android_shared_ui_reuse.json"))
-    require(reuse.get("scope") == "exact-four-canonical-files-only" and reuse.get("files") == expected_reuse["files"] and
-            reuse.get("standardSource") == expected_reuse["standardSource"] and reuse.get("standardRun") == expected_reuse["standardRun"] and
-            reuse.get("standardApkSha256") == expected_reuse["standardApkSha256"] and reuse.get("liteAndroidAccepted") is False and
-            reuse.get("contractSha256") == sha(Path(__file__).with_name("android_shared_ui_reuse.json")), "Shared reuse scope/identity changed")
+    verify_shared_ui_binding(receipt.get("sharedUiReuse"), info, receipt["testApkSha256"],
+                             shared_ui_source_repository(info))
     graph = sealed_file(runtime, manifest, "dependencies/platform-releaseRuntimeClasspath.stdout.txt")
     status = sealed_file(runtime, manifest, "dependencies/platform-releaseRuntimeClasspath.exit.txt")
     require(status.read_text().strip() == "0", "Platform test dependency resolution failed")
@@ -215,11 +225,13 @@ def checkpoint(directory, stage, info, token):
     path = directory / ack["evidencePath"]
     require(path.resolve() == path.absolute() and sha(path) == ack.get("evidenceSha256"), "Native evidence bytes changed")
     native = load(path)
+    core = info.get("meow_source")
     require(all(native.get(k) == v for k,v in identity.items()) and native.get("pid") == request["pid"] and
             native.get("nonce") == nonce and native.get("requestSha256") == sha(request_path) and
             native.get("status") == "attested" and native.get("producer") == "AcceptanceCheckpointRunner" and
             native.get("readOnly") is True and native.get("selectionComplete") is True and
-            native.get("rawSelectionMatchesSharedSql") is True and native.get("coreCommit") == CORE and
+            native.get("rawSelectionMatchesSharedSql") is True and isinstance(core, str) and
+            re.fullmatch(r"[0-9a-f]{40}", core) and native.get("coreCommit") == core and
             native.get("overlaySha256") == info["meow_overlay_sha256"] and
             native.get("adaptedFileManifestSha256") == info["meow_file_manifest_sha256"] and native.get("wireVerified") is False,
             "Native owner/source/selection proof incomplete")
@@ -333,6 +345,26 @@ def ui_capture(directory, method, info, token, prepared=False, profile_proof=Non
     return receipt, natives
 
 
+def verify_current_shared_ui_install(root, receipt, info):
+    require(load(root / "BUILD_INFO.json") == info and receipt.get("canonicalSharedEvidenceVerified") is False,
+            "Current Android proof must retain its original build identity and pending shared coverage")
+    for label in ("app", "platform"):
+        signature = (root / (label + "-signature.out")).read_text()
+        require(signing_certificate(signature) == info["signer_sha256"],
+                "Current Android suite did not verify the exact app/runner signer")
+    installed = {
+        "dev.aerove.lite": info["apk_sha256"],
+        "dev.aerove.lite.platform.test": receipt["platformApkSha256"],
+        "final-app": info["apk_sha256"],
+    }
+    for label, digest in installed.items():
+        output = (root / (label + "-path.out")).read_text().strip()
+        path = re.fullmatch(r"package:(/data/app/[A-Za-z0-9_./+=~-]+/base\.apk)", output)
+        apk_readback = (root / (label + "-installed-apk.out")).read_text().strip()
+        require(path and re.fullmatch(re.escape(digest) + r"[ \t]+" + re.escape(path[1]), apk_readback),
+                "Current Android suite installed different APK bytes")
+
+
 def aggregate(directory, source, run, attempt, require_full=True):
     root = Path(directory)
     paths = list(root.rglob("android-acceptance.json"))
@@ -362,6 +394,9 @@ def aggregate(directory, source, run, attempt, require_full=True):
     require(platform_log(platform_root / "platform-tests.out") == platform.get("platform"), "Platform receipt differs from actual raw log")
     info = load(ui_root / "BUILD_INFO.json")
     require(info["source"] == source and info["apk_sha256"] == ui["apkSha256"], "Raw build identity differs")
+    shared_ui = ui.get("sharedUiReuse")
+    require(shared_ui == platform.get("sharedUiReuse"), "Platform and Flutter receipts bind different shared UI")
+    verify_shared_ui_binding(shared_ui, info, ui["platformApkSha256"], shared_ui_source_repository(info))
     verify_legacy_invocations(platform_root, platform, info, contract)
     invocations = ui.get("uiInvocations", [])
     require(["dev.aerove.lite.FlutterProductionUiTest#" + row["method"] for row in invocations] == contract["uiSelectors"] and
@@ -421,6 +456,16 @@ def aggregate(directory, source, run, attempt, require_full=True):
                   exactAndroidExecutionPassed=True, unresolvedCoverage=sorted(set(gaps)),
                   sharedUiReuse=ui.get("sharedUiReuse"), fullAcceptance=not gaps, releaseAccepted=False,
                   visualApproved=ui.get("visualApproved") is True)
+    if shared_ui["scope"] == CURRENT_SHARED_UI_SCOPE:
+        require(info["tree"] == ui["identity"].get("sourceTree") and
+                info["workflow"].rsplit("/", 1)[-1] == str(run) and str(info["run_attempt"]) == str(attempt),
+                "Current shared UI build source tree, run or attempt differs")
+        verify_current_shared_ui_install(platform_root, platform, info)
+        verify_current_shared_ui_install(ui_root, ui, info)
+        result["currentSharedUiExecution"] = dict(
+            platformReceiptSha256=sha(paths[receipts.index(platform)]),
+            flutterReceiptSha256=sha(paths[receipts.index(ui)]),
+            sameSignedApkExecutionVerified=True)
     if require_full:
         require(not gaps, "Full Android acceptance remains blocked: " + ", ".join(result["unresolvedCoverage"]))
     return result
