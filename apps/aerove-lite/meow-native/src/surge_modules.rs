@@ -6,17 +6,33 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_MODULES: usize = 128;
 
 pub(crate) fn validate_source(root: &mut Value) -> Result<(), String> {
-    validate(root, false)
+    validate(root, false)?;
+    remove_omitted_defaults(root);
+    Ok(())
 }
 
 pub(crate) fn validate_prepared(root: &mut Value) -> Result<(), String> {
     validate(root, true)?;
+    remove_omitted_defaults(root);
     if let Some(modules) = root.get_mut("module").and_then(Value::as_sequence_mut) {
         // Disabled external declarations are saved by the source owner. The native
         // runtime keeps neither paths nor URLs, even for inactive declarations.
         modules.retain(|entry| entry.get("type").and_then(Value::as_str) == Some("inline"));
     }
     Ok(())
+}
+
+fn remove_omitted_defaults(root: &mut Value) {
+    if let Some(modules) = root.get_mut("module").and_then(Value::as_sequence_mut) {
+        for source in modules.iter_mut().filter_map(Value::as_mapping_mut) {
+            if source.get("interval").is_some_and(Value::is_null) {
+                source.remove("interval");
+            }
+            if source.get("arguments").and_then(Value::as_mapping).is_some_and(Mapping::is_empty) {
+                source.remove("arguments");
+            }
+        }
+    }
 }
 
 fn validate(root: &mut Value, prepared: bool) -> Result<(), String> {
@@ -105,7 +121,7 @@ fn validate(root: &mut Value, prepared: bool) -> Result<(), String> {
             }
             "http" => {
                 validate_url(source, &format!("{field}.url"))?;
-                if entry.get("interval").is_some_and(|value| value.as_u64().is_none_or(|seconds| seconds > 315_360_000)) {
+                if entry.get("interval").is_some_and(|value| !value.is_null() && value.as_u64().is_none_or(|seconds| seconds > 315_360_000)) {
                     return Err(format!("{field}.interval: expected 0 through 315360000 seconds"));
                 }
             }
@@ -189,6 +205,11 @@ mod tests {
             let mut yaml = serde_yaml::to_value(serde_json::json!({"module": [url]})).unwrap();
             assert!(validate_source(&mut yaml).unwrap_err().starts_with("$.module[0]"));
         }
+        let mut optional = serde_yaml::from_str("module: [{type: http, name: Default, url: 'https://example.invalid/rules.sgmodule', interval: null, arguments: {}}]").unwrap();
+        validate_source(&mut optional).unwrap();
+        let source = &optional.get("module").unwrap().as_sequence().unwrap()[0];
+        assert!(source.get("interval").is_none());
+        assert!(source.get("arguments").is_none());
     }
 
     #[test]

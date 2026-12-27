@@ -33,8 +33,96 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 
 class MeowSetupProtocolTest {
+    @Test fun dueRuleModulesKeepLastAppliedBytesAndPublishOnlyAdmittedChanges() = runBlocking<Unit> {
+        val home = home()
+        val configFile = File(home, "config.yaml")
+        val serverCert = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1").addSubjectAlternativeName("::1").build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(serverCert).build()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(serverCert.certificate).build()
+        val http = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
+        val downloader = dev.aerove.lite.data.ResourceDownloader(http)
+        var clock = 100_000L
+        val originalModule = "[Rule]\nDOMAIN,old.example.test,DIRECT\n"
+        val updatedModule = "[Rule]\nDOMAIN,new.example.test,DIRECT\n"
+        val validator = NativeConfigValidator { null }
+        val prepared = NativePreparedConfigValidator { yaml, _ ->
+            if (yaml.contains("invalid.example.test")) "$.module[0]: invalid module rule" else null
+        }
+        val runtime = File(home, "runtime")
+        val schema = dev.aerove.lite.data.CompatibilityValidator.forMeow(validator, runtime, prepared) { emptySet() }
+        val manager = dev.aerove.lite.data.ResourceBundleManager(runtime, schema, dev.aerove.lite.data.NativeResourceValidator { _, _, _, _ -> null },
+            downloader, clock = { clock })
+        val store = RuntimeHandoffStore(home)
+        val effects = Effects()
+        var applications = 0L
+        effects.onStaged = { snapshot ->
+            val proof = RuntimeAppliedProof(1, ++applications, applications.toString())
+            store.commitGraphApplied(snapshot.revision, snapshot.intentEpoch, proof, snapshot.handoff)
+            effects.runtime = MeowSetupRuntime(snapshot.revision, snapshot.intentEpoch, snapshot.handoff.compiledSha256,
+                proof.coreEpoch, proof.serviceOwner, proof.sessionGeneration, false)
+        }
+        MockWebServer().use { server ->
+            server.useHttps(serverTls.sslSocketFactory(), false)
+            server.start()
+            val url = server.url("/test.sgmodule")
+            val original = "aerove-geo-origin: {schema: 1, source: {}}\n" +
+                "module: [{name: remote, type: http, url: '$url', interval: 10}]\nrules: ['MATCH,DIRECT']\n"
+            configFile.writeText(original)
+            server.enqueue(MockResponse().setBody(originalModule))
+            config(home).use { config ->
+                val api = MeowSetupProtocol(home, store, config, effects, prepared, verifiedFeatures = { emptySet() }, validator = validator,
+                    resourceSealer = dev.aerove.lite.data.FlutterResourceSealer(manager, "AEROVE") { clock },
+                    sourceVerifier = { proof -> require(proof.getString("sha256") == dev.aerove.lite.data.sha256(configFile)) })
+                api.syncState(shared())
+                val params = setup().apply { put("data-source-proof", mapOf("sha256" to dev.aerove.lite.data.sha256(configFile))) }
+                assertEquals("", api.setupConfig(params))
+                val before = checkNotNull(store.readLastApplied())
+                assertTrue(before.handoff.compiledYaml.contains("old.example.test"))
+                assertFalse(api.refreshRuleModules(false))
+                assertEquals(1, server.requestCount)
+
+                clock += 10_000
+                server.enqueue(MockResponse().setBody(originalModule))
+                assertTrue(api.refreshRuleModules(false))
+                assertEquals(before.revision, store.readLastApplied()?.revision)
+                assertEquals(1L, applications)
+                assertFalse(api.refreshRuleModules(false))
+                assertEquals(2, server.requestCount)
+
+                clock += 10_000
+                server.enqueue(MockResponse().setResponseCode(503))
+                assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
+                assertEquals(before.revision, store.readLastApplied()?.revision)
+                assertEquals(3, server.requestCount)
+
+                server.enqueue(MockResponse().setBody(originalModule.replace("old.example.test", "invalid.example.test")))
+                assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
+                assertEquals(before.revision, store.readLastApplied()?.revision)
+                assertEquals(4, server.requestCount)
+
+                server.enqueue(MockResponse().setBody(updatedModule))
+                assertTrue(api.refreshRuleModules(false))
+                val after = checkNotNull(store.readLastApplied())
+                assertNotEquals(before.revision, after.revision)
+                assertTrue(after.handoff.compiledYaml.contains("new.example.test"))
+                assertEquals(original, configFile.readText())
+                assertEquals(2L, applications)
+                assertEquals(5, server.requestCount)
+
+                clock += 10_000
+                configFile.appendText("# changed business source\n")
+                assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
+                assertEquals(5, server.requestCount)
+            }
+        }
+    }
+
     @Test fun sharedFileTransactionCommitsOnceAndRealAbortReappliesPriorGraphAfterFailureOrCancellation() = runBlocking<Unit> {
         val home = home(); val runtime = File(home, "runtime")
         val original = File(home, "profiles/providers/1/proxies/${"a".repeat(32)}").apply {

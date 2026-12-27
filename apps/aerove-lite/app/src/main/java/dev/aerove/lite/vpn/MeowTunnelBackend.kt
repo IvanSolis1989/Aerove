@@ -164,6 +164,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
         private val listenerIntent = java.util.concurrent.atomic.AtomicLong()
         @Volatile private var stopping = false
         private var joined = false
+        private var joinedStopReport: Result<String?>? = null
         private var released = false
         private var identityObserved = false
         private var identityObserver: AutoCloseable? = null
@@ -467,12 +468,17 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
             lease.reloadRules(next, endpoint, ::owns)
         }
 
-        override suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
+        override suspend fun stop(): Unit = withContext(NonCancellable + Dispatchers.IO) {
             synchronized(gate) { stopping = true }
             listenerIntent.incrementAndGet()
             cleanup.withLock {
-                val joinedNow = !joined
-                if (joinedNow) { commands.stop(handle); joined = true }
+                if (!joined) {
+                    commands.stop(handle)
+                    joined = true
+                    joinedStopReport = runCatching {
+                        commands.status(handle).error?.takeIf { it.startsWith("fakeIpPersistFailed: ") }
+                    }
+                }
                 geoEntry?.takeIf { !it.resourcesReleased }?.let { entry ->
                     entry.discard()
                     entry.resources.closeAfterNativeJoin();entry.resourcesReleased=true
@@ -480,10 +486,9 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 identityObserver?.close(); identityObserver = null; identityEvents.close()
                 if (!released) { release(lease); released = true }
                 synchronized(gate) { retained -= this@Session }
-                if (joinedNow) {
-                    commands.status(handle).error?.takeIf { it.startsWith("fakeIpPersistFailed: ") }
-                        ?.let { throw ConfirmedTunnelStopFailure(it) }
-                }
+                val report = joinedStopReport
+                joinedStopReport = null
+                report?.getOrThrow()?.let { throw ConfirmedTunnelStopFailure(it) }
             }
         }
     }
