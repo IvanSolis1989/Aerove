@@ -714,7 +714,7 @@ impl RouteControl {
                 AdapterType::RejectDrop | AdapterType::Compatible | AdapterType::Pass | AdapterType::PassRule |
                 AdapterType::Http | AdapterType::Socks5 | AdapterType::Shadowsocks |
                 AdapterType::Trojan | AdapterType::Vmess | AdapterType::Vless | AdapterType::Snell |
-                AdapterType::Hysteria2 | AdapterType::Anytls | AdapterType::TrustTunnel) {
+                AdapterType::Hysteria2 | AdapterType::Tuic | AdapterType::Anytls | AdapterType::TrustTunnel) {
                 return Err(ControlError::SelectionMemberNotIntegrated);
             }
             visiting.insert(id);

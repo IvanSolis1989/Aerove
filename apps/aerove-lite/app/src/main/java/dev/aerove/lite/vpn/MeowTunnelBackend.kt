@@ -100,7 +100,7 @@ class MeowTunnelBackend(private val host: Host, private val commands: Commands =
                 MeowNativeCore.stop(handle)
             } catch (failure: RuntimeException) {
                 val message = failure.message ?: throw failure
-                val confirmed = "runtimeCleanupConfirmed: "
+                val confirmed = "Rust error: runtimeCleanupConfirmed: "
                 if (!message.startsWith(confirmed + "fakeIpPersistFailed: ")) throw failure
                 throw ConfirmedTunnelStopFailure(message.removePrefix(confirmed))
             }
