@@ -1,6 +1,8 @@
 package dev.aerove.lite.data
 
 import dev.aerove.lite.dnssettings.isIpLiteral
+import java.net.Inet4Address
+import java.net.InetAddress
 
 /** Exact option consumers in fixed meow-config/proxy_parser.rs, not serde's permissive map. */
 internal object MeowProxySchema {
@@ -17,10 +19,16 @@ internal object MeowProxySchema {
         val policy = str(p["ip-version"], "$path.ip-version")
         choice(policy, "$path.ip-version", "dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer")
         if (policy == "dual") return
-        if (!(p["dialer-proxy"] as? String).isNullOrBlank())
-            fail("$path.ip-version", "The front proxy determines the endpoint address family")
-        if (p["type"] == "tuic" && !(p["ip"] as? String).isNullOrBlank())
-            fail("$path.ip-version", "The explicit TUIC ip overrides endpoint resolution")
+        val fixedIp = (p["ip"] as? String)?.takeIf { p["type"] == "tuic" && it.isNotBlank() }
+        if (fixedIp == null && (p["dialer-proxy"] as? String).isNullOrBlank()) return
+        val literal = (fixedIp ?: p["server"] as? String).orEmpty().trim().removeSurrounding("[", "]")
+        if (!isIpLiteral(literal)) {
+            if (fixedIp == null) fail("$path.ip-version", "The front proxy resolves the endpoint domain")
+            return
+        }
+        val ipv4 = ':' !in literal || InetAddress.getByName(literal) is Inet4Address
+        if (policy == "ipv4" && !ipv4 || policy == "ipv6" && ipv4)
+            fail("$path.ip-version", "The fixed endpoint has the opposite address family")
     }
 
     fun validateDialer(p: Map<String, Any?>, path: String) {

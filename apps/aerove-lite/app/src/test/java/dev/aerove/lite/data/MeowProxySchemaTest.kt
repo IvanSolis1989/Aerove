@@ -232,7 +232,14 @@ class MeowProxySchemaTest {
         for (invalid in listOf("prefer-v6", "6", "null", "true"))
             reject("ip-version", "http", "ip-version: $invalid")
         reject("ip-version", "http", "ip-version: ipv6-prefer, dialer-proxy: FRONT")
-        reject("ip-version", "tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: ipv6-prefer")
+        val literal = yaml("http", "ip-version: ipv6-prefer, dialer-proxy: FRONT").replace("example.com", "127.0.0.1")
+        assertTrue(MeowCompatibilityValidator.normalize(literal).contains("ip-version: ipv6-prefer"))
+        val mismatch = assertThrows(ConfigValidationException::class.java) {
+            MeowCompatibilityValidator.normalize(literal.replace("ipv6-prefer", "ipv6"))
+        }
+        assertEquals("$.proxies[0].ip-version", mismatch.issues.single().path)
+        reject("ip-version", "tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: ipv4")
+        accept("tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: ipv4-prefer")
         accept("http", "ip-version: dual, dialer-proxy: FRONT")
         accept("tuic", "$uuid, password: p, ip: '2001:db8::1', ip-version: dual")
     }

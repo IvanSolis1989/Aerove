@@ -708,11 +708,19 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
         let policy = value.as_str().and_then(meow_common::IpVersion::from_name)
             .ok_or_else(|| format!("{path}.ip-version: expected dual, ipv4, ipv6, ipv4-prefer or ipv6-prefer"))?;
         if policy != meow_common::IpVersion::Dual {
-            if node.get("dialer-proxy").and_then(Value::as_str).is_some_and(|dialer| !dialer.trim().is_empty()) {
-                return Err(format!("{path}.ip-version: the front proxy determines the endpoint address family"));
-            }
-            if kind == "tuic" && node.get("ip").and_then(Value::as_str).is_some_and(|ip| !ip.trim().is_empty()) {
-                return Err(format!("{path}.ip-version: the explicit TUIC ip overrides endpoint resolution"));
+            let fixed_ip = node.get("ip").and_then(Value::as_str).filter(|ip| kind == "tuic" && !ip.trim().is_empty());
+            let chained = node.get("dialer-proxy").and_then(Value::as_str).is_some_and(|dialer| !dialer.trim().is_empty());
+            if fixed_ip.is_some() || chained {
+                let host = fixed_ip.or_else(|| node.get("server").and_then(Value::as_str)).unwrap_or("").trim();
+                let literal = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
+                if let Ok(ip) = literal.parse::<std::net::IpAddr>() {
+                    let ipv4 = ip.to_canonical().is_ipv4();
+                    if policy == meow_common::IpVersion::Ipv4 && !ipv4 || policy == meow_common::IpVersion::Ipv6 && ipv4 {
+                        return Err(format!("{path}.ip-version: the fixed endpoint has the opposite address family"));
+                    }
+                } else if fixed_ip.is_none() {
+                    return Err(format!("{path}.ip-version: the front proxy resolves the endpoint domain"));
+                }
             }
         }
     }
@@ -1645,11 +1653,17 @@ mod core_field_compat_tests {
             assert!(normalize_config_fields(&config("http", &format!("ip-version: {invalid}")))
                 .unwrap_err().contains("$.proxies[0].ip-version"));
         }
-        for (kind, options) in [("http", "dialer-proxy: FRONT"), ("tuic", "ip: '2001:db8::1'")] {
-            assert!(normalize_config_fields(&config(kind, &format!("ip-version: ipv6-prefer, {options}")))
-                .unwrap_err().contains("$.proxies[0].ip-version"));
-            assert!(normalize_config_fields(&config(kind, &format!("ip-version: dual, {options}"))).is_ok());
-        }
+        let domain = config("http", "ip-version: ipv6-prefer, dialer-proxy: FRONT");
+        assert!(normalize_config_fields(&domain).unwrap_err().contains("$.proxies[0].ip-version"));
+        let literal = domain.replace("example.com", "'127.0.0.1'");
+        assert!(normalize_config_fields(&literal).is_ok());
+        assert!(normalize_config_fields(&literal.replace("ipv6-prefer", "ipv6"))
+            .unwrap_err().contains("$.proxies[0].ip-version"));
+        let fixed = config("tuic", "ip-version: ipv4-prefer, ip: '2001:db8::1'");
+        assert!(normalize_config_fields(&fixed).is_ok());
+        assert!(normalize_config_fields(&fixed.replace("ipv4-prefer", "ipv4"))
+            .unwrap_err().contains("$.proxies[0].ip-version"));
+        assert!(normalize_config_fields(&domain.replace("ipv6-prefer", "dual")).is_ok());
     }
 
     #[test]
