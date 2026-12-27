@@ -21506,7 +21506,7 @@
                  process_policy,
                  #[cfg(test)]
                  process_lookup_hook: Mutex::new(None),
-@@ -2194,6 +2221,31 @@
+@@ -2194,6 +2221,32 @@
  
      pub fn mode(&self) -> TunnelMode {
          *self.inner.mode.read()
@@ -21518,6 +21518,7 @@
 +            crate::rule_stats::RuleStats::carried(&before.rules, &before.rule_stats, &rules);
 +        let compiled_rules = CompiledRuleSet::build_masked(&rules, |i| rule_stats.is_disabled(i));
 +        let after = Arc::new(RouteTable {
++            https: before.https.clone(),
 +            rules: Arc::new(rules),
 +            compiled_rules: Arc::new(compiled_rules),
 +            sub_rules: Arc::clone(&before.sub_rules),
@@ -21538,7 +21539,7 @@
      }
  
      pub fn update_rules(&self, rules: Vec<Box<dyn Rule>>) {
-@@ -2263,6 +2315,9 @@
+@@ -2263,6 +2316,9 @@
              self.inner
                  .needs_ip_resolution
                  .store(needs_ip, Ordering::Relaxed);
@@ -21548,7 +21549,7 @@
              (
                  std::mem::replace(&mut *route, Arc::new(new_route)),
                  needs_ip,
-@@ -2326,6 +2381,9 @@
+@@ -2326,6 +2382,9 @@
                  self.inner
                      .needs_ip_resolution
                      .store(new_route.needs_ip_resolution(), Ordering::Relaxed);
@@ -21558,7 +21559,7 @@
                  std::mem::replace(&mut *route, Arc::new(new_route))
              };
              // Same drop-outside-lock rule as `update_rules`.
-@@ -2582,6 +2640,7 @@
+@@ -2582,6 +2641,7 @@
  
      fn install_routing(&self, route: Arc<RouteTable>) -> Arc<RouteTable> {
          let needs_ip = route.needs_ip_resolution();
@@ -21566,7 +21567,7 @@
          // Publish inside the write hold so registry and route table swap
          // linearly — a concurrent installer can otherwise leave the registry
          // naming proxies the live route map already dropped (issue #489
-@@ -2592,6 +2651,9 @@
+@@ -2592,6 +2652,9 @@
              self.inner
                  .needs_ip_resolution
                  .store(needs_ip, Ordering::Relaxed);
@@ -21576,7 +21577,7 @@
              std::mem::replace(&mut *current, route)
          };
          self.inner
-@@ -2610,6 +2672,22 @@
+@@ -2610,6 +2673,22 @@
      /// up any swap.
      pub fn resolver(&self) -> Arc<Resolver> {
          self.inner.resolver()
@@ -21599,7 +21600,7 @@
      }
  
      /// The shared resolver slot. Pass clones to `rebuild_from_raw_*` and
-@@ -2646,6 +2724,7 @@
+@@ -2646,6 +2725,7 @@
      pub fn set_resolver(&self, resolver: Arc<Resolver>, enabled: bool) {
          // One write updates the routing snapshot, `inner.direct`, and every
          // rebuilt `DIRECT` — they all share this slot.
@@ -21607,7 +21608,7 @@
          *self.inner.resolver.write() = meow_dns::ResolverGen { resolver, enabled };
      }
  
-@@ -2656,7 +2735,7 @@
+@@ -2656,7 +2736,7 @@
      /// `proxies()` accessor, which cloned the whole proxy map on every call
      /// (audit #182).
      pub fn route_snapshot(&self) -> Arc<RouteTable> {

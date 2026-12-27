@@ -258,6 +258,7 @@ impl OwnedRuntime {
             } else {
                 Ok(())
             };
+            cleanup_details.insert("fakeIp".into(),cleanup_outcome(&fake_ip));
             let processes = worker.processes.close_after_flows_join();
             cleanup_details.insert("processes".into(),cleanup_outcome(&processes));
             let closed = closed.and(processes);
@@ -1420,7 +1421,7 @@ mod cleanup_ack_tests {
         json["cacheRoot"] = cache.to_str().unwrap().into();
         json["fakeIpStoreRoot"] = durable.to_str().unwrap().into();
         json["engineYaml"] = format!(
-            "strict: true\n{profile}dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: {range}\n  store-fake-ip: {legacy}\n  nameserver: ['rcode://success']\nrules: ['MATCH,DIRECT']\n"
+            "strict: true\nipv6: true\n{profile}dns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: {range}\n  fake-ip-range6: fdfe:123::1/112\n  store-fake-ip: {legacy}\n  nameserver: ['rcode://success']\nrules: ['MATCH,DIRECT']\n"
         ).into();
         let resources = Arc::new(crate::resource_roots::ResourceRoots::validate(
             roots.read.to_str(), cache.to_str()
@@ -1432,19 +1433,25 @@ mod cleanup_ack_tests {
         OwnedRuntime::start(json.to_string(), None, network, 4242, cancel, register, None, |_| {}).unwrap()
     }
 
-    async fn allocate_fake_ip(owner: &OwnedRuntime, name: &str) -> std::net::IpAddr {
-        use hickory_proto::{op::{Message, MessageType, OpCode, Query}, rr::{RData, RecordType}};
+    async fn allocate_fake_ip(
+        owner: &OwnedRuntime, name: &str, record: hickory_proto::rr::RecordType,
+    ) -> std::net::IpAddr {
+        use hickory_proto::{op::{Message, MessageType, OpCode, Query}, rr::RData};
         let resolver = owner.network_slot.current_core_resolver().unwrap();
         let mut query = Message::new(23, MessageType::Query, OpCode::Query);
-        query.add_query(Query::query(name.parse().unwrap(), RecordType::A));
+        query.add_query(Query::query(name.parse().unwrap(), record));
         let answer = meow_dns::DnsServer::handle_query(&query.to_bytes().unwrap(), &resolver).await.unwrap();
         let response = Message::from_bytes(&answer).unwrap();
-        let RData::A(address) = response.answers[0].data else { panic!("expected Fake-IP answer") };
-        std::net::IpAddr::V4(address.0)
+        match &response.answers[0].data {
+            RData::A(address) => std::net::IpAddr::V4(address.0),
+            RData::AAAA(address) => std::net::IpAddr::V6(address.0),
+            _ => panic!("expected Fake-IP answer"),
+        }
     }
 
     #[tokio::test]
     async fn fake_ip_snapshots_survive_runtime_switch_and_rejected_start() {
+        use hickory_proto::rr::RecordType::{A, AAAA};
         use tokio::time::timeout;
         let roots = super::resume_roots::Roots::new();
         let okay: RegisterControl = Arc::new(|_, _| true);
@@ -1452,12 +1459,15 @@ mod cleanup_ack_tests {
         let range = "198.18.0.1/16";
         let first = start_fake_ip_owner(&roots, "first", "profile: {store-fake-ip: true}\n", range, false, okay.clone()).await;
         timeout(Duration::from_secs(5), first.ready()).await.unwrap().unwrap();
-        let address = allocate_fake_ip(&first, "mapping.example").await;
+        let address = allocate_fake_ip(&first, "mapping.example", A).await;
+        let address6 = allocate_fake_ip(&first, "mapping.example", AAAA).await;
         first.cancel();
         let stopped = timeout(Duration::from_secs(5), first.wait()).await.unwrap().unwrap();
         assert_eq!(stopped.state, "Exited");
         assert!(first.cleanup_confirmed());
         let persisted = std::fs::read(&snapshot).unwrap();
+        let snapshot6 = roots.base.join("fake-ip/fakeip-v6-fdfe0123000000000000000000000000-112.json");
+        let persisted6 = std::fs::read(&snapshot6).unwrap();
         assert!(!roots.base.join("meow-cache/first/fakeip-v4-c6120000-16.json").exists());
 
         let reject: RegisterControl = Arc::new(|_, tunnel| {
@@ -1476,14 +1486,16 @@ mod cleanup_ack_tests {
         let memory = start_fake_ip_owner(&roots, "memory", "profile: {store-fake-ip: false}\n", range, true, okay.clone()).await;
         timeout(Duration::from_secs(5), memory.ready()).await.unwrap().unwrap();
         assert!(!memory.network_slot.current_core_resolver().unwrap().is_fake_ip(address));
-        allocate_fake_ip(&memory, "temporary.example").await;
+        allocate_fake_ip(&memory, "temporary.example", A).await;
+        allocate_fake_ip(&memory, "temporary.example", AAAA).await;
         memory.cancel();
         assert_eq!(timeout(Duration::from_secs(5), memory.wait()).await.unwrap().unwrap().state, "Exited");
         assert_eq!(std::fs::read(&snapshot).unwrap(), persisted);
 
         let switched = start_fake_ip_owner(&roots, "switched", "", "198.19.0.1/16", true, okay.clone()).await;
         timeout(Duration::from_secs(5), switched.ready()).await.unwrap().unwrap();
-        let switched_address = allocate_fake_ip(&switched, "mapping.example").await;
+        let switched_address = allocate_fake_ip(&switched, "mapping.example", A).await;
+        assert_eq!(allocate_fake_ip(&switched, "mapping.example", AAAA).await, address6);
         assert_eq!(switched_address, "198.19.0.4".parse::<std::net::IpAddr>().unwrap());
         switched.cancel();
         assert_eq!(timeout(Duration::from_secs(5), switched.wait()).await.unwrap().unwrap().state, "Exited");
@@ -1492,7 +1504,9 @@ mod cleanup_ack_tests {
         let restarted = start_fake_ip_owner(&roots, "restart", "", range, true, okay).await;
         timeout(Duration::from_secs(5), restarted.ready()).await.unwrap().unwrap();
         assert!(restarted.network_slot.current_core_resolver().unwrap().is_fake_ip(address));
-        assert_eq!(allocate_fake_ip(&restarted, "mapping.example").await, address);
+        assert_eq!(allocate_fake_ip(&restarted, "mapping.example", A).await, address);
+        assert_eq!(allocate_fake_ip(&restarted, "mapping.example", AAAA).await, address6);
+        assert_eq!(std::fs::read(&snapshot6).unwrap(), persisted6);
         restarted.cancel();
         assert_eq!(timeout(Duration::from_secs(5), restarted.wait()).await.unwrap().unwrap().state, "Exited");
     }
@@ -1505,7 +1519,7 @@ mod cleanup_ack_tests {
         timeout(Duration::from_secs(5), owner.ready()).await.unwrap().unwrap();
         let impossible_target = roots.base.join("fake-ip/fakeip-v4-c6120000-16.json");
         std::fs::create_dir(impossible_target).unwrap();
-        allocate_fake_ip(&owner, "unwritable.example").await;
+        allocate_fake_ip(&owner, "unwritable.example", hickory_proto::rr::RecordType::A).await;
         owner.cancel();
         let status = timeout(Duration::from_secs(5), owner.wait()).await.unwrap().unwrap();
         assert_eq!(status.state, "Failed");

@@ -23,7 +23,7 @@ impl Fixture {
         let origin=TcpListener::bind("127.0.0.1:0").await.unwrap();
         let files=std::env::temp_dir().join(format!("aerove-provider-health-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir(&files).unwrap();std::fs::write(files.join("feed.yaml"),"proxies: [{name: A,type: direct}]\n").unwrap();
-        let yaml=format!("strict: true\nproxy-providers:\n P: {{type: file,path: feed.yaml,interval: 0,health-check: {{enable: true,url: 'http://{}/provider-only',interval: 1,timeout: {timeout_ms},expected-status: 204,lazy: {lazy}}}}}\nproxy-groups: [{{name: PICK,type: select,use: [P]}}]\nrules: ['MATCH,PICK']\n",origin.local_addr().unwrap());
+        let yaml=format!("strict: true\nhealth-check-lazy: {lazy}\nproxy-providers:\n P: {{type: file,path: feed.yaml,interval: 0,health-check: {{enable: true,url: 'http://{}/provider-only',interval: 1,timeout: {timeout_ms},expected-status: 204}}}}\nproxy-groups: [{{name: PICK,type: select,use: [P]}}]\nrules: ['MATCH,PICK']\n",origin.local_addr().unwrap());
         let plane=ControlPlane::new(700,CancellationToken::new()).unwrap();let scope=OwnedLoadScope::with_context(Arc::new(Context(plane.clone())));
         let probes=crate::probe_policy::ProbePolicies::new(meow_common::probe_policy::ProbePolicy{unified_delay:false,tcp_concurrent:true},plane.clone(),plane.cancel.clone());
         let config=providers::load_with_cache(&yaml,&scope,&plane.cancel,Some(&files)).await.unwrap();
