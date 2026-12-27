@@ -68,13 +68,15 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 
 2026-12-15 核对官方最新稳定版 `v0.9.5` / `deba70d80d2af509171f9c6465de9d14719f0399` 与预览版 `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486`（官方仓库现为 [concord-net/FlClash](https://github.com/concord-net/FlClash)），并按单个提交适配预览客户端改动：[`3aa9739e`](https://github.com/concord-net/FlClash/commit/3aa9739efeba8777dcfc268547909ff9abd125f7) 的订阅文件名 `filename*` 非法转义回退与 URL 凭据原样发送、[`2753b313`](https://github.com/concord-net/FlClash/commit/2753b313c3af24626d8a6cfd5d77ff6d8661ceb3) 的设置/密钥/链接字段键盘不纠错不学习、[`0fd5a454`](https://github.com/concord-net/FlClash/commit/0fd5a454067107174fbf95ebf8cbb793b53eb709) 的 AppGlyphs 新图标、GlyphTone 色调/徽标、`filledPrefixIcons` 列表图标设置、导航页面顺序与工具/关于/主题设置项布局、[`c7b27778`](https://github.com/concord-net/FlClash/commit/c7b27778) 的内存历史采样与图表、[`7e648b0c`](https://github.com/concord-net/FlClash/commit/7e648b0c) 的未保存配置退出确认，以及正式版 `v0.9.5` 的 [`0db670d4`](https://github.com/concord-net/FlClash/commit/0db670d42205d774b95fa4f0e2f438301f05d330) 日志等级筛选。图标与色调由 AEROVE 自有 `material_ui`/自定义 painter 实现，不引入 `prism_ui` 子模块，不替换品牌图标与产品能力；用量页另按 [`58bf395f`](https://github.com/concord-net/FlClash/commit/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08) 单独适配，见下段；未合并 Concord 核心、MITM、Tailscale 或其他预览 UI。检索、采用与阻断见[双版本上游采纳表](UPSTREAM_ADOPTION.md)。保留 GPL-3.0 许可证与历史版权。
 
+当前来源状态：PR #7 [`d54e6cded9a87db4ce51ebac3682c8c9a69f8808`](https://github.com/IvanSolis1989/Aerove/commit/d54e6cded9a87db4ce51ebac3682c8c9a69f8808) 已将 FlClash `v0.9.7` / [`d488ab617865816df06690b39a98f5a14c9b7f46`](https://github.com/concord-net/FlClash/commit/d488ab617865816df06690b39a98f5a14c9b7f46) 的客户端变更三方移植到 Concord，并配套独立核心；`v0.9.6-pre.4` 是历史导入基线。`v0.9.7-pre.2` / [`6f229a237c25623a1506c007821f255639ebe1c6`](https://github.com/concord-net/FlClash/commit/6f229a237c25623a1506c007821f255639ebe1c6) 和 `v0.9.6` / [`dc3f620159197a3bfeb99f6d70185266d314de42`](https://github.com/concord-net/FlClash/commit/dc3f620159197a3bfeb99f6d70185266d314de42) 保留为差异参照。d54e6cd 的独立复核覆盖 628 个变更路径；最新现场 CI [52029194798](https://github.com/IvanSolis1989/Aerove/actions/runs/52029194798) 失败在 Flutter tests， [52029215373](https://github.com/IvanSolis1989/Aerove/actions/runs/52029215373) 失败在 APK 私密交付核验步骤。公开摘要未提供可读错误日志，根因未核实；两项均未通过。细节见[三版本上游采纳表](UPSTREAM_ADOPTION.md#当前提交与验收pr-7)。
+
 2026-12-15 按用户指定吸收 FlClash `v0.9.6-pre.4` 提交 [`58bf395f`](https://github.com/concord-net/FlClash/commit/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08) 的 Usage 账本与排行页：以固定提交的 [`lib/database/usage.dart`](https://github.com/concord-net/FlClash/blob/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08/lib/database/usage.dart)、[`lib/models/usage_period.dart`](https://github.com/concord-net/FlClash/blob/58bf395f2ee34bb9876c8e5fb2e2ecc8940a8b08/lib/models/usage_period.dart) 和 `lib/providers/{usage,actions/usage}.dart`、`lib/views/usage/*.dart` 为行为与数据结构参照，适配为共享 `packages/aerove_client` 的独立 `usage.sqlite` Drift 数据库、日/周/月区间、应用/域名/主机/节点四维排行、详情摘要、中文界面与工具入口。采集复用 AEROVE 现有 Core `request`/`requestTraffic` 事件与 `getConnections` 快照，按连接累计计数差值批量入库；未导入 FlClash Android `UsageCollector`/`UsageSpool` 后台采集链，应用不可见期间不记录，未提供的进程、域名或节点字段保持未知而不伪造。GPL-3.0 许可与历史版权保留；文件级改动、测试与设备缺口见[双版本上游采纳表](UPSTREAM_ADOPTION.md)。
 
 2026-12-15 另按用户要求以 FlClash `v0.9.6-pre.4` / `8cd5c451af22fc4293e435b0b262262211f93486` 完整导入独立第三应用根 `apps/aerove-concord/`（AEROVE Concord）：保留其独立 Flutter 源码树、Concord 与 prism_ui 固定子模块、GPL-3.0 许可证与上游版权声明，与 Standard/Lite 的选择性移植和共享 `packages/aerove_client` 边界分开。身份、导入范围与验证缺口见 [AEROVE Concord 文档](../aerove-concord/README.md)和[上游采纳表](UPSTREAM_ADOPTION.md)。
 
 #### [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 
-**固定版本 / revision：** `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8`（集成分支；v1.19.33 及旧补丁链历史保留）
+**固定版本 / revision：** `v1.19.36` / `d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`
 
 **用途与采用方式：** 标准版 Go 代理核心，来源代码及本项目适配。Lite MRS 读取另只读参照固定 [`component/cidr/ipcidr_set_bin.go`](https://github.com/MetaCubeX/mihomo/blob/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8/component/cidr/ipcidr_set_bin.go)，核对闭区间端点编码；未复制 Go 实现或新增依赖
 
@@ -82,7 +84,7 @@ Lite 初始化前状态同步另只读核对同一 `8d4f9744948751f1273fe871e1d0
 
 **许可证、署名与证据：** GPL-3.0；`apps/aerove/core/mihomo-upstream.json`、`apps/aerove/core/Clash.Meta/LICENSE`、该目录源码及其原始版权头
 
-2026-12-15 另核对最新官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`；集成分支已固定 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8` 并保留旧补丁链重放，v1.19.35 尚未升级，Android 设备回归待执行。
+2026-12-15 另核对官方稳定版 `v1.19.35` / `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`；集成分支当时固定 `v1.19.34` / `0455d0d28c4526937380505153e65a843d8612e8` 并保留旧补丁链重放。新增官方版本候选 `v1.19.36` / [`d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`](https://github.com/MetaCubeX/mihomo/commit/d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0)：上游补全 Trojan WebSocket 分享链接 host 参数转换及测试；本轮标准版在该提交上重放四个适配补丁并验证 Go 包，Android 真机验收另行记录。
 
 #### [go4org/netipx](https://github.com/go4org/netipx)
 
@@ -608,9 +610,9 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 
 #### [meow-rs/meow-rs](https://github.com/meow-rs/meow-rs)
 
-**固定版本 / revision：** `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a`；原始 Git 文件 map `67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6`（归档 SHA256 `611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052`）
+**固定版本 / revision：** Lite 当前固定 `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5)，与 `apps/aerove-lite/meow-native/source.json` 一致；归档 SHA256 `cbb1a552644fa83757985758f911cf1adf8ccc773d8cd0a767cf55cc0a1a5848`。此前 `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a` 为历史固定版本，文件 map `67cc95f768153011dd5ceae627a1246378c41441f0e1b7b18c1adb0357e4dce6`，归档 SHA256 `611a821da46b824d9f866cf744d1c07728392cb6b74ae08551c8609da42c4052`。
 
-**用途与采用方式：** Lite 选定 Rust 核心，迁移中；[Run17](https://github.com/IvanSolis1989/Aerove/actions/runs/39994659739) 的历史证据为 56 项宿主测试及双 Android ABI 链接。[Run94](https://github.com/IvanSolis1989/Aerove/actions/runs/40117349063) 后续已产出双 ABI APK 并实际执行 Android 测试，但启动及清透帧验收仍失败，整体尚未接受或首发。保留此前公开基准、DNS 与官方 Android FFI/Cargo 参考记录。
+**用途与采用方式：** Lite 当前固定 Rust 核心；`source.json` 的 tag、commit、归档 SHA 是来源身份，不等同于 Lite 已完成 Android 首启、取消/恢复或设备验收。[Run17](https://github.com/IvanSolis1989/Aerove/actions/runs/39994659739) 与 [Run94](https://github.com/IvanSolis1989/Aerove/actions/runs/40117349063) 是 `v0.31.3` 时期历史证据，不能作为 `v0.33.3` 验收。官方 rolling Alpha [`965877fa7674d28e8d6c1ffee05103c20b54ca12`](https://github.com/meow-rs/meow-rs/commit/965877fa7674d28e8d6c1ffee05103c20b54ca12) 单独比较，Alpha 专属 TUIC/MITM 未写作稳定版 `v0.33.3` 能力。保留此前公开基准、DNS 与官方 Android FFI/Cargo 参考记录。
 
 大规则元数据、独立资源验证与准备预检共用该固定 Core 的严格 MRS matcher 工厂；Lite 三个官方 MRS 宿主上下文现均接线按用户决定执行 250,000 条设备保护准入（USER-DECISIONS 4–9；handoff §83、§216），并执行单条 2,048 字节、每条 128 个逻辑标签、总逻辑标签 500,000 限制。host123（run 40320087571，源 `bd83a3f5`）的 Core 32 命令/179 命中全部 exit 0，Native 42 targets 全部通过；整次 run 唯一失败为两道 rustfmt 门，真实 formatter 输出的三文件修正已进入 pref9，host124原run/job仍因旧consumer表31/32不匹配失败；独立修复已在 `d1c0c47d` 整合，保留原31批准项并追加明确批准项。44项Python测试通过；原sealed receipt（SHA-256 `391719e99f0bd00632139990dc6d9d8779a984d834c8c938cecd28134000323c`）已在修复后consumer下只读重放并接受，receipt/source/run/attempt未修改，Core 32/179、format/compile/feature/source/lock证明与原receipt匹配。该原run回放不改写host124 job失败，也不是新source验收；新source完整App CI仍待运行。411,634 和 345,000 条旧样本现为 Core-only 阳性、App 四入口精确拒绝；另有 100,000 条长文本/300,000 标签 fixture 通过 Core strict matcher 后被 App 四入口按 64 MiB 拒绝。Core 官方 MRS 解压输出上限 256 MiB 是解码字节边界，不替代宿主准入，也不同于历史 `MRS!` 格式的 64 MiB 展开预算；Core 二进制表借用、两个采样索引合计最多 1,000,001 `usize`；这是解析器分配边界，不证明整 FD 逐条流式处理，也不证明 RSS 或 Android 设备内存行为。宿主回归另原样复用[固定 MRS 测试编码器](https://github.com/meow-rs/meow-rs/blob/727ddcd06f592e2f12c5222c4de6cce328df808c/crates/meow-rules/src/mrs_parser.rs)的六个 helper 至 `apps/aerove-lite/meow-native/tests/support/upstream_mrs.rs`，只调整模块导入与两个测试入口可见性；保留 Max Lv 的完整 MIT 通知。测试运行时生成受控 `.test` 域名数据，不把第三方聚合规则作为本仓二进制夹具。生产解析仍由真实 Core 完成；新增精确 zstd 依赖仅用于测试，实际锁解析和 Android 资源验收分别记录。 Lite 路由/provider 来源复核另只读核对同一固定 Core 的 Tunnel、NetworkContext、internal HTTP 与 TLS 接口契约（[固定源码树](https://github.com/meow-rs/meow-rs/tree/727ddcd06f592e2f12c5222c4de6cce328df808c)）；Aerove overlay 的 `dial_tcp_observed` 与所有权 hook 属本项目适配，不宣称为上游 API。
 
@@ -622,7 +624,9 @@ Lite 端口释放探针另只读核对 `1.54.0` / tag `tokio-1.54.0` / commit [`
 
 固定核心订阅处理另核对 `crates/meow-config/src/subscription.rs` 的贡献追踪与移除语义。其同名远端覆盖及远端规则前插不适合保留合集主配置；本项目复用既有客户端命名与引用处理，不接入核心另一套定时刷新，也不使用 `strict=false` 跳过一般解析错误。
 
-2026-12-15 核对最新稳定版 `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a` 与滚动预览 `Prerelease-Alpha` / `e82adf4b195a90fce43a7742de7eb059953a9744`（含 v0.27.0–v0.31.3 的 WireGuard、Gecko、流量账本、DNS/TUN/嗅探与性能修复）。独立分支 `codex/lite-meow-v0312-20261215` 已将 Lite 固定核心及 `source.json`、`source-metadata/full-runtime.json`、`patches/full-runtime.patch`、`build-policy.json`、锁与证明模式常量升级到 v0.31.3；三方合并逐块保留 AEROVE 覆盖层并吸收上游 v0.27–v0.31 改动，宿主与 Kotlin 源身份检查已同步。Host-only Linux CI 与真实 Android 验收分别记录，不把源码合并表述为设备验收；轮询预览 3 项修复未冒充稳定源。
+2026-12-15 历史记录：当时核对稳定版 `v0.31.3` / `2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a` 与 rolling Alpha `e82adf4b195a90fce43a7742de7eb059953a9744`。独立分支曾将 Lite 固定核心升级到 v0.31.3；Host-only Linux CI 与真实 Android 验收各自记录。该历史合并与 Alpha 对比不替代当前 `v0.33.3` 来源和验收。
+
+当前 `v0.33.3` 固定源另外对比官方 Alpha commit `965877fa7674d28e8d6c1ffee05103c20b54ca12`，不将预览专属 TUIC/MITM 记入稳定能力。Naive 与 Sudoku v2 配置支持限于使用 Mihomo 的标准版。
 
 #### [mihomo-party-org/clash-party](https://github.com/mihomo-party-org/clash-party)
 
@@ -1570,19 +1574,19 @@ Lite 独立平台 runner 的 runtime 另与目标 App 对齐现有 Lifecycle 2.1
 
 #### [concord-net/concord](https://github.com/concord-net/concord)
 
-**固定版本 / revision：** `e101dffb2720249b6a16b13cc63cc4629a67289f`（2026-12-15 核对；作为 `apps/aerove-concord/concord` 子模块 gitlink）。
+**固定版本 / revision：** `fcd534e14290150415c52bff02509ad330499105`（上游 `0.1.1+3`；作为 `apps/aerove-concord/concord` 子模块 gitlink）。配套 `75f4014f32e149732979cf167485820199263400` 早于此提交；本次差异在 VLESS 重启恢复互操作测试增加等待。
 
 **用途与采用方式：** AEROVE Concord 第三版本的 Rust/Concord 核心与桌面/Android 嵌入源码；以根仓库子模块原样接入独立应用根，不复制进共享客户端，不修改上游许可证或源码。基线包含 MITM、Tailscale、smart 组、Requests/HTTP 捕获、Usage 等能力；实际核心构建与设备验收另记。
 
-**许可证、署名与证据：** GPL-3.0-or-later；[固定提交](https://github.com/concord-net/concord/tree/e101dffb2720249b6a16b13cc63cc4629a67289f)、[LICENSE](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/LICENSE)、[Cargo.toml](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/Cargo.toml)（`license = "GPL-3.0-or-later"`）、[README](https://github.com/concord-net/concord/blob/e101dffb2720249b6a16b13cc63cc4629a67289f/README.md)。保留上游版权、`THIRD_PARTY_NOTICES.md` 与子模块原许可证。
+**许可证、署名与证据：** GPL-3.0-or-later；[固定提交](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105)、[LICENSE](https://github.com/concord-net/concord/blob/fcd534e14290150415c52bff02509ad330499105/LICENSE)、[Cargo.toml](https://github.com/concord-net/concord/blob/fcd534e14290150415c52bff02509ad330499105/Cargo.toml)（`license = "GPL-3.0-or-later"`）、[README](https://github.com/concord-net/concord/blob/fcd534e14290150415c52bff02509ad330499105/README.md)。保留上游版权、`THIRD_PARTY_NOTICES.md` 与子模块原许可证；核心构建与设备验收仍单独记录。
 
 #### [chen08209/prism_ui](https://github.com/chen08209/prism_ui)
 
-**固定版本 / revision：** `be311026e8951345a39a9152559aa924fd9dc021`（2026-12-15 核对；作为 `apps/aerove-concord/plugins/prism_ui` 子模块 gitlink，pubspec 版本 `0.1.3`）。
+**固定版本 / revision：** `c661c8040033daac613f12e8bedae0f4d061e69f`（作为 `apps/aerove-concord/plugins/prism_ui` 子模块 gitlink，pubspec 版本 `0.1.3`）；相较先前 `be311026e8951345a39a9152559aa924fd9dc021`，该提交调整 shader 中 contrast UV 与 fade 的打包，适配 Metal 缓冲区上限。
 
 **用途与采用方式：** AEROVE Concord 第三版本的 Flutter 组件库与 shader，随独立 Flutter 源码树以子模块原样接入；Standard 与 Lite 不引入该子模块，继续使用 `packages/aerove_client` 的自有界面实现。保留原许可证、版权、`NOTICE` 及其中列明的第三方代码许可（包括 material_color_utilities 的 Apache-2.0、material_new_shapes / super_sliver_list / navigator_resizable 的 MIT、Flutter 的 BSD-3-Clause 等）。
 
-**许可证、署名与证据：** GPL-3.0；[固定提交](https://github.com/chen08209/prism_ui/tree/be311026e8951345a39a9152559aa924fd9dc021)、[LICENSE](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/LICENSE)、[NOTICE](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/NOTICE)、[pubspec.yaml](https://github.com/chen08209/prism_ui/blob/be311026e8951345a39a9152559aa924fd9dc021/pubspec.yaml)。未在本仓库修改子模块源码。
+**许可证、署名与证据：** GPL-3.0；[固定提交](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f)、[LICENSE](https://github.com/chen08209/prism_ui/blob/c661c8040033daac613f12e8bedae0f4d061e69f/LICENSE)、[NOTICE](https://github.com/chen08209/prism_ui/blob/c661c8040033daac613f12e8bedae0f4d061e69f/NOTICE)、[pubspec.yaml](https://github.com/chen08209/prism_ui/blob/c661c8040033daac613f12e8bedae0f4d061e69f/pubspec.yaml)。未在本仓库修改子模块源码。
 
 ### 来源登记边界
 
@@ -1593,11 +1597,11 @@ Lite 独立平台 runner 的 runtime 另与目标 App 对齐现有 Lifecycle 2.1
 
 | 来源 | 职责 | 纳入规则 |
 | --- | --- | --- |
-| FlClash | Standard/Lite 历史来源及可选择的客户端实现参考；AEROVE Concord 第三版本的整树基线 | 按 Aerove 实际问题选择相关变更，保留来源和许可证，不自动整套合并；第三版本独立对齐 `v0.9.6-pre.4`，不改变前两版选择 |
-| concord-net/concord | AEROVE Concord 第三版本 Rust/Concord 核心 | 固定 `e101dffb2720249b6a16b13cc63cc4629a67289f`，以子模块原样接入，GPL-3.0-or-later；核心构建与设备验收独立记录 |
-| chen08209/prism_ui | AEROVE Concord 第三版本 Flutter 界面组件库 | 固定 `be311026e8951345a39a9152559aa924fd9dc021`，以子模块原样接入，GPL-3.0；Standard/Lite 不引入 |
-| MetaCubeX/mihomo | 标准版代理核心 | 直接核验官方已公开发布的稳定版本，固定源码提交，在本仓库维护可重放适配补丁，不等待 FlClash |
-| meow-rs/meow-rs | Lite 选定代理核心（迁移中） | 固定公开版本、宿主接入与配置/协议/平台契约；真实验收前不冒充已发行 APK |
+| FlClash | Standard/Lite 选择性客户端参考；AEROVE Concord 历史导入基线 `v0.9.6-pre.4`，当前按需三方移植 `v0.9.7` | 已在 PR #7 提交；`v0.9.7-pre.2` 和 `v0.9.6` 保留为差异参照；CI 运行状态另记 |
+| concord-net/concord | AEROVE Concord 第三版本 Rust/Concord 核心 | 固定 `fcd534e14290150415c52bff02509ad330499105`（`0.1.1+3`），以子模块原样接入，GPL-3.0-or-later；核心构建与设备验收独立记录 |
+| chen08209/prism_ui | AEROVE Concord 第三版本 Flutter 界面组件库 | 固定 `c661c8040033daac613f12e8bedae0f4d061e69f`，以子模块原样接入，GPL-3.0；Standard/Lite 不引入 |
+| MetaCubeX/mihomo | 标准版代理核心 | 新增固定候选 `v1.19.36` / `d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`；运行时升级与适配、构建和设备回归按独立证据验收 |
+| meow-rs/meow-rs | Lite 固定代理核心 | 当前 `v0.33.3` / `431797e00eb5118e5f69f3d3726cc41217fbaba5`，按 `source.json` 固定；Alpha 独立比较，不把预览专属能力算入稳定核心；Android 验收按真实结果记录 |
 | ibigbug/clash-rs | Lite 历史核心检查点 | 保留源码、许可、测试和实测证据，不继续扩展或复用成 Meow 的验收结论 |
 | Android 图形库与 Flutter | 两版呈现基础 | 固定依赖并保持共同视觉、交互、功能和刷新策略；框架差异不构成删减理由 |
 
