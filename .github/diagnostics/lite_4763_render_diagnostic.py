@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -233,7 +234,86 @@ def inspect_frames(directory, package, label, offsets):
     return result
 
 
-def run_theme12(source, directory, identity, report):
+def mirror_theme12(remote, directory, stop):
+    mirror = directory / "theme12-live"
+    mirror.mkdir()
+    with (mirror / "observations.jsonl").open("w", encoding="utf-8", buffering=1) as journal:
+        while not stop.is_set():
+            try:
+                names = text("shell", "ls", "-1", remote, timeout=2).splitlines()
+            except (OSError, subprocess.SubprocessError):
+                stop.wait(2)
+                continue
+            for name in names:
+                if stop.is_set():
+                    break
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.(?:png|json|txt)", name):
+                    continue
+                target = mirror / name
+                if target.exists():
+                    continue
+                try:
+                    raw = adb("exec-out", "cat", f"{remote}/{name}", timeout=3)
+                    if name.endswith(".png") and not raw.endswith(b"IEND\xaeB`\x82"):
+                        continue
+                    if name.endswith(".json"):
+                        json.loads(raw)
+                except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
+                    continue
+                target.write_bytes(raw)
+                journal.write(json.dumps(dict(file=name, hostUnixNs=time.time_ns(), size=len(raw))) + "\n")
+            stop.wait(2)
+
+
+def observe_theme12(command, directory, remote, emulator, proof):
+    # Keep the emulator's existing rendering path. Read files already produced by
+    # UiAutomation instead of asking SurfaceFlinger for additional screenshots.
+    stop = threading.Event()
+    mirror = threading.Thread(target=mirror_theme12, args=(remote, directory, stop), daemon=True)
+    stdout = directory / (THEME12 + ".out")
+    with stdout.open("wb") as out, (directory / (THEME12 + ".err")).open("wb") as err, \
+            (directory / "theme12-live-logcat.out").open("wb") as log, (directory / "theme12-live-logcat.err").open("wb") as log_err:
+        with subprocess.Popen(["adb", "-s", SERIAL, "logcat", "-b", "all", "-v", "threadtime"],
+                              stdout=log, stderr=log_err) as logcat:
+            try:
+                mirror.start()
+                proof["instrumentStartedUnixNs"] = time.time_ns()
+                deadline = time.monotonic() + 600
+                host_exit = None
+                with subprocess.Popen(command, stdout=out, stderr=err) as instrument:
+                    while True:
+                        emulator_code = emulator.poll()
+                        if emulator_code is not None and host_exit is None:
+                            host_exit = time.monotonic()
+                            proof["hostExitBeforeCleanup"] = dict(observerUnixNs=time.time_ns(), returnCode=emulator_code)
+                        if instrument.poll() is not None:
+                            break
+                        now = time.monotonic()
+                        if now >= deadline or (host_exit is not None and now >= host_exit + 5):
+                            proof["timedOut"] = now >= deadline
+                            proof["stoppedWatcherAfterHostExit"] = host_exit is not None
+                            instrument.kill()
+                            break
+                        try:
+                            instrument.wait(timeout=0.25)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    proof["adbReturnCode"] = instrument.wait()
+                    proof["instrumentEndedUnixNs"] = time.time_ns()
+            finally:
+                stop.set()
+                if mirror.ident is not None:
+                    mirror.join(timeout=6)
+                if logcat.poll() is None:
+                    logcat.terminate()
+                    try:
+                        logcat.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        logcat.kill()
+    return stdout
+
+
+def run_theme12(source, directory, identity, report, emulator):
     report["phase"], report["result"] = "theme12", "theme12-error"
     build_info = source / "BUILD_INFO.json"
     require(ci_artifacts.digest(build_info) == identity["buildInfoSha256"], "Theme12 build metadata changed")
@@ -246,14 +326,12 @@ def run_theme12(source, directory, identity, report):
               PACKAGE, "--user", "0", "--locales", "en-US")
     locale = save_read(directory / "theme12-locale-read.txt", "shell", "cmd", "locale", "get-app-locales", PACKAGE, "--user", "0")
     require("en-US" in locale, "Could not verify the scenario locale")
-    stdout = directory / (THEME12 + ".out")
-    with stdout.open("wb") as out, (directory / (THEME12 + ".err")).open("wb") as err:
-        try:
-            proof["adbReturnCode"] = subprocess.run(command, stdout=out, stderr=err, timeout=600).returncode
-        except subprocess.TimeoutExpired:
-            proof["timedOut"] = True
+    remote = acceptance.remote(token)
+    stdout = observe_theme12(command, directory, remote, emulator, proof)
+    if "hostExitBeforeCleanup" in proof:
+        report["result"] = "theme12-emulator-crashed"
     capture = directory / THEME12
-    save_read(directory / "theme12-pull.txt", "pull", acceptance.remote(token), str(capture), timeout=90)
+    save_read(directory / "theme12-pull.txt", "pull", remote, str(capture), timeout=90)
     receipt_path = capture / "receipt.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     expected = dict(schema=1, producer=CLASS, qaToken=token, apkSha256=APK_PINS[APP_APK],
@@ -344,6 +422,15 @@ def compare(mode, source, directory, theme12=False):
         report["fingerprint"] = text("shell", "getprop", "ro.build.fingerprint").strip()
         require(report["fingerprint"].startswith("google/sdk_gphone64_x86_64/emu64x:13/"),
                 "Wrong pinned Google APIs guest")
+        if theme12:
+            ram = int(os.environ["AVD_RAM_MIB"])
+            config = (Path(os.environ["ANDROID_AVD_HOME"]) / "probe.avd/config.ini").read_text()
+            require(ram in (2048, 4096) and re.findall(r"^hw\.ramSize=(\d+)$", config, re.M) == [str(ram)],
+                    "Wrong configured AVD RAM for comparison")
+            meminfo = save_read(directory / "guest-meminfo.txt", "shell", "cat", "/proc/meminfo")
+            match = re.search(r"^MemTotal:\s+(\d+) kB", meminfo, re.M)
+            require(match is not None and int(match[1]) > 0, "Guest memory read-back is missing")
+            report["guestRam"] = dict(configuredMiB=ram, memTotalKiB=int(match[1]))
         size = save_read(directory / "display-size.txt", "shell", "wm", "size")
         density = save_read(directory / "display-density.txt", "shell", "wm", "density")
         require("Physical size: 1080x2400" in size and "Physical density: 420" in density, "Unexpected guest display")
@@ -378,7 +465,7 @@ def compare(mode, source, directory, theme12=False):
         report["phase"] = "system-control"
         save_read(directory / "settings-launch.txt", "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         report["settingsControl"] = inspect_frames(directory, "com.android.settings", "settings", [2])[0]
-        result = run_theme12(source, directory, identity, report) if theme12 else startup_app(directory, report)
+        result = run_theme12(source, directory, identity, report, emulator) if theme12 else startup_app(directory, report)
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
         print(report["error"], file=sys.stderr)

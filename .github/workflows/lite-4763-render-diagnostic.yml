@@ -13,6 +13,12 @@ jobs:
     if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/lite-4763-render-diagnostic'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        ram_mib: [2048, 4096]
+    env:
+      AVD_RAM_MIB: ${{ matrix.ram_mib }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -89,11 +95,11 @@ jobs:
           hw.lcd.density=420
           hw.lcd.width=1080
           hw.lcd.height=2400
-          hw.ramSize=2048
           image.sysdir.1=system-images/android-33/google_apis/x86_64/
           tag.id=google_apis
           tag.display=Google APIs
           AVD
+          printf 'hw.ramSize=%s\n' "$AVD_RAM_MIB" >> "$work/avd/probe.avd/config.ini"
           cp "$work/avd/probe.avd/config.ini" "$EVIDENCE/avd-config.ini"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' \
             "$sdk" "$sdk" "$work/android-user" "$work/avd" >> "$GITHUB_ENV"
@@ -105,7 +111,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lite-4763-theme12-official-swiftshader-attempt-${{ github.run_attempt }}
+          name: lite-4763-theme12-official-swiftshader-ram-${{ matrix.ram_mib }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lite-4763-render-evidence
           if-no-files-found: error
           retention-days: 7
