@@ -26,7 +26,7 @@ class _DelayTestJob {
 
   final Set<String> held;
   final Duration timeout;
-  final Set<String> startedOnDispatch = {};
+  final Set<String> started = {};
   bool cancelled = false;
 }
 
@@ -643,11 +643,21 @@ class ProxiesAction extends _$ProxiesAction {
     ]);
   }
 
-  Future<void> delayTest(List<Proxy> proxies, [String? testUrl]) async {
+  Future<void> delayTest(List<Proxy> proxies, [String? testUrl]) =>
+      _delayTest(proxies, testUrl);
+
+  Future<void> _delayTest(
+    List<Proxy> proxies,
+    String? testUrl, {
+    ValueListenable<bool>? cancellation,
+  }) async {
     final revision = _groupsRevision;
-    await _runDelayTests([(proxies: proxies, testUrl: testUrl)]);
+    await _runDelayTests([
+      (proxies: proxies, testUrl: testUrl),
+    ], cancellation: cancellation);
     if (ref.mounted &&
         ref.read(appVisibleProvider) &&
+        cancellation?.value != true &&
         revision == _groupsRevision) {
       ref.read(sortNumProvider.notifier).add();
     }
@@ -668,9 +678,24 @@ class ProxiesAction extends _$ProxiesAction {
   Future<void> delayTestPageGroup(
     String groupName, {
     bool matchSearch = true,
+  }) => _delayTestPageGroup(groupName, matchSearch: matchSearch);
+
+  Future<void> delayTestVisibleGroup(
+    String groupName,
+    ValueListenable<bool> cancellation,
+  ) => _delayTestPageGroup(
+    groupName,
+    matchSearch: true,
+    cancellation: cancellation,
+  );
+
+  Future<void> _delayTestPageGroup(
+    String groupName, {
+    required bool matchSearch,
+    ValueListenable<bool>? cancellation,
   }) async {
     final group = ref.read(groupsProvider).getGroup(groupName);
-    if (group == null) {
+    if (group == null || cancellation?.value == true) {
       return;
     }
     final testing = ref.read(delayTestingGroupsProvider.notifier);
@@ -681,12 +706,13 @@ class ProxiesAction extends _$ProxiesAction {
       final query = SearchQuery(
         matchSearch ? ref.read(queryProvider(QueryTag.proxies)) : '',
       );
-      await delayTest(
+      await _delayTest(
         group.all.whereMatches(query, (proxy) => proxy.searchFields).toList(),
         group.testUrl,
+        cancellation: cancellation,
       );
     } finally {
-      testing.stop(groupName);
+      if (ref.mounted) testing.stop(groupName);
     }
   }
 
@@ -727,8 +753,11 @@ class ProxiesAction extends _$ProxiesAction {
     return targets;
   }
 
-  Future<void> _runDelayTests(List<_DelayTestBatch> batches) async {
-    if (!ref.read(appVisibleProvider)) return;
+  Future<void> _runDelayTests(
+    List<_DelayTestBatch> batches, {
+    ValueListenable<bool>? cancellation,
+  }) async {
+    if (!ref.read(appVisibleProvider) || cancellation?.value == true) return;
     final targets = _resolveDelayTestTargets(batches);
     if (targets.isEmpty) {
       return;
@@ -740,27 +769,42 @@ class ProxiesAction extends _$ProxiesAction {
     );
     _delayTestJobs.add(job);
     // TaskPool.run starts a task synchronously while it has an idle slot.
-    job.startedOnDispatch.addAll(
+    job.started.addAll(
       targets.take(_delayTestPool.idleSlots).map((target) => target.key),
     );
-    pending.apply(acquired: job.held, started: job.startedOnDispatch);
+    pending.apply(acquired: job.held, started: job.started);
+    final cancelled = cancellation == null ? null : Completer<void>();
+    void cancel() {
+      if (cancellation?.value != true || cancelled!.isCompleted) return;
+      job.cancelled = true;
+      cancelled.complete();
+    }
+
+    cancellation?.addListener(cancel);
+    cancel();
     try {
-      await Future.wait(
+      final requests = Future.wait(
         targets.map(
           (target) => _delayTestPool.run(() => _runDelayTest(job, target)),
         ),
       );
+      if (cancelled == null) {
+        await requests;
+      } else {
+        await Future.any([requests, cancelled.future]);
+      }
     } finally {
+      cancellation?.removeListener(cancel);
       _delayTestJobs.remove(job);
-      _flushDelayResults();
       final abandoned = job.held.toList();
       job.held.clear();
-      pending.apply(
-        finished: abandoned.where(job.startedOnDispatch.contains),
-        released: abandoned.where(
-          (key) => !job.startedOnDispatch.contains(key),
-        ),
-      );
+      if (ref.mounted) {
+        _flushDelayResults();
+        pending.apply(
+          finished: abandoned.where(job.started.contains),
+          released: abandoned.where((key) => !job.started.contains(key)),
+        );
+      }
     }
   }
 
@@ -768,7 +812,7 @@ class ProxiesAction extends _$ProxiesAction {
     if (job.cancelled || !ref.mounted || !ref.read(appVisibleProvider)) {
       return;
     }
-    if (!job.startedOnDispatch.contains(target.key)) {
+    if (job.started.add(target.key)) {
       _bufferedStarts.add(target.key);
       _scheduleDelayFlush();
     }

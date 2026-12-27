@@ -98,6 +98,44 @@ void main() {
     expect((await asked()).proxyName, directOutbound);
   });
 
+  test(
+    'coalesces routed and pinned DIRECT only while the proxy is off',
+    () async {
+      when(
+        () => core.outboundIp(any()),
+      ).thenAnswer((_) async => _answer.copyWith(chains: []));
+      final stopped = build(proxied: false);
+      stopped.read(outboundIpProbeProvider.notifier)
+        ..watch(routedOutbound)
+        ..watch(directOutbound);
+
+      expect((await asked()).proxyName, directOutbound);
+      final state = stopped.read(outboundIpProbeProvider);
+      expect(state.entryOf(routedOutbound).phase, ProbePhase.fresh);
+      expect(state.entryOf(directOutbound).phase, ProbePhase.fresh);
+      expect(state.valueOf(directOutbound), state.valueOf(routedOutbound));
+
+      final alreadyProbed = build(proxied: false);
+      final probe = alreadyProbed.read(outboundIpProbeProvider.notifier);
+      probe.watch(directOutbound);
+      expect((await asked()).proxyName, directOutbound);
+      probe.watch(routedOutbound);
+      await pumpEventQueue();
+      verifyNever(() => core.outboundIp(any()));
+
+      final running = build();
+      running.read(outboundIpProbeProvider.notifier)
+        ..watch(routedOutbound)
+        ..watch(directOutbound);
+      await pumpEventQueue();
+      final calls = verify(() => core.outboundIp(captureAny())).captured;
+      expect(
+        calls.cast<OutboundIpParams>().map((call) => call.proxyName),
+        unorderedEquals([routedOutbound, directOutbound]),
+      );
+    },
+  );
+
   test('looks a node up through itself', () async {
     when(() => core.outboundIp(any())).thenAnswer((_) async => _answer);
     final container = build();

@@ -1140,5 +1140,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "vpnAddress": "CIDR {family}",
+  "invalidVpnAddress": "Saisissez une adresse et un préfixe {family} valides.",
+  "vpnAddressHint": "Choisissez des adresses en dehors de la plage fake-ip.",
+  "vpnAddressSpace4": "Deux hôtes requis pour IP et DNS (+1).",
+  "vpnAddressSpace6": "DNS (+1) hors du sous-réseau.",
+  "profileResources": "Ressources de profil",
+  "resourcesBasic": "De base",
+  "resourcesAdvanced": "Avancées",
+  "updatingProfiles": "Mise à jour des profils en cours",
+  "testingDelay": "Test de latence en cours",
+  "proxyGroupsShort": "Groupes",
+  "checkingVpnAddress": "Vérification du profil actif…",
+  "vpnFakeIpOverlap": "Le sous-réseau VPN chevauche la plage de fausses adresses IP {range}."
 }

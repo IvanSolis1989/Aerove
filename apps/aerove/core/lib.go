@@ -42,9 +42,6 @@ type TunHandler struct {
 }
 
 func (th *TunHandler) start(fd int, stack, address, dns, options string) bool {
-	configMu.Lock()
-	defer configMu.Unlock()
-
 	th.mu.Lock()
 	th.initHook()
 	th.mu.Unlock()
@@ -181,6 +178,9 @@ func handleStopTun() {
 	tunLock.Lock()
 	defer tunLock.Unlock()
 	stopTunLocked()
+	configMu.Lock()
+	androidTunAddresses = ""
+	configMu.Unlock()
 }
 
 func stopTunLocked() {
@@ -194,15 +194,24 @@ func stopTunLocked() {
 func handleStartTun(callbacks TunCallbacks, fd int, stack, address, dns, options string) bool {
 	tunLock.Lock()
 	defer tunLock.Unlock()
-	stopTunLocked()
 	if fd == 0 {
 		logError("startTun was handed no tun descriptor")
 		return false
 	}
+	configMu.Lock()
+	defer configMu.Unlock()
+	if err := validateAndroidVPNFakeIP(address, currentConfig); err != nil {
+		logError("TUN: %v", err)
+		_ = syscall.Close(fd)
+		return false
+	}
+	stopTunLocked()
+	androidTunAddresses = ""
 	tunHandler = &TunHandler{
 		callbacks: callbacks,
 	}
 	if tunHandler.start(fd, stack, address, dns, options) {
+		androidTunAddresses = address
 		return true
 	}
 	// start() already cleared the handler, so nothing protects sockets from

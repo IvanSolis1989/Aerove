@@ -7,8 +7,10 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/config/custom_resources.dart';
 import 'package:fl_clash/views/profiles/custom/custom.dart';
 import 'package:fl_clash/views/profiles/extend/extend.dart';
+import 'package:fl_clash/views/pull_refresh.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:fl_clash/widgets/subscription_usage_fill.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,67 +42,94 @@ class ProfilesView extends ConsumerStatefulWidget {
 }
 
 class _ProfilesViewState extends ConsumerState<ProfilesView> {
-  Future<void> _updateProfiles(List<Profile> profiles) async {
+  bool _batchUpdating = false;
+
+  bool _canUpdate() {
+    final profiles = ref.read(profilesStateProvider).profiles;
+    final keys = ref.read(updatingKeysProvider);
+    return !_batchUpdating &&
+        profiles.any((profile) => profile.type == ProfileType.url) &&
+        !profiles.any((profile) => keys.contains(profile.updatingKey));
+  }
+
+  Future<void> _updateProfiles() async {
+    if (!_canUpdate()) return;
+    final profiles = ref.read(profilesStateProvider).profiles;
     final appLocalizations = context.appLocalizations;
     final profilesAction = ref.read(profilesActionProvider.notifier);
     final List<UpdatingMessage> messages = [];
-    await Future.wait([
-      for (final profile in profiles)
-        if (profile.type == ProfileType.url)
-          profilesAction.updateProfile(profile, showLoading: true).catchError((
-            Object e,
-          ) {
-            if (e is UpdateCancelledException) return;
-            messages.add(
-              UpdatingMessage(
-                label: profile.realLabel,
-                message: userFacingErrorMessage(e, appLocalizations),
-              ),
-            );
-          }),
-    ]);
-    if (mounted) dialogs.showFailures(messages);
+    setState(() => _batchUpdating = true);
+    try {
+      await Future.wait([
+        for (final profile in profiles)
+          if (profile.type == ProfileType.url)
+            profilesAction.updateProfile(profile, showLoading: true).catchError(
+              (Object e) {
+                if (e is UpdateCancelledException) return;
+                messages.add(
+                  UpdatingMessage(
+                    label: profile.realLabel,
+                    message: userFacingErrorMessage(e, appLocalizations),
+                  ),
+                );
+              },
+            ),
+      ]);
+      if (mounted) dialogs.showFailures(messages);
+    } finally {
+      if (mounted) setState(() => _batchUpdating = false);
+    }
   }
 
   List<IconButtonData> _buildActions(
     List<Profile> profiles, {
+    required bool mobile,
+    required bool hasSubscriptions,
     required bool updating,
   }) {
-    return profiles.isNotEmpty
-        ? [
-            IconButtonData(
-              glyph: updating ? AppGlyphs.close : AppGlyphs.sync,
-              onPressed: () {
-                if (updating) {
-                  unawaited(
-                    ref
-                        .read(profilesActionProvider.notifier)
-                        .cancelProfileUpdates(
-                          profiles.map((profile) => profile.id),
-                        ),
-                  );
-                } else {
-                  unawaited(_updateProfiles(profiles));
-                }
+    return [
+      if (updating || hasSubscriptions && !mobile)
+        IconButtonData(
+          glyph: updating ? AppGlyphs.close : AppGlyphs.sync,
+          onPressed: () {
+            if (updating) {
+              unawaited(
+                ref
+                    .read(profilesActionProvider.notifier)
+                    .cancelProfileUpdates(
+                      profiles.map((profile) => profile.id),
+                    ),
+              );
+            } else {
+              unawaited(_updateProfiles());
+            }
+          },
+          tooltip: updating
+              ? context.appLocalizations.cancel
+              : context.appLocalizations.update,
+        ),
+      if (profiles.isNotEmpty)
+        IconButtonData(
+          glyph: AppGlyphs.sort,
+          onPressed: () {
+            showSheet(
+              context: context,
+              builder: (_) {
+                return ReorderableProfilesSheet(profiles: profiles);
               },
-              tooltip: updating
-                  ? context.appLocalizations.cancel
-                  : context.appLocalizations.update,
-            ),
-            IconButtonData(
-              glyph: AppGlyphs.sort,
-              onPressed: () {
-                showSheet(
-                  context: context,
-                  builder: (_) {
-                    return ReorderableProfilesSheet(profiles: profiles);
-                  },
-                );
-              },
-              tooltip: context.appLocalizations.profilesSort,
-            ),
-          ]
-        : [];
+            );
+          },
+          tooltip: context.appLocalizations.profilesSort,
+        ),
+      IconButtonData(
+        glyph: AppGlyphs.resources,
+        onPressed: () => BaseNavigator.push<void>(
+          context,
+          const CustomResourcesView(includeBasics: true),
+        ),
+        tooltip: context.appLocalizations.profileResources,
+      ),
+    ];
   }
 
   @override
@@ -116,8 +145,12 @@ class _ProfilesViewState extends ConsumerState<ProfilesView> {
         );
         final spacing = cardSpacingOf(context, ref.watch(viewModeProvider));
         final picker = widget.picker;
+        final mobile = ViewScope.isMobileOf(context);
+        final hasSubscriptions = state.profiles.any(
+          (profile) => profile.type == ProfileType.url,
+        );
         return CommonScaffold(
-          isLoading: isLoading,
+          isLoading: isLoading || !mobile && _batchUpdating,
           title: appLocalizations.profiles,
           primaryAction: state.profiles.isEmpty || picker
               ? null
@@ -128,7 +161,12 @@ class _ProfilesViewState extends ConsumerState<ProfilesView> {
                 ),
           iconActions: picker
               ? const []
-              : _buildActions(state.profiles, updating: updating),
+              : _buildActions(
+                  state.profiles,
+                  mobile: mobile,
+                  hasSubscriptions: hasSubscriptions,
+                  updating: updating || _batchUpdating,
+                ),
           foldPrimaryAction: true,
           body: NullStatusSwitcher(
             isEmpty: state.profiles.isEmpty,
@@ -148,6 +186,10 @@ class _ProfilesViewState extends ConsumerState<ProfilesView> {
               currentProfileId: state.currentProfileId,
               spacing: spacing,
               revealsSelected: !picker,
+              onRefresh: !picker && mobile && hasSubscriptions
+                  ? _updateProfiles
+                  : null,
+              canRefresh: _canUpdate,
             ),
           ),
         );
@@ -162,12 +204,16 @@ class _ProfilesGrid extends ConsumerStatefulWidget {
     required this.currentProfileId,
     required this.spacing,
     required this.revealsSelected,
+    required this.onRefresh,
+    required this.canRefresh,
   });
 
   final List<Profile> profiles;
   final int? currentProfileId;
   final double spacing;
   final bool revealsSelected;
+  final Future<void> Function()? onRefresh;
+  final bool Function() canRefresh;
 
   @override
   ConsumerState<_ProfilesGrid> createState() => _ProfilesGridState();
@@ -272,11 +318,15 @@ class _ProfilesGridState extends ConsumerState<_ProfilesGrid> {
   @override
   Widget build(BuildContext context) {
     final profiles = widget.profiles;
+    final onRefresh = widget.onRefresh;
     final grid = WidthBuilder(
       builder: (_, width) {
         return GridView.builder(
           key: profilesStoreKey,
           controller: _controller,
+          physics: onRefresh == null
+              ? null
+              : const AlwaysScrollableScrollPhysics(),
           padding: _padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: _columnsFor(width),
@@ -305,7 +355,17 @@ class _ProfilesGridState extends ConsumerState<_ProfilesGrid> {
           context,
           initialScrollOffset: _initialOffset(constraints.biggest),
         );
-        return grid;
+        return onRefresh == null
+            ? grid
+            : PagePullRefresh(
+                label: context.appLocalizations.update,
+                progressLabel: context.appLocalizations.updatingProfiles,
+                glyph: AppGlyphs.sync,
+                onRefresh: (_) => onRefresh(),
+                canStart: widget.canRefresh,
+                top: _padding.top,
+                child: grid,
+              );
       },
     );
   }

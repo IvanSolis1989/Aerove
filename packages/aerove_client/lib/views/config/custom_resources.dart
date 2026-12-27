@@ -4,11 +4,15 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/config/filters.dart';
 import 'package:fl_clash/views/config/icon_sets.dart';
 import 'package:fl_clash/views/config/providers.dart';
+import 'package:fl_clash/views/config/rules.dart';
+import 'package:fl_clash/views/config/scripts.dart';
 import 'package:fl_clash/views/profiles/custom/custom_proxies.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CustomResourcesView extends StatelessWidget {
-  const CustomResourcesView({super.key});
+  const CustomResourcesView({super.key, this.includeBasics = false});
+
+  final bool includeBasics;
 
   @override
   Widget build(BuildContext context) {
@@ -36,13 +40,36 @@ class CustomResourcesView extends StatelessWidget {
       ),
     ];
     return BaseScaffold(
-      title: appLocalizations.customProfileResources,
+      title: includeBasics
+          ? appLocalizations.profileResources
+          : appLocalizations.customProfileResources,
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
           top: context.contentTopPadding,
           bottom: 16 + context.bottomInset,
         ),
-        children: [generateSection(items: items)],
+        children: [
+          if (includeBasics)
+            generateSection(
+              title: appLocalizations.resourcesBasic,
+              items: [
+                ListItem.open(
+                  title: GlassText(appLocalizations.addedRules),
+                  leading: const GlyphIcon(AppGlyphs.rules),
+                  widget: const AddedRulesView(),
+                ),
+                ListItem.open(
+                  title: GlassText(appLocalizations.script),
+                  leading: const GlyphIcon(AppGlyphs.code),
+                  widget: const ScriptsView(),
+                ),
+              ],
+            ),
+          generateSection(
+            title: includeBasics ? appLocalizations.resourcesAdvanced : null,
+            items: items,
+          ),
+        ],
       ),
     );
   }

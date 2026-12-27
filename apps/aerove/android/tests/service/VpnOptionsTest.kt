@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import java.net.Inet4Address
 import java.net.Inet6Address
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -145,6 +146,21 @@ class RouteAddressTest {
 }
 
 class TunOptionsTest {
+    @Test
+    fun `a custom address supplies a DNS neighbor and checks route coverage`() {
+        val ipv4 = TunAddress("10.77.0.1/30", "198.18.0.1/30", ipv6 = false)
+        assertEquals("10.77.0.2", ipv4.dns.hostAddress)
+        assertTrue(ipv4.coveredBy("10.77.0.2/32".toCIDR()))
+        assertFalse(ipv4.coveredBy("10.77.0.1/32".toCIDR()))
+        assertFalse(ipv4.coveredBy("::/0".toCIDR()))
+        assertThrows(IllegalArgumentException::class.java) {
+            TunAddress("10.77.0.2/30", "198.18.0.1/30", ipv6 = false)
+        }
+        val ipv6 = TunAddress(null, "fdfe:dcba:9876::1/126", ipv6 = true)
+        assertFalse(ipv6.custom)
+        assertTrue(ipv6.coveredBy("fdfe:dcba:9876::2/128".toCIDR()))
+    }
+
     @Test
     fun `an unset mtu falls back to the core default`() {
         assertEquals(9000, optionsWithRoutes(emptyList()).tunMtu)

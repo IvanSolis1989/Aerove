@@ -78,6 +78,77 @@ bool isCidr(String value) {
   return int.parse(prefix) <= bits;
 }
 
+BigInt _number(Uint8List bytes) => bytes.fold<BigInt>(
+  BigInt.zero,
+  (value, byte) => (value << 8) | BigInt.from(byte),
+);
+
+enum VpnAddressError { invalid, noRoom }
+
+VpnAddressError? vpnAddressError(String value, {required bool ipv6}) {
+  if (value.isEmpty) return null;
+  if (!isCidr(value)) return VpnAddressError.invalid;
+  final ip = InternetAddress(value.split('/').first);
+  final number = _number(ip.rawAddress);
+  if ((ip.type == InternetAddressType.IPv6) != ipv6 ||
+      ip.isLoopback ||
+      ip.isMulticast ||
+      number == BigInt.zero ||
+      (ipv6 && number >> 32 == BigInt.from(0xffff))) {
+    return VpnAddressError.invalid;
+  }
+  final subnet = _parse(value)!;
+  final next = number + BigInt.one;
+  if (next > subnet.range.end ||
+      (!ipv6 && (number == subnet.range.start || next == subnet.range.end))) {
+    return VpnAddressError.noRoom;
+  }
+  final dns = InternetAddress(_format(subnet.bits, next));
+  if (dns.isLoopback || dns.isMulticast) return VpnAddressError.invalid;
+  return null;
+}
+
+bool cidrsOverlap(String left, String right) {
+  final a = _parse(left);
+  final b = _parse(right);
+  return a != null &&
+      b != null &&
+      a.bits == b.bits &&
+      a.range.start <= b.range.end &&
+      b.range.start <= a.range.end;
+}
+
+bool isCustomVpnAddress(String address, {required bool ipv6}) {
+  if (address.isEmpty) return false;
+  final parts = address.split('/');
+  if (parts.length != 2) return true;
+  final stock = ipv6 ? 'fdfe:dcba:9876::1' : '198.18.0.1';
+  return parts[1] != (ipv6 ? '126' : '30') ||
+      InternetAddress.tryParse(parts[0]) != InternetAddress(stock);
+}
+
+String? activeVpnFakeIpPool(
+  Object? config, {
+  required bool ipv6,
+  required bool meow,
+}) {
+  if (config is! Map) return null;
+  final dns = config['dns'];
+  if (dns is! Map ||
+      dns['enable'] != true ||
+      dns['enhanced-mode'] != 'fake-ip') {
+    return null;
+  }
+  if (ipv6 && !meow) {
+    if (config['ipv6'] != true || dns['ipv6'] != true) return null;
+    final range = dns['fake-ip-range6'];
+    return range is String ? range : null;
+  }
+  final value = dns['fake-ip-range'];
+  final range = value is String ? value : '198.18.0.1/16';
+  return range.contains(':') == ipv6 ? range : null;
+}
+
 Map<int, List<_Range>> _parseAll(Iterable<String> cidrs) {
   final ranges = <int, List<_Range>>{};
   for (final cidr in cidrs) {
@@ -104,10 +175,7 @@ Map<int, List<_Range>> _parseAll(Iterable<String> cidrs) {
   if (prefix < 0 || prefix > bits) {
     return null;
   }
-  var value = BigInt.zero;
-  for (final byte in raw) {
-    value = (value << 8) | BigInt.from(byte);
-  }
+  final value = _number(raw);
   final size = BigInt.one << (bits - prefix);
   final start = value ~/ size * size;
   return (bits: bits, range: (start: start, end: start + size - BigInt.one));

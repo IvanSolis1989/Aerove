@@ -5,6 +5,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/views/config/tun.dart';
@@ -138,6 +139,89 @@ class Ipv6Item extends ConsumerWidget {
       title: (l) => 'IPv6',
       select: (state) => state.ipv6,
       update: (state, value) => state.copyWith(ipv6: value),
+    );
+  }
+}
+
+class _VpnAddressItem extends ConsumerWidget {
+  const _VpnAddressItem({required this.ipv6});
+
+  final bool ipv6;
+
+  Future<String?> _fakeIpRange(WidgetRef ref) async {
+    final profileId = ref.read(currentProfileIdProvider);
+    if (profileId == null) return null;
+    final yaml = await ref
+        .read(setupActionProvider.notifier)
+        .getProfileWithId(profileId);
+    return activeVpnFakeIpPool(
+      loadPlainYaml(yaml),
+      ipv6: ipv6,
+      meow: ClientProduct.current.expectedCoreId == 'meow-rs',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.appLocalizations;
+    final family = ipv6 ? 'IPv6' : 'IPv4';
+    final title = l.vpnAddress(family);
+    final enabled =
+        !ipv6 || ref.watch(vpnSettingProvider.select((s) => s.ipv6));
+    final address = ref.watch(
+      vpnSettingProvider.select((s) => ipv6 ? s.inet6Address : s.inet4Address),
+    );
+    return ListItem(
+      title: GlassText(title),
+      subtitle: GlassText(address.isEmpty ? l.defaultText : address),
+      onTap: !enabled
+          ? null
+          : () async {
+              final range = _fakeIpRange(ref);
+              final result = await showFloatingDialog<String>(
+                context: context,
+                child: FutureBuilder<String?>(
+                  future: range,
+                  builder: (context, snapshot) => InputDialog(
+                    title: title,
+                    value: address,
+                    resetValue: '',
+                    hintText: l.defaultText,
+                    keyboardType: TextInputType.url,
+                    validator: (text) {
+                      final value = text?.trim() ?? '';
+                      if (value.isEmpty) return null;
+                      switch (vpnAddressError(value, ipv6: ipv6)) {
+                        case VpnAddressError.invalid:
+                          return l.invalidVpnAddress(family);
+                        case VpnAddressError.noRoom:
+                          return ipv6 ? l.vpnAddressSpace6 : l.vpnAddressSpace4;
+                        case null:
+                          if (snapshot.connectionState !=
+                              ConnectionState.done) {
+                            return l.checkingVpnAddress;
+                          }
+                          final pool = snapshot.data;
+                          return pool != null &&
+                                  isCustomVpnAddress(value, ipv6: ipv6) &&
+                                  cidrsOverlap(value, pool)
+                              ? l.vpnFakeIpOverlap(pool)
+                              : null;
+                      }
+                    },
+                  ),
+                ),
+              );
+              final value = result?.trim();
+              if (!context.mounted || value == null || value == address) return;
+              ref
+                  .read(vpnSettingProvider.notifier)
+                  .update(
+                    (s) => ipv6
+                        ? s.copyWith(inet6Address: value)
+                        : s.copyWith(inet4Address: value),
+                  );
+            },
     );
   }
 }
@@ -523,7 +607,9 @@ class VpnSections extends ConsumerWidget {
             VpnSystemProxyItem(),
             BypassDomainItem(),
             AllowBypassItem(),
+            _VpnAddressItem(ipv6: false),
             Ipv6Item(),
+            _VpnAddressItem(ipv6: true),
             DNSHijackingItem(),
           ],
           footer: [
@@ -531,6 +617,7 @@ class VpnSections extends ConsumerWidget {
               appLocalizations.authenticationSystemProxyDesc,
             appLocalizations.bypassDomainDesc,
             appLocalizations.ipv6InboundDesc,
+            appLocalizations.vpnAddressHint,
           ].join('\n'),
         ),
       ],

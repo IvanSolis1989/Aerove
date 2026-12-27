@@ -304,6 +304,103 @@ void main() {
     version: '1',
     buildNumber: '1',
   );
+  test(
+    'subscription script sees the source before compatibility and inbound restrictions',
+    () async {
+      final home = await Directory.systemTemp.createTemp('script-source-');
+      await useAppPaths(home);
+      final previous = db.database;
+      final sql = db.Database(NativeDatabase.memory());
+      db.database = sql;
+      const profileId = 7;
+      final source = File(await appPath.getProfilePath('$profileId'));
+      await source.parent.create(recursive: true);
+      await source.writeAsString('''
+x-extension: authored
+proxies:
+  - {name: WireGuard, type: wireguard}
+  - {name: Local, type: direct}
+listeners:
+  - {name: original, type: mixed, port: 1234}
+rules: ['MATCH,Local']
+''');
+      final script = await Script(
+        id: 41,
+        label: 'fixture',
+        lastUpdateTime: DateTime.fromMillisecondsSinceEpoch(1000),
+      ).save('const main = (config) => config;');
+      final backend = _ProfileFileBoundary();
+      final patch = newPatchClashConfig(core);
+      final config = Config.realFromJson(
+        null,
+        coreId: core,
+      ).copyWith(patchClashConfig: patch);
+      final container = ProviderContainer(
+        overrides: [
+          ...buildConfigOverrides(config),
+          coreHandlerProvider.overrideWithValue(CoreController.scoped(backend)),
+        ],
+      );
+      final original = scriptEvaluator;
+      var calls = 0;
+      scriptEvaluator =
+          ({required String script, required String config}) async {
+            calls++;
+            final input = jsonDecode(config) as Map;
+            expect(input['x-extension'], 'authored');
+            expect((input['proxies'] as List).map((proxy) => proxy['name']), [
+              'WireGuard',
+              'Local',
+            ]);
+            expect((input['listeners'] as List).single['name'], 'original');
+            final output = {
+              'proxies': [input['proxies'].last],
+              'rules': input['rules'],
+              'listeners': [
+                ...input['listeners'] as List,
+                {'name': 'script-added', 'type': 'mixed', 'port': 4321},
+              ],
+              'inbounds': [
+                {'name': 'alias'},
+              ],
+              'external-controller': '0.0.0.0:9090',
+            };
+            return jsonEncode(output);
+          };
+      try {
+        final result = await container
+            .read(setupActionProvider.notifier)
+            .getProfile(
+              setupState: SetupState(
+                profileId: profileId,
+                profileLastUpdateDate: 1000,
+                profileType: ProfileType.url,
+                extendType: ExtendType.script,
+                rules: const [],
+                proxyGroups: const [],
+                addedRules: const [],
+                script: script,
+                overrides: const ProfileOverrides(),
+              ),
+              patchConfig: patch,
+            );
+        final applied = loadYaml(result.yaml) as Map;
+        expect(calls, 1);
+        expect(backend.sourceReads, 1);
+        expect(result.ignoredInbounds, 3);
+        expect(applied['listeners'], isEmpty);
+        expect(applied.containsKey('inbounds'), isFalse);
+        expect(applied['external-controller'], isEmpty);
+        expect(applied['rules'], ['MATCH,Local']);
+      } finally {
+        scriptEvaluator = original;
+        container.dispose();
+        db.database = previous;
+        await sql.close();
+        await home.delete(recursive: true);
+      }
+    },
+  );
   group('selection source writes', () {
     late Directory home;
     late db.Database sql;

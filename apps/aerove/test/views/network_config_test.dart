@@ -1,6 +1,7 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -14,6 +15,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
+
+class _VpnPreviewSetup extends SetupAction {
+  @override
+  Future<String> getProfileWithId(int profileId) async => '''
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 10.123.0.1/16
+''';
+}
 
 class _ToggleCase {
   final String name;
@@ -86,7 +97,10 @@ void main() {
 
   setUp(() {
     container = ProviderContainer(
-      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+      overrides: [
+        profilesProvider.overrideWith(TestProfiles.new),
+        setupActionProvider.overrideWith(_VpnPreviewSetup.new),
+      ],
     );
     globalState.container = container;
     container.read(viewSizeProvider.notifier).value = const Size(1200, 1000);
@@ -110,6 +124,45 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'VPN editor checks the composed fake-IP pool and saves a valid subnet',
+    (tester) async {
+      final subscription = container.listen(
+        currentProfileIdProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      container.read(currentProfileIdProvider.notifier).value = 7;
+      await pumpItem(tester, const VpnSections());
+      final l = currentAppLocalizations;
+      await tester.tap(find.text(l.vpnAddress('IPv4')));
+      await tester.pumpAndSettle();
+
+      Future<void> submit(String address) async {
+        await tester.enterText(find.byType(TextField), address);
+        await tester.tap(find.text(l.submit));
+        await tester.pumpAndSettle();
+      }
+
+      await submit('10.123.24.1/24');
+      expect(find.text(l.vpnFakeIpOverlap('10.123.0.1/16')), findsOneWidget);
+      expect(container.read(vpnSettingProvider).inet4Address, isEmpty);
+      await submit('10.124.24.1/24');
+      expect(container.read(vpnSettingProvider).inet4Address, '10.124.24.1/24');
+
+      final ipv6 = find.text(l.vpnAddress('IPv6'));
+      await tester.tap(ipv6);
+      await tester.pumpAndSettle();
+      await submit('fd11::1/126');
+      await tester.tap(find.text('IPv6'));
+      await tester.pumpAndSettle();
+      await tester.tap(ipv6, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(container.read(vpnSettingProvider).inet6Address, 'fd11::1/126');
+    },
+  );
 
   group('toggles write to their own setting', () {
     for (final testCase in _toggleCases) {

@@ -117,10 +117,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     ];
   }
 
-  IconButtonData? _buildPrimaryAction() {
-    if (!_isTab || ref.watch(groupsReadFailedProvider)) {
-      return null;
-    }
+  IconButtonData _delayAction() {
     final isDelayTesting = ref.watch(currentGroupDelayTestingProvider);
     return IconButtonData(
       glyph: AppGlyphs.bolt,
@@ -197,32 +194,36 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     final isLoading = ref.watch(loadingProvider(LoadingTag.proxies));
     final readFailed = ref.watch(groupsReadFailedProvider);
     final picker = widget.picker;
-    final primaryAction = _buildPrimaryAction();
-    return CommonScaffold(
-      isLoading: isLoading || _retrying,
-      resizeToAvoidBottomInset: false,
-      primaryAction: primaryAction,
-      searchActions: [?primaryAction],
-      iconActions: [
-        if (_isTab && !picker && !readFailed)
-          IconButtonData(
+    final mobile = ViewScope.isMobileOf(context);
+    final appLocalizations = context.appLocalizations;
+    final primaryAction = _isTab && !readFailed && (picker || !mobile)
+        ? _delayAction()
+        : null;
+    final locate = _isTab && !picker && !readFailed
+        ? IconButtonData(
             glyph: AppGlyphs.locate,
             onPressed: () {
               _proxiesTabKey.currentState?.scrollToGroupSelected();
             },
-            tooltip: context.appLocalizations.scrollToSelected,
-          ),
-      ],
+            tooltip: appLocalizations.scrollToSelected,
+          )
+        : null;
+    return CommonScaffold(
+      isLoading: isLoading || _retrying,
+      resizeToAvoidBottomInset: false,
+      primaryAction: primaryAction,
+      searchActions: [?(primaryAction ?? locate)],
+      iconActions: [?locate],
       menuItems: picker ? const [] : _buildMenuItems(context, style),
-      title: context.appLocalizations.proxies,
+      title: appLocalizations.proxies,
       searchState: AppBarSearchState(onSearch: _onSearch),
       body: readFailed
           ? NullStatus(
               illustration: NullStatusIllustration.error,
-              label: context.appLocalizations.proxyGroupsUnavailable,
+              label: appLocalizations.proxyGroupsUnavailable,
               action: FilledButton(
                 onPressed: _retrying ? null : _retryGroups,
-                child: Text(context.appLocalizations.retry),
+                child: Text(appLocalizations.retry),
               ),
             )
           : switch (style.type) {

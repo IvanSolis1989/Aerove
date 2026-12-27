@@ -5,6 +5,8 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/pull_refresh.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -203,13 +205,15 @@ class ProxiesTabViewState extends ConsumerState<ProxiesTabView>
                         return TabBarView(
                           controller: controller,
                           children: [
-                            for (final group in groups)
+                            for (final (index, group) in groups.indexed)
                               ProxyGroupView(
                                 key: ValueKey(group.name),
                                 controller: _scrollControllerOf(group.name),
                                 group: group,
                                 columns: columns,
                                 cardType: cardType,
+                                tabs: controller,
+                                tabIndex: index,
                               ),
                           ],
                         );
@@ -228,6 +232,8 @@ class ProxyGroupView extends ConsumerWidget {
   final ScrollController controller;
   final int columns;
   final ProxyCardType cardType;
+  final TabController? tabs;
+  final int? tabIndex;
 
   const ProxyGroupView({
     super.key,
@@ -235,6 +241,8 @@ class ProxyGroupView extends ConsumerWidget {
     required this.controller,
     required this.columns,
     required this.cardType,
+    this.tabs,
+    this.tabIndex,
   });
 
   PageStorageKey _getPageStorageKey(WidgetRef ref) {
@@ -250,35 +258,56 @@ class ProxyGroupView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final proxies = group.all;
+    final mobile = ViewScope.isMobileOf(context);
+    final groupTabs = tabs;
+    final grid = GridView.builder(
+      key: _getPageStorageKey(ref),
+      controller: controller,
+      physics: mobile ? const AlwaysScrollableScrollPhysics() : null,
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: 16 + context.bottomInset,
+      ),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: proxyGridSpacing,
+        crossAxisSpacing: 8,
+        mainAxisExtent: getItemHeight(cardType),
+      ),
+      itemCount: proxies.length,
+      addAutomaticKeepAlives: false,
+      itemBuilder: (_, index) {
+        final proxy = proxies[index];
+        return ProxyCard(
+          testUrl: group.testUrl,
+          groupType: group.type,
+          type: cardType,
+          proxy: proxy,
+          groupName: group.name,
+        );
+      },
+    );
     return CommonScrollBar(
       controller: controller,
-      child: GridView.builder(
-        key: _getPageStorageKey(ref),
-        controller: controller,
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: 16 + context.bottomInset,
-        ),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: proxyGridSpacing,
-          crossAxisSpacing: 8,
-          mainAxisExtent: getItemHeight(cardType),
-        ),
-        itemCount: proxies.length,
-        addAutomaticKeepAlives: false,
-        itemBuilder: (_, index) {
-          final proxy = proxies[index];
-          return ProxyCard(
-            testUrl: group.testUrl,
-            groupType: group.type,
-            type: cardType,
-            proxy: proxy,
-            groupName: group.name,
-          );
-        },
-      ),
+      child: mobile
+          ? PagePullRefresh(
+              label: context.appLocalizations.delayTest,
+              progressLabel: context.appLocalizations.testingDelay,
+              glyph: AppGlyphs.bolt,
+              selectionChanges: groupTabs,
+              isSelected: groupTabs == null
+                  ? null
+                  : () => groupTabs.index == tabIndex,
+              canStart: () =>
+                  proxies.isNotEmpty &&
+                  !ref.read(delayTestingGroupsProvider).contains(group.name),
+              onRefresh: (cancellation) => ref
+                  .read(proxiesActionProvider.notifier)
+                  .delayTestVisibleGroup(group.name, cancellation),
+              child: grid,
+            )
+          : grid,
     );
   }
 }

@@ -1140,5 +1140,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "vpnAddress": "{family} CIDR",
+  "invalidVpnAddress": "Enter a valid {family} address and prefix.",
+  "vpnAddressHint": "Keep custom addresses outside the fake-ip range.",
+  "vpnAddressSpace4": "IP and DNS (+1) need two usable hosts.",
+  "vpnAddressSpace6": "DNS (+1) falls outside this subnet.",
+  "profileResources": "Profile resources",
+  "resourcesBasic": "Basic",
+  "resourcesAdvanced": "Advanced",
+  "updatingProfiles": "Updating profiles",
+  "testingDelay": "Testing latency",
+  "proxyGroupsShort": "Groups",
+  "checkingVpnAddress": "Checking the active profile…",
+  "vpnFakeIpOverlap": "The VPN subnet overlaps the Fake IP range {range}."
 }

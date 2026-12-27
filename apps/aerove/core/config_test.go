@@ -99,7 +99,21 @@ func TestRouteConfigToleratesMissingTLSSection(t *testing.T) {
 func TestGetConfigSpillsTheScriptInputAsJSONText(t *testing.T) {
 	home := withSpillHome(t, responseSpillThreshold)
 	profile := filepath.Join(t.TempDir(), "profile.yaml")
-	if err := os.WriteFile(profile, []byte("mode: rule\nrules:\n  - MATCH,DIRECT\n"), 0o600); err != nil {
+	const source = `
+mode: rule
+rules: ['MATCH,DIRECT']
+x-script-input: &script-input
+  short-id: 0123
+dns:
+  enable: true
+  listen: 127.0.0.1:53
+listeners:
+  - <<: *script-input
+    name: source
+    type: mixed
+    port: 1234
+`
+	if err := os.WriteFile(profile, []byte(source), 0o600); err != nil {
 		t.Fatalf("write profile: %v", err)
 	}
 
@@ -130,6 +144,19 @@ func TestGetConfigSpillsTheScriptInputAsJSONText(t *testing.T) {
 	}
 	if input["mode"] != "rule" {
 		t.Errorf("mode = %v, want rule", input["mode"])
+	}
+	if fields, ok := input["x-script-input"].(map[string]any); !ok || fields["short-id"] != "0123" {
+		t.Errorf("script extension fields were not preserved: %v", fields)
+	}
+	listeners, _ := input["listeners"].([]any)
+	if len(listeners) != 1 {
+		t.Fatalf("listeners = %v, want the source listener", listeners)
+	}
+	if listener, ok := listeners[0].(map[string]any); !ok || listener["short-id"] != "0123" {
+		t.Errorf("listener did not retain its YAML merge values: %v", listener)
+	}
+	if dns, ok := input["dns"].(map[string]any); !ok || dns["listen"] != "127.0.0.1:53" || dns["nameserver"] != nil {
+		t.Errorf("script DNS got a restricted listener or an injected default: %v", dns)
 	}
 }
 

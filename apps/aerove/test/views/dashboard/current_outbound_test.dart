@@ -24,6 +24,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +84,8 @@ class _StagedSetupAction extends SetupAction {
 }
 
 class _Ips extends OutboundIpProbe {
+  var refreshes = 0;
+
   @override
   RoutedProbeState<String, IpInfo> build() => const RoutedProbeState({
     routedOutbound: ProbeEntry(
@@ -96,6 +99,21 @@ class _Ips extends OutboundIpProbe {
 
   @override
   void unwatch(String target) {}
+
+  @override
+  void refresh(Iterable<String> targets) {
+    refreshes++;
+    show('GB', checking: true);
+  }
+
+  void show(String country, {bool checking = false}) {
+    state = RoutedProbeState({
+      routedOutbound: ProbeEntry(
+        phase: checking ? ProbePhase.probing : ProbePhase.fresh,
+        value: IpInfo(ip: _ip, countryCode: country),
+      ),
+    });
+  }
 }
 
 OutboundIpResult _address({int coreEpoch = 1}) => OutboundIpResult(
@@ -425,6 +443,89 @@ void main() {
         expect(find.bySemanticsLabel(RegExp('HK')), findsOneWidget);
         expect(find.byTooltip('Retry'), findsOneWidget);
         expect(tester.widget<InkResponse>(_bubble()).onTap, isNotNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('retry keeps keyboard focus and one screen-reader action', (
+      tester,
+    ) async {
+      final probe = _Ips();
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          TestApp(
+            locale: const Locale('en'),
+            overrides: [
+              profilesProvider.overrideWithValue(const [_profile]),
+              suspendProvider.overrideWithValue(false),
+              outboundIpProbeProvider.overrideWith(() => probe),
+              ipQualityProvider.overrideWith((_, _) async => _residential),
+            ],
+            child: _card(),
+          ),
+        );
+        await tester.pump();
+        final retry = find.bySemanticsLabel('Retry, GB');
+        expect(retry, findsOneWidget);
+        expect(
+          tester
+              .getSemantics(retry)
+              .getSemanticsData()
+              .hasAction(ui.SemanticsAction.tap),
+          isTrue,
+        );
+
+        Focus.of(tester.element(_bubble())).requestFocus();
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump();
+        expect(probe.refreshes, 1);
+        expect(FocusManager.instance.primaryFocus, same(focused));
+        expect(
+          tester
+              .getSemantics(retry)
+              .getSemanticsData()
+              .hasAction(ui.SemanticsAction.tap),
+          isFalse,
+        );
+
+        probe.show('JP', checking: true);
+        await tester.pump();
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is EmojiCover && widget.emoji == '🇬🇧',
+          ),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('Retry, JP'), findsOneWidget);
+
+        probe.show('JP');
+        await tester.pump();
+        expect(find.bySemanticsLabel('Retry, JP'), findsOneWidget);
+        expect(find.bySemanticsLabel('Retry, GB'), findsNothing);
+        final globe = find.byKey(const ValueKey('exit-flag-globe'));
+        for (var frame = 0; frame < 80 && globe.evaluate().isEmpty; frame++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        expect(globe, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(globe, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1100));
+        await tester.pump();
+        expect(globe, findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is EmojiCover && widget.emoji == '🇯🇵',
+          ),
+          findsOneWidget,
+        );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         semantics.dispose();
@@ -924,40 +1025,39 @@ void main() {
     });
 
     for (final outcome in ['confirms', 'cancels', 'rejects']) {
-      testWidgets(
-        'a staged start $outcome without premature running status',
-        (tester) async {
-          final action = _StagedSetupAction();
-          container = containerWith(staged: action);
-          final previousInitStatus = globalState.needInitStatus;
-          addTearDown(() => globalState.needInitStatus = previousInitStatus);
-          await pumpCard(tester, motion: false);
-          final labels = tester
-              .element(find.byType(CurrentOutboundCard))
-              .appLocalizations;
+      testWidgets('a staged start $outcome without premature running status', (
+        tester,
+      ) async {
+        final action = _StagedSetupAction();
+        container = containerWith(staged: action);
+        final previousInitStatus = globalState.needInitStatus;
+        addTearDown(() => globalState.needInitStatus = previousInitStatus);
+        await pumpCard(tester, motion: false);
+        final labels = tester
+            .element(find.byType(CurrentOutboundCard))
+            .appLocalizations;
 
+        await tester.tap(startButton());
+        await tester.pump();
+        expect(find.text(labels.connecting), findsOneWidget);
+        expect(find.text(labels.running), findsNothing);
+        expect(find.byTooltip(labels.stop), findsOneWidget);
+        expect(action.transitions, isEmpty);
+
+        if (outcome == 'cancels') {
           await tester.tap(startButton());
           await tester.pump();
-          expect(find.text(labels.connecting), findsOneWidget);
-          expect(find.text(labels.running), findsNothing);
-          expect(find.byTooltip(labels.stop), findsOneWidget);
-          expect(action.transitions, isEmpty);
-
-          if (outcome == 'cancels') {
-            await tester.tap(startButton());
-            await tester.pump();
-          }
-          action.profileReady.complete(outcome != 'rejects');
-          await tester.pumpAndSettle();
-          expect(find.text(labels.connecting), findsNothing);
-          final confirmed = outcome == 'confirms';
-          expect(action.transitions, [confirmed]);
-          expect(
-            find.text(confirmed ? labels.running : labels.notRunning),
-            findsOneWidget,
-          );
-        },
-      );
+        }
+        action.profileReady.complete(outcome != 'rejects');
+        await tester.pumpAndSettle();
+        expect(find.text(labels.connecting), findsNothing);
+        final confirmed = outcome == 'confirms';
+        expect(action.transitions, [confirmed]);
+        expect(
+          find.text(confirmed ? labels.running : labels.notRunning),
+          findsOneWidget,
+        );
+      });
     }
 
     testWidgets('a suspended tunnel swaps in the Wi-Fi off glyph and says so', (

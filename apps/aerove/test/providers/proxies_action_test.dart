@@ -951,6 +951,60 @@ void main() {
       expect(container.read(delayTestingGroupsProvider), isEmpty);
     });
 
+    test(
+      'cancelling the visible group preserves another owner of a shared target',
+      () async {
+        final replies = <(String, Completer<Delay?>)>[];
+        when(() => core.asyncTestDelay(_testUrl, any(), any())).thenAnswer((
+          call,
+        ) {
+          final name = call.positionalArguments[1] as String;
+          if (name == 'sentinel') return Future.value(null);
+          final reply = Completer<Delay?>();
+          replies.add((name, reply));
+          return reply.future;
+        });
+        final container = _delayContainer(buildContainer);
+        final proxies = [
+          _proxy,
+          for (var index = 0; index < maxConcurrentDelayTests; index++)
+            Proxy(name: 'visible-$index', type: 'ss'),
+        ];
+        container
+            .read(groupsProvider.notifier)
+            .update((_) => [_group('Proxy', proxies)]);
+        final action = actionOf(container);
+        final cancellation = ValueNotifier(false);
+        addTearDown(cancellation.dispose);
+        final independent = action.proxyDelayTest(_proxy);
+        final visible = action.delayTestVisibleGroup('Proxy', cancellation);
+        expect(replies, hasLength(maxConcurrentDelayTests));
+        expect(container.read(delayTestingGroupsProvider), {'Proxy'});
+
+        cancellation.value = true;
+        await visible;
+        expect(container.read(delayTestingGroupsProvider), isEmpty);
+        expect(container.read(pendingDelayTestsProvider), {
+          _delayKey: DelayTestPhase.running,
+        });
+
+        final drained = action.proxyDelayTest(
+          const Proxy(name: 'sentinel', type: 'ss'),
+        );
+        for (final (index, (name, reply)) in replies.indexed) {
+          reply.complete(
+            Delay(url: _testUrl, name: name, value: index == 0 ? 17 : 999),
+          );
+        }
+        await Future.wait([independent, drained]);
+        expect(replies, hasLength(maxConcurrentDelayTests));
+        expect(container.read(delayDataSourceProvider)[_testUrl], {
+          'HK-01': 17,
+        });
+        expect(container.read(pendingDelayTestsProvider), isEmpty);
+      },
+    );
+
     test('stops the run once the transport is gone', () async {
       var calls = 0;
       when(() => core.asyncTestDelay(_testUrl, any(), any())).thenAnswer((

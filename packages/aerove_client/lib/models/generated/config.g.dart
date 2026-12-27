@@ -321,6 +321,8 @@ _VpnProps _$VpnPropsFromJson(Map<String, dynamic> json) => _VpnProps(
   ipv6: json['ipv6'] as bool? ?? true,
   allowBypass: json['allowBypass'] as bool? ?? true,
   dnsHijacking: json['dnsHijacking'] as bool? ?? false,
+  inet4Address: json['inet4Address'] as String? ?? '',
+  inet6Address: json['inet6Address'] as String? ?? '',
   accessControlProps: json['accessControlProps'] == null
       ? defaultAccessControlProps
       : AccessControlProps.fromJson(
@@ -334,6 +336,8 @@ Map<String, dynamic> _$VpnPropsToJson(_VpnProps instance) => <String, dynamic>{
   'ipv6': instance.ipv6,
   'allowBypass': instance.allowBypass,
   'dnsHijacking': instance.dnsHijacking,
+  'inet4Address': instance.inet4Address,
+  'inet6Address': instance.inet6Address,
   'accessControlProps': instance.accessControlProps,
 };
 

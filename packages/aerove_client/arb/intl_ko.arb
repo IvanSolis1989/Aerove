@@ -1140,5 +1140,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "vpnAddress": "{family} 주소(CIDR)",
+  "invalidVpnAddress": "유효한 {family} 주소와 접두사를 입력하세요.",
+  "vpnAddressHint": "사용자 지정 주소는 fake-ip 범위를 피하세요.",
+  "vpnAddressSpace4": "IP와 DNS(+1)에 호스트 두 개가 필요합니다.",
+  "vpnAddressSpace6": "DNS(+1)가 서브넷 범위를 벗어납니다.",
+  "profileResources": "프로필 리소스",
+  "resourcesBasic": "기본",
+  "resourcesAdvanced": "고급",
+  "updatingProfiles": "프로필 업데이트 중",
+  "testingDelay": "지연 시간 테스트 중",
+  "proxyGroupsShort": "그룹",
+  "checkingVpnAddress": "사용 중인 프로필 확인 중…",
+  "vpnFakeIpOverlap": "VPN 서브넷이 Fake IP 범위 {range}와 겹칩니다."
 }

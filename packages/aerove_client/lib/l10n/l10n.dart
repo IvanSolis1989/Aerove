@@ -9158,6 +9158,126 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `{family} CIDR`
+  String vpnAddress(Object family) {
+    return Intl.message(
+      '$family CIDR',
+      name: 'vpnAddress',
+      desc: '',
+      args: [family],
+    );
+  }
+
+  /// `Enter a valid {family} address and prefix.`
+  String invalidVpnAddress(Object family) {
+    return Intl.message(
+      'Enter a valid $family address and prefix.',
+      name: 'invalidVpnAddress',
+      desc: '',
+      args: [family],
+    );
+  }
+
+  /// `Keep custom addresses outside the fake-ip range.`
+  String get vpnAddressHint {
+    return Intl.message(
+      'Keep custom addresses outside the fake-ip range.',
+      name: 'vpnAddressHint',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `IP and DNS (+1) need two usable hosts.`
+  String get vpnAddressSpace4 {
+    return Intl.message(
+      'IP and DNS (+1) need two usable hosts.',
+      name: 'vpnAddressSpace4',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `DNS (+1) falls outside this subnet.`
+  String get vpnAddressSpace6 {
+    return Intl.message(
+      'DNS (+1) falls outside this subnet.',
+      name: 'vpnAddressSpace6',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Profile resources`
+  String get profileResources {
+    return Intl.message(
+      'Profile resources',
+      name: 'profileResources',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Basic`
+  String get resourcesBasic {
+    return Intl.message('Basic', name: 'resourcesBasic', desc: '', args: []);
+  }
+
+  /// `Advanced`
+  String get resourcesAdvanced {
+    return Intl.message(
+      'Advanced',
+      name: 'resourcesAdvanced',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Updating profiles`
+  String get updatingProfiles {
+    return Intl.message(
+      'Updating profiles',
+      name: 'updatingProfiles',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Testing latency`
+  String get testingDelay {
+    return Intl.message(
+      'Testing latency',
+      name: 'testingDelay',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Groups`
+  String get proxyGroupsShort {
+    return Intl.message('Groups', name: 'proxyGroupsShort', desc: '', args: []);
+  }
+
+  /// `Checking the active profile…`
+  String get checkingVpnAddress {
+    return Intl.message(
+      'Checking the active profile…',
+      name: 'checkingVpnAddress',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `The VPN subnet overlaps the Fake IP range {range}.`
+  String vpnFakeIpOverlap(Object range) {
+    return Intl.message(
+      'The VPN subnet overlaps the Fake IP range $range.',
+      name: 'vpnFakeIpOverlap',
+      desc: '',
+      args: [range],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

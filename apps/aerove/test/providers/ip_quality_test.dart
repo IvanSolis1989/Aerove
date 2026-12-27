@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:fl_clash/common/exit_snapshot.dart';
 import 'package:drift/native.dart';
 import 'package:fl_clash/common/ip_quality.dart';
@@ -52,6 +51,25 @@ class _Adapter implements HttpClientAdapter {
 class _PendingAdapter implements HttpClientAdapter {
   int requests = 0;
   int cancellations = 0;
+  final _sent = <int, Completer<void>>{};
+  final _cancelled = <int, Completer<void>>{};
+
+  Future<void> whenSent(int count) => _wait(count, requests, _sent);
+
+  Future<void> whenCancelled(int count) =>
+      _wait(count, cancellations, _cancelled);
+
+  Future<void> _wait(
+    int count,
+    int current,
+    Map<int, Completer<void>> signals,
+  ) {
+    if (current >= count) return Future.value();
+    return signals
+        .putIfAbsent(count, Completer<void>.new)
+        .future
+        .timeout(const Duration(seconds: 5));
+  }
 
   @override
   Future<ResponseBody> fetch(
@@ -59,9 +77,9 @@ class _PendingAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    requests++;
+    _sent.remove(++requests)?.complete();
     await cancelFuture;
-    cancellations++;
+    _cancelled.remove(++cancellations)?.complete();
     throw DioException.requestCancelled(
       requestOptions: options,
       reason: 'cancelled',
@@ -120,33 +138,26 @@ void main() {
 
   final provider = ipQualityProvider(_ip);
 
-  test('hiding cancels the active wave and stops hedged requests', () {
-    fakeAsync((clock) {
-      final adapter = _PendingAdapter();
-      request.dio.httpClientAdapter = adapter;
-      final container = ProviderContainer();
-      try {
-        container.listen(provider, (_, _) {});
-        clock.elapse(Duration.zero);
-        expect(adapter.requests, 3);
+  test('hiding cancels the active wave and stops hedged requests', () async {
+    final adapter = _PendingAdapter();
+    final container = build(adapter);
+    final visible = container.read(appVisibleProvider.notifier);
+    container.listen(provider, (_, _) {});
+    await adapter.whenSent(3);
+    expect(adapter.requests, 3);
 
-        container.read(appVisibleProvider.notifier).value = false;
-        clock.elapse(Duration.zero);
-        clock.elapse(const Duration(seconds: 4));
-        expect(adapter.requests, 3);
-        expect(adapter.cancellations, 3);
+    visible.value = false;
+    await adapter.whenCancelled(3);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(adapter.requests, 3);
+    expect(adapter.cancellations, 3);
 
-        container.read(appVisibleProvider.notifier).value = true;
-        clock.elapse(Duration.zero);
-        expect(adapter.requests, 6);
-        container.read(appVisibleProvider.notifier).value = false;
-        clock.elapse(Duration.zero);
-        expect(adapter.cancellations, 6);
-      } finally {
-        container.dispose();
-        clock.elapse(const Duration(seconds: 9));
-      }
-    });
+    visible.value = true;
+    await adapter.whenSent(6);
+    expect(adapter.requests, 6);
+    visible.value = false;
+    await adapter.whenCancelled(6);
+    expect(adapter.cancellations, 6);
   });
 
   test(

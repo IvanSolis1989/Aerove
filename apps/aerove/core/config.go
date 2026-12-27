@@ -3,6 +3,8 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,18 +27,49 @@ import (
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
+	"go.yaml.in/yaml/v3"
 )
 
 var (
-	configMu      sync.Mutex
-	currentConfig *config.Config
+	configMu            sync.Mutex
+	currentConfig       *config.Config
+	androidTunAddresses string
 
 	// The host's record of the setup behind currentConfig; the core reads only its yaml-md5.
 	appliedSetup json.RawMessage
 
 	errConfigNotApplied = errors.New("config is not applied")
 	errNotInitialized   = errors.New("not initialized")
+	errVPNFakeIPOverlap = errors.New("Android VPN address overlaps an active Fake IP pool")
 )
+
+var (
+	defaultAndroidVPN4 = netip.MustParsePrefix("198.18.0.1/30")
+	defaultAndroidVPN6 = netip.MustParsePrefix("fdfe:dcba:9876::1/126")
+)
+
+func validateAndroidVPNFakeIP(addresses string, cfg *config.Config) error {
+	if addresses == "" || cfg == nil || cfg.DNS == nil || !cfg.DNS.Enable || cfg.DNS.EnhancedMode != constant.DNSFakeIP {
+		return nil
+	}
+	for text := range strings.SplitSeq(addresses, ",") {
+		address, err := netip.ParsePrefix(strings.TrimSpace(text))
+		if err != nil || address == defaultAndroidVPN4 || address == defaultAndroidVPN6 {
+			continue
+		}
+		field, pool := "inet4Address", cfg.DNS.FakeIPRange
+		if address.Addr().Is6() {
+			if !cfg.DNS.IPv6 {
+				continue
+			}
+			field, pool = "inet6Address", cfg.DNS.FakeIPRange6
+		}
+		if address.Overlaps(pool) {
+			return fmt.Errorf("%w: vpnOptions.%s %s overlaps %s", errVPNFakeIPOverlap, field, address, pool)
+		}
+	}
+	return nil
+}
 
 func defaultSetupParams() *SetupParams {
 	return &SetupParams{
@@ -68,23 +101,36 @@ func handleSetupConfig(params *SetupParams) error {
 	return setupConfig(params)
 }
 
-type scriptInput struct {
-	*config.RawConfig
-	Rule  []string `json:"rule,omitempty"` // hides RawConfig's tag; scripts read "rules"
-	Rules []string `json:"rules"`
-}
-
-// Only a profile script reads this, so the host gets it as spilled JSON text.
+// Preserve source fields that the Mihomo config schema does not model.
 func handleGetConfig(path string) (string, error) {
 	defer scheduleLoadMemoryRelease()
-	raw, err := readRawConfig(path)
+	buf, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	if raw.ProxyProvider == nil {
-		raw.ProxyProvider = map[string]map[string]any{}
+	if buf, err = age.DecryptBytes(buf); err != nil {
+		return "", fmt.Errorf("decrypt config error: %w", err)
 	}
-	data, err := json.Marshal(scriptInput{RawConfig: raw, Rules: raw.Rule})
+	var document yaml.Node
+	if err := yaml.Unmarshal(buf, &document); err != nil {
+		return "", err
+	}
+	root, err := documentMapping(&document)
+	if err != nil {
+		return "", err
+	}
+	retagShortIDs(root)
+	raw := make(map[string]any)
+	if err := root.Decode(&raw); err != nil {
+		return "", err
+	}
+	if raw["proxy-providers"] == nil {
+		raw["proxy-providers"] = map[string]any{}
+	}
+	if raw["rules"] == nil {
+		raw["rules"] = []string{}
+	}
+	data, err := json.Marshal(raw)
 	if err != nil {
 		return "", err
 	}
@@ -174,7 +220,14 @@ func loadSetupConfig(params *SetupParams) (*config.Config, error) {
 	if params.Base != nil {
 		return loadConfigWithBase(params.Base, path)
 	}
-	return loadConfig(path)
+	cfg, err := loadConfig(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateAndroidVPNFakeIP(androidTunAddresses, cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 var applyConfigLocked = loadAndApplyConfigLocked
@@ -184,8 +237,10 @@ func applyConfig(params *SetupParams) error {
 	configMu.Lock()
 	defer configMu.Unlock()
 
-	appliedSetup = nil
 	if err := applyConfigLocked(params); err != nil {
+		if !errors.Is(err, errVPNFakeIPOverlap) {
+			appliedSetup = nil
+		}
 		return err
 	}
 	appliedSetup = params.Applied
@@ -234,9 +289,10 @@ func appliedYAMLMd5(record json.RawMessage) (string, bool) {
 }
 
 func loadAndApplyConfigLocked(params *SetupParams) error {
-	setTestURL(params.TestURL)
-	skipCertVerify.Store(params.SkipCertVerify)
 	cfg, err := loadSetupConfig(params)
+	if errors.Is(err, errVPNFakeIPOverlap) {
+		return err
+	}
 	if err != nil {
 		// The fallback is what keeps the listeners serving while the host
 		// reports the error, but it applies a config with no proxies in it.
@@ -253,7 +309,8 @@ func loadAndApplyConfigLocked(params *SetupParams) error {
 		}
 		cfg = fallback
 	}
-
+	setTestURL(params.TestURL)
+	skipCertVerify.Store(params.SkipCertVerify)
 	currentConfig = cfg
 	healthRetries.reset()
 	applyHubConfig(cfg)

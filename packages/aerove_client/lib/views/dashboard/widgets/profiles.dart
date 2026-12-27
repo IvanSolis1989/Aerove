@@ -296,42 +296,69 @@ class _ConfigStatsState extends ConsumerState<_ConfigStats>
       widget.figure,
     ).copyWith(letterSpacing: 0);
     final label = DashboardText.label(context);
-    Widget item(int? value, String name) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (value != null)
-          GlassText(
-            dashboardCount(value),
-            inkRole: GlassInkRole.body,
-            maxLines: 1,
-            style: figure,
-          )
-        else if (configCountsFailed)
-          GlassText('—', inkRole: GlassInkRole.body, maxLines: 1, style: figure)
-        else
-          SkeletonText(width: widget.figure.size * 1.5, style: figure),
-        GlassText(name, maxLines: 1, style: label),
-      ],
-    );
+    Widget item(int? value, String name, CrossAxisAlignment alignment) =>
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: alignment,
+          children: [
+            if (value != null)
+              GlassText(
+                dashboardCount(value),
+                inkRole: GlassInkRole.body,
+                maxLines: 1,
+                style: figure,
+              )
+            else if (configCountsFailed)
+              GlassText(
+                '—',
+                inkRole: GlassInkRole.body,
+                maxLines: 1,
+                style: figure,
+              )
+            else
+              SkeletonText(width: widget.figure.size * 1.5, style: figure),
+            GlassText(name, maxLines: 1, style: label),
+          ],
+        );
     return LayoutBuilder(
-      // The minimum width lets spaceBetween spread the row inside FittedBox.
-      builder: (context, constraints) => FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: AlignmentDirectional.centerStart,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: 16,
-            children: [
-              item(stats?.groups, appLocalizations.proxyGroup),
-              item(stats?.proxies, appLocalizations.proxies),
-              item(stats?.rules, appLocalizations.rules),
-            ],
+      builder: (context, constraints) {
+        final group = appLocalizations.proxyGroupsShort;
+        final proxies = appLocalizations.proxies;
+        final rules = appLocalizations.rules;
+        double width(int? value, String name) => math.max(
+          _widthOf(value == null ? '—' : dashboardCount(value), figure),
+          _widthOf(name, label),
+        );
+        final outer = math.max(
+          width(stats?.groups, group),
+          width(stats?.rules, rules),
+        );
+        final minWidth = outer * 2 + width(stats?.proxies, proxies) + 32;
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: math.max(constraints.maxWidth, minWidth),
+            child: Row(
+              spacing: 16,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: item(stats?.groups, group, CrossAxisAlignment.start),
+                  ),
+                ),
+                item(stats?.proxies, proxies, CrossAxisAlignment.center),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: item(stats?.rules, rules, CrossAxisAlignment.end),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

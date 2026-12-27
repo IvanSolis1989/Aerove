@@ -1987,6 +1987,12 @@ class SetupAction extends _$SetupAction {
         profileId != null && !isCustom && !hasScript && !materializeMeow
         ? await _core.getProfileBase(profileId)
         : null;
+    final sourceJson =
+        profileId != null && !isCustom && (hasScript || materializeMeow)
+        ? await _core.getConfigJson(profileId, projectCompatibility: !hasScript)
+        : null;
+    final hasLocalProviderSources =
+        setupState.overrides.localProviderSources.isNotEmpty;
     final resolvedGroups = isCustom
         ? await _resolveLibraryGroups(setupState)
         : <ProxyGroup>[];
@@ -2010,10 +2016,9 @@ class SetupAction extends _$SetupAction {
             ),
           }
         : profileBase?.base.config ??
-              (materializeMeow && profileId != null
-                  ? Map<String, dynamic>.from(
-                      jsonDecode(await _core.getConfigJson(profileId)) as Map,
-                    )
+              (sourceJson != null &&
+                      (materializeMeow || hasLocalProviderSources)
+                  ? Map<String, dynamic>.from(jsonDecode(sourceJson) as Map)
                   : <String, dynamic>{});
     final proxyGroups = resolvedGroups;
     final rules = isCustom ? setupState.rules : <Rule>[];
@@ -2034,7 +2039,7 @@ class SetupAction extends _$SetupAction {
           entry.key: entry.value,
       };
     }
-    if (hasScript && setupState.overrides.localProviderSources.isNotEmpty) {
+    if (hasScript && hasLocalProviderSources) {
       rawConfig.addAll(
         await applyLocalProviderSourcesTask(
           rawConfig,
@@ -2045,32 +2050,21 @@ class SetupAction extends _$SetupAction {
         ),
       );
     }
-    final scriptOutput = profileId != null && hasScript
-        ? await handleEvaluate(
-            scriptContent!,
-            isCustom
-                ? nativeProxyProviderScriptInput(
-                    ClientProduct.current.expectedCoreId == 'meow-rs'
-                        ? meowDnsScriptInput(
-                            jsonEncode(rawConfig),
-                            overrides: setupState.overrides,
-                          )
-                        : jsonEncode(rawConfig),
-                    setupState.overrides,
-                  )
-                : nativeProxyProviderScriptInput(
-                    ClientProduct.current.expectedCoreId == 'meow-rs'
-                        ? meowDnsScriptInput(
-                            jsonEncode(rawConfig),
-                            overrides: setupState.overrides,
-                          )
-                        : setupState.overrides.localProviderSources.isNotEmpty
-                        ? jsonEncode(rawConfig)
-                        : await _core.getConfigJson(profileId),
-                    setupState.overrides,
-                  ),
-          )
-        : null;
+    String? scriptOutput;
+    if (hasScript) {
+      final input = sourceJson != null && !hasLocalProviderSources
+          ? sourceJson
+          : jsonEncode(rawConfig);
+      scriptOutput = await handleEvaluate(
+        scriptContent!,
+        nativeProxyProviderScriptInput(
+          materializeMeow
+              ? meowDnsScriptInput(input, overrides: setupState.overrides)
+              : input,
+          setupState.overrides,
+        ),
+      );
+    }
     final res = await makeRealProfileTask(
       MakeRealProfileState(
         rules: const [],
@@ -2771,6 +2765,13 @@ class SetupAction extends _$SetupAction {
             if (!setupCurrent()) return null;
             if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);
             if (setupParams.base == null) {
+              if (system.isAndroid) {
+                await requireCompatibleVpnFakeIp(
+                  yamlString,
+                  ref.read(runningVpnOptionsProvider),
+                  meow: ClientProduct.current.expectedCoreId == 'meow-rs',
+                );
+              }
               final configFilePath = await appPath.configFilePath;
               if (!setupCurrent()) return null;
               if (providerUpdate != null) checkUpdateCurrent(metadataIsCurrent);

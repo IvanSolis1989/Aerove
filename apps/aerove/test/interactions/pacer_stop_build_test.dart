@@ -1,6 +1,6 @@
-import 'dart:io';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -14,17 +14,25 @@ import '../helpers/test_app.dart';
 
 class Core extends Mock implements CoreHandlerInterface {}
 
+Core _legacyTrafficCore() {
+  final core = Core();
+  when(
+    () => core.getNativeUsageSnapshot(),
+  ).thenThrow(const CoreMethodException(code: 'not_implemented', message: ''));
+  when(
+    () => core.getTraffic(any()),
+  ).thenAnswer((_) async => const Traffic(up: 1, down: 2));
+  when(
+    () => core.getTotalTraffic(any()),
+  ).thenAnswer((_) async => const Traffic(up: 3, down: 4));
+  return core;
+}
+
 void main() {
   testWidgets(
     'reduced-motion stopping the last real wallpaper pacer safely flushes queued traffic',
     (tester) async {
-      final core = Core();
-      when(
-        () => core.getTraffic(any()),
-      ).thenAnswer((_) async => const Traffic(up: 1, down: 2));
-      when(
-        () => core.getTotalTraffic(any()),
-      ).thenAnswer((_) async => const Traffic(up: 3, down: 4));
+      final core = _legacyTrafficCore();
       final c = ProviderContainer(
         overrides: [
           coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
@@ -77,7 +85,6 @@ void main() {
       final exception = tester.takeException();
       expect(c.read(trafficsProvider).list, hasLength(1));
       expect(c.read(totalTrafficProvider), const Traffic(up: 3, down: 4));
-      stdout.writeln('stop-during-build exception=$exception');
       await tester.pumpWidget(const SizedBox.shrink());
       reduced.dispose();
       c.dispose();
@@ -87,13 +94,7 @@ void main() {
   testWidgets(
     'a stop during build checks demand after all frame-end releases',
     (tester) async {
-      final core = Core();
-      when(
-        () => core.getTraffic(any()),
-      ).thenAnswer((_) async => const Traffic(up: 1, down: 2));
-      when(
-        () => core.getTotalTraffic(any()),
-      ).thenAnswer((_) async => const Traffic(up: 3, down: 4));
+      final core = _legacyTrafficCore();
       final c = ProviderContainer(
         overrides: [
           coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),

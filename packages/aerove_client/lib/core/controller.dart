@@ -585,11 +585,16 @@ class CoreController {
   Future<List<ServiceCheckItem>> serviceCheck(ServiceCheckParams params) =>
       _interface.serviceCheck(params);
 
-  /// The profile as the JSON text a script reads.
-  Future<String> getConfigJson(int id) async {
+  Future<String> getConfigJson(
+    int id, {
+    bool projectCompatibility = true,
+  }) async {
     final path = await appPath.getProfilePath(id.toString());
     final text = await readSpilledText(await _interface.getConfig(path));
-    if (ClientProduct.current.expectedCoreId != 'meow-rs') return text;
+    if (!projectCompatibility ||
+        ClientProduct.current.expectedCoreId != 'meow-rs') {
+      return text;
+    }
     return jsonEncode(
       (await projectSubscriptionYamlTask(text, coreId: 'meow-rs')).config,
     );

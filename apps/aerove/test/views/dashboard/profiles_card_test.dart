@@ -332,8 +332,19 @@ void main() {
     await pumpDesktopCard(tester);
     await settleCounts(tester, until: find.text('3'));
 
+    final group = tester.getRect(find.text('Groups'));
+    final proxies = tester.getRect(find.text('Proxies'));
+    final rules = tester.getRect(find.text('Rules'));
+    expect(tester.getRect(find.text('1')).left, closeTo(group.left, 0.1));
+    expect(
+      tester.getCenter(find.text('7')).dx,
+      closeTo(proxies.center.dx, 0.1),
+    );
+    expect(tester.getRect(find.text('3')).right, closeTo(rules.right, 0.1));
+    expect(proxies.center.dx, closeTo((group.left + rules.right) / 2, 0.1));
+
     for (final (title, value) in [
-      ('Proxy group', '1'),
+      ('Groups', '1'),
       ('Proxies', '7'),
       ('Rules', '3'),
     ]) {
@@ -447,6 +458,13 @@ void main() {
     await openDetail(tester);
 
     expect(find.byType(ProfileDetailSheet), findsOneWidget);
+    await settleCounts(
+      tester,
+      until: find.descendant(
+        of: find.byType(ProfileDetailSheet),
+        matching: find.text('3'),
+      ),
+    );
     expect(find.byTooltip('Runtime config'), findsOneWidget);
     expect(find.byTooltip('Edit'), findsNothing);
     expect(

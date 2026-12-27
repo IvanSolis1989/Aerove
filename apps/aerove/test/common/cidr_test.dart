@@ -1,8 +1,87 @@
 import 'package:fl_clash/common/cidr.dart';
+import 'package:fl_clash/common/task.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'materialized profile switch checks the current VPN without a preview',
+    () async {
+      const running = VpnOptions(
+        enable: true,
+        port: 7890,
+        ipv6: false,
+        dnsHijacking: false,
+        inet4Address: '198.19.0.1/30',
+        accessControlProps: AccessControlProps(),
+        allowBypass: true,
+        systemProxy: false,
+        bypassDomain: [],
+        stack: 'mixed',
+      );
+      const next = '''
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.19.0.1/16
+''';
+      await expectLater(
+        requireCompatibleVpnFakeIp(next, running, meow: false),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'invalid field',
+            contains('vpnOptions.inet4Address'),
+          ),
+        ),
+      );
+      await requireCompatibleVpnFakeIp(
+        next,
+        running.copyWith(inet4Address: ''),
+        meow: false,
+      );
+      await requireCompatibleVpnFakeIp(
+        next,
+        running.copyWith(enable: false),
+        meow: false,
+      );
+      await requireCompatibleVpnFakeIp(
+        next.replaceFirst('true', 'false'),
+        running,
+        meow: false,
+      );
+      await requireCompatibleVpnFakeIp(
+        next.replaceFirst('198.19.0.1/16', '198.18.0.1/16'),
+        running,
+        meow: false,
+      );
+    },
+  );
+
+  test('a custom VPN address leaves room for its DNS address', () {
+    expect(vpnAddressError('10.1.2.1/30', ipv6: false), isNull);
+    expect(vpnAddressError('10.1.2.2/30', ipv6: false), VpnAddressError.noRoom);
+    expect(vpnAddressError('10.1.2.0/30', ipv6: false), VpnAddressError.noRoom);
+    expect(vpnAddressError('fd11::1/126', ipv6: true), isNull);
+    expect(vpnAddressError('fd11::3/126', ipv6: true), VpnAddressError.noRoom);
+    expect(
+      vpnAddressError('::ffff:10.1.2.1/112', ipv6: true),
+      VpnAddressError.invalid,
+    );
+    expect(
+      vpnAddressError('127.0.0.1/24', ipv6: false),
+      VpnAddressError.invalid,
+    );
+    expect(vpnAddressError('', ipv6: false), isNull);
+  });
+
+  test('fake-IP overlap uses the full subnet and matches address families', () {
+    expect(cidrsOverlap('10.20.30.1/24', '10.20.30.201/25'), isTrue);
+    expect(cidrsOverlap('10.20.31.1/24', '10.20.30.201/25'), isFalse);
+    expect(cidrsOverlap('fd11::129/120', 'fd11::ffff/112'), isTrue);
+    expect(cidrsOverlap('fd11::129/120', '10.20.30.201/25'), isFalse);
+  });
+
   test('cuts a block out of a range as the fewest covering blocks', () {
     expect(subtractCidrs(['0.0.0.0/0'], ['10.0.0.0/8']), [
       '0.0.0.0/5',

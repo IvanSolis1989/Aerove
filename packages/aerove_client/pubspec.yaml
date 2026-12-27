@@ -111,6 +111,7 @@ flutter:
   shaders:
     - shaders/liquid_glass.frag
     - shaders/foreground_ink.frag
+    - shaders/flag_globe.frag
 flutter_intl:
   enabled: true
   class_name: AppLocalizations

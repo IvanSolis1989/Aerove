@@ -1140,5 +1140,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "vpnAddress": "{family} 地址（CIDR）",
+  "invalidVpnAddress": "请输入有效的 {family} 地址和前缀。",
+  "vpnAddressHint": "自定义地址需避开 fake-ip 范围。",
+  "vpnAddressSpace4": "地址和 DNS（+1）须为可用主机地址",
+  "vpnAddressSpace6": "DNS（+1）超出网段",
+  "profileResources": "配置资源",
+  "resourcesBasic": "基础",
+  "resourcesAdvanced": "进阶",
+  "updatingProfiles": "正在更新订阅",
+  "testingDelay": "正在测试延迟",
+  "proxyGroupsShort": "策略组",
+  "checkingVpnAddress": "正在检查当前配置…",
+  "vpnFakeIpOverlap": "VPN 网段与 Fake IP 地址池 {range} 重叠。"
 }

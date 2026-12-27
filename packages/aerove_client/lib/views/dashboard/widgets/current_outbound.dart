@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fl_clash/common/client_assets.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/service_probe.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -25,6 +27,8 @@ import 'card.dart';
 import 'outbound_motion.dart';
 import 'status_layout.dart';
 import 'traffic.dart';
+
+part 'exit_flag_globe.dart';
 
 const _builtinOutbounds = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'};
 
@@ -706,7 +710,7 @@ class _RenderRestingPicture extends RenderProxyBox {
   }
 }
 
-class _CountryBadge extends StatefulWidget {
+class _CountryBadge extends ConsumerStatefulWidget {
   const _CountryBadge({
     required this.countryCode,
     required this.size,
@@ -722,10 +726,10 @@ class _CountryBadge extends StatefulWidget {
   final VoidCallback onRefresh;
 
   @override
-  State<_CountryBadge> createState() => _CountryBadgeState();
+  ConsumerState<_CountryBadge> createState() => _CountryBadgeState();
 }
 
-class _CountryBadgeState extends State<_CountryBadge> {
+class _CountryBadgeState extends ConsumerState<_CountryBadge> {
   var _hovered = false;
   var _focused = false;
 
@@ -748,6 +752,13 @@ class _CountryBadgeState extends State<_CountryBadge> {
     );
     final finish = OutboundFinish.of(context);
     final highContrast = MediaQuery.highContrastOf(context);
+    final animateFlag =
+        ref.watch(appVisibleProvider) &&
+        TickerMode.valuesOf(context).enabled &&
+        PageActivityScope.isActiveOf(context) &&
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        !context.disableAnimations &&
+        !highContrast;
     final shadow = highContrast || finish == OutboundFinish.clear
         ? Colors.transparent
         : colorScheme.shadow.withValues(
@@ -756,73 +767,92 @@ class _CountryBadgeState extends State<_CountryBadge> {
     final rim = Colors.white.withValues(
       alpha: colorScheme.brightness == Brightness.dark ? 0.32 : 0.6,
     );
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: tooltip,
-        child: InkResponse(
-          onTap: enabled ? widget.onRefresh : null,
-          onHover: (value) => setState(() => _hovered = value),
-          onFocusChange: (value) => setState(() => _focused = value),
-          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          splashFactory: NoSplash.splashFactory,
-          child: ElasticPress(
-            enabled:
-                enabled &&
-                !context.disableAnimations &&
-                !MediaQuery.highContrastOf(context),
-            child: OutboundBubble(
-              checking: widget.checking,
-              builder: (_, skin, child) => SizedBox.square(
-                dimension: size,
-                child: CustomPaint(
-                  painter: OutboundDropletPainter(
-                    skin: skin,
-                    irregularity: null,
-                    color: hasFlag ? Colors.transparent : well,
-                    shadow: hasFlag ? Colors.transparent : shadow,
-                    highlight: false,
-                  ),
-                  foregroundPainter: OutboundDropletPainter(
-                    skin: skin,
-                    irregularity: null,
-                    color: Colors.transparent,
-                    highlight:
-                        !hasFlag &&
-                        !highContrast &&
-                        finish != OutboundFinish.frost,
-                    rim: !hasFlag && finish == OutboundFinish.clear
-                        ? rim
-                        : null,
-                    ring: _focused ? focusRingSide(colorScheme) : null,
-                  ),
-                  child: hasFlag
-                      ? _FlagSkin(
-                          skin: skin,
-                          checking: widget.checking,
-                          flag: flag,
-                          size: size,
-                          child: child!,
-                        )
-                      : child,
-                ),
-              ),
-              child: !hasFlag
-                  ? Center(
-                      child: GlyphIcon(
-                        AppGlyphs.proxies,
-                        size: size * 0.42,
-                        color: foreground,
+    return Semantics(
+      excludeSemantics: true,
+      button: true,
+      enabled: enabled,
+      focusable: enabled || _focused,
+      focused: _focused,
+      label: hasFlag ? '$tooltip, $code' : tooltip,
+      onTap: enabled ? widget.onRefresh : null,
+      child: Tooltip(
+        message: tooltip,
+        child: Actions(
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                if (enabled) widget.onRefresh();
+                return null;
+              },
+            ),
+          },
+          child: Focus(
+            skipTraversal: !enabled,
+            onFocusChange: (value) => setState(() => _focused = value),
+            child: InkResponse(
+              onTap: enabled ? widget.onRefresh : null,
+              excludeFromSemantics: true,
+              canRequestFocus: false,
+              onHover: (value) => setState(() => _hovered = value),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              splashFactory: NoSplash.splashFactory,
+              child: ElasticPress(
+                enabled:
+                    enabled &&
+                    !context.disableAnimations &&
+                    !MediaQuery.highContrastOf(context),
+                child: OutboundBubble(
+                  checking: widget.checking,
+                  builder: (_, skin, _) => SizedBox.square(
+                    dimension: size,
+                    child: CustomPaint(
+                      painter: OutboundDropletPainter(
+                        skin: skin,
+                        irregularity: null,
+                        color: hasFlag ? Colors.transparent : well,
+                        shadow: hasFlag ? Colors.transparent : shadow,
+                        highlight: false,
                       ),
-                    )
-                  : Semantics(
-                      label: code,
-                      child: ExcludeSemantics(
-                        child: EmojiCover(flag, size: size),
+                      foregroundPainter: OutboundDropletPainter(
+                        skin: skin,
+                        irregularity: null,
+                        color: Colors.transparent,
+                        highlight:
+                            !hasFlag &&
+                            !highContrast &&
+                            finish != OutboundFinish.frost,
+                        rim: !hasFlag && finish == OutboundFinish.clear
+                            ? rim
+                            : null,
+                        ring: _focused ? focusRingSide(colorScheme) : null,
+                      ),
+                      child: OutboundSampleGate(
+                        builder: (_, inView) => _FlagTurn(
+                          flag: hasFlag ? flag : null,
+                          size: size,
+                          enabled: animateFlag && inView,
+                          checking: widget.checking,
+                          rest: (flag) => flag == null
+                              ? Center(
+                                  child: GlyphIcon(
+                                    AppGlyphs.proxies,
+                                    size: size * 0.42,
+                                    color: foreground,
+                                  ),
+                                )
+                              : _FlagSkin(
+                                  skin: skin,
+                                  checking: widget.checking,
+                                  flag: flag,
+                                  size: size,
+                                  child: EmojiCover(flag, size: size),
+                                ),
+                        ),
                       ),
                     ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -1277,8 +1307,10 @@ class _StartToggleState extends ConsumerState<_StartToggle>
         button: true,
         enabled: enabled,
         label: tooltip,
+        onTap: enabled ? _toggle : null,
         child: InkResponse(
           onTap: enabled ? _toggle : null,
+          excludeFromSemantics: true,
           onHover: (value) => setState(() => _hovered = value),
           onHighlightChanged: (value) => setState(() => _pressed = value),
           onFocusChange: (value) => setState(() => _focused = value),

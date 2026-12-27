@@ -26,6 +26,8 @@ data class VpnOptions(
     val routeAddress: List<String>,
     val mtu: Int = 0,
     val congestionController: String? = null,
+    val inet4Address: String? = null,
+    val inet6Address: String? = null,
 )
 
 private const val DEFAULT_TUN_MTU = 9000

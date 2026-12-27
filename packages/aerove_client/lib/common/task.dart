@@ -20,6 +20,34 @@ import 'package:path/path.dart';
 export 'rule_runtime_cache.dart'
     show SqlRuleRuntimePlan, SqlRuleRuntimeSeed, withSqlRuleRuntimeCaches;
 
+Future<void> requireCompatibleVpnFakeIp(
+  String yaml,
+  VpnOptions? running, {
+  required bool meow,
+}) async {
+  if (running == null || !running.enable) return;
+  final addresses = {
+    if (isCustomVpnAddress(running.inet4Address, ipv6: false))
+      false: running.inet4Address,
+    if (running.ipv6 && isCustomVpnAddress(running.inet6Address, ipv6: true))
+      true: running.inet6Address,
+  };
+  if (addresses.isEmpty) return;
+  await compute((String yaml) {
+    final config = loadPlainYaml(yaml);
+    for (final entry in addresses.entries) {
+      final pool = activeVpnFakeIpPool(config, ipv6: entry.key, meow: meow);
+      if (pool != null && cidrsOverlap(entry.value, pool)) {
+        final field = entry.key ? 'inet6Address' : 'inet4Address';
+        throw FormatException(
+          'VPN subnet ${entry.value} overlaps the active Fake IP range $pool '
+          '(vpnOptions.$field)',
+        );
+      }
+    }
+  }, yaml);
+}
+
 bool _hasNativeProxyProviderEdits(ProxyProviderOptions value) =>
     value.sourceDefinition != null &&
     (value.editedFields == null || value.editedFields!.isNotEmpty);
@@ -1302,15 +1330,34 @@ Future<RealProfile> _makeRealProfileTask(
       baselineDns.overrideJson(baselineDnsOverrideKeys),
     );
   }
-  rawDns = mergeDnsOverride(
-    rawDns,
-    overrides.dns.overrideJson(
-      capabilities.androidHostTun
-          ? _meowDnsOverrideKeys(overrides.dns, overrides.dnsOverrideKeys)
-          : overrides.dnsOverrideKeys,
-      keepEmpty: data.keepEmptyDnsOverrides,
-    ),
+  final dnsOverrideKeys = capabilities.androidHostTun
+      ? _meowDnsOverrideKeys(overrides.dns, overrides.dnsOverrideKeys)
+      : overrides.dnsOverrideKeys;
+  final nameserverKey = DnsOverrideKey.nameserver.path;
+  final dnsOverrides = overrides.dns.overrideJson(
+    dnsOverrideKeys,
+    keepEmpty: data.keepEmptyDnsOverrides,
   );
+  rawDns = mergeDnsOverride(rawDns, dnsOverrides);
+  if (appendSystemDns && rawDns['enable'] == true) {
+    final cleared =
+        dnsOverrideKeys.contains(DnsOverrideKey.nameserver) &&
+        overrides.dns.nameserver.isEmpty;
+    final defaultNameservers = capabilities.androidHostTun
+        ? const <String>[]
+        : defaultDns.nameserver;
+    final nameserver = <String>[
+      if (!cleared)
+        if (rawDns.containsKey(nameserverKey))
+          ...List<String>.from(rawDns[nameserverKey] ?? const <String>[])
+        else
+          ...defaultNameservers,
+    ];
+    rawDns[nameserverKey] = [
+      ...nameserver,
+      if (!nameserver.contains(systemDns)) systemDns,
+    ];
+  }
   rawConfig['dns'] = rawDns;
   final ntpOverride = overrides.ntp.overrideJson(overrides.ntpOverrideKeys);
   if (ntpOverride.isNotEmpty) {
@@ -1318,14 +1365,6 @@ Future<RealProfile> _makeRealProfileTask(
         ? Map<String, dynamic>.from(rawConfig['ntp'] as Map)
         : <String, dynamic>{};
     rawConfig['ntp'] = {...rawNtp, ...ntpOverride};
-  }
-  if (appendSystemDns) {
-    final List<String> nameserver = List<String>.from(
-      rawConfig['dns']['nameserver'] ?? [],
-    );
-    if (!nameserver.contains(systemDns)) {
-      rawConfig['dns']['nameserver'] = [...nameserver, systemDns];
-    }
   }
   if (data.safeMode) {
     if (capabilities.androidHostTun &&

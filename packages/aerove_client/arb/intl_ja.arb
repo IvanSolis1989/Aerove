@@ -1140,5 +1140,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "vpnAddress": "{family} アドレス（CIDR）",
+  "invalidVpnAddress": "有効な {family} アドレスとプレフィックスを入力してください。",
+  "vpnAddressHint": "カスタムアドレスは fake-ip の範囲外にしてください。",
+  "vpnAddressSpace4": "IP と DNS（+1）に使えるホストが必要です",
+  "vpnAddressSpace6": "DNS（+1）がサブネット範囲外です",
+  "profileResources": "プロファイルリソース",
+  "resourcesBasic": "基本",
+  "resourcesAdvanced": "詳細",
+  "updatingProfiles": "プロファイルを更新中",
+  "testingDelay": "遅延をテスト中",
+  "proxyGroupsShort": "グループ",
+  "checkingVpnAddress": "使用中のプロファイルを確認しています…",
+  "vpnFakeIpOverlap": "VPN のサブネットが Fake IP の範囲 {range} と重複しています。"
 }

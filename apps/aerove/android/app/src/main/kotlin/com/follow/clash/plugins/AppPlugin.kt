@@ -65,7 +65,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private lateinit var scope: CoroutineScope
 
-    private val vpnPrepareCallback = PendingCallback<Boolean>()
+    private val vpnConsent = VpnConsent()
 
     private val requestNotificationCallback = PendingCallback<Boolean>()
 
@@ -395,33 +395,36 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
     }
 
     fun prepareVpn(needPrepare: Boolean, callback: (Boolean) -> Unit) = onMainThread {
-        vpnPrepareCallback.replace(callback, supersededValue = false)
-        if (!needPrepare) {
-            invokeVpnPrepareCallback(true)
+        val intent = if (needPrepare) VpnService.prepare(GlobalState.application) else null
+        val host = activity
+        if (intent == null || host == null) {
+            vpnConsent.close()
+            callback(intent == null)
             return@onMainThread
         }
-        val intent = VpnService.prepare(GlobalState.application)
-        if (intent != null) {
-            val activity = activity
-            if (activity == null) {
-                invokeVpnPrepareCallback(false)
-            } else {
-                @Suppress("DEPRECATION")
-                activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
+        val dismiss: (Int) -> Unit = { requestCode ->
+            try {
+                host.finishActivity(requestCode)
+            } catch (failure: RuntimeException) {
+                GlobalState.log("Unable to dismiss VPN consent: $failure")
             }
-            return@onMainThread
         }
-        invokeVpnPrepareCallback(true)
+        vpnConsent.show(callback, dismiss) { requestCode ->
+            try {
+                @Suppress("DEPRECATION")
+                host.startActivityForResult(intent, requestCode)
+                true
+            } catch (failure: RuntimeException) {
+                GlobalState.log("Unable to show VPN consent: $failure")
+                false
+            }
+        }
     }
 
     // Posted rather than run where the cancellation lands, so it stays ordered
     // behind the prepareVpn that installed the callback it is cancelling.
     fun cancelVpnPreparation(callback: (Boolean) -> Unit) = onMainThread {
-        vpnPrepareCallback.cancel(callback)
-    }
-
-    private fun invokeVpnPrepareCallback(granted: Boolean) {
-        vpnPrepareCallback.resolve(granted)
+        vpnConsent.cancel(callback)
     }
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -459,7 +462,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         packageChangeContext = null
         channel.setMethodCallHandler(null)
         scope.cancel()
-        invokeVpnPrepareCallback(false)
+        vpnConsent.close()
         invokeRequestNotificationCallback(false)
         invokeRequestLocalNetworkCallback(false)
         invokeRequestInstalledAppsCallback(false)
@@ -517,20 +520,15 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     override fun onDetachedFromActivity() {
         channel.invokeMethod("exit", null)
+        vpnConsent.close()
         detachFromActivity()
-        invokeVpnPrepareCallback(false)
         invokeRequestNotificationCallback(false)
         invokeRequestLocalNetworkCallback(false)
         invokeRequestInstalledAppsCallback(false)
     }
 
-    private fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != VPN_PERMISSION_REQUEST_CODE) {
-            return false
-        }
-        invokeVpnPrepareCallback(resultCode == Activity.RESULT_OK)
-        return true
-    }
+    private fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean =
+        vpnConsent.onResult(requestCode, resultCode == Activity.RESULT_OK)
 
     private fun onRequestPermissionsResultListener(
         requestCode: Int,
@@ -565,9 +563,68 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private companion object {
         val SHORTCUT_ORDER = listOf(QuickAction.START, QuickAction.STOP, QuickAction.TOGGLE)
-        const val VPN_PERMISSION_REQUEST_CODE = 1001
         const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1002
         const val INSTALLED_APPS_PERMISSION_REQUEST_CODE = 1003
         const val LOCAL_NETWORK_PERMISSION_REQUEST_CODE = 1004
+    }
+}
+
+internal class VpnConsent {
+    private class Request(
+        val code: Int,
+        val callback: (Boolean) -> Unit,
+        val dismiss: (Int) -> Unit,
+    ) {
+        var launched = false
+    }
+
+    private var current: Request? = null
+
+    fun show(callback: (Boolean) -> Unit, dismiss: (Int) -> Unit, launch: (Int) -> Boolean) {
+        val previous = current
+        // The system can deliver a dismissed dialog's result after the replacement launches.
+        val next = if (nextCode <= REQUEST_CODES.last) Request(nextCode++, callback, dismiss) else null
+        current = next
+        previous?.let { end(it, notify = true) }
+        if (next == null) {
+            callback(false)
+        } else if (current === next) {
+            next.launched = launch(next.code)
+            if (!next.launched && current === next) close()
+        }
+    }
+
+    fun cancel(callback: (Boolean) -> Unit) {
+        val request = current?.takeIf { it.callback === callback } ?: return
+        current = null
+        end(request, notify = false)
+    }
+
+    fun close() {
+        val request = current ?: return
+        current = null
+        end(request, notify = true)
+    }
+
+    fun onResult(code: Int, granted: Boolean): Boolean {
+        if (code !in REQUEST_CODES) return false
+        current?.takeIf { it.code == code }?.let { request ->
+            current = null
+            request.callback(granted)
+        }
+        return true
+    }
+
+    private fun end(request: Request, notify: Boolean) {
+        try {
+            if (request.launched) request.dismiss(request.code)
+        } finally {
+            if (notify) request.callback(false)
+        }
+    }
+
+    private companion object {
+        val REQUEST_CODES = 0x6000..0x7ffe
+        var nextCode = REQUEST_CODES.first
     }
 }

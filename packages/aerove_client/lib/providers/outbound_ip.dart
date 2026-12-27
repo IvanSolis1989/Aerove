@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/service_probe.dart';
+import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -15,6 +18,9 @@ part 'generated/outbound_ip.g.dart';
 @Riverpod(keepAlive: true)
 class OutboundIpProbe extends _$OutboundIpProbe
     with RoutedProbe<String, IpInfo> {
+  final _lookups =
+      <(CoreController, RouteState, String), Future<OutboundIpResult?>>{};
+
   @override
   RoutedProbeState<String, IpInfo> build() {
     listenSelf(_remember);
@@ -56,20 +62,32 @@ class OutboundIpProbe extends _$OutboundIpProbe
     final proxyName = target == routedOutbound && !route.proxied
         ? directOutbound
         : target;
-    final result = await lookupOutboundIp(
-      ref.read(coreHandlerProvider),
-      proxyName,
+    final core = ref.read(coreHandlerProvider);
+    final key = (core, route, proxyName);
+    final lookup = _lookups.putIfAbsent(
+      key,
+      () => lookupOutboundIp(core, proxyName),
     );
+    final OutboundIpResult? result;
+    try {
+      result = await lookup;
+    } finally {
+      if (identical(_lookups[key], lookup)) unawaited(_lookups.remove(key));
+    }
     final value = parseOutboundIp(result);
     final hits = result?.hits ?? const <RouteHit>[];
     final exit = result?.chains.firstOrNull;
+    final answer = ProbeAnswer(
+      value: value,
+      coreEpoch: result?.coreEpoch,
+      routeVersion: result?.routeVersion,
+      hits: hits,
+    );
+    if (!route.proxied && proxyName == directOutbound) {
+      return {routedOutbound: answer, directOutbound: answer};
+    }
     return {
-      target: ProbeAnswer(
-        value: value,
-        coreEpoch: result?.coreEpoch,
-        routeVersion: result?.routeVersion,
-        hits: hits,
-      ),
+      target: answer,
       // A node leaves through the same address whatever it is asked for.
       if (value != null && exit != null && exit != target)
         exit: ProbeAnswer(

@@ -107,12 +107,17 @@ func loadConfigWithBase(base *SetupBase, configPath string) (*config.Config, err
 	if err := document.Decode(raw); err != nil {
 		return nil, err
 	}
+	cfg, parseErr := config.ParseRawConfig(raw)
+	if parseErr == nil {
+		if err := validateAndroidVPNFakeIP(androidTunAddresses, cfg); err != nil {
+			return nil, err
+		}
+	}
 	if err := writeConfigDocument(configPath, document); err != nil {
 		return nil, err
 	}
-	cfg, err := config.ParseRawConfig(raw)
-	if err != nil {
-		return nil, err
+	if parseErr != nil {
+		return nil, parseErr
 	}
 	return withPlatformLimits(cfg), nil
 }

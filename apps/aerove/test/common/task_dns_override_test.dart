@@ -32,27 +32,81 @@ Future<YamlMap> _dnsOf({
   Dns dns = _dns,
   Set<DnsOverrideKey> keys = _keys,
   bool keepEmpty = false,
+  bool appendSystemDns = false,
+  String coreId = 'mihomo',
 }) async {
   final result = await makeRealProfileTask(
     MakeRealProfileState(
       profilesPath: '/profiles',
       profileId: 1,
       rawConfig: rawConfig,
-      realPatchConfig: const PatchClashConfig(),
+      realPatchConfig: newPatchClashConfig(coreId),
       overrides: ProfileOverrides(dns: dns, dnsOverrideKeys: keys),
       keepEmptyDnsOverrides: keepEmpty,
-      appendSystemDns: false,
+      appendSystemDns: appendSystemDns,
       proxyGroups: const [],
       rules: const [],
       addedRules: const [],
       defaultUA: 'FlClash-Test',
     ),
+    coreId: coreId,
   );
   final config = loadYaml(result.yaml) as YamlMap;
   return config['dns'] as YamlMap;
 }
 
 void main() {
+  for (final coreId in ['mihomo', 'meow-rs']) {
+    test(
+      '$coreId applies the selected DNS list before appending system DNS',
+      () async {
+        for (final (configured, expected) in [
+          (['1.1.1.1'], ['1.1.1.1', 'system://']),
+          (['system://', '1.1.1.1'], ['system://', '1.1.1.1']),
+          (<String>[], ['system://']),
+        ]) {
+          final dns = await _dnsOf(
+            rawConfig: {'dns': _profileDns},
+            dns: Dns(nameserver: configured),
+            keys: {DnsOverrideKey.nameserver},
+            appendSystemDns: true,
+            coreId: coreId,
+          );
+          expect(dns['nameserver'], expected);
+        }
+      },
+    );
+
+    test(
+      '$coreId distinguishes omitted DNS from an explicitly empty list',
+      () async {
+        final omitted = await _dnsOf(
+          rawConfig: {
+            'dns': {'enable': true},
+          },
+          keys: {},
+          appendSystemDns: true,
+          coreId: coreId,
+        );
+        expect(omitted['nameserver'], [
+          if (coreId == 'mihomo') ...defaultDns.nameserver,
+          'system://',
+        ]);
+        for (final supplied in [null, <String>[]]) {
+          final empty = await _dnsOf(
+            rawConfig: {
+              'dns': {'enable': true, 'nameserver': supplied},
+            },
+            keys: {},
+            appendSystemDns: true,
+            coreId: coreId,
+          );
+          expect(empty['nameserver'], ['system://']);
+        }
+      },
+    );
+  }
+
   test(
     'legacy missing IPv6 fields produce a complete final DNS override',
     () async {
