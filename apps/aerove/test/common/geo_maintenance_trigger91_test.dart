@@ -8,6 +8,7 @@ import 'package:fl_clash/common/maintenance_visibility.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import '../helpers/app_paths.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AppLocalizations.load(const Locale('en')));
   const core = String.fromEnvironment('DTO_CORE', defaultValue: 'meow-rs');
   ClientProduct.configure(
     product: ProductSpec(
