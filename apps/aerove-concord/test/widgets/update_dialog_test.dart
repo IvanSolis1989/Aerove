@@ -19,6 +19,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:prism_ui/common_button.dart';
 
 import '../helpers/app_paths.dart';
+import '../helpers/release_response.dart';
 import '../helpers/test_app.dart';
 import '../helpers/host_scaffold.dart';
 
@@ -79,21 +80,7 @@ class _FeedAdapter implements HttpClientAdapter {
   ) async {
     requests++;
     await gate;
-    final tag = release['tag_name'];
-    final listed = <String, dynamic>{
-      ...release,
-      'draft': false,
-      'assets': [
-        if (tag is String) {'name': updateChecksumsName(tag)},
-      ],
-    };
-    return ResponseBody.fromString(
-      jsonEncode([listed]),
-      200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
+    return concordReleaseListResponse(release);
   }
 
   @override

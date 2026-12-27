@@ -44,6 +44,8 @@ import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 import '../plugins/code_forge/support.dart';
 
+part 'home_profile_validation.dart';
+
 Finder _glyph(Glyph glyph) => find.byGlyph(glyph);
 
 void main() {
@@ -2857,15 +2859,4 @@ class _TapCounterState extends State<_TapCounter> {
 class _NoopSetupAction extends SetupAction {
   @override
   void autoApplyProfile() {}
-}
-
-class _ProfileValidation extends ProfilesAction {
-  final attempts = <String>[];
-  FutureOr<String?> Function() validate = () => null;
-
-  @override
-  Future<String?> validateConfigWithData(List<int> data) async {
-    attempts.add(String.fromCharCodes(data));
-    return validate();
-  }
 }

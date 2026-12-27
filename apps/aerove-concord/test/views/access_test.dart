@@ -27,15 +27,13 @@ Package _package(
   bool system = false,
   bool internet = true,
   int lastUpdateTime = 0,
-}) {
-  return Package(
-    packageName: name,
-    label: label ?? name.split('.').last,
-    system: system,
-    internet: internet,
-    lastUpdateTime: lastUpdateTime,
-  );
-}
+}) => Package(
+  packageName: name,
+  label: label ?? name.split('.').last,
+  system: system,
+  internet: internet,
+  lastUpdateTime: lastUpdateTime,
+);
 
 final _packages = [
   _package('com.example.browser', label: 'Browser'),

@@ -387,7 +387,7 @@ hooks:
     expect(postrm, isNot(contains('\nrm /usr/bin/')));
     expect(postrm, endsWith('\nexit 0'));
     expect(
-      files['usr/share/applications/$binary.desktop'],
+      files['usr/share/applications/dev.aerove.concord.desktop'],
       allOf(contains('Exec=$binary %U'), contains('Icon=$binary')),
     );
   });

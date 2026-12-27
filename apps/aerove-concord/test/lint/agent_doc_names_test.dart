@@ -5,47 +5,8 @@ import 'package:test/test.dart';
 
 const _self = 'test/lint/agent_doc_names_test.dart';
 
-const _engine = 'Flutter engine source a workaround is pinned to';
-const _platform = 'platform tool, API or trace name';
-
-/// Names the guidance mentions although neither the repository nor a Dart
-/// dependency carries them.
-const _absent = <String, String>{
-  '.claude/CLAUDE.md': 'a file the repository must not hold',
-  '.codex/hooks.json': 'a Codex surface described before one exists',
-  '.codex/rules': 'a Codex surface described before one exists',
-  'lib/a/b.dart': 'a placeholder in an example',
-  'test/a/b_test.dart': 'a placeholder in an example',
-  'routeMode_config': 'the key a broken lookup shows, quoted as the symptom',
-  'process_linux.cc': 'Dart VM source',
-  'inputTypeFromTextInputType': _engine,
-  'FlutterDartProject.mm': _engine,
-  'enableImpeller': _engine,
-  'FlutterSurfaceManager.mm': _engine,
-  'WindowsLifecycleManager': _engine,
-  'windows_lifecycle_manager.cc': _engine,
-  'FlutterEngine.mm': _engine,
-  'handleWillBecomeActive': _engine,
-  'fl_window_state_monitor.cc': _engine,
-  'FlViewRendererSubsurface': _engine,
-  'fl_view_renderer_subsurface.cc': _engine,
-  'round_superellipse_param.cc': _engine,
-  'set_impeller_switch': _engine,
-  'FLUTTER_ENGINE_SWITCHES': _engine,
-  'size_allocate': _platform,
-  'viewWillAppear': _platform,
-  'NSStatusBarWindow': _platform,
-  'java_home': _platform,
-  'panZoom': _platform,
-  'latchBuffer': _platform,
-  'ANDROID_SERIAL': _platform,
-};
-
-/// Guidance that describes code outside the repository, so only its paths
-/// are checked.
-const _foreignNames = {
-  '.agents/ios-measurements.md': 'UIKit and SwiftUI internals measured on iOS',
-};
+/// Names the product guidance cites outside the repository and its packages.
+const _absent = <String, String>{};
 
 final _fence = RegExp(r'^\s*```');
 final _span = RegExp(r'`([^`]+)`');
@@ -248,7 +209,6 @@ void main() {
           }
         } else if (_symbol.firstMatch(span) case final match?
             when !_source.hasMatch(span) && !_data.hasMatch(span)) {
-          if (_foreignNames.containsKey(doc)) continue;
           for (final part in match[1]!.split('.')) {
             if (_codeName.hasMatch(part)) {
               names.add((doc: doc, line: line, name: part));
@@ -268,7 +228,10 @@ void main() {
             !_absent.containsKey(claim.name))
           claim.name,
     };
-    for (final library in _dependencyLibraries()) {
+    final dependencies = unknown.isEmpty
+        ? const <Directory>[]
+        : _dependencyLibraries();
+    for (final library in dependencies) {
       if (unknown.isEmpty) break;
       if (!library.existsSync()) continue;
       for (final entity in library.listSync(recursive: true)) {

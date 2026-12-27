@@ -81,9 +81,9 @@ void main() {
   late Directory home;
 
   setUpAll(() async {
+    home = Directory.systemTemp.createTempSync('concord-providers-');
     await initEditorNative();
     mocks = coreMocks();
-    home = Directory.systemTemp.createTempSync('flclash-providers-');
   });
 
   setUp(() => reset(mocks.api));
@@ -556,9 +556,8 @@ void main() {
       _provider('rule-a', type: 'Rule'),
     ]);
     final completer = Completer<void>();
-    when(
-      () => mocks.api.updateProvider('proxy-a'),
-    ).thenAnswer((_) => completer.future);
+    when(() => mocks.api.updateProvider('proxy-a'))
+        .thenAnswer((_) => completer.future);
     when(() => mocks.api.updateProvider('rule-a')).thenAnswer((_) async {});
     when(() => mocks.api.provider(any())).thenAnswer(
       (invocation) async =>
@@ -666,15 +665,13 @@ void main() {
       final file = providerFile('delayed', 'payload:\n');
       final pending = Completer<void>();
       var calls = 0;
-      when(() => mocks.api.sideLoadProvider('delayed', updated)).thenAnswer((
-        _,
-      ) {
-        calls++;
-        return pending.future;
-      });
-      when(
-        () => mocks.api.provider('delayed'),
-      ).thenAnswer((_) async => _info('delayed', path: file.path));
+      when(() => mocks.api.sideLoadProvider('delayed', updated))
+          .thenAnswer((_) {
+            calls++;
+            return pending.future;
+          });
+      when(() => mocks.api.provider('delayed'))
+          .thenAnswer((_) async => _info('delayed', path: file.path));
       final container = containerFor(tester, [
         _provider('delayed', path: file.path),
       ]);
@@ -764,12 +761,10 @@ void main() {
   ) async {
     final file = providerFile('editable', 'payload:\n  - old\n');
     final provider = _provider('editable', path: file.path);
-    when(
-      () => mocks.api.sideLoadProvider('editable', any()),
-    ).thenAnswer((_) async {});
-    when(
-      () => mocks.api.provider('editable'),
-    ).thenAnswer((_) async => _info('editable', path: file.path));
+    when(() => mocks.api.sideLoadProvider('editable', any()))
+        .thenAnswer((_) async {});
+    when(() => mocks.api.provider('editable'))
+        .thenAnswer((_) async => _info('editable', path: file.path));
 
     final container = containerFor(tester, [provider]);
     await pump(tester, container);
@@ -781,9 +776,8 @@ void main() {
     await pumpUntil(tester, find.byType(EditorPage), found: false);
 
     expect(file.readAsStringSync(), 'payload:\n  - new\n');
-    verify(
-      () => mocks.api.sideLoadProvider('editable', 'payload:\n  - new\n'),
-    ).called(1);
+    verify(() => mocks.api.sideLoadProvider('editable', 'payload:\n  - new\n'))
+        .called(1);
     expect(find.byType(EditorPage), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 700));
@@ -845,12 +839,10 @@ void main() {
     expect(find.byType(EditorPage), findsOneWidget);
     verifyNever(() => mocks.api.provider('rejected'));
     expect(file.readAsStringSync(), 'payload:\n');
-    when(
-      () => mocks.api.sideLoadProvider('rejected', any()),
-    ).thenAnswer((_) async {});
-    when(
-      () => mocks.api.provider('rejected'),
-    ).thenAnswer((_) async => _info('rejected', path: file.path));
+    when(() => mocks.api.sideLoadProvider('rejected', any()))
+        .thenAnswer((_) async {});
+    when(() => mocks.api.provider('rejected'))
+        .thenAnswer((_) async => _info('rejected', path: file.path));
     await changeText(tester, 'payload: fixed\n');
     await tester.tap(find.byTooltip(currentAppLocalizations.save));
     await pumpUntil(tester, find.byType(EditorPage), found: false);
@@ -912,12 +904,10 @@ void main() {
   ) async {
     final provider = _provider('http-one');
     final completer = Completer<void>();
-    when(
-      () => mocks.api.updateProvider('http-one'),
-    ).thenAnswer((_) => completer.future);
-    when(
-      () => mocks.api.provider('http-one'),
-    ).thenAnswer((_) async => _info('http-one'));
+    when(() => mocks.api.updateProvider('http-one'))
+        .thenAnswer((_) => completer.future);
+    when(() => mocks.api.provider('http-one'))
+        .thenAnswer((_) async => _info('http-one'));
 
     final container = containerFor(tester, [provider]);
     await pump(tester, container);

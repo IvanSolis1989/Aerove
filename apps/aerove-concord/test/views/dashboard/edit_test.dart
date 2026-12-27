@@ -36,11 +36,9 @@ void main() {
   List<DashboardWidget> saved() =>
       container.read(appSettingProvider).dashboardWidgets;
 
-  void seed(List<DashboardWidget> widgets) {
-    container
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(dashboardWidgets: widgets));
-  }
+  void seed(List<DashboardWidget> widgets) => container
+      .read(appSettingProvider.notifier)
+      .update((state) => state.copyWith(dashboardWidgets: widgets));
 
   // The cards sway for as long as they are edited, so nothing settles.
   Future<void> settle(WidgetTester tester) async {

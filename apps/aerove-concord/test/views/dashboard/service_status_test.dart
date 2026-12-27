@@ -895,8 +895,7 @@ void main() {
   });
 
   AppSettingProps settingsOf(WidgetTester tester) =>
-      ProviderScope.containerOf(tester.element(find.byType(ServiceStatusCard)))
-          .read(appSettingProvider);
+      containerOf(tester).read(appSettingProvider);
 
   Future<void> openManage(WidgetTester tester) async {
     await tester.tap(find.byType(ServiceStatusCard));
@@ -1108,7 +1107,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked, unorderedEquals(shownIds));
 
-    ProviderScope.containerOf(tester.element(find.byType(ServiceStatusCard)))
+    containerOf(tester)
         .read(appSettingProvider.notifier)
         .value = const AppSettingProps(
       disabledServices: ['google'],
@@ -1153,11 +1152,10 @@ void main() {
     runTime.value = started ? 1 : null;
   }
 
-  ProbePhase checkPhase(WidgetTester tester) =>
-      containerOf(tester)
-          .read(serviceStatusProvider)
-          .entryOf(ServiceTarget.google)
-          .phase;
+  ProbePhase checkPhase(WidgetTester tester) {
+    final state = containerOf(tester).read(serviceStatusProvider);
+    return state.entryOf(ServiceTarget.google).phase;
+  }
 
   Future<void> start(WidgetTester tester) async {
     setStarted(tester, true);

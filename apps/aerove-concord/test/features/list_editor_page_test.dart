@@ -5,13 +5,11 @@ import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../helpers/glyph_finders.dart';
-import '../helpers/test_app.dart';
-
 import 'package:prism_ui/prism_ui.dart';
 
+import '../helpers/glyph_finders.dart';
 import '../helpers/host_scaffold.dart';
+import '../helpers/test_app.dart';
 
 class _EditorHarness extends StatelessWidget {
   final ValueNotifier<List<String>?> items;

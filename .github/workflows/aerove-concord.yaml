@@ -80,18 +80,17 @@ jobs:
         working-directory: apps/aerove-concord
         run: flutter analyze --no-fatal-infos
 
-      - name: Disable native asset hooks for widget tests
+      - name: Disable the core setup hook for Flutter tests
         working-directory: apps/aerove-concord
         run: |
           python3 - <<'PY'
           from pathlib import Path
           path = Path('pubspec.yaml')
           text = path.read_text(encoding='utf-8')
-          for package in ('setup', 'native'):
-              old = f'    {package}:\n      build_assets: true'
-              if text.count(old) != 1:
-                  raise SystemExit(f'Expected one enabled {package}.build_assets hook')
-              text = text.replace(old, f'    {package}:\n      build_assets: false', 1)
+          old = '    setup:\n      build_assets: true'
+          if text.count(old) != 1 or text.count('    native:\n      build_assets: true') != 1:
+              raise SystemExit('Expected enabled setup and native build_assets hooks')
+          text = text.replace(old, '    setup:\n      build_assets: false', 1)
           path.write_text(text, encoding='utf-8')
           PY
 
@@ -131,7 +130,12 @@ jobs:
           fingerprint=$(openssl x509 -in "$certificate" -outform DER | sha256sum | cut -d ' ' -f 1)
           openssl cms -encrypt -aes-256-gcm -binary -outform DER -in /dev/null -out /dev/null "$certificate"
           git switch --detach "$source"
-          printf 'CANDIDATE_SOURCE=%s\nCONCORD_RECIPIENT_SHA256=%s\n' "$source" "$fingerprint" >> "$GITHUB_ENV"
+          {
+            printf 'CANDIDATE_SOURCE=%s\nCONCORD_RECIPIENT_SHA256=%s\n' "$source" "$fingerprint"
+            printf 'CANDIDATE_TREE=%s\n' "$(git rev-parse "$source^{tree}")"
+            printf 'CANDIDATE_CORE=%s\n' "$(git rev-parse "$source:apps/aerove-concord/concord")"
+            printf 'CANDIDATE_PRISM=%s\n' "$(git rev-parse "$source:apps/aerove-concord/plugins/prism_ui")"
+          } >> "$GITHUB_ENV"
 
       - name: Initialize pinned Concord and Prism UI
         run: |
@@ -278,23 +282,44 @@ jobs:
           chmod 644 "$GITHUB_WORKSPACE/$setup_script"
 
           # Let Flutter resolve dependencies and recreate its Android plugin registrant in release mode.
-          flutter build apk --release --target-platform android-arm64
+          # A non-split APK may retain other ABIs from native dependencies, even with one compile target.
+          gradle_home=${GRADLE_USER_HOME:-"$HOME/.gradle"}
+          mkdir -p "$gradle_home"
+          printf '\nforce-version-code-ignoring-abi=true\n' >> "$gradle_home/gradle.properties"
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+
+      - name: Preserve the original APK before validation
+        id: candidate_snapshot
+        if: env.BUILD_CANDIDATE == 'true'
+        working-directory: apps/aerove-concord
+        run: |
+          set -euo pipefail
+          umask 077
+          shopt -s nullglob
+          output=build/app/outputs/flutter-apk
+          apk="$output/app-arm64-v8a-release.apk"
+          emitted=("$output"/*.apk)
+          if [[ ! -s "$apk" && ${#emitted[@]} == 1 ]]; then
+            apk=${emitted[0]}
+          fi
+          test -s "$apk"
+          bundle_dir="$RUNNER_TEMP/concord-candidate"
+          mkdir "$bundle_dir"
+          cp "$apk" "$bundle_dir/AEROVE-Concord-Android-arm64-v8a.apk"
+          printf '%s\n' "${apk##*/}" > "$bundle_dir/original-output.txt"
 
       - name: Record exact generated changes and verify source pins
         id: source_evidence
-        if: env.BUILD_CANDIDATE == 'true'
+        if: steps.candidate_snapshot.outcome == 'success'
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
           export evidence="$RUNNER_TEMP/concord-source-evidence"
-          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
-          git diff --cached --exit-code HEAD --
+          exec >> "$evidence/source-verification.log" 2>&1
+          trap 'printf "Source verification failed at line %s (%s)\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+          git rev-parse HEAD > "$evidence/actual-source.txt"
+          git diff --cached --binary --full-index HEAD -- > "$evidence/staged.patch"
           git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui > "$evidence/submodules-after.txt"
-          cmp "$evidence/submodules.txt" "$evidence/submodules-after.txt"
-          rm "$evidence/submodules-after.txt"
-          ca_bundle=apps/aerove-concord/concord/assets/ca-certificates.crt
-          test ! -L "$ca_bundle"
-          echo "$CA_BUNDLE_SHA256  $ca_bundle" | sha256sum -c -
-          printf '%s  %s\n' "$CA_BUNDLE_SHA256" "$ca_bundle" > "$evidence/ca-bundle.sha256"
 
           git diff --binary --full-index --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD -- > "$evidence/generated.patch"
           locale_glob=apps/aerove-concord/lib/l10n/l10n*.dart
@@ -303,10 +328,10 @@ jobs:
           git ls-files --others --exclude-standard >> "$evidence/unexpected-paths.txt"
           git submodule foreach --recursive '
             set -eu
-            git diff --cached --exit-code HEAD --
             output="$evidence/submodule-diffs/$displaypath"
             mkdir -p "$output"
             git diff --binary --full-index --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD -- > "$output/generated.patch"
+            git diff --cached --binary --full-index HEAD -- > "$output/staged.patch"
             if [ "$displaypath" = apps/aerove-concord/concord ]; then
               set -- ":(exclude)assets/ca-certificates.crt"
             else
@@ -314,10 +339,21 @@ jobs:
             fi
             git diff --name-status --no-renames --ignore-submodules=dirty HEAD -- . "$@" > "$output/unexpected-paths.txt"
             git ls-files --others --exclude-standard >> "$output/unexpected-paths.txt"
+            if [ -s "$output/staged.patch" ]; then
+              printf "See submodule-diffs/%s/staged.patch\n" "$displaypath" >> "$output/unexpected-paths.txt"
+            fi
             if [ -s "$output/unexpected-paths.txt" ]; then
               printf "See submodule-diffs/%s/unexpected-paths.txt\n" "$displaypath" >> "$evidence/unexpected-paths.txt"
             fi
           '
+
+          test "$(cat "$evidence/actual-source.txt")" = "$CANDIDATE_SOURCE"
+          test ! -s "$evidence/staged.patch"
+          cmp "$evidence/submodules.txt" "$evidence/submodules-after.txt"
+          ca_bundle=apps/aerove-concord/concord/assets/ca-certificates.crt
+          test ! -L "$ca_bundle"
+          sha256sum "$ca_bundle" > "$evidence/ca-bundle.sha256"
+          echo "$CA_BUNDLE_SHA256  $ca_bundle" | sha256sum -c -
 
           registrant=apps/aerove-concord/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
           test -s "$registrant"
@@ -333,81 +369,188 @@ jobs:
           fi
           printf 'review_required=%s\n' "$review_required" >> "$GITHUB_OUTPUT"
 
-      - name: Verify and encrypt the APK for private delivery
-        if: env.BUILD_CANDIDATE == 'true'
-        working-directory: apps/aerove-concord
+      - name: Verify candidate identity, ARM64 libraries and signature
+        id: apk_verification
+        if: steps.candidate_snapshot.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import zipfile
+
+          bundle = Path(os.environ['RUNNER_TEMP']) / 'concord-candidate'
+          apk = bundle / 'AEROVE-Concord-Android-arm64-v8a.apk'
+          tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0'
+          abi = 'arm64-v8a'
+
+          def capture(evidence, *args):
+              try:
+                  result = subprocess.run(args, capture_output=True, check=False)
+              except OSError as error:
+                  (bundle / f'{evidence}.stderr.txt').write_text(str(error), encoding='utf-8')
+                  return 127, b''
+              (bundle / f'{evidence}.stderr.txt').write_bytes(result.stderr)
+              return result.returncode, result.stdout
+
+          source = os.environ['CANDIDATE_SOURCE']
+          version_status, pubspec = capture('pubspec-read', 'git', 'show', f'{source}:apps/aerove-concord/pubspec.yaml')
+          versions = re.findall(rb'^version:[ \t]+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\+([1-9][0-9]*)[ \t\r]*$', pubspec, re.M)
+          version_name, version_code = (part.decode('ascii') for part in versions[0]) if len(versions) == 1 else (None, None)
+          expected = ('dev.aerove.concord.dev', version_code, version_name)
+
+          badging_status, badging = capture('apk-badging', tools / 'aapt', 'dump', 'badging', apk)
+          (bundle / 'apk-badging.txt').write_bytes(badging)
+          manifest_tuple = re.search(rb"^package: name='([A-Za-z0-9_.]+)' versionCode='([0-9]+)' versionName='([A-Za-z0-9_.+\-]+)'", badging, re.M)
+          actual = tuple(part.decode('ascii') for part in manifest_tuple.groups()) if manifest_tuple else (None, None, None)
+          aapt_abis = sorted({item.decode('ascii') for line in badging.splitlines()
+                              if line.startswith((b'native-code:', b'alt-native-code:'))
+                              for item in re.findall(rb"'([A-Za-z0-9_.-]+)'", line)})
+
+          library_paths = []
+          wrong_machine = []
+          zip_ok = False
+          try:
+              with zipfile.ZipFile(apk) as archive:
+                  for entry in archive.infolist():
+                      if entry.filename.startswith('lib/') and not entry.is_dir():
+                          library_paths.append(entry.filename)
+                          if re.fullmatch(r'lib/[^/]+/[^/]+\.so', entry.filename):
+                              with archive.open(entry) as library:
+                                  header = library.read(20)
+                              # ELF64, little-endian, e_machine = EM_AARCH64 (183).
+                              if header[:6] != b'\x7fELF\x02\x01' or header[18:20] != b'\xb7\x00':
+                                  wrong_machine.append(entry.filename)
+              zip_ok = True
+          except (OSError, RuntimeError, zipfile.BadZipFile) as error:
+              (bundle / 'apk-native-libraries.error.txt').write_text(str(error), encoding='utf-8')
+          zip_abis = sorted({path.split('/')[1] for path in library_paths if path.count('/') >= 2})
+          required_names = ('libapp.so', 'libflutter.so', 'libconcord.so', 'libconcord_tsnet.so', 'libcore_jni.so')
+          missing = [name for name in required_names if f'lib/{abi}/{name}' not in library_paths]
+          (bundle / 'apk-native-libraries.txt').write_text('\n'.join(library_paths) + '\n', encoding='utf-8')
+
+          signature_status, signature = capture('apk-signature', tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk)
+          (bundle / 'apk-signature.txt').write_bytes(signature)
+          signers = [digest.decode('ascii').lower() for digest in re.findall(
+              rb'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})[ \t\r]*$', signature, re.M)]
+          key_status, certificate = capture('debug-certificate', 'keytool', '-exportcert',
+              '-keystore', Path.home() / '.android/debug.keystore', '-storepass', 'android', '-alias', 'androiddebugkey')
+          expected_signer = hashlib.sha256(certificate).hexdigest() if key_status == 0 and certificate else None
+
+          original_name = (bundle / 'original-output.txt').read_text(encoding='utf-8').strip()
+          checks = {
+              'arm64SplitOutput': original_name == 'app-arm64-v8a-release.apk',
+              'applicationIdAndVersion': version_status == 0 and version_name is not None and badging_status == 0 and actual == expected,
+              'arm64Only': zip_ok and zip_abis == [abi] and not wrong_machine and all(
+                  re.fullmatch(r'lib/arm64-v8a/[^/]+\.so', path) for path in library_paths),
+              'requiredLibraries': zip_ok and not missing and len(library_paths) == len(set(library_paths)),
+              'debugSignature': signature_status == 0 and expected_signer is not None and signers == [expected_signer],
+          }
+          report = {
+              'checks': checks, 'applicationId': actual[0], 'versionCode': actual[1], 'versionName': actual[2],
+              'expectedApplicationId': expected[0], 'expectedVersionCode': expected[1], 'expectedVersionName': expected[2],
+              'apkSignerSha256': signers, 'expectedDebugSignerSha256': expected_signer, 'aaptReportedAbis': aapt_abis,
+              'zipAbis': zip_abis, 'missingLibraries': missing, 'unexpectedElfMachine': wrong_machine,
+              'toolExitCodes': {'sourceVersion': version_status, 'aapt': badging_status, 'apksigner': signature_status, 'keytool': key_status},
+          }
+          (bundle / 'apk-verification.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+          safe_zip_abis = [name for name in zip_abis if re.fullmatch(r'[A-Za-z0-9_.-]+', name)]
+          print(json.dumps({'checks': checks, 'applicationId': actual[0], 'versionCode': actual[1], 'versionName': actual[2],
+                            'aaptReportedAbis': aapt_abis, 'zipAbis': safe_zip_abis, 'missingLibraries': missing,
+                            'unexpectedElfMachineCount': len(wrong_machine), 'toolExitCodes': report['toolExitCodes']}))
+          raise SystemExit(0 if all(checks.values()) else 1)
+          PY
+
+      - name: Encrypt candidate APK and all recorded verification evidence
+        id: candidate_bundle
+        if: ${{ !cancelled() && steps.candidate_snapshot.outcome == 'success' }}
         env:
+          APK_OUTCOME: ${{ steps.apk_verification.outcome }}
+          SOURCE_OUTCOME: ${{ steps.source_evidence.outcome }}
           SOURCE_REVIEW_REQUIRED: ${{ steps.source_evidence.outputs.review_required }}
         run: |
           set -euo pipefail
           umask 077
-          bundle_dir=$(mktemp -d "$RUNNER_TEMP/concord-candidate.XXXXXX")
+          bundle_dir="$RUNNER_TEMP/concord-candidate"
           trap 'rm -rf "$bundle_dir"' EXIT
-
-          app_id=dev.aerove.concord.dev
-          version=$(git show "$CANDIDATE_SOURCE:apps/aerove-concord/pubspec.yaml" | sed -nE 's/^version:[[:space:]]+([^[:space:]#]+)[[:space:]]*$/\1/p')
-          [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\+([1-9][0-9]*)$ ]]
-          version_name=${BASH_REMATCH[1]}
-          version_code=${BASH_REMATCH[3]}
-          abi=arm64-v8a
-          apk="AEROVE-Concord-Android-$abi.apk"
-          build_tools="$ANDROID_HOME/build-tools/37.0.0"
-          cp build/app/outputs/flutter-apk/app-release.apk "$bundle_dir/$apk"
-          "$build_tools/aapt" dump badging "$bundle_dir/$apk" > "$bundle_dir/apk-badging.txt"
-          grep -F "package: name='$app_id' versionCode='$version_code' versionName='$version_name'" "$bundle_dir/apk-badging.txt"
-          grep -E "^native-code: '$abi'[[:space:]]*$" "$bundle_dir/apk-badging.txt"
-          unzip -Z1 "$bundle_dir/$apk" | awk -F / '$1 == "lib" && NF > 2 && $NF != ""' > "$bundle_dir/apk-native-libraries.txt"
-          for library in libapp.so libflutter.so libconcord.so libconcord_tsnet.so libcore_jni.so; do
-            grep -Fx "lib/$abi/$library" "$bundle_dir/apk-native-libraries.txt"
-          done
-          test "$(cut -d / -f 2 "$bundle_dir/apk-native-libraries.txt" | sort -u)" = "$abi"
-
-          "$build_tools/apksigner" verify --verbose --print-certs "$bundle_dir/$apk" > "$bundle_dir/apk-signature.txt"
-          signer_sha=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$bundle_dir/apk-signature.txt")
-          debug_signer_sha=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" \
-            -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)
-          test "${signer_sha,,}" = "$debug_signer_sha"
 
           certificate="$RUNNER_TEMP/concord-transport.pem"
           fingerprint=$(openssl x509 -in "$certificate" -outform DER | sha256sum | cut -d ' ' -f 1)
           test "$fingerprint" = "$CONCORD_RECIPIENT_SHA256"
-          cp -R "$RUNNER_TEMP/concord-source-evidence" "$bundle_dir/source-evidence"
-          jq -n \
-            --arg source "$CANDIDATE_SOURCE" --arg tree "$(git rev-parse HEAD^{tree})" \
-            --arg workflowCommit "$GITHUB_SHA" --arg workflowRun "$GITHUB_RUN_ID" --arg workflowAttempt "$GITHUB_RUN_ATTEMPT" \
-            --arg core "$(git -C concord rev-parse HEAD)" --arg prism "$(git -C plugins/prism_ui rev-parse HEAD)" \
-            --arg appId "$app_id" --arg versionName "$version_name" --argjson versionCode "$version_code" \
-            --arg abi "$abi" --arg signerSha256 "$debug_signer_sha" --arg transportRecipientSha256 "$fingerprint" \
-            --argjson sourceReviewRequired "$SOURCE_REVIEW_REQUIRED" \
-            '{source: $source, tree: $tree, workflowCommit: $workflowCommit, workflowRun: $workflowRun, workflowAttempt: $workflowAttempt,
-              submodules: {concord: $core, prismUi: $prism}, applicationId: $appId, versionName: $versionName,
-              versionCode: $versionCode, abi: $abi, buildMode: "release", signing: "ephemeral Concord debug key",
-              signerSha256: $signerSha256, transportRecipientSha256: $transportRecipientSha256,
-              qualification: "private Android test candidate", sourceReviewRequired: $sourceReviewRequired,
-              unverified: ["Flutter and Android unit tests in this build job", "Flutter Rust Bridge native asset loading on Android",
-                "Android device acceptance", "production signing and release"]}' > "$bundle_dir/BUILD_INFO.json"
+          if [ -d "$RUNNER_TEMP/concord-source-evidence" ]; then
+            cp -R "$RUNNER_TEMP/concord-source-evidence" "$bundle_dir/source-evidence"
+          fi
+          result=$(python3 - "$bundle_dir" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          bundle = Path(sys.argv[1])
+          env = os.environ
+          try:
+              report = json.loads((bundle / 'apk-verification.json').read_text(encoding='utf-8'))
+          except (OSError, UnicodeError, ValueError):
+              report = None
+          if not isinstance(report, dict):
+              report = {}
+          source_review = {'true': True, 'false': False}.get(env['SOURCE_REVIEW_REQUIRED'])
+          accepted = (bool(report) and env['APK_OUTCOME'] == 'success' and env['SOURCE_OUTCOME'] == 'success'
+                      and source_review is False)
+          verification = 'passed' if accepted else 'failed'
+          qualification = 'test-candidate' if accepted else 'unverified'
+          code = report.get('versionCode')
+          signers = report.get('apkSignerSha256', [])
+          manifest = {
+              'source': env['CANDIDATE_SOURCE'], 'tree': env['CANDIDATE_TREE'], 'workflowCommit': env['GITHUB_SHA'],
+              'workflowRun': env['GITHUB_RUN_ID'], 'workflowAttempt': env['GITHUB_RUN_ATTEMPT'],
+              'submodules': {'concord': env['CANDIDATE_CORE'], 'prismUi': env['CANDIDATE_PRISM']},
+              'applicationId': report.get('applicationId'), 'versionName': report.get('versionName'),
+              'versionCode': int(code) if isinstance(code, str) and code.isdecimal() else None,
+              'abi': 'arm64-v8a', 'buildMode': 'release', 'expectedSigning': 'ephemeral Concord debug key',
+              'signerSha256': signers[0] if isinstance(signers, list) and len(signers) == 1 else None,
+              'transportRecipientSha256': env['CONCORD_RECIPIENT_SHA256'], 'verification': verification,
+              'qualification': qualification, 'apkOutcome': env['APK_OUTCOME'], 'sourceOutcome': env['SOURCE_OUTCOME'],
+              'sourceReviewRequired': source_review,
+              'unverified': ['Flutter and Android unit tests in this build job', 'Flutter Rust Bridge native asset loading on Android',
+                             'Android device acceptance', 'production signing and release'],
+          }
+          (bundle / 'BUILD_INFO.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+          print(verification, qualification)
+          PY
+          )
+          read -r verification qualification <<< "$result"
           (
             cd "$bundle_dir"
             find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/concord-candidate.SHA256SUMS"
             mv "$RUNNER_TEMP/concord-candidate.SHA256SUMS" SHA256SUMS
-            tar -cf - -- "$apk" BUILD_INFO.json apk-badging.txt apk-native-libraries.txt apk-signature.txt source-evidence SHA256SUMS |
+            tar -cf - -- . |
               openssl cms -encrypt -aes-256-gcm -binary -outform DER \
                 -out "$RUNNER_TEMP/AEROVE-Concord-Android-arm64-v8a.tar.cms" "$certificate"
           )
+          printf 'verification=%s\nqualification=%s\n' "$verification" "$qualification" >> "$GITHUB_OUTPUT"
+          printf 'Candidate verification: %s (APK checks: %s; source checks: %s; source review required: %s)\n' \
+            "$verification" "$APK_OUTCOME" "$SOURCE_OUTCOME" "$SOURCE_REVIEW_REQUIRED"
           printf 'Candidate recipient certificate SHA-256: %s\n' "$fingerprint"
 
       - name: Upload encrypted Concord ARM64 test candidate
-        if: env.BUILD_CANDIDATE == 'true'
+        if: ${{ !cancelled() && steps.candidate_bundle.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: AEROVE-Concord-Android-arm64-test-candidate-${{ env.CANDIDATE_SOURCE }}-attempt-${{ github.run_attempt }}
+          name: AEROVE-Concord-Android-arm64-${{ steps.candidate_bundle.outputs.qualification }}-${{ env.CANDIDATE_SOURCE }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/AEROVE-Concord-Android-arm64-v8a.tar.cms
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
 
-      - name: Require review of unexpected generated changes
-        if: env.BUILD_CANDIDATE == 'true' && steps.source_evidence.outputs.review_required == 'true'
+      - name: Fail candidate acceptance after preserving the encrypted evidence
+        if: steps.candidate_bundle.outputs.verification == 'failed'
         run: |
-          echo '::error::Review the unexpected paths and patches inside the encrypted test candidate before accepting source provenance.'
+          echo '::error::Candidate verification failed. The encrypted unverified artifact contains the original APK and validation evidence.'
           exit 1

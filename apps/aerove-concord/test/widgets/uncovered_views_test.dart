@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:aerove_concord/common/app_localizations.dart';
 import 'package:aerove_concord/common/app_update.dart';
-import 'package:aerove_concord/common/release_asset.dart';
 import 'package:aerove_concord/common/exception.dart';
 import 'package:aerove_concord/common/l10n_labels.dart';
 import 'package:aerove_concord/common/request.dart';
@@ -34,6 +32,7 @@ import '../helpers/added_rules_page.dart';
 import '../helpers/context_menu.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/module_reads.dart';
+import '../helpers/release_response.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_database_providers.dart';
 import '../plugins/code_forge/support.dart';
@@ -432,21 +431,7 @@ void main() {
     expect(adapter.requests, 1);
 
     adapter.response.complete(
-      ResponseBody.fromString(
-        jsonEncode([
-          {
-            'tag_name': 'concord-v0.0.0',
-            'draft': false,
-            'assets': [
-              {'name': updateChecksumsName('concord-v0.0.0')},
-            ],
-          },
-        ]),
-        200,
-        headers: {
-          Headers.contentTypeHeader: [Headers.jsonContentType],
-        },
-      ),
+      concordReleaseListResponse({'tag_name': 'concord-v0.0.0'}),
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

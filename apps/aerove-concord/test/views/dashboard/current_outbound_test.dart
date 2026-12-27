@@ -42,25 +42,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../../helpers/host_scaffold.dart';
 
-const _ip = '203.0.113.9';
-
-const _profile = Profile(id: 1, autoUpdateDuration: Duration.zero);
-
-const _clean = IpSourceReport(
-  source: IpQualitySource.ipLocate,
-  vpn: false,
-  proxy: false,
-  tor: false,
-  abuser: false,
-);
-
-const _residential = IpQuality(
-  ip: _ip,
-  type: IpType.residential,
-  reports: [_clean],
-  organization: 'Example Broadband',
-  asn: 64500,
-);
+part 'current_outbound_fixtures.dart';
 
 class _RecordingSetupAction extends SetupAction {
   final requests = <bool>[];

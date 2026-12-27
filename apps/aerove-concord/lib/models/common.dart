@@ -72,15 +72,12 @@ extension PackagesExt on List<Package> {
     )) {
       (pinned.contains(package.packageName) ? first : rest).add(package);
     }
-    final compare = switch (sortType) {
+    final Comparator<Package>? compare = switch (sortType) {
       AccessSortType.none => null,
-      AccessSortType.name => (Package a, Package b) => a.label.compareTo(
-        b.label,
+      AccessSortType.name => (a, b) => a.label.compareTo(b.label),
+      AccessSortType.time => (a, b) => b.lastUpdateTime.compareTo(
+        a.lastUpdateTime,
       ),
-      AccessSortType.time => (
-        Package a,
-        Package b,
-      ) => b.lastUpdateTime.compareTo(a.lastUpdateTime),
     };
     if (compare != null) {
       first.sort(compare);
