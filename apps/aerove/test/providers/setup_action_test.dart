@@ -959,13 +959,19 @@ void main() {
       () async {
         final notifier = container.read(setupActionProvider.notifier);
         action.blockCoreCalls = true;
+        final entered = Completer<void>();
+        action.firstStartEntered = entered;
         final initial = notifier.setRunning(true, initialize: true);
-        await pumpEventQueue();
+        await entered.future.timeout(const Duration(seconds: 10));
+        expect(action.coreRunningCalls, [true]);
+        final initialReply = action.pendingCoreCalls.single;
+
         final stop = notifier.setRunning(false);
         action.blockCoreCalls = false;
-        action.pendingCoreCalls.single.complete();
+        initialReply.complete();
         expect(await initial, isFalse);
         expect(await stop, isTrue);
+        expect(action.coreRunningCalls, [true, false]);
         expect(container.read(isStartProvider), isFalse);
       },
     );
