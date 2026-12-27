@@ -1,4 +1,4 @@
-name: Lite 4763 Theme12 host graphics diagnostic
+name: Lite 4763 Theme12 Mesa host diagnostic
 
 on:
   push:
@@ -13,10 +13,6 @@ jobs:
     if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/lite-4763-render-diagnostic'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
-    strategy:
-      fail-fast: false
-      matrix:
-        gpu: [official-swiftshader, official-lavapipe]
     env:
       AVD_RAM_MIB: '4096'
       EMULATOR_VERSION: '37.3.10'
@@ -49,7 +45,7 @@ jobs:
           set -euo pipefail
           [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
           sudo apt-get update -qq
-          sudo apt-get install -y -qq acl gdb python3-pil
+          sudo apt-get install -y -qq acl python3-pil xvfb xauth mesa-utils libgl1-mesa-dri libglx-mesa0 libegl-mesa0
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
@@ -114,16 +110,15 @@ jobs:
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\nEMULATOR_BUILD=%s\n' \
             "$sdk" "$sdk" "$work/android-user" "$work/avd" "$emulator_build" >> "$GITHUB_ENV"
       - name: Run the original Lite Theme12 consent, navigation and Dock scenario
-        env:
-          DIAGNOSTIC_GPU: ${{ matrix.gpu }}
         run: |
-          /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py compare \
-            --theme12 --host-trace --mode "$DIAGNOSTIC_GPU" --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
+          xvfb-run -a -s '-screen 0 1080x2400x24 -nolisten tcp' \
+            /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py compare \
+            --theme12 --mode official-host-mesa --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
       - name: Preserve raw Theme12 evidence including any first failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lite-4763-theme12-host-${{ matrix.gpu }}-attempt-${{ github.run_attempt }}
+          name: lite-4763-theme12-host-mesa-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lite-4763-render-evidence
           if-no-files-found: error
           retention-days: 7

@@ -22,7 +22,7 @@ from emulator_bootstrap import wait_ready
 from emulator_current import guest_angle_evidence
 from emulator_qa79 import (GPU_BACKEND, crash_inventory, emulator_environment, finish_emulator,
                            preserve_owned_crash, renderer_evidence, stop_owned)
-from flutter_android_qa import CLASS, validate_capture
+from flutter_android_qa import CLASS, renderer as app_renderer, validate_capture
 from lite290_surface_probe import inspect_lavapipe_driver
 from verify_apk import verify_bundled_script_apk
 
@@ -52,6 +52,7 @@ MODES = {
     "lite-host-swangle": (GPU_BACKEND, False),
     "official-swiftshader": ("swiftshader", False),
     "official-lavapipe": ("lavapipe", False),
+    "official-host-mesa": ("host", False),
 }
 SERIAL = "emulator-5554"
 
@@ -331,6 +332,8 @@ def run_theme12(source, directory, identity, report, emulator):
     require("en-US" in locale, "Could not verify the scenario locale")
     remote = acceptance.remote(token)
     stdout = observe_theme12(command, directory, remote, emulator, proof)
+    with (directory / "theme12-live-logcat.out").open(encoding="utf-8", errors="replace") as logcat:
+        proof["flutterRenderer"] = sorted({line.strip() for line in logcat if "Using the Impeller rendering backend" in line})
     if "hostExitBeforeCleanup" in proof:
         report["result"] = "theme12-emulator-crashed"
     capture = directory / THEME12
@@ -367,6 +370,11 @@ def run_theme12(source, directory, identity, report, emulator):
     require(proof.get("adbReturnCode") == 0 and not proof.get("timedOut"), "Theme12 instrumentation failed to finish")
     legacy_log(stdout, proof["selector"])
     validate_capture(capture, info, token)
+    if report["mode"] == "official-host-mesa":
+        app_log = (directory / "theme12-live-logcat.out").read_text(encoding="utf-8", errors="replace")
+        proof["appRenderer"] = app_renderer(app_log, receipt["pid"])
+        require(any("(OpenGLES)" in line for line in proof["appRenderer"]["lines"]), "Guest Impeller OpenGLES not observed")
+        require(all(frame["nonzero"] > 0 for frame in proof["matrix"]), "Mesa host replay contains an all-black matrix frame")
     report["result"] = "theme12-passed"
     return 0
 
@@ -460,9 +468,30 @@ def gdb_records(log, prefix):
     return records
 
 
+def mesa_host_environment(directory, environment, report):
+    require(environment.get("DISPLAY"), "A local Xvfb display is required by the Mesa host diagnostic")
+    environment.update(LIBGL_ALWAYS_SOFTWARE="true", GALLIUM_DRIVER="llvmpipe")
+    result = subprocess.run(["glxinfo", "-B"], capture_output=True, env=environment, timeout=25)
+    (directory / "host-glxinfo.out").write_bytes(result.stdout)
+    (directory / "host-glxinfo.err").write_bytes(result.stderr)
+    result.check_returncode()
+    driver = re.findall(r"^OpenGL renderer string:\s*(.*)$", result.stdout.decode(errors="replace"), re.M)
+    require(len(driver) == 1 and "llvmpipe" in driver[0].lower(), "Xvfb host GL did not select Mesa llvmpipe")
+    report["mesaHost"] = dict(display=environment["DISPLAY"], hostGlxRenderer=driver[0])
+
+
+def verify_mesa_host_renderer(startup, surfaceflinger, report):
+    gles = [line.strip() for line in surfaceflinger.splitlines() if re.match(r"\s*GLES:", line)]
+    report["mesaHost"]["surfaceFlingerGles"] = gles
+    require(re.search(r"\bgles_mode_selected:host\b", startup), "Emulator did not select host GLES")
+    require(bool(gles) and any("llvmpipe" in line.lower() for line in gles)
+            and not any(re.search(r"\b(?:ANGLE|SwiftShader)\b", line, re.I) for line in gles),
+            "Guest GLES did not read back Mesa llvmpipe as its actual translator backend")
+
+
 def compare(mode, source, directory, theme12=False, host_trace=False):
-    require(not theme12 or mode in ("official-swiftshader", "official-lavapipe"),
-            "Theme12 replay requires official SwiftShader or Lavapipe without Guest ANGLE")
+    require(not theme12 or mode in ("official-swiftshader", "official-lavapipe", "official-host-mesa"),
+            "Theme12 replay requires a supported diagnostic route without Guest ANGLE")
     identity = json.loads((directory / "input-identity.json").read_text(encoding="utf-8"))
     require(identity["origin"] == ORIGIN and identity["apks"] == APK_PINS, "Wrong diagnostic input receipt")
     report = dict(kind="theme12-diagnostic" if theme12 else "startup-render-diagnostic",
@@ -476,6 +505,8 @@ def compare(mode, source, directory, theme12=False, host_trace=False):
                "-no-snapshot", "-noaudio", "-no-boot-anim"]
     if guest:
         command += ["-feature", "GuestAngle,Vulkan"]
+    if mode == "official-host-mesa":
+        command += ["-feature", "-Vulkan"]
     report["emulatorCommand"] = command
     apks = (APP_APK, PLATFORM_APK if theme12 else TEST_APK)
     result = 1
@@ -496,10 +527,14 @@ def compare(mode, source, directory, theme12=False, host_trace=False):
             inventory = inspect_lavapipe_driver(os.environ["ANDROID_HOME"])
             write_json(directory / "lavapipe-driver-before-launch.json", inventory)
             require(inventory["passed"], "Pinned emulator did not provide a usable Lavapipe ICD")
+        environment = emulator_environment(os.environ)
+        if mode == "official-host-mesa":
+            report["phase"] = "host-mesa-preflight"
+            mesa_host_environment(directory, environment, report)
         report["phase"] = "emulator-boot"
         with (directory / "emulator.stdout.log").open("wb") as out, (directory / "emulator.stderr.log").open("wb") as err:
             emulator = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                        env=emulator_environment(os.environ), start_new_session=True)
+                                        env=environment, start_new_session=True)
         wait_ready(emulator, directory, report, lambda _: None, capture_guest_logcat=True,
                    disable_guest_host_query_reset=guest)
         require(text("shell", "getprop", "ro.build.version.sdk").strip() == "33"
@@ -532,6 +567,8 @@ def compare(mode, source, directory, theme12=False, host_trace=False):
                 if mode == "official-lavapipe":
                     require(any(re.search(r"Selecting Vulkan device.*(?:llvmpipe|lavapipe)", line, re.I) for line in observed),
                             "Mesa Lavapipe was not selected by the host emulator")
+                elif mode == "official-host-mesa":
+                    verify_mesa_host_renderer(startup, sf, report)
                 else:
                     require(any("swiftshader" in line.lower() for line in observed), "SwiftShader route not observed")
         if host_trace:
