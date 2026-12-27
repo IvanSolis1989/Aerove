@@ -1,4 +1,4 @@
-name: Lite 4763 startup renderer diagnostic
+name: Lite 4763 Theme12 diagnostic
 
 on:
   push:
@@ -9,14 +9,10 @@ permissions:
   actions: read
 
 jobs:
-  api33-render:
+  api33-theme12:
     if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/lite-4763-render-diagnostic'
     runs-on: ubuntu-24.04
-    timeout-minutes: 27
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [standard-guest-swangle, lite-host-swangle, official-swiftshader]
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -101,17 +97,15 @@ jobs:
           cp "$work/avd/probe.avd/config.ini" "$EVIDENCE/avd-config.ini"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' \
             "$sdk" "$sdk" "$work/android-user" "$work/avd" >> "$GITHUB_ENV"
-      - name: Capture original Lite startup and system control
-        env:
-          DIAGNOSTIC_MODE: ${{ matrix.mode }}
+      - name: Run the original Lite Theme12 consent, navigation and Dock scenario
         run: |
           /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py compare \
-            --mode "$DIAGNOSTIC_MODE" --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
-      - name: Preserve startup evidence only
+            --theme12 --mode official-swiftshader --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
+      - name: Preserve raw Theme12 evidence including any first failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lite-4763-render-${{ matrix.mode }}-attempt-${{ github.run_attempt }}
+          name: lite-4763-theme12-official-swiftshader-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lite-4763-render-evidence
           if-no-files-found: error
           retention-days: 7

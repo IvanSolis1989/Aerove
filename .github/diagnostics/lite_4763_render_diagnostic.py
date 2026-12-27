@@ -1,4 +1,4 @@
-"""Read-back and startup-only GPU comparison for the original Lite API33 APKs."""
+"""Read-back, GPU comparison, and old Theme12 replay for the original Lite API33 APKs."""
 
 import argparse
 import json
@@ -11,12 +11,16 @@ import sys
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/aerove-lite/tool"))
 import ci_artifacts
+from android_acceptance import Acceptance, TEST_PACKAGE as PLATFORM_PACKAGE, RUNNER as PLATFORM_RUNNER
+from android_acceptance_verify import legacy_log
 from emulator_bootstrap import wait_ready
 from emulator_current import guest_angle_evidence
 from emulator_qa79 import GPU_BACKEND, emulator_environment, finish_emulator, renderer_evidence
+from flutter_android_qa import CLASS, validate_capture
 from verify_apk import verify_bundled_script_apk
 
 REPOSITORY = "IvanSolis1989/Aerove"
@@ -29,11 +33,17 @@ ARTIFACT = 17957642258
 ARCHIVE_BYTES = 66773608
 ARCHIVE_DIGEST = "733ac3e5ac5be74f89c86817bbead3be1f3fe802242af2bea148aa03823f6a7c"
 PACKAGE = "dev.aerove.lite"
+APP_APK = "apks/app-release.apk"
+TEST_APK = "apks/app-release-androidTest.apk"
+PLATFORM_APK = "apks/platform-qa-release.apk"
+THEME12 = "consentNavigationTheme12"
 SIGNER = "09f9e021ddac36ead015d27e073b673e79fdf4e02605c402a505781963b1a4d8"
 APK_PINS = {
-    "apks/app-release.apk": "caa70fa93f111ec0a385ac9e6b478f22a1f000f523a0ec556f91d212725c7b8f",
-    "apks/app-release-androidTest.apk": "f9ee4b4baa8eac27d7a40fc8dac18e2b9d6aba39ee697986a57e7b1bd982ddee",
+    APP_APK: "caa70fa93f111ec0a385ac9e6b478f22a1f000f523a0ec556f91d212725c7b8f",
+    TEST_APK: "f9ee4b4baa8eac27d7a40fc8dac18e2b9d6aba39ee697986a57e7b1bd982ddee",
+    PLATFORM_APK: "90426ab08bd9f0cd0b9481e72c69c4a7b0dbb314619794112ece2a93afc13a8f",
 }
+APK_PACKAGES = {APP_APK: PACKAGE, TEST_APK: PACKAGE + ".test", PLATFORM_APK: PLATFORM_PACKAGE}
 MODES = {
     "standard-guest-swangle": ("swangle", True),
     "lite-host-swangle": (GPU_BACKEND, False),
@@ -108,11 +118,18 @@ def verify_input(archive, directory):
     require(ca["candidate_identity"] == dict(schema=1, product="aerove-lite", abi="x86_64",
                 source=ORIGIN["sourceRevision"], tree=ORIGIN["sourceTree"], runId=ORIGIN["workflowRun"],
                 runNumber="423", attempt="1"), "Original APK packaging identity mismatch")
-    require(ca["apk_sha256"] == runner["productionApkSha256"] == APK_PINS["apks/app-release.apk"]
-            and runner["testApkSha256"] == APK_PINS["apks/app-release-androidTest.apk"]
+    require(ca["apk_sha256"] == runner["productionApkSha256"] == APK_PINS[APP_APK]
+            and runner["testApkSha256"] == APK_PINS[TEST_APK]
             and ca["signer_sha256"] == runner["signerSha256"] == SIGNER
             and runner["source"] == ORIGIN["sourceRevision"] and runner["productionApkUnchanged"] is True,
             "Original APK/test APK receipt mismatch")
+    platform = json.loads((directory / "platform-runner-build.json").read_text(encoding="utf-8"))
+    expected_platform = dict(schema=1, source=ORIGIN["sourceRevision"], tree=ORIGIN["sourceTree"],
+                             productionApkSha256=APK_PINS[APP_APK], testApkSha256=APK_PINS[PLATFORM_APK],
+                             signerSha256=SIGNER, targetPackage=PACKAGE, testPackage=PLATFORM_PACKAGE,
+                             runner=PLATFORM_RUNNER.split("/", 1)[1], productionBuildCount=1, androidExecuted=False)
+    require(all(platform.get(key) == value for key, value in expected_platform.items()),
+            "Sealed platform instrumentation does not bind the original APK")
     sums = dict()
     for line in (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
         value, name = line.split("  ", 1)
@@ -121,11 +138,12 @@ def verify_input(archive, directory):
     for name, expected in APK_PINS.items():
         require(ci_artifacts.digest(directory / name) == sums.get(name) == expected,
                 f"Original APK hash mismatch: {name}")
-    verify_bundled_script_apk(directory / "apks/app-release.apk")
+    verify_bundled_script_apk(directory / APP_APK)
     return dict(origin=ORIGIN, githubArtifact=ARTIFACT, githubArchiveSha256=ARCHIVE_DIGEST,
                 manifestSha256=ci_artifacts.digest(directory / "source-manifest.json"), apks=APK_PINS,
                 apkInspectorOutcome=manifest["apkInspectorOutcome"], version=ca["version"],
-                versionCode=str(ca["version_code"]), signerSha256=SIGNER)
+                versionCode=str(ca["version_code"]), signerSha256=SIGNER,
+                buildInfoSha256=ci_artifacts.digest(directory / "BUILD_INFO.json"), platform=expected_platform)
 
 
 def checked(args, *, timeout=35):
@@ -173,22 +191,28 @@ def foreground(dump, package):
     return any(re.search(r"(?<![\w.])" + re.escape(package) + r"/", line) for line in top)
 
 
-def apk_identity(input_dir, directory, identity):
+def apk_identity(input_dir, directory, identity, apks):
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0"
-    for index, (name, digest) in enumerate(APK_PINS.items()):
-        package = PACKAGE + (".test" if index else "")
+    for index, name in enumerate(apks):
+        package = APK_PACKAGES[name]
         source = input_dir / name
-        require(ci_artifacts.digest(source) == digest, "APK changed before inspection")
+        require(ci_artifacts.digest(source) == APK_PINS[name], "APK changed before inspection")
         badging = checked([str(tools / "aapt"), "dump", "badging", str(source)]).decode()
         (directory / f"apk-{index}-badging.txt").write_text(badging, encoding="utf-8")
-        require(f"name='{package}' versionCode='{identity['versionCode']}' versionName='{identity['version']}'"
-                in badging.splitlines()[0], "Wrong APK package/version")
-        if index == 0:
+        expected = f"package: name='{package}' "
+        if name != PLATFORM_APK:
+            expected += f"versionCode='{identity['versionCode']}' versionName='{identity['version']}'"
+        require(badging.startswith(expected), "Wrong APK package/version")
+        if name == APP_APK:
             require("native-code: 'x86_64'" in [line.strip() for line in badging.splitlines()], "Wrong main APK ABI")
         else:
             manifest = checked([str(tools / "aapt"), "dump", "xmltree", str(source), "AndroidManifest.xml"]).decode()
             require(re.search(r'android:targetPackage[^\n]+="dev\.aerove\.lite"', manifest) is not None,
                     "Wrong test APK instrumentation target")
+            if name == PLATFORM_APK:
+                runner = re.escape(PLATFORM_RUNNER.split("/", 1)[1])
+                require(re.search(rf'android:name[^\n]+="{runner}"', manifest) is not None,
+                        "Wrong platform instrumentation runner")
             (directory / "test-manifest.txt").write_text(manifest, encoding="utf-8")
         cert = checked([str(tools / "apksigner"), "verify", "--print-certs", str(source)]).decode()
         require(re.findall(r"certificate SHA-256 digest: ([0-9a-f]{64})", cert) == [SIGNER],
@@ -209,10 +233,90 @@ def inspect_frames(directory, package, label, offsets):
     return result
 
 
-def compare(mode, source, directory):
+def run_theme12(source, directory, identity, report):
+    report["phase"], report["result"] = "theme12", "theme12-error"
+    build_info = source / "BUILD_INFO.json"
+    require(ci_artifacts.digest(build_info) == identity["buildInfoSha256"], "Theme12 build metadata changed")
+    info = json.loads(build_info.read_text(encoding="utf-8"))
+    token = "qa-" + uuid4().hex
+    acceptance = Acceptance(argparse.Namespace(adb="adb", serial=SERIAL, phase="flutter-ui"))
+    command = acceptance.adb + acceptance.base_args(THEME12, token, info)
+    proof = report["theme12"] = dict(selector=CLASS + "#" + THEME12, command=command, qaToken=token, timeoutSeconds=600)
+    save_read(directory / "theme12-locale-set.txt", "shell", "cmd", "locale", "set-app-locales",
+              PACKAGE, "--user", "0", "--locales", "en-US")
+    locale = save_read(directory / "theme12-locale-read.txt", "shell", "cmd", "locale", "get-app-locales", PACKAGE, "--user", "0")
+    require("en-US" in locale, "Could not verify the scenario locale")
+    stdout = directory / (THEME12 + ".out")
+    with stdout.open("wb") as out, (directory / (THEME12 + ".err")).open("wb") as err:
+        try:
+            proof["adbReturnCode"] = subprocess.run(command, stdout=out, stderr=err, timeout=600).returncode
+        except subprocess.TimeoutExpired:
+            proof["timedOut"] = True
+    capture = directory / THEME12
+    save_read(directory / "theme12-pull.txt", "pull", acceptance.remote(token), str(capture), timeout=90)
+    receipt_path = capture / "receipt.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    expected = dict(schema=1, producer=CLASS, qaToken=token, apkSha256=APK_PINS[APP_APK],
+                    source=info["source"], tree=info["tree"], workflow=info["workflow"],
+                    runAttempt=str(info["run_attempt"]), sdk=33)
+    require(all(receipt.get(key) == value for key, value in expected.items()), "Theme12 receipt lost original identity")
+    proof.update(receipt=str(receipt_path.relative_to(directory)), receiptSha256=ci_artifacts.digest(receipt_path),
+                 scenarioPassed=receipt.get("scenarioPassed"), lastStage=receipt.get("stage"),
+                 actionCount=len(receipt.get("actions", [])),
+                 firstDockError=(receipt.get("opticalCollectionError") or "").split("\n", 1)[0] or None)
+    proof["matrix"] = []
+    for frame in receipt["frames"] + receipt.get("opticalSystemSettingsEvidence", []):
+        name = frame["file"]
+        matrix = (frame.get("configuration") or {}).get("matrix") is True
+        if matrix or name in ("optical-collection-failure.png", "first-consent.png"):
+            require(Path(name).name == name and not (capture / name).is_symlink(), "Invalid original screenshot path")
+            picture = dict(file=f"{THEME12}/{name}", **frame_stats(capture / name))
+            require(picture["pngSha256"] == frame["sha256"], "Pulled screenshot lost Android evidence binding")
+            if matrix:
+                proof["matrix"].append(picture)
+            else:
+                key = "firstDockFailureFrame" if name == "optical-collection-failure.png" else "firstConsentFrame"
+                proof[key] = picture
+    for path in (APP_APK, PLATFORM_APK):
+        require(installed_digest(APK_PACKAGES[path]) == APK_PINS[path], "Installed APK changed during Theme12")
+    if receipt.get("scenarioPassed") is False and receipt.get("status") == "failed":
+        report["result"] = "theme12-dock-failed" if proof["firstDockError"] else "theme12-failed"
+        print(proof["firstDockError"] or receipt.get("error", "Old scenario failed"), file=sys.stderr)
+        return 1
+    require(proof.get("adbReturnCode") == 0 and not proof.get("timedOut"), "Theme12 instrumentation failed to finish")
+    legacy_log(stdout, proof["selector"])
+    validate_capture(capture, info, token)
+    report["result"] = "theme12-passed"
+    return 0
+
+
+def startup_app(directory, report):
+    activities = text("shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
+                      "-c", "android.intent.category.LAUNCHER", PACKAGE).splitlines()
+    require(bool(activities) and re.fullmatch(re.escape(PACKAGE) + r"/[.\w$]+", activities[-1]) is not None,
+            "Wrong Lite launcher")
+    report["phase"], report["result"] = "lite-start", "startup-error"
+    launch = save_read(directory / "lite-launch.txt", "shell", "am", "start", "-W", "-n", activities[-1])
+    require("Status: ok" in launch and "Error:" not in launch, "Lite launcher failed")
+    report["frames"] = inspect_frames(directory, PACKAGE, "lite", [3, 8, 15])
+    final = report["frames"][1:]
+    if not all(frame["foreground"] for frame in final):
+        return 1
+    if all(frame["nonzero"] == 0 for frame in final):
+        report["result"] = "foreground-black-center"
+    elif all(frame["above8"] * 100 >= frame["pixels"] for frame in final):
+        report["result"] = "foreground-nonblack-center"
+    else:
+        report["result"] = "foreground-mixed-center"
+    return 0
+
+
+def compare(mode, source, directory, theme12=False):
+    require(not theme12 or mode == "official-swiftshader", "Theme12 replay requires official SwiftShader")
     identity = json.loads((directory / "input-identity.json").read_text(encoding="utf-8"))
     require(identity["origin"] == ORIGIN and identity["apks"] == APK_PINS, "Wrong diagnostic input receipt")
-    report = dict(kind="startup-render-diagnostic", releaseAccepted=False, productionBuild=False,
+    report = dict(kind="theme12-diagnostic" if theme12 else "startup-render-diagnostic",
+                  releaseAccepted=False, productionBuild=False,
                   mode=mode, origin=identity, ownerPid=os.getpid(), phase="input", result="diagnostic-error")
     emulator = None
     gpu, guest = MODES[mode]
@@ -222,9 +326,10 @@ def compare(mode, source, directory):
     if guest:
         command += ["-feature", "GuestAngle,Vulkan"]
     report["emulatorCommand"] = command
+    apks = (APP_APK, PLATFORM_APK if theme12 else TEST_APK)
     result = 1
     try:
-        apk_identity(source, directory, identity)
+        apk_identity(source, directory, identity, apks)
         (directory / "emulator-version.txt").write_bytes(checked([command[0], "-no-window", "-version"]))
         require(re.search(r"37\.2\.13\.0.*16740729", (directory / "emulator-version.txt").read_text()),
                 "Wrong emulator version")
@@ -263,34 +368,17 @@ def compare(mode, source, directory):
         text("shell", "svc", "wifi", "disable")
         text("shell", "svc", "data", "disable")
         report["phase"] = "install"
-        for index, (path, digest) in enumerate(APK_PINS.items()):
-            package = PACKAGE + (".test" if index else "")
+        for index, path in enumerate(apks):
+            package = APK_PACKAGES[path]
             flags = ["-t"] if index else ["--abi", "x86_64"]
             result_path = directory / f"install-{index}.txt"
             require("Success" in save_read(result_path, "install", *flags, str(source / path), timeout=120),
                     "adb did not install the original APK")
-            require(installed_digest(package) == digest, "Installed guest APK hash differs")
+            require(installed_digest(package) == APK_PINS[path], "Installed guest APK hash differs")
         report["phase"] = "system-control"
         save_read(directory / "settings-launch.txt", "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         report["settingsControl"] = inspect_frames(directory, "com.android.settings", "settings", [2])[0]
-        activities = text("shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
-                          "-c", "android.intent.category.LAUNCHER", PACKAGE).splitlines()
-        require(bool(activities) and re.fullmatch(re.escape(PACKAGE) + r"/[.\w$]+", activities[-1]) is not None,
-                "Wrong Lite launcher")
-        activity = activities[-1]
-        report["phase"], report["result"] = "lite-start", "startup-error"
-        launch = save_read(directory / "lite-launch.txt", "shell", "am", "start", "-W", "-n", activity)
-        require("Status: ok" in launch and "Error:" not in launch, "Lite launcher failed")
-        report["frames"] = inspect_frames(directory, PACKAGE, "lite", [3, 8, 15])
-        final = report["frames"][1:]
-        if not all(frame["foreground"] for frame in final):
-            report["result"] = "startup-error"
-        elif all(frame["nonzero"] == 0 for frame in final):
-            report["result"], result = "foreground-black-center", 0
-        elif all(frame["above8"] * 100 >= frame["pixels"] for frame in final):
-            report["result"], result = "foreground-nonblack-center", 0
-        else:
-            report["result"], result = "foreground-mixed-center", 0
+        result = run_theme12(source, directory, identity, report) if theme12 else startup_app(directory, report)
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
         print(report["error"], file=sys.stderr)
@@ -323,11 +411,12 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--mode", choices=MODES)
+    parser.add_argument("--theme12", action="store_true")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     if args.operation == "compare":
         require(args.mode is not None, "Diagnostic renderer mode is required")
-        return compare(args.mode, args.input, args.evidence)
+        return compare(args.mode, args.input, args.evidence, args.theme12)
     archive = args.archive or args.input.with_suffix(".zip")
     if args.archive is None:
         download_archive(archive)
