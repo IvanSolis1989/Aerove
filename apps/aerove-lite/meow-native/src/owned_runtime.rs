@@ -949,12 +949,12 @@ fn validate_managed_providers(map: &serde_yaml::Mapping, plan: &RuntimePlan) -> 
             let definition = value.as_mapping().ok_or_else(|| io::Error::other(format!("{prefix}: expected provider mapping")))?;
             for key in definition.keys() {
                 let key = key.as_str().ok_or_else(|| io::Error::other(format!("{prefix}: expected string field")))?;
-                let known = if proxy { matches!(key,"type"|"url"|"path"|"interval"|"filter"|"exclude-filter"|"exclude-type"|"health-check"|"header"|"allow-external-plugin"|"proxy"|"dialer-proxy"|"override") }
+                let known = if proxy { matches!(key,"type"|"url"|"path"|"interval"|"filter"|"exclude-filter"|"exclude-type"|"health-check"|"header"|"allow-external-plugin"|"proxy"|"dialer-proxy"|"override"|"payload") }
                     else { matches!(key,"type"|"behavior"|"format"|"url"|"path"|"interval"|"proxy"|"header"|"payload") };
                 if !known { return Err(io::Error::other(format!("{prefix}.{key}: no consumed provider field"))); }
             }
             let kind = value.get("type").and_then(serde_yaml::Value::as_str).ok_or_else(|| io::Error::other(format!("{prefix}.type: required provider type")))?;
-            if !(matches!(kind,"http"|"file") || (!proxy && kind=="inline")) { return Err(io::Error::other(format!("{prefix}.type: provider vehicle not integrated"))); }
+            if !matches!(kind, "http" | "file" | "inline") { return Err(io::Error::other(format!("{prefix}.type: provider vehicle not integrated"))); }
             for key in ["override"] {
                 if definition.contains_key(&serde_yaml::Value::String(key.into())) { return Err(io::Error::other(format!("{prefix}.{key}: managed dialer graph not integrated"))); }
             }
@@ -971,8 +971,20 @@ fn validate_managed_providers(map: &serde_yaml::Mapping, plan: &RuntimePlan) -> 
             if !proxy && kind=="file" && value.get("interval").is_some_and(|interval|interval.as_u64()!=Some(0)) {
                 return Err(io::Error::other(format!("{prefix}.interval: file rule provider has no timed refresh")));
             }
-            if !proxy && kind!="inline" && definition.contains_key(&serde_yaml::Value::String("payload".into())) { return Err(io::Error::other(format!("{prefix}.payload: only inline providers consume payload"))); }
-            if !proxy && kind=="inline" { for key in ["path","interval"] { if definition.contains_key(&serde_yaml::Value::String(key.into())) { return Err(io::Error::other(format!("{prefix}.{key}: inline provider does not consume this field"))); } } }
+            if kind != "inline" && value.get("payload").is_some() {
+                return Err(io::Error::other(format!("{prefix}.payload: only inline providers consume payload")));
+            }
+            if kind == "inline" {
+                if value.get("path").is_some() {
+                    return Err(io::Error::other(format!("{prefix}.path: inline provider does not consume this field")));
+                }
+                if value.get("interval").is_some_and(|interval| !proxy || interval.as_u64() != Some(0)) {
+                    return Err(io::Error::other(format!("{prefix}.interval: inline provider cannot refresh")));
+                }
+                if proxy && !value.get("payload").is_some_and(serde_yaml::Value::is_sequence) {
+                    return Err(io::Error::other(format!("{prefix}.payload: inline proxy provider requires a node list")));
+                }
+            }
             if proxy {
                 if let Some(health) = value.get("health-check") {
                     let health = health.as_mapping().ok_or_else(|| io::Error::other(format!("{prefix}.health-check: expected mapping")))?;

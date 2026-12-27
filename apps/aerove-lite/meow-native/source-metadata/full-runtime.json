@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "86ccdbb4170f77a58dbdbea8e2fa79df5d4366a809326a81ac241036fb903790",
+  "patchSha256": "49f48f29d4c091cb88ef3f7eee2f73b54a9d725a23ed79ac62b2e6ea8b80adad",
   "rawFileManifestSha256": "f3b32e4354e68b11a2006f20faff42b9d58a6af745227f9d3de46c94365ad9b4",
-  "adaptedFileManifestSha256": "e60001eb26b91322ac6678c3e146f27ae04af051b15d931c60b3b3a144bf9eff",
+  "adaptedFileManifestSha256": "9ade3aaaa63db1505c0a8b36806f6229228ec6dfe099aad06c3b94400914a9d8",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "bb3ab7fa4a6842d9df6ee51396dd02bc83db13ffc2d3b46765d3543dbabb843e",
@@ -159,11 +159,11 @@
     },
     "crates/meow-config/src/proxy_parser.rs": {
       "beforeSha256": "b30c7d700695467daf0d0b12b19ee92bab26d07bf36f05e9ea2d5db408e9e5a9",
-      "afterSha256": "eccf6e397c5a9bd38985def3bc2eb0d99f4970affc43f2c99a1ff9e478a59777"
+      "afterSha256": "4afc7c3490358ec7695f1acd0fc920b2891fa0e85d9f1023df5e27c50a95c4bd"
     },
     "crates/meow-config/src/proxy_provider.rs": {
       "beforeSha256": "96d81227f4d63da773846d3eafbb39b6f5e34bc975e6d73b3908d3690f4e830c",
-      "afterSha256": "ac4813fb23473c8aa70e9ca34a0288ed9158ee576dc40aa4f2aefe28f3ceddd1"
+      "afterSha256": "b1183f7329c2d18af35db13947fd27b81d47a6d27b846d454ad04e3116b76640"
     },
     "crates/meow-config/src/proxy_provider_refresh.rs": {
       "beforeSha256": "ecb486ab219354fa4bee44c215f7a0b849915fcdc328a160f8acf615b632e804",
@@ -231,7 +231,7 @@
     },
     "crates/meow-dns/src/resolver.rs": {
       "beforeSha256": "cc52951b01ed4751987e426988bc3f2c8e987afc5d0591b9d5bf7d26ad728a7b",
-      "afterSha256": "92357971c4c6f47d4d787ff47bffe997a9fbf6036e60c0f46019922b442fd66e"
+      "afterSha256": "151393b544f05e1ee27173fb626abd5f562b41065b4364dd0949218a5c5c37a0"
     },
     "crates/meow-dns/src/server.rs": {
       "beforeSha256": "d3e4dcddc014e4afdcaf860b7cf519d73ce1945c559fba2db9208e5f70e623ac",
@@ -287,7 +287,7 @@
     },
     "crates/meow-proxy/src/anytls_adapter.rs": {
       "beforeSha256": "acd2055e86c3e4c6f988a0b0e2348e31a093334c6223603606369a57c6a6042b",
-      "afterSha256": "386289869a4dc4b3f0332312918d796b0fc82066c824c371208ceb3a11ba2d32"
+      "afterSha256": "3801df4ecfd0251f880ab006865bcafdadb44eea77617cb87ff1431a09b3e9e8"
     },
     "crates/meow-proxy/src/dialer.rs": {
       "beforeSha256": "33b70d9d75472266db94896e51565251d1858210ead83c74a57bf4d8dc0ead8d",
@@ -563,7 +563,7 @@
     },
     "crates/meow-tunnel/src/udp.rs": {
       "beforeSha256": "f31e29f52080e5210955409d2d0ba9007b4f3b74c516be1d9e6c3d12104a1e72",
-      "afterSha256": "a9dc3c29a215cec71de464089f696b8a6949138a475df62c87b391404e79449f"
+      "afterSha256": "d30ebc629975dc59883b7ba7d99e8d691821342d762e4aced5b2ae7c68199093"
     }
   },
   "files": {
@@ -960,13 +960,13 @@
     "crates/meow-config/src/private_file.rs": "ada60b28bf0d9784a7d51c5a8e2a51ceecdfc77dc30e4235e78b4611024d17e2",
     "crates/meow-config/src/provider_events.rs": "c572f31673a7999eee65ebf23d3393baf5de1e45cd5eac52c66583bf6644cd70",
     "crates/meow-config/src/provider_payload.rs": "533604359916551ddb8a7ab83a2725c9f214cd8e6c9d064cb974bb74cc9d2d19",
-    "crates/meow-config/src/proxy_parser.rs": "eccf6e397c5a9bd38985def3bc2eb0d99f4970affc43f2c99a1ff9e478a59777",
+    "crates/meow-config/src/proxy_parser.rs": "4afc7c3490358ec7695f1acd0fc920b2891fa0e85d9f1023df5e27c50a95c4bd",
     "crates/meow-config/src/proxy_parser/groups.rs": "3ee1df2a3e1bcab1624f2e48f727466d27c024ec46a04117c93dee045d5358b6",
     "crates/meow-config/src/proxy_parser/hysteria2.rs": "f49ed97d3e61c4f95ac833c171e619df3cda0f991995fa8e267a66cea4fdc5c8",
     "crates/meow-config/src/proxy_parser/masque.rs": "d8c3e9ceab2b43344c7cebf89eb40b8485c13b02accd8e1c32ce07945bb473f9",
     "crates/meow-config/src/proxy_parser/tests.rs": "98151a102a2aedad1dee31bac4fa81e78db71e8858d5bc3266451a0d4934a0cc",
     "crates/meow-config/src/proxy_parser/wireguard.rs": "6601924db391d1384879d56bfb0d8a39f4446cc669e2615464209c7c7653a79e",
-    "crates/meow-config/src/proxy_provider.rs": "ac4813fb23473c8aa70e9ca34a0288ed9158ee576dc40aa4f2aefe28f3ceddd1",
+    "crates/meow-config/src/proxy_provider.rs": "b1183f7329c2d18af35db13947fd27b81d47a6d27b846d454ad04e3116b76640",
     "crates/meow-config/src/proxy_provider_refresh.rs": "c417bacb55aa7ae20f4db8e1ba53d7a17d768f21c404e1ce911f2e26700e1807",
     "crates/meow-config/src/raw.rs": "45ebb0d79face4d6e88bd84114df22403c294a5ef276f0f977747a87ea72e172",
     "crates/meow-config/src/rule_pages.rs": "86dae09d3606077cc47bf113358a2a5ae87a83337e8f64014c18869ba88d3fe6",
@@ -1013,7 +1013,7 @@
     "crates/meow-dns/src/lib.rs": "b340cdc0464990ad3543860f90a3f7fd9bb4a686266d61494d3604a5c768cdb0",
     "crates/meow-dns/src/proxy_udp_tests.rs": "89b4e41185f84a157b0ada6b9c4e5ad6c6e6d2b2a86f8904cb75bfb09da1ca3a",
     "crates/meow-dns/src/quic.rs": "4122eea659baed8d9d2bd1d6a80846f119002f7d9249fb9ec24869e0967e368f",
-    "crates/meow-dns/src/resolver.rs": "92357971c4c6f47d4d787ff47bffe997a9fbf6036e60c0f46019922b442fd66e",
+    "crates/meow-dns/src/resolver.rs": "151393b544f05e1ee27173fb626abd5f562b41065b4364dd0949218a5c5c37a0",
     "crates/meow-dns/src/respect_rules.rs": "9d6131ea3c7b22bcbd3e9350aaaaa1283590cc3319779ae8347a52fb561de07a",
     "crates/meow-dns/src/response_policy.rs": "34156667d94f6978ad9f2662d89b8e108cabd7b1faa194f360a385747cc4387d",
     "crates/meow-dns/src/server.rs": "9ef1c72481900be7444d1b170a8c33ff29d567f84d4d9a62af874ac9e89458e8",
@@ -1327,7 +1327,7 @@
     "crates/meow-lwip/src/api/err.c": "5dd20e93a89f5cf4492e6cc3de49a5b6de6a9b15136963cef2a08a5e411a1f15",
     "crates/meow-proxy/Cargo.toml": "98e8dc957ac8a7fed7afe29f33ade3774485e97577943a21d4a7bbc9f5022e62",
     "crates/meow-proxy/src/aead.rs": "636dda5ad5b6e887e15d8280d7ff8e2281ae0345f3c55603ed0b33cc045ccbe2",
-    "crates/meow-proxy/src/anytls_adapter.rs": "386289869a4dc4b3f0332312918d796b0fc82066c824c371208ceb3a11ba2d32",
+    "crates/meow-proxy/src/anytls_adapter.rs": "3801df4ecfd0251f880ab006865bcafdadb44eea77617cb87ff1431a09b3e9e8",
     "crates/meow-proxy/src/certificate_pin.rs": "0107774faf99c68ab041849eb6a875f9af8eba9f5560339815719b2849f09244",
     "crates/meow-proxy/src/dialer.rs": "c2f093268a056c3721a985c9128fde7def27b4adbf8612d23a90034a0e65d290",
     "crates/meow-proxy/src/direct.rs": "b3c43e704b3ad4fdb4b6fb6e5c4687355fe95495bc03706af97bcf63e3bb21be",
@@ -1637,7 +1637,7 @@
     "crates/meow-tunnel/src/statistics.rs": "169ccf3ed43a7c4a882bb80fa35a37842d01e51ae125777f746c935e3ec1e03d",
     "crates/meow-tunnel/src/tcp.rs": "f592858ea071cf20d873efcaa8c16d0d9a3719c00452bd876b15ef240cab51cb",
     "crates/meow-tunnel/src/tunnel.rs": "c402a30547ee331fb81b2504b396cecf18e8503a4c88a0c03056cd5a901dfc31",
-    "crates/meow-tunnel/src/udp.rs": "a9dc3c29a215cec71de464089f696b8a6949138a475df62c87b391404e79449f",
+    "crates/meow-tunnel/src/udp.rs": "d30ebc629975dc59883b7ba7d99e8d691821342d762e4aced5b2ae7c68199093",
     "crates/meow-tunnel/tests/alloc_count_test.rs": "0cda31589b3da81401fb2e49634d415900a5b96f4daac0f99608837662a119c2",
     "crates/meow-tunnel/tests/fakeip_test.rs": "70f458bb4e9f9e921ccbe81a396f7268d4323015aead0f1ceea9f3dad335242a",
     "crates/meow-tunnel/tests/fixtures/memleak_ech_pressure_config.yaml": "47fdcd03d4685c05da5995ed4bdf67dfee01a4c2dbd6793723e9c5f853c1a815",

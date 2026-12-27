@@ -193,16 +193,39 @@ impl ResourceFetch {
             raw.strict=Some(true); raw.rules=Some(vec!["MATCH,DIRECT".into()]); raw.rule_providers=None; raw.sub_rules=None;
             if let Some(dns)=raw.dns.as_mut() { dns.store_fake_ip=Some(false); }
             for (name, provider) in raw.proxy_providers.iter().flat_map(|providers| providers.iter()) {
-                if provider.provider_type != "file" {
-                    return Err(error(format!("$.proxy-providers.{name}.type: transport requires this candidate's materialized file payload")));
-                }
                 if provider.allow_external_plugin == Some(true) {
                     return Err(error(format!("$.proxy-providers.{name}.allow-external-plugin: forbidden in resource bootstrap")));
                 }
-                let path=provider.path.as_deref().ok_or_else(||error(format!("$.proxy-providers.{name}.path: materialized file required")))?;
-                let file=Path::new(path);let canonical=file.canonicalize()?;
-                if file!=canonical.as_path() || owner.read_root.as_ref().is_none_or(|root|!canonical.starts_with(root)) {
-                    return Err(error(format!("$.proxy-providers.{name}.path: outside captured resourceReadRoot")));
+                match provider.provider_type.as_str() {
+                    "file" => {
+                        let path = provider.path.as_deref().ok_or_else(|| error(format!("$.proxy-providers.{name}.path: materialized file required")))?;
+                        require_bootstrap_file(Path::new(path), owner.read_root.as_deref(), &format!("$.proxy-providers.{name}.path"))?;
+                    }
+                    "inline" => {
+                        let prefix = format!("$.proxy-providers.{name}");
+                        if provider.interval.is_some_and(|interval| interval != 0) {
+                            return Err(error(format!("{prefix}.interval: inline provider cannot refresh")));
+                        }
+                        for (field, present) in [
+                            ("path", provider.path.is_some()), ("url", provider.url.is_some()),
+                            ("header", provider.header.is_some()), ("proxy", provider.proxy.is_some()),
+                        ] {
+                            if present { return Err(error(format!("{prefix}.{field}: inline provider has no fetch source"))); }
+                        }
+                        let nodes = provider.payload.as_ref().ok_or_else(|| error(format!("{prefix}.payload: inline provider requires a node list")))?;
+                        for (index, node) in nodes.iter().enumerate() {
+                            let node_path = format!("{prefix}.payload[{index}]");
+                            require_builtin_bootstrap_plugin(node.get("plugin").and_then(serde_json::Value::as_str), &node_path)?;
+                            for field in ["tls-cert", "tls-key", "ca"] {
+                                if let Some(value) = node.get(field) {
+                                    let field_path = format!("{node_path}.{field}");
+                                    let local = value.as_str().ok_or_else(|| error(format!("{field_path}: expected path")))?;
+                                    require_bootstrap_file(Path::new(local), owner.read_root.as_deref(), &field_path)?;
+                                }
+                            }
+                        }
+                    }
+                    _ => return Err(error(format!("$.proxy-providers.{name}.type: transport requires a materialized file or inline payload"))),
                 }
             }
             if raw.dns.as_ref().is_some_and(|dns|dns.fallback.as_ref().is_some_and(|servers|!servers.is_empty()) && dns.fallback_filter.as_ref().and_then(|filter|filter.geoip)!=Some(false)) {
@@ -224,11 +247,7 @@ impl ResourceFetch {
                 crate::config_validation::validate_resource_controlled("geosite",&canonical,"","dat",owner.cancel.clone()).await.map_err(error)?;
             }
             for (i,node) in raw.proxies.iter().flatten().enumerate() {
-                if let Some(plugin)=node.get("plugin").and_then(serde_json::Value::as_str) {
-                    if !["obfs","simple-obfs","v2ray-plugin","gost-plugin","shadow-tls","restls","jls","kcptun","ech-tls-tunnel"].contains(&plugin) {
-                        return Err(error(format!("$.proxies[{i}].plugin: external process is forbidden in resource bootstrap")));
-                    }
-                }
+                require_builtin_bootstrap_plugin(node.get("plugin").and_then(serde_json::Value::as_str), &format!("$.proxies[{i}]"))?;
             }
             let yaml=serde_yaml::to_string(&raw).map_err(|cause|error(cause.to_string()))?;
             let config=meow_config::load_config_from_str_owned(&yaml,&owner.scope).await.map_err(|cause|error(format!("resource transport graph: {cause:#}")))?;
@@ -556,6 +575,21 @@ impl OfflineResourceOwner {
 }
 
 /// JNI validateResource composition: Ok(Err(reason)) is the validator's diagnostic; Err is owner, cancel or bridge failure.
+fn require_bootstrap_file(path: &Path, root: Option<&Path>, field: &str) -> io::Result<()> {
+    let canonical = path.canonicalize().map_err(|failure| error(format!("{field}: {failure}")))?;
+    if path != canonical.as_path() || root.is_none_or(|root| !canonical.starts_with(root)) {
+        return Err(error(format!("{field}: outside captured resourceReadRoot")));
+    }
+    Ok(())
+}
+
+fn require_builtin_bootstrap_plugin(plugin: Option<&str>, node_path: &str) -> io::Result<()> {
+    if plugin.is_some_and(|name| !["obfs", "simple-obfs", "v2ray-plugin", "gost-plugin", "shadow-tls", "restls", "jls", "kcptun", "ech-tls-tunnel"].contains(&name)) {
+        return Err(error(format!("{node_path}.plugin: external process is forbidden in resource bootstrap")));
+    }
+    Ok(())
+}
+
 pub async fn validate_resource_owned(owner: &OfflineResourceOwner, kind: String, path: String, behavior: String, format: String)
     -> io::Result<Result<(), String>> {
     use futures::FutureExt;

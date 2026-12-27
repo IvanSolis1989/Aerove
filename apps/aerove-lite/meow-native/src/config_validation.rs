@@ -151,7 +151,7 @@ fn validate_geo(kind: &str, path: &Path, behavior: &str, format: &str, cancelled
         if !behavior.is_empty() || !matches!(format.to_ascii_lowercase().as_str(), "" | "mmdb") { return Err("mmdb expects empty behavior and empty/mmdb format".into()); }
         let bytes = read_geo(path, cancelled)?;
         let reader = meow_config::offline_maxminddb::Reader::from_source(bytes).map_err(|e| format!("MMDB decode: {e}"))?;
-        if reader.metadata.node_count as usize > MAX_EXPANDED_BYTES / 6 { return Err("MMDB search tree limit exceeded".into()); }
+        if reader.metadata().node_count as usize > MAX_EXPANDED_BYTES / 6 { return Err("MMDB search tree limit exceeded".into()); }
         stop(cancelled)?;
         return reader.verify().map_err(|e| format!("MMDB structure verification: {e}"));
     }

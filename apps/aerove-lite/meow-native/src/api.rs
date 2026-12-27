@@ -114,6 +114,7 @@ impl CoreApi {
             rule_provider_refresh: Arc::new(Default::default()),
             proxy_provider_refresh: Arc::new(Default::default()),
             listeners,
+            lan_acl_slot: Arc::clone(&config.listeners.lan_acl_slot),
             external_ui: None,
             traffic_feed: Default::default(),
             dns_server: Arc::new(RwLock::new(None)),

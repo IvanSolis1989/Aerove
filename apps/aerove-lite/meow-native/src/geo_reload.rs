@@ -635,7 +635,7 @@ fn validate_snapshot(file:&File,kind:&Kind,cancel:&CancellationToken)->io::Resul
         if bytes.len()+count>crate::config_validation::MAX_INPUT_BYTES{return Err(bad("geo.inputLimit"));}bytes.extend_from_slice(&buffer[..count]);offset+=count as u64;}
     match kind {
         Kind::Geoip|Kind::Asn=>{let reader=meow_config::offline_maxminddb::Reader::from_source(bytes).map_err(io::Error::other)?;
-            if reader.metadata.node_count as usize>crate::config_validation::MAX_EXPANDED_BYTES/6{return Err(bad("geo.mmdbTreeLimit"));}reader.verify().map_err(io::Error::other)?;},
+            if reader.metadata().node_count as usize>crate::config_validation::MAX_EXPANDED_BYTES/6{return Err(bad("geo.mmdbTreeLimit"));}reader.verify().map_err(io::Error::other)?;},
         Kind::Geosite=>{let db=meow_config::offline_rules::geosite_dat::from_dat_bytes_checked(&bytes,None).map_err(io::Error::other)?;
             if db.category_count()==0{return Err(bad("geo.emptyGeosite"));}},
     }

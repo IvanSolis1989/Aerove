@@ -5772,8 +5772,8 @@
      };
 -    meow_proxy::AnytlsAdapter::new_with_options(name, server, port, password, &options, pool, udp)
 +    if crate::owned_load::offline_validation() {
-+        meow_proxy::AnytlsAdapter::validate_options_with_tls(
-+            name, server, port, password, &options, udp,
++        meow_proxy::AnytlsAdapter::validate_options_with_pool(
++            name, server, port, &options, pool, udp,
 +        )
 +    } else {
 +        meow_proxy::AnytlsAdapter::new_with_options(name, server, port, password, &options, pool, udp)
@@ -6710,11 +6710,10 @@
  
          // mihomo-style `|`-separated string form.
          let piped = provider.derived_slot(&group_filter(None, None, Some(&["ss|direct"])));
-@@ -6084,6 +6270,416 @@
-             providers["slow"].proxies().len() == 1
+@@ -6085,6 +6271,330 @@
          })
          .await;
-+    }
+     }
 +
 +    struct AdmissionTestLease {
 +        reject: bool,
@@ -7039,7 +7038,13 @@
 +    #[tokio::test(flavor="multi_thread", worker_threads=2)]
 +    async fn projected_unchanged_final_rejection_does_not_delete_http_sidecar() { projection_late_rejection(true,true).await; }
 +
-+}
+ 
+     fn node_map(value: serde_json::Value) -> HashMap<String, serde_json::Value> {
+         serde_json::from_value(value).expect("test node must be a JSON object")
+@@ -6609,3 +7119,89 @@
+         }
+     }
+ }
 +
 +
 +/// Atomic private cache write matching `private_file::write_cache`, but run on
@@ -7124,9 +7129,8 @@
 +            let cache = crate::safe_path::resolve_contained_strict(&roots.cache_root, relative)?;
 +            Ok((Some(cache), Some(seed)))
 +        }
-     }
- 
-     fn node_map(value: serde_json::Value) -> HashMap<String, serde_json::Value> {
++    }
++}
 --- a/crates/meow-config/src/proxy_provider_refresh.rs
 +++ b/crates/meow-config/src/proxy_provider_refresh.rs
 @@ -131,53 +131,17 @@
@@ -11302,17 +11306,25 @@
          self.resolve_ips_bootstrap_tiers(lookup_host, ip_version, missing)
              .await
      }
-@@ -1937,6 +2207,9 @@
-             };
+@@ -1938,6 +2208,9 @@
              if let Some(ips) = bootstrap {
                  return Ok(Some(ips));
-+            }
+             }
 +            if let Some(kind) = self.unavailable_error {
 +                return Err(io::Error::new(kind, "DNS unavailable: no captured network"));
-             }
++            }
              let mut ips: Vec<IpAddr> = tokio::net::lookup_host((host, 0u16))
                  .await?
-@@ -2081,9 +2354,11 @@
+                 .map(|addr| addr.ip())
+@@ -2015,6 +2288,7 @@
+             required,
+             self.ipv6,
+             UpstreamRouting::UnproxiedOnly,
++            self.transport_scope.clone(),
+         )
+         .await;
+         match collapse_outcome(set, err, required) {
+@@ -2081,9 +2355,11 @@
          let mut want = required;
          if let Some(cached) = self.cache.get_lookup(lookup_host) {
              if cached.v4.is_fresh() && required.contains(QueryFamilies::IPV4) {
@@ -11324,7 +11336,7 @@
                  want = want.minus(QueryFamilies::IPV6);
              }
          }
-@@ -2092,6 +2367,13 @@
+@@ -2092,6 +2368,13 @@
          // answer below. The error is only reported when nothing else can.
          let mut lookup_err: Option<io::Error> = None;
          let pipeline_set = if want.is_empty() {
@@ -11338,7 +11350,7 @@
              None
          } else {
              match self.run_pipeline(lookup_host, want).await {
-@@ -2478,6 +2760,7 @@
+@@ -2478,6 +2761,7 @@
          } else {
              &cached.v6
          };
@@ -11346,7 +11358,7 @@
          match hit {
              FamilyCacheHit::Answer(ips, ttl) => Some(AddressLookupResult::Answer(ips[0], *ttl)),
              FamilyCacheHit::NoData => Some(AddressLookupResult::NoData),
-@@ -2704,7 +2987,21 @@
+@@ -2704,7 +2988,21 @@
                  key: guard_key,
                  _armed: (),
              };
@@ -11368,7 +11380,7 @@
              // Only the publisher writes to the cache — including a partial
              // set observed alongside a failure, which a subscriber's cache
              // re-read can still pick up.
-@@ -2815,6 +3112,7 @@
+@@ -2815,6 +3113,7 @@
                  self.ipv6,
                  routing,
                  tier_budget,
@@ -11376,7 +11388,7 @@
              )
              .await;
          }
-@@ -2846,6 +3144,7 @@
+@@ -2846,6 +3145,7 @@
                  self.ipv6,
                  routing,
                  tier_budget,
@@ -11384,7 +11396,7 @@
              )
              .await;
              upstream_err = prefer_errno(upstream_err, err);
-@@ -2877,9 +3176,16 @@
+@@ -2877,9 +3177,16 @@
  
          // Global nameservers (parallel, first-positive / first-definitive-negative).
          {
@@ -11404,7 +11416,7 @@
              upstream_err = prefer_errno(upstream_err, err);
              if let Some(set) = set {
                  if set.has_positive() {
-@@ -2932,7 +3238,16 @@
+@@ -2932,7 +3239,16 @@
      ) -> (Option<FamilySet>, Option<ClientError>) {
          match self.fallback.as_deref() {
              Some(clients) => {
@@ -11422,7 +11434,7 @@
              }
              None => (None, None),
          }
-@@ -2957,33 +3272,36 @@
+@@ -2957,33 +3273,36 @@
              let Some(answer) = answer else { continue };
              match answer {
                  FamilyAnswer::Answer { ips, ttl } => {
@@ -11462,7 +11474,7 @@
                      );
                  }
                  FamilyAnswer::Failed => {}
-@@ -3013,37 +3331,74 @@
+@@ -3013,37 +3332,74 @@
          domain: &str,
          query_name: &Name,
          record_type: RecordType,
@@ -11550,7 +11562,7 @@
      }
  
      /// Capture the live reverse (IP → host) table with remaining lifetimes,
-@@ -3253,7 +3608,7 @@
+@@ -3253,7 +3609,7 @@
      }
      /// Install a bypass skipper.
      pub fn set_fakeip_skipper(&mut self, skipper: Skipper) {
@@ -11559,7 +11571,7 @@
      }
      /// Override the synthesised-answer TTL (default `DEFAULT_FAKE_IP_TTL`).
      pub fn set_fakeip_ttl(&mut self, ttl: Duration) {
-@@ -3302,7 +3657,7 @@
+@@ -3302,7 +3658,7 @@
          let fallback = self.fallback.as_deref().unwrap_or_default();
          let policy = self
              .policy
@@ -11568,7 +11580,7 @@
              .map_or(&[][..], NameserverPolicy::clients);
          let own: usize = self
              .main
-@@ -3372,6 +3727,51 @@
+@@ -3372,6 +3728,51 @@
      use std::net::{Ipv4Addr, Ipv6Addr};
      use std::pin::Pin;
      use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11620,7 +11632,7 @@
  
      async fn one_shot_a_upstream(
          response_code: ResponseCode,
-@@ -3559,7 +3959,7 @@
+@@ -3559,7 +3960,7 @@
          );
          resolver.main = vec![Arc::clone(&main)];
          resolver.fallback = Some(vec![Arc::clone(&fallback)]);
@@ -11629,7 +11641,7 @@
  
          let clients = [&main, &fallback, &policy_client];
          for client in clients {
-@@ -3616,6 +4016,22 @@
+@@ -3616,6 +4017,22 @@
              client.upstream_label(),
              "https://1.1.1.1/dns-query#cloudflare-dns.com"
          );
@@ -11652,7 +11664,7 @@
      }
  
      #[tokio::test]
-@@ -4175,6 +4591,7 @@
+@@ -4175,6 +4592,7 @@
              QueryFamilies::IPV4,
              true,
              UpstreamRouting::All,
@@ -11660,7 +11672,7 @@
          )
          .await;
          let set = set.expect("the slow positive sibling must win the race");
-@@ -5514,7 +5931,7 @@
+@@ -5514,7 +5932,7 @@
          };
          let hosts = DomainTrie::new();
          let mut resolver = Resolver::new(vec![], vec![], DnsMode::Normal, hosts, true, true);
@@ -11669,7 +11681,7 @@
          // No fallback configured → None returned (primary never tried).
          let result = resolver.resolve_ip("www.google.cn").await;
          assert_eq!(
-@@ -5997,25 +6414,25 @@
+@@ -5997,25 +6415,25 @@
                      nameservers: vec![],
                  },
              );
@@ -11699,7 +11711,7 @@
              resolver
                  .pipeline_inner(host, QueryFamilies::IPV4, UpstreamRouting::All)
                  .await;
-@@ -6025,7 +6442,7 @@
+@@ -6025,7 +6443,7 @@
              // or straight to the policy (exclusive); a regression that
              // lets the main pool run shows up here for either flag.
              assert_eq!(main_dials.swap(0, Ordering::SeqCst), 0);
@@ -11708,7 +11720,7 @@
              assert_eq!(fallback_dials.swap(0, Ordering::SeqCst) == 0, exclusive);
              assert_eq!(main_dials.swap(0, Ordering::SeqCst), 0);
  
-@@ -6062,9 +6479,9 @@
+@@ -6062,9 +6480,9 @@
                      nameservers: vec![Arc::new(DnsClient::udp(policy_upstream))],
                  },
              );
@@ -11720,7 +11732,7 @@
                  geoip_enabled: false,
                  geoip_code: String::new(),
                  // The policy answer sits inside the gate — shared mode
-@@ -6072,7 +6489,7 @@
+@@ -6072,7 +6490,7 @@
                  ipcidr: vec!["10.0.0.0/8".parse().unwrap()],
                  domain: DomainTrie::new(),
                  geoip_reader: None,
@@ -11729,7 +11741,7 @@
              let (set, err) = resolver
                  .pipeline_inner(host, QueryFamilies::IPV4, UpstreamRouting::All)
                  .await;
-@@ -7215,7 +7632,7 @@
+@@ -7215,7 +7633,7 @@
          // for the full 5s timeout of `silent_addr`.
          let ans = tokio::time::timeout(
              Duration::from_millis(500),
@@ -11738,7 +11750,7 @@
          )
          .await
          .expect("query_pool_generic must not await slow 2nd NS after 1st succeeds");
-@@ -7423,3 +7840,228 @@
+@@ -7423,3 +7841,228 @@
          server_task.abort();
      }
  }
@@ -12377,16 +12389,17 @@
  meow-transport = { workspace = true, features = ["tls", "ws"] }
 --- a/crates/meow-proxy/src/anytls_adapter.rs
 +++ b/crates/meow-proxy/src/anytls_adapter.rs
-@@ -113,7 +113,7 @@
+@@ -113,7 +113,8 @@
      name: String,
      addr: String,
      health: ProxyHealth,
 -    client: AnytlsClient,
 +    client: Option<AnytlsClient>,
++    pool_options: AnytlsPoolOptions,
      /// The adapter's own TLS layer, `Arc`-shared with the `TlsConnect` hook
      /// given to the anytls client. `connect_over` runs it directly on the
      /// relay-supplied stream because `TlsConnect::connect` is typed on
-@@ -186,6 +186,39 @@
+@@ -186,6 +187,51 @@
          Self::build(name, server, port, password, &tls_config, pool, udp)
      }
  
@@ -12419,18 +12432,30 @@
 +        options: &AnytlsTlsOptions,
 +        udp: bool,
 +    ) -> std::result::Result<Self, String> {
++        Self::validate_options_with_pool(name, server, port, options, AnytlsPoolOptions::default(), udp)
++    }
++
++    /// Validate the same TLS and parsed pool values without starting a client.
++    pub fn validate_options_with_pool(
++        name: &str,
++        server: &str,
++        port: u16,
++        options: &AnytlsTlsOptions,
++        pool: AnytlsPoolOptions,
++        udp: bool,
++    ) -> std::result::Result<Self, String> {
 +        let tls_config = options.tls_config(name, server)?;
-+        Self::build_unconnected(name, server, port, &tls_config, udp)
++        Self::build_unconnected(name, server, port, &tls_config, pool, udp)
 +    }
 +
      fn build(
          name: &str,
          server: &str,
-@@ -200,6 +233,23 @@
+@@ -200,6 +246,24 @@
          // registries exactly once — see `install_anytls_bridges`.
          install_anytls_bridges();
  
-+        let mut adapter = Self::build_unconnected(name, server, port, tls_config, udp)?;
++        let mut adapter = Self::build_unconnected(name, server, port, tls_config, pool, udp)?;
 +        let tls: Arc<dyn TlsConnect> = Arc::new(MeowTlsConnect {
 +            layer: Arc::clone(&adapter.tls_layer),
 +        });
@@ -12445,12 +12470,13 @@
 +        server: &str,
 +        port: u16,
 +        tls_config: &TlsConfig,
++        pool_options: AnytlsPoolOptions,
 +        udp: bool,
 +    ) -> std::result::Result<Self, String> {
          let server_addr = match server.parse::<IpAddr>() {
              Ok(ip) => SocketAddr::new(ip, port).to_string(),
              Err(_) => format!("{server}:{port}"),
-@@ -212,23 +262,18 @@
+@@ -212,23 +276,19 @@
          let tls_layer = Arc::new(
              TlsLayer::new(tls_config).map_err(|e| format!("anytls[{name}]: tls config: {e}"))?,
          );
@@ -12469,6 +12495,7 @@
              health: ProxyHealth::new(),
 -            client,
 +            client: None,
++            pool_options,
              tls_layer,
              udp,
          })
@@ -12479,7 +12506,7 @@
      }
  
      /// Inject the `dialer-proxy` dialer every AnyTLS session's transport
-@@ -247,15 +292,18 @@
+@@ -247,19 +307,22 @@
      /// `connect_over` is unaffected: it bypasses both the dialer and the
      /// pool, staying the unpooled single-purpose path it always was.
      pub fn with_dialer(mut self, dialer: Arc<dyn crate::dialer::TcpDialer>) -> Self {
@@ -12501,7 +12528,12 @@
      }
  
      pub fn pool_options(&self) -> AnytlsPoolOptions {
-@@ -285,7 +333,7 @@
+-        *self.client.pool_config()
++        self.pool_options
+     }
+ }
+ 
+@@ -285,7 +348,7 @@
          let host = anytls_tcp_destination(metadata)?;
          let port = metadata.dst_port;
          let pooled = self
@@ -12510,7 +12542,7 @@
              .create_proxy_stream((host, port))
              .await
              .map_err(|e| anytls_err("dial", e))?;
-@@ -308,6 +356,7 @@
+@@ -308,6 +371,7 @@
          stream: Box<dyn ProxyConn>,
          metadata: &Metadata,
      ) -> Result<Box<dyn ProxyConn>> {
@@ -12518,7 +12550,7 @@
          let host = anytls_tcp_destination(metadata)?;
          let port = metadata.dst_port;
          let mut tls_stream =
-@@ -320,7 +369,7 @@
+@@ -320,7 +384,7 @@
                  })?;
          meow_transport::enable_bulk_read(&mut *tls_stream);
          let (stream, session) = self
@@ -12527,7 +12559,7 @@
              .create_proxy_stream_on_tls(tls_stream, (host, port))
              .await
              .map_err(|e| anytls_err("relay dial", e))?;
-@@ -354,7 +403,7 @@
+@@ -354,7 +418,7 @@
              None => None,
          };
          let pooled = self
@@ -12536,7 +12568,7 @@
              .create_proxy_stream_with_payload(
                  (UDP_OVER_TCP_MAGIC_ADDR.to_string(), 0),
                  Some(Bytes::from(encode_uot_request(metadata))),
-@@ -371,7 +420,7 @@
+@@ -371,7 +435,7 @@
      /// fresh, interface-bound connection (see `SessionPool::reset`). The
      /// unpooled `connect_over` sessions belong to their relay stream.
      fn reset_sessions(&self) {
@@ -12545,7 +12577,7 @@
      }
  
      fn health(&self) -> &ProxyHealth {
-@@ -468,14 +517,8 @@
+@@ -468,14 +532,8 @@
          // session persists until its transport dies — no other watchdog
          // exists; acceptable because conns are dropped on runtime tasks.
          if self.session_owned {
@@ -12562,7 +12594,7 @@
              }
          }
      }
-@@ -1148,6 +1191,25 @@
+@@ -1148,6 +1206,25 @@
          .tls_config("n", "example.com")
          .unwrap();
          assert!(cfg.fingerprint.is_none());
@@ -21207,7 +21239,7 @@
 +        let outcome = if countable_peek {
 +            receipt
 +                .outcome()
-+                .ok_or_else(|| MeowError::Proxy("UDP dial omitted outcome".into()))?
++                .ok_or_else(|| (MeowError::Proxy("UDP dial omitted outcome".into()), leaf.clone()))?
 +        } else {
 +            match receipt.outcome() {
 +                Some(mut outcome) => {
