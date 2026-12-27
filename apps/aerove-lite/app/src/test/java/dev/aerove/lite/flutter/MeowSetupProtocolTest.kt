@@ -115,10 +115,43 @@ class MeowSetupProtocolTest {
                 assertEquals(2L, applications)
                 assertEquals(5, server.requestCount)
 
+                fun moduleText(host: String) = "[Rule]\nDOMAIN,$host,DIRECT\n"
+                val mixed = "aerove-geo-origin: {schema: 1, source: {}}\nmodule:\n" +
+                    listOf("offline", "invalid", "healthy").joinToString("") { name ->
+                        "  - {name: $name, type: http, url: '${server.url("/$name.sgmodule")}', interval: 10}\n"
+                    } + "rules: ['MATCH,DIRECT']\n"
+                configFile.writeText(mixed)
+                params["data-source-proof"] = mapOf("sha256" to dev.aerove.lite.data.sha256(configFile))
+                listOf("offline-old.example.test", "invalid-old.example.test", "healthy-old.example.test").forEach { host ->
+                    server.enqueue(MockResponse().setBody(moduleText(host)))
+                }
+                assertEquals("", api.setupConfig(params))
+                val mixedBefore = checkNotNull(store.readLastApplied())
+                fun payloads(snapshot: MeowRuntimeSnapshot): List<String> {
+                    val manifest = JSONObject(File(snapshot.resourceDirectory, "manifest.json").readText()).getJSONArray("records")
+                    return (0 until manifest.length()).map(manifest::getJSONObject).filter { it.getString("kind") == "surge-module" }
+                        .map { File(snapshot.resourceDirectory, it.getString("file")).readText() }
+                }
+                val previousModules = payloads(mixedBefore)
+                assertEquals(8, server.requestCount)
+
+                clock += 10_000
+                server.enqueue(MockResponse().setResponseCode(503))
+                server.enqueue(MockResponse().setBody(moduleText("invalid.example.test")))
+                server.enqueue(MockResponse().setBody(moduleText("healthy-new.example.test")))
+                val failures = runCatching { api.refreshRuleModules(false) }.exceptionOrNull() as dev.aerove.lite.data.ConfigValidationException
+                assertEquals(listOf("$.module[0].url", "$.module[1].content"), failures.issues.map { it.path })
+                val mixedAfter = checkNotNull(store.readLastApplied())
+                assertEquals(previousModules.take(2) + moduleText("healthy-new.example.test"), payloads(mixedAfter))
+                assertTrue(mixedAfter.handoff.compiledYaml.contains("healthy-new.example.test"))
+                assertEquals(4L, applications)
+                assertEquals(11, server.requestCount)
+                assertEquals(mixed, configFile.readText())
+
                 clock += 10_000
                 configFile.appendText("# changed business source\n")
                 assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
-                assertEquals(5, server.requestCount)
+                assertEquals(11, server.requestCount)
             }
         }
     }

@@ -22,8 +22,7 @@
 - 当前核心固定源：官方 [`Prerelease-Alpha`](https://github.com/meow-rs/meow-rs/commit/965877fa7674d28e8d6c1ffee05103c20b54ca12) / `965877fa7674d28e8d6c1ffee05103c20b54ca12`，MIT，归档 SHA256 `ec440cc166cd40a9f828e650db3952982efe6587efc0bd3dfd902e8e7509b687`；`apps/aerove-lite/meow-native/source.json` 为来源身份入口。上一稳定源 `v0.33.3` / [`431797e00eb5118e5f69f3d3726cc41217fbaba5`](https://github.com/meow-rs/meow-rs/commit/431797e00eb5118e5f69f3d3726cc41217fbaba5) 保留作回滚锚；两代 source、runtime patch、metadata、build policy 与 lock 须同一 Git checkpoint 一并切换。
 - Android 接入参考：`meow-rs/meow-android` 的 `4740012bf0efdb8bae8fbeeefaf4937dfa309f26`。
   该参考自己的 Cargo 仍固定 `v0.26.0` / `3e123030915233c5ffa599d72ee60908e65281eb`，不能冒充本产品的 `.1` 来源。
-- `.0` 到 `.1` 只改变 CHANGELOG、根 Cargo manifest/lock 和 meow-anytls manifest，Rust 源码没有变化；
-  依赖升级仍须真实编译、链接与运行，不能据此跳过验证。
+- 历史来源备注：此前 `.0` 到 `.1` 只改变 CHANGELOG、根 Cargo manifest/lock 和 meow-anytls manifest，Rust 源码没有变化；该说明仅适用于当时版本切换，不代表当前 Alpha；依赖升级仍须真实编译、链接与运行，不能据此跳过验证。
 - 来源、用途、采用方式与许可统一登记在[开源来源与鸣谢](../../development/upstreams.md#开源来源与鸣谢)。
   分享讨论用于理解背景；未成功读取的内容不作为事实或实施指令。
 

@@ -8,7 +8,10 @@ import dev.aerove.lite.controllerprefs.ExternalControllerPreferences
 import dev.aerove.lite.core.JniResourceFetch
 import dev.aerove.lite.core.MeowNativeCore
 import dev.aerove.lite.data.HostGeoResourceReader
+import dev.aerove.lite.data.ConfigIssue
+import dev.aerove.lite.data.ConfigValidationException
 import dev.aerove.lite.data.ConfigYaml
+import dev.aerove.lite.data.FlutterResourceSealer
 import dev.aerove.lite.data.FlutterRuntimeResources
 import dev.aerove.lite.data.MeowProfileValidator
 import dev.aerove.lite.data.NativeConfigValidator
@@ -496,6 +499,8 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     suspend fun staged(): MeowRuntimeSnapshot? = store.readCurrent()
 
+    private class RejectedModuleCandidate(cause: ConfigValidationException) : Exception(cause)
+
     internal suspend fun refreshRuleModules(manual: Boolean): Boolean = withContext(Dispatchers.IO) {
         gate.withLock {
             val sealer = resourceSealer ?: return@withLock false
@@ -510,42 +515,91 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             var live: MeowSetupRuntime? = null
             var staging: File? = null
             try {
-                val candidate = sealer.refreshModules(before, manual) {
+                val batch = sealer.refreshModules(before, manual) {
                     live = effects.readRuntime()
                     if (!matches(live, before) || !store.isGraphCurrent(identity))
                         throw MeowConfigProtocolException("superseded", "The module refresh owner changed")
                     checkSource()
                     Files.createTempDirectory(home.toPath(), ".module-refresh-").toFile().also { staging = it }
                 } ?: return@withLock false
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (effects.readRuntime() != live || !store.isGraphCurrent(identity))
-                    throw MeowConfigProtocolException("superseded", "The module refresh owner changed")
-                checkSource()
-                runtime.put("flutterModuleChecks", candidate.checks)
-                val next = RuntimeHandoff(source.coreSha, source.sourceId, source.sourceRevision, source.sourceSha256,
-                    candidate.yaml, runtimeSha256(candidate.yaml.toByteArray()), source.setupRecordJson,
-                    runtime.toString(), source.vpnOptionsJson, source.notificationJson, candidate.resources)
-                if (source.compiledSha256 == next.compiledSha256 && source.resources == next.resources) {
-                    store.commitModuleChecks(identity, next, before)
-                } else {
+                suspend fun checkRefreshOwner() {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (effects.readRuntime() != live || !store.isGraphCurrent(identity))
+                        throw MeowConfigProtocolException("superseded", "The module refresh owner changed")
+                    checkSource()
+                }
+                fun projection(keys: Set<String>): RuntimeHandoff? {
+                    val candidate: FlutterResourceSealer.ModuleRefresh = try {
+                        batch.candidate(keys) ?: return null
+                    } catch (failure: ConfigValidationException) {
+                        throw RejectedModuleCandidate(failure)
+                    }
+                    val settings = JSONObject(source.runtimeSettingsJson).put("flutterModuleChecks", candidate.checks)
+                    return RuntimeHandoff(source.coreSha, source.sourceId, source.sourceRevision, source.sourceSha256,
+                        candidate.yaml, runtimeSha256(candidate.yaml.toByteArray()), source.setupRecordJson,
+                        settings.toString(), source.vpnOptionsJson, source.notificationJson, candidate.resources)
+                }
+                suspend fun validateCandidate(staged: MeowRuntimeSnapshot) {
                     val prepared = preparedValidator ?: blocked("$.module", "Prepared native validation is required for module refresh")
-                    val published = store.commitModuleRefresh(next, identity, before, effects::hasRequestedIntent, ::checkSource) { staged ->
-                        val directory = FlutterRuntimeResources.create(home, staged) { true }
+                    val directory = FlutterRuntimeResources.create(home, staged) { true }
+                    try {
+                        val settings = MeowRuntimeSnapshotSettings.decode(staged.handoff.runtimeSettingsJson)
+                        val reconciliation = dev.aerove.lite.data.MeowTunReconciliation.reconcile(directory.yaml, settings)
+                        MeowProfileValidator(validator, prepared, home, verifiedFeatures, tunReconciliation = reconciliation)
+                            .validate(directory.yaml, true, directory.readRoot)
+                    } catch (failure: ConfigValidationException) {
+                        throw RejectedModuleCandidate(failure)
+                    } finally {
+                        directory.closeAfterNativeJoin()
+                    }
+                }
+                suspend fun publish(keys: Set<String>): Boolean {
+                    checkRefreshOwner()
+                    val next = projection(keys) ?: return false
+                    if (source.compiledSha256 == next.compiledSha256 && source.resources == next.resources) {
+                        store.commitModuleChecks(identity, next, before)
+                    } else {
+                        val published = store.commitModuleRefresh(next, identity, before, effects::hasRequestedIntent,
+                            ::checkSource, ::validateCandidate)
+                        effects.applyStaged(published)
+                        val applied = store.readAppliedIdentity()
+                        check(applied != null && applied.revision == published.revision && store.isGraphCurrent(applied)) { "Module refresh apply is unconfirmed" }
+                        sharedGeneration = published.sharedGeneration()
+                    }
+                    return true
+                }
+                val failures = batch.failures.toMutableList()
+                val confirmed = try {
+                    publish(batch.changed)
+                } catch (_: RejectedModuleCandidate) {
+                    val admitted = linkedSetOf<String>()
+                    fun reject(key: String) {
+                        failures += ConfigIssue("$key.content", "Refreshed module did not pass rule validation")
+                    }
+                    suspend fun admit(keys: List<String>) {
+                        checkRefreshOwner()
                         try {
-                            val settings = MeowRuntimeSnapshotSettings.decode(staged.handoff.runtimeSettingsJson)
-                            val reconciliation = dev.aerove.lite.data.MeowTunReconciliation.reconcile(directory.yaml, settings)
-                            MeowProfileValidator(validator, prepared, home, verifiedFeatures, tunReconciliation = reconciliation)
-                                .validate(directory.yaml, true, directory.readRoot)
-                        } finally {
-                            directory.closeAfterNativeJoin()
+                            val next = checkNotNull(projection(admitted + keys))
+                            store.validateModuleRefresh(next, identity, before, ::checkSource, ::validateCandidate)
+                            admitted.addAll(keys)
+                        } catch (_: RejectedModuleCandidate) {
+                            if (keys.size == 1) reject(keys.single())
+                            else {
+                                admit(keys.take(keys.size / 2))
+                                admit(keys.drop(keys.size / 2))
+                            }
                         }
                     }
-                    effects.applyStaged(published)
-                    val applied = store.readAppliedIdentity()
-                    check(applied != null && applied.revision == published.revision && store.isGraphCurrent(applied)) { "Module refresh apply is unconfirmed" }
-                    sharedGeneration = published.sharedGeneration()
+                    val keys = batch.changed.toList()
+                    if (keys.size == 1) reject(keys.single())
+                    else {
+                        admit(keys.take(keys.size / 2))
+                        admit(keys.drop(keys.size / 2))
+                    }
+                    publish(admitted)
                 }
-                true
+                if (failures.isNotEmpty()) throw ConfigValidationException(failures)
+                confirmed
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { staging?.let { deletePrivateTree(home, it) } }
             }

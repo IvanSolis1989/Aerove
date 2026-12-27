@@ -494,10 +494,16 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
         commit(handoff, expected.intentEpoch, expected.revision, sourceIsCurrent, hasRequestedIntent,
             moduleGraph = expected to previous.handoff.runtimeSettingsJson, validateCandidate = validateCandidate)
 
+    internal suspend fun validateModuleRefresh(handoff: RuntimeHandoff, expected: RuntimeAppliedIdentity, previous: MeowRuntimeSnapshot,
+        sourceIsCurrent: () -> Unit, validateCandidate: suspend (MeowRuntimeSnapshot) -> Unit) {
+        commit(handoff, expected.intentEpoch, expected.revision, sourceIsCurrent, { previous.userRequested },
+            moduleGraph = expected to previous.handoff.runtimeSettingsJson, validateCandidate = validateCandidate, publish = false)
+    }
+
     private suspend fun commit(handoff: RuntimeHandoff, expectedEpoch: Long, expectedRevision: String?,
         sourceIsCurrent: () -> Unit, hasRequestedIntent: () -> Boolean, providerPermit: ProviderSourcePermit? = null,
         moduleGraph: Pair<RuntimeAppliedIdentity, String>? = null,
-        validateCandidate: (suspend (MeowRuntimeSnapshot) -> Unit)? = null): MeowRuntimeSnapshot = storage.transaction {
+        validateCandidate: (suspend (MeowRuntimeSnapshot) -> Unit)? = null, publish: Boolean = true): MeowRuntimeSnapshot = storage.transaction {
         val (epoch, old) = load()
         check(epoch == expectedEpoch && old?.revision == expectedRevision) { "runtime_commit_superseded" }
         val retainedAssets = if (moduleGraph == null) emptyMap() else {
@@ -532,6 +538,10 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
             sourceIsCurrent()
             validateSource(frozen)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!publish) {
+                deletePrivateTree(storage.root, resources)
+                return@transaction next
+            }
             transaction?.put("state", "APPLYING")?.put("candidate", encodeProviderSnapshot(next))
             save(next.intentEpoch, next)
             next

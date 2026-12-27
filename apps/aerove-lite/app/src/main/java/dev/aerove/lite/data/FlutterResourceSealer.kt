@@ -4,10 +4,13 @@ import dev.aerove.lite.flutter.MeowRuntimeSnapshot
 import dev.aerove.lite.flutter.RuntimeHandoffResource
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -35,12 +38,19 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
 
     internal class ModuleRefresh(val yaml: String, val resources: List<RuntimeHandoffResource>, val checks: JSONObject)
 
-    internal suspend fun refreshModules(snapshot: MeowRuntimeSnapshot, manual: Boolean, begin: suspend () -> File): ModuleRefresh? {
+    internal class ModuleRefreshBatch(val changed: Set<String>, val failures: List<ConfigIssue>,
+        val candidate: (Set<String>) -> ModuleRefresh?)
+
+    private class ModuleCheck(val key: String, val index: Int, val name: String, val relative: String,
+        val file: File, val digest: ResourceDigest, val checkedAt: Long, val changed: Boolean)
+
+    internal suspend fun refreshModules(snapshot: MeowRuntimeSnapshot, manual: Boolean, begin: suspend () -> File): ModuleRefreshBatch? {
         val original = snapshot.handoff
         val metadata = JSONObject(original.runtimeSettingsJson)
         val checks = metadata.optJSONObject("flutterModuleChecks") ?: JSONObject()
         val manifestFile = owned(snapshot, "manifest.json") ?: return null
-        val manifest = JSONObject(manifestFile.readBoundedFile(1024 * 1024).strictUtf8())
+        val manifestText = manifestFile.readBoundedFile(1024 * 1024).strictUtf8()
+        val manifest = JSONObject(manifestText)
         val rows = manifest.getJSONArray("records")
         val records = (0 until rows.length()).map(rows::getJSONObject).filter {
             it.getString("kind") == "surge-module" && !it.isNull("url")
@@ -59,12 +69,11 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
         val input = checkNotNull(owned(snapshot, "input.yaml"))
         require(sha256(input) == manifest.getString("compiledInputSha256")) { "Active module declaration changed" }
         val declarations = MeowSurgeModules.definitions(ConfigYaml.parse(input.readText()))
-        val compiled = ConfigYaml.parse(original.compiledYaml)
-        val modules = MeowSurgeModules.definitions(compiled).associateBy { it.getValue("name") }
         val requestPolicy = dev.aerove.lite.flutter.MeowRuntimeSnapshotSettings.decode(original.runtimeSettingsJson).requests
         val policy = ProviderRequestPolicy(requestPolicy.globalUserAgent ?: defaultUserAgent, checkCertificate = true)
-        val replacements = linkedMapOf<String, RuntimeHandoffResource>()
-        val downloaded = mutableMapOf<String, Pair<File, ResourceDigest>>()
+        val failures = mutableListOf<ConfigIssue>()
+        val accepted = mutableListOf<ModuleCheck>()
+        val downloaded = mutableMapOf<String, Result<Pair<File, ResourceDigest>>>()
         for (record in due) {
             currentCoroutineContext().ensureActive()
             val key = record.getString("key")
@@ -77,19 +86,66 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
                 source.url == record.getString("url") && source.interval == record.getLong("interval") &&
                 sha256(previous) == record.getString("sha256")) { "Active module declaration does not match its resource" }
             val output = File(staging, relative).apply { parentFile.mkdirs() }
-            val prior = downloaded[source.url]
-            val digest = if (prior == null) manager.downloadHttpRuleModule(source, output, policy).also { downloaded[source.url] = output to it }
-                else Files.newInputStream(prior.first.toPath()).use { copyResource(it, output, MeowHttpRuleModule.MAX_BYTES) }
-            val checkedAt = clock()
-            checks.put(key, JSONObject().put("sha256", digest.sha256).put("checkedAt", checkedAt))
-            if (digest.sha256 == record.getString("sha256")) continue
-            val prepared = checkNotNull(modules[declaration.getValue("name")])
-            MeowSurgeModules.publishSnapshot(index, prepared, output)
-            record.put("sha256", digest.sha256).put("bytes", digest.bytes).put("updatedAt", checkedAt)
-            replacements[relative] = RuntimeHandoffResource(relative, output.path, digest.sha256)
+            val result = downloaded.getOrPut(source.url) { downloadModule(source, output, policy) }
+            val problem = result.exceptionOrNull()
+            if (problem != null) {
+                val reason = when (problem) {
+                    is TimeoutCancellationException -> "Module download timed out"
+                    is SSLException -> "Module HTTPS verification failed"
+                    else -> problem.message?.takeIf { it.matches(Regex("Resource HTTP [1-5][0-9][0-9]")) } ?: "Module download failed"
+                }
+                failures += ConfigIssue("$key.url", reason)
+                continue
+            }
+            val acquired = result.getOrThrow()
+            val digest = if (acquired.first == output) acquired.second else Files.newInputStream(acquired.first.toPath())
+                .use { copyResource(it, output, MeowHttpRuleModule.MAX_BYTES) }.also { check(it.sha256 == acquired.second.sha256) }
+            val changed = digest.sha256 != record.getString("sha256")
+            if (changed) try {
+                MeowHttpRuleModule.read(index, output)
+            } catch (_: ConfigValidationException) {
+                failures += ConfigIssue("$key.content", "Module response is not readable as bounded UTF-8")
+                continue
+            }
+            accepted += ModuleCheck(key, index, declaration.getValue("name") as String, relative, output, digest, clock(), changed)
         }
-        if (replacements.isEmpty()) return ModuleRefresh(original.compiledYaml, original.resources, checks)
+        return ModuleRefreshBatch(accepted.filter { it.changed }.mapTo(linkedSetOf()) { it.key }, failures) { selected ->
+            val included = accepted.filter { !it.changed || it.key in selected }
+            if (included.isEmpty()) null else moduleCandidate(original, manifestText, staging, checks, included)
+        }
+    }
+
+    private suspend fun downloadModule(source: MeowHttpRuleModule.Source, output: File, policy: ProviderRequestPolicy): Result<Pair<File, ResourceDigest>> =
+        try {
+            Result.success(output to manager.downloadHttpRuleModule(source, output, policy))
+        } catch (failure: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Result.failure(failure)
+        } catch (failure: IOException) {
+            currentCoroutineContext().ensureActive()
+            Result.failure(failure)
+        }
+
+    private fun moduleCandidate(original: dev.aerove.lite.flutter.RuntimeHandoff, manifestText: String, staging: File,
+        previous: JSONObject, included: List<ModuleCheck>): ModuleRefresh {
+        val checks = JSONObject(previous.toString())
+        included.forEach { checks.put(it.key, JSONObject().put("sha256", it.digest.sha256).put("checkedAt", it.checkedAt)) }
+        val changed = included.filter { it.changed }
+        if (changed.isEmpty()) return ModuleRefresh(original.compiledYaml, original.resources, checks)
+        val manifest = JSONObject(manifestText)
+        val rows = manifest.getJSONArray("records")
+        val records = (0 until rows.length()).map(rows::getJSONObject).associateBy { it.getString("key") }
+        val compiled = ConfigYaml.parse(original.compiledYaml)
+        val modules = MeowSurgeModules.definitions(compiled).associateBy { it.getValue("name") }
+        val replacements = linkedMapOf<String, RuntimeHandoffResource>()
+        for (item in changed) {
+            MeowSurgeModules.publishSnapshot(item.index, modules.getValue(item.name), item.file)
+            records.getValue(item.key).put("sha256", item.digest.sha256).put("bytes", item.digest.bytes).put("updatedAt", item.checkedAt)
+            replacements[item.relative] = RuntimeHandoffResource(item.relative, item.file.path, item.digest.sha256)
+        }
         val yaml = ConfigYaml.dump(compiled)
+        if (yaml.toByteArray().size > MAX_PROFILE_BYTES)
+            throw ConfigValidationException(listOf(ConfigIssue("$.module", "Refreshed modules exceed the compiled profile size limit")))
         val configFile = File(staging, "config.yaml")
         val manifestOutput = File(staging, "manifest.json")
         replacements["config.yaml"] = writeRefreshResource(configFile, yaml)
