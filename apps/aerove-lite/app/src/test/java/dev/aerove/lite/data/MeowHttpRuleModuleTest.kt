@@ -89,6 +89,18 @@ class MeowHttpRuleModuleTest {
             assertEquals(2, server.requestCount)
             assertFalse(candidate.exists())
             assertEquals(text, MeowHttpRuleModule.read(2, target))
+
+            val credentials = server.url("/next").newBuilder().username("private-marker").build().toString()
+            for (location in listOf("/next#private-marker", credentials)) {
+                server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", location))
+                val invalid = assertThrows(IOException::class.java) {
+                    runBlocking { MeowHttpRuleModule.download(remote, candidate, ResourceDownloader(client), policy) }
+                }
+                assertEquals("Invalid resource redirect", invalid.message)
+                assertFalse(invalid.message.orEmpty().contains("private-marker"))
+                assertFalse(candidate.exists())
+            }
+            assertEquals(4, server.requestCount)
         }
     }
 

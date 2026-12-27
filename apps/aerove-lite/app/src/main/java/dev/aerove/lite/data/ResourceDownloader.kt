@@ -56,7 +56,11 @@ class ResourceDownloader(client: OkHttpClient, private val source: RequestPolicy
                     if (redirect == 5) throw IOException("Resource redirect limit exceeded")
                     val next = response.header("Location")?.let(target::resolve)
                         ?: throw IOException("Invalid resource redirect")
-                    SubscriptionDownloader.parseUrl(next.toString())
+                    try {
+                        SubscriptionDownloader.parseUrl(next.toString())
+                    } catch (failure: IllegalArgumentException) {
+                        throw IOException("Invalid resource redirect", failure)
+                    }
                     if (target.isHttps && !next.isHttps) throw IOException("Resource HTTPS downgrade refused")
                     target = next
                 } else {

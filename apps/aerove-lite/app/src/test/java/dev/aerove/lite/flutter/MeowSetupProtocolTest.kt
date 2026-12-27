@@ -99,12 +99,13 @@ class MeowSetupProtocolTest {
 
                 clock += 10_000
                 server.enqueue(MockResponse().setResponseCode(503))
-                assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
+                val httpFailure = runCatching { api.refreshRuleModules(true) }.exceptionOrNull() as dev.aerove.lite.data.ConfigValidationException
+                assertEquals("Resource HTTP 503", httpFailure.issues.single().reason)
                 assertEquals(before.revision, store.readLastApplied()?.revision)
                 assertEquals(3, server.requestCount)
 
                 server.enqueue(MockResponse().setBody(originalModule.replace("old.example.test", "invalid.example.test")))
-                assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
+                assertTrue(runCatching { api.refreshRuleModules(true) }.isFailure)
                 assertEquals(before.revision, store.readLastApplied()?.revision)
                 assertEquals(4, server.requestCount)
 
@@ -118,9 +119,41 @@ class MeowSetupProtocolTest {
                 assertEquals(5, server.requestCount)
 
                 fun moduleText(host: String) = "[Rule]\nDOMAIN,$host,DIRECT\n"
+                val normalApply = effects.onStaged
+                effects.onStaged = { snapshot ->
+                    if (snapshot.handoff.compiledYaml.contains("apply-failed.example.test")) error("Fixture apply failure")
+                    normalApply(snapshot)
+                }
+                server.enqueue(MockResponse().setBody(moduleText("apply-failed.example.test")))
+                assertEquals("Fixture apply failure", runCatching { api.refreshRuleModules(true) }.exceptionOrNull()?.message)
+                val restored = checkNotNull(store.readLastApplied())
+                assertEquals(after.revision, restored.revision)
+                assertTrue(restored.intentEpoch > after.intentEpoch)
+                assertTrue(store.isGraphCurrent(checkNotNull(store.readAppliedIdentity())))
+
+                val enteredApply = CompletableDeferred<Unit>()
+                effects.onStaged = { snapshot ->
+                    if (snapshot.handoff.compiledYaml.contains("apply-cancelled.example.test")) {
+                        enteredApply.complete(Unit)
+                        awaitCancellation()
+                    }
+                    normalApply(snapshot)
+                }
+                server.enqueue(MockResponse().setBody(moduleText("apply-cancelled.example.test")))
+                val cancelledApply = async { api.refreshRuleModules(true) }
+                withTimeout(5_000) { enteredApply.await() }
+                cancelledApply.cancelAndJoin()
+                val restoredAfterCancel = checkNotNull(store.readLastApplied())
+                assertEquals(after.revision, restoredAfterCancel.revision)
+                assertTrue(restoredAfterCancel.intentEpoch > restored.intentEpoch)
+                assertTrue(store.isGraphCurrent(checkNotNull(store.readAppliedIdentity())))
+                effects.onStaged = normalApply
+                val beforeMixedRequests = server.requestCount
+                val beforeMixedApplications = applications
+
                 val mixed = "aerove-geo-origin: {schema: 1, source: {}}\nmodule:\n" +
                     listOf("offline", "invalid", "healthy").joinToString("") { name ->
-                        "  - {name: $name, type: http, url: '${server.url("/$name.sgmodule")}', interval: 10}\n"
+                        "  - {name: $name, type: http, url: '${server.url("/$name.sgmodule")}', interval: ${if (name == "healthy") 10 else 40}}\n"
                     } + "rules: ['MATCH,DIRECT']\n"
                 configFile.writeText(mixed)
                 params["data-source-proof"] = mapOf("sha256" to dev.aerove.lite.data.sha256(configFile))
@@ -135,23 +168,29 @@ class MeowSetupProtocolTest {
                         .map { File(snapshot.resourceDirectory, it.getString("file")).readText() }
                 }
                 val previousModules = payloads(mixedBefore)
-                assertEquals(8, server.requestCount)
+                assertEquals(beforeMixedRequests + 3, server.requestCount)
 
-                clock += 10_000
-                server.enqueue(MockResponse().setResponseCode(503))
+                clock += 40_000
+                server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/forbidden#secret"))
                 server.enqueue(MockResponse().setBody(moduleText("invalid.example.test")))
                 server.enqueue(MockResponse().setBody(moduleText("healthy-new.example.test")))
-                val failures = runCatching { api.refreshRuleModules(false) }.exceptionOrNull() as dev.aerove.lite.data.ConfigValidationException
-                assertEquals(listOf("$.module[0].url", "$.module[1].content"), failures.issues.map { it.path })
+                assertTrue(api.refreshRuleModules(false))
                 val mixedAfter = checkNotNull(store.readLastApplied())
                 assertEquals(previousModules.take(2) + moduleText("healthy-new.example.test"), payloads(mixedAfter))
                 assertTrue(mixedAfter.handoff.compiledYaml.contains("healthy-new.example.test"))
-                assertEquals(4L, applications)
-                assertEquals(11, server.requestCount)
+                assertEquals(beforeMixedApplications + 2, applications)
+                assertEquals(beforeMixedRequests + 6, server.requestCount)
                 assertEquals(mixed, configFile.readText())
 
+                repeat(beforeMixedRequests + 6) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
                 clock += 10_000
-                repeat(11) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
+                server.enqueue(MockResponse().setBody(moduleText("healthy-new.example.test")))
+                assertTrue(api.refreshRuleModules(false))
+                assertEquals("/healthy.sgmodule", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+                assertEquals(mixedAfter.revision, store.readLastApplied()?.revision)
+                assertEquals(beforeMixedRequests + 7, server.requestCount)
+
+                clock += 30_000
                 server.enqueue(MockResponse().setResponseCode(503))
                 server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
                 val cancelled = async { api.refreshRuleModules(false) }
@@ -159,12 +198,26 @@ class MeowSetupProtocolTest {
                 assertEquals("/invalid.sgmodule", withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS)?.path })
                 cancelled.cancelAndJoin()
                 assertEquals(mixedAfter.revision, store.readLastApplied()?.revision)
-                assertEquals(13, server.requestCount)
-                assertEquals(4L, applications)
+                assertEquals(beforeMixedRequests + 9, server.requestCount)
+                assertEquals(beforeMixedApplications + 2, applications)
 
                 configFile.appendText("# changed business source\n")
                 assertTrue(runCatching { api.refreshRuleModules(false) }.isFailure)
-                assertEquals(13, server.requestCount)
+                assertEquals(beforeMixedRequests + 9, server.requestCount)
+
+                params["data-source-proof"] = mapOf("sha256" to dev.aerove.lite.data.sha256(configFile))
+                assertEquals("", api.setupConfig(params))
+                val reapplied = checkNotNull(store.readLastApplied())
+                assertEquals(payloads(mixedAfter), payloads(reapplied))
+                assertEquals(beforeMixedRequests + 9, server.requestCount)
+
+                configFile.writeText(configFile.readText().replace(server.url("/offline.sgmodule").toString(), server.url("/new-source.sgmodule").toString()))
+                params["data-source-proof"] = mapOf("sha256" to dev.aerove.lite.data.sha256(configFile))
+                server.enqueue(MockResponse().setResponseCode(503))
+                assertTrue(runCatching { api.setupConfig(params) }.isFailure)
+                assertEquals(reapplied.revision, store.readLastApplied()?.revision)
+                assertEquals("/new-source.sgmodule", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+                assertEquals(beforeMixedRequests + 10, server.requestCount)
             }
         }
     }

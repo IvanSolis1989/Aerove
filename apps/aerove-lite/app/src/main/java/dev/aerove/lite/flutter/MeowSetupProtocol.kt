@@ -501,6 +501,35 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     private class RejectedModuleCandidate(cause: ConfigValidationException) : Exception(cause)
 
+    private suspend fun applyModuleRefresh(candidate: MeowRuntimeSnapshot, previous: MeowRuntimeSnapshot, checkSource: () -> Unit) {
+        suspend fun applied(snapshot: MeowRuntimeSnapshot): Boolean {
+            val identity = store.readAppliedIdentity() ?: return false
+            return snapshot.revision == identity.revision && snapshot.intentEpoch == identity.intentEpoch && store.isGraphCurrent(identity)
+        }
+        try {
+            effects.applyStaged(candidate)
+            check(applied(candidate)) { "Module refresh apply is unconfirmed" }
+            sharedGeneration = candidate.sharedGeneration()
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                try {
+                    if (applied(candidate) && matches(effects.readRuntime(), candidate)) {
+                        sharedGeneration = candidate.sharedGeneration()
+                    } else {
+                        val restored = store.stageModuleRollback(candidate, previous, effects::hasRequestedIntent, checkSource)
+                            ?: return@withContext
+                        effects.applyStaged(restored)
+                        check(applied(restored)) { "Previous module generation was not restored" }
+                        sharedGeneration = restored.sharedGeneration()
+                    }
+                } catch (recovery: Throwable) {
+                    if (recovery !== failure) failure.addSuppressed(recovery)
+                }
+            }
+            throw failure
+        }
+    }
+
     internal suspend fun refreshRuleModules(manual: Boolean): Boolean = withContext(Dispatchers.IO) {
         gate.withLock {
             val sealer = resourceSealer ?: return@withLock false
@@ -561,10 +590,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                     } else {
                         val published = store.commitModuleRefresh(next, identity, before, effects::hasRequestedIntent,
                             ::checkSource, ::validateCandidate)
-                        effects.applyStaged(published)
-                        val applied = store.readAppliedIdentity()
-                        check(applied != null && applied.revision == published.revision && store.isGraphCurrent(applied)) { "Module refresh apply is unconfirmed" }
-                        sharedGeneration = published.sharedGeneration()
+                        applyModuleRefresh(published, before, ::checkSource)
                     }
                     return true
                 }
@@ -599,7 +625,13 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                     }
                     publish(admitted)
                 }
-                if (failures.isNotEmpty()) throw ConfigValidationException(failures)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                batch.finish(failures.mapTo(hashSetOf()) { it.path.substringBeforeLast('.') })
+                if (failures.isNotEmpty()) {
+                    val reported = ConfigValidationException(failures)
+                    if (manual) throw reported
+                    android.util.Log.w("MeowModules", reported.message.orEmpty())
+                }
                 confirmed
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { staging?.let { deletePrivateTree(home, it) } }

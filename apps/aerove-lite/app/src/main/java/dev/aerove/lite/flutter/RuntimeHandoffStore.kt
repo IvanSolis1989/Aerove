@@ -500,6 +500,25 @@ class RuntimeHandoffStore(privateDirectory: File, private val expectedCoreSha: S
             moduleGraph = expected to previous.handoff.runtimeSettingsJson, validateCandidate = validateCandidate, publish = false)
     }
 
+    internal suspend fun stageModuleRollback(failed: MeowRuntimeSnapshot, previous: MeowRuntimeSnapshot,
+        hasRequestedIntent: () -> Boolean, sourceIsCurrent: () -> Unit): MeowRuntimeSnapshot? = storage.transaction {
+        val (epoch, desired) = load()
+        if (desired == null || epoch != failed.intentEpoch || desired.revision != failed.revision ||
+            desired.handoff.compiledSha256 != failed.handoff.compiledSha256 ||
+            desired.userRequested != previous.userRequested || previous.userRequested && !hasRequestedIntent() ||
+            providerSourceTransaction?.optString("decision") == "UNDECIDED") return@transaction null
+        val applied = lastApplied ?: return@transaction null
+        if (applied.revision != previous.revision && applied.revision != failed.revision) return@transaction null
+        validateSource(previous.handoff)
+        val next = MeowRuntimeSnapshot(previous.revision, Math.addExact(epoch, 1), previous.userRequested,
+            previous.handoff, previous.resourceDirectory)
+        verify(next)
+        sourceIsCurrent()
+        if (previous.userRequested && !hasRequestedIntent()) return@transaction null
+        save(next.intentEpoch, next)
+        checkNotNull(load().second)
+    }
+
     private suspend fun commit(handoff: RuntimeHandoff, expectedEpoch: Long, expectedRevision: String?,
         sourceIsCurrent: () -> Unit, hasRequestedIntent: () -> Boolean, providerPermit: ProviderSourcePermit? = null,
         moduleGraph: Pair<RuntimeAppliedIdentity, String>? = null,

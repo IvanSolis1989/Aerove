@@ -33,13 +33,14 @@ class FlutterResourceLease internal constructor(val yaml: String, val directory:
 class FlutterResourceSealer(private val manager: ResourceBundleManager, private val defaultUserAgent: String,
     private val clock: () -> Long = System::currentTimeMillis) {
     init { require(dev.aerove.lite.requests.RequestPreferences.validUserAgent(defaultUserAgent)) }
+    private val moduleBackoff = MaintenanceBackoff(clock)
 
     fun requiresGeoCapture(source: String): Boolean = manager.requiresGeoCapture(source)
 
     internal class ModuleRefresh(val yaml: String, val resources: List<RuntimeHandoffResource>, val checks: JSONObject)
 
     internal class ModuleRefreshBatch(val changed: Set<String>, val failures: List<ConfigIssue>,
-        val candidate: (Set<String>) -> ModuleRefresh?)
+        val candidate: (Set<String>) -> ModuleRefresh?, val finish: (Set<String>) -> Unit)
 
     private class ModuleCheck(val key: String, val index: Int, val name: String, val relative: String,
         val file: File, val digest: ResourceDigest, val checkedAt: Long, val changed: Boolean)
@@ -65,7 +66,6 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
             manual || interval > 0 && (last > now || now - last >= interval * 1000)
         }
         if (due.isEmpty()) return null
-        val staging = begin()
         val input = checkNotNull(owned(snapshot, "input.yaml"))
         require(sha256(input) == manifest.getString("compiledInputSha256")) { "Active module declaration changed" }
         val declarations = MeowSurgeModules.definitions(ConfigYaml.parse(input.readText()))
@@ -74,6 +74,8 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
         val failures = mutableListOf<ConfigIssue>()
         val accepted = mutableListOf<ModuleCheck>()
         val downloaded = mutableMapOf<String, Result<Pair<File, ResourceDigest>>>()
+        val attempts = mutableMapOf<String, Pair<String, Long>>()
+        var staging: File? = null
         for (record in due) {
             currentCoroutineContext().ensureActive()
             val key = record.getString("key")
@@ -85,14 +87,19 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
             require(declaration["enabled"] != false && declaration["type"] == "http" &&
                 source.url == record.getString("url") && source.interval == record.getLong("interval") &&
                 sha256(previous) == record.getString("sha256")) { "Active module declaration does not match its resource" }
-            val output = File(staging, relative).apply { parentFile.mkdirs() }
+            val fingerprint = sha256(ConfigYaml.dump(declaration) + "\n" + policy.userAgent)
+            if (!manual && !moduleBackoff.ready(key, fingerprint)) continue
+            attempts[key] = fingerprint to source.interval * 1000
+            val directory = staging ?: begin().also { staging = it }
+            val output = File(directory, relative).apply { parentFile.mkdirs() }
             val result = downloaded.getOrPut(source.url) { downloadModule(source, output, policy) }
             val problem = result.exceptionOrNull()
             if (problem != null) {
                 val reason = when (problem) {
                     is TimeoutCancellationException -> "Module download timed out"
                     is SSLException -> "Module HTTPS verification failed"
-                    else -> problem.message?.takeIf { it.matches(Regex("Resource HTTP [1-5][0-9][0-9]")) } ?: "Module download failed"
+                    else -> problem.message?.takeIf { it == "Invalid resource redirect" || it.matches(Regex("Resource HTTP [1-5][0-9][0-9]")) }
+                        ?: "Module download failed"
                 }
                 failures += ConfigIssue("$key.url", reason)
                 continue
@@ -109,10 +116,18 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
             }
             accepted += ModuleCheck(key, index, declaration.getValue("name") as String, relative, output, digest, clock(), changed)
         }
-        return ModuleRefreshBatch(accepted.filter { it.changed }.mapTo(linkedSetOf()) { it.key }, failures) { selected ->
+        val directory = staging ?: return null
+        fun candidate(selected: Set<String>): ModuleRefresh? {
             val included = accepted.filter { !it.changed || it.key in selected }
-            if (included.isEmpty()) null else moduleCandidate(original, manifestText, staging, checks, included)
+            return if (included.isEmpty()) null else moduleCandidate(original, manifestText, directory, checks, included)
         }
+        fun finish(failed: Set<String>) {
+            attempts.forEach { (key, source) ->
+                if (!manual && key in failed) moduleBackoff.failed(key, source.first, source.second)
+                else moduleBackoff.reset(key)
+            }
+        }
+        return ModuleRefreshBatch(accepted.filter { it.changed }.mapTo(linkedSetOf()) { it.key }, failures, ::candidate, ::finish)
     }
 
     private suspend fun downloadModule(source: MeowHttpRuleModule.Source, output: File, policy: ProviderRequestPolicy): Result<Pair<File, ResourceDigest>> =
@@ -137,6 +152,13 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
         val records = (0 until rows.length()).map(rows::getJSONObject).associateBy { it.getString("key") }
         val compiled = ConfigYaml.parse(original.compiledYaml)
         val modules = MeowSurgeModules.definitions(compiled).associateBy { it.getValue("name") }
+        val byName = changed.associateBy { it.name }
+        val moduleBytes = modules.entries.sumOf { (name, definition) ->
+            byName[name]?.digest?.bytes ?: (definition["content"] as String).toByteArray().size.toLong()
+        }
+        fun tooLarge(): Nothing =
+            throw ConfigValidationException(listOf(ConfigIssue("$.module", "Refreshed modules exceed the compiled profile size limit")))
+        if (moduleBytes > MAX_PROFILE_BYTES) tooLarge()
         val replacements = linkedMapOf<String, RuntimeHandoffResource>()
         for (item in changed) {
             MeowSurgeModules.publishSnapshot(item.index, modules.getValue(item.name), item.file)
@@ -144,8 +166,7 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
             replacements[item.relative] = RuntimeHandoffResource(item.relative, item.file.path, item.digest.sha256)
         }
         val yaml = ConfigYaml.dump(compiled)
-        if (yaml.toByteArray().size > MAX_PROFILE_BYTES)
-            throw ConfigValidationException(listOf(ConfigIssue("$.module", "Refreshed modules exceed the compiled profile size limit")))
+        if (yaml.toByteArray().size > MAX_PROFILE_BYTES) tooLarge()
         val configFile = File(staging, "config.yaml")
         val manifestOutput = File(staging, "manifest.json")
         replacements["config.yaml"] = writeRefreshResource(configFile, yaml)
@@ -280,7 +301,8 @@ class FlutterResourceSealer(private val manager: ResourceBundleManager, private 
                 .put("interval", if (record.optBoolean("localOverride")) 0 else record.getLong("interval"))
                 .put("subscriptionUserInfo", record.optString("subscriptionUserInfo").takeUnless { it == "null" } ?: "")
             manifest.optJSONObject("requestPolicy")?.let { metadata.put("requestPolicy", it) }
-            SealedResourceInputs.SharedInput(key, SealedFlutterResource(record.getString("file"), file.path, record.getString("sha256")), null, metadata, manualOverride)
+            SealedResourceInputs.SharedInput(key, SealedFlutterResource(record.getString("file"), file.path, record.getString("sha256")),
+                null, metadata, manualOverride, verifiedModuleSnapshot = kind == "surge-module")
         }
     }
 

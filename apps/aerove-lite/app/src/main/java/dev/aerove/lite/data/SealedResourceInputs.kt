@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<SharedInput> = emptyList(),
     val witnesses: List<SealedFlutterResource> = emptyList()) {
     class SharedInput(val key: String, val file: SealedFlutterResource, val receiptFile: SealedFlutterResource?, val metadata: JSONObject?,
-        val manualOverride: ProviderManualOverride? = null)
+        val manualOverride: ProviderManualOverride? = null, val verifiedModuleSnapshot: Boolean = false)
 
     fun fileOverride(key: String): SharedInput? = shared.singleOrNull { it.key == key && it.manualOverride != null }?.also(::checkedShared)
 
@@ -22,7 +22,9 @@ internal class SealedResourceInputs(val origins: List<Origin>, val shared: List<
         val originalPolicy=data.optJSONObject("requestPolicy")
         if(originalPolicy!=null && policy!=null && (originalPolicy.optString("userAgent")!=policy.userAgent || originalPolicy.optBoolean("checkCertificate")!=policy.checkCertificate)) return null
         val at=data.getLong("updatedAt");val interval=data.getLong("interval")
-        if(at<=0 || at>now || interval<0 || interval>Long.MAX_VALUE/1000 || interval>0 && now-at>interval*1000 || data.has("cacheMaxAgeMillis") && (data.getLong("cacheMaxAgeMillis")<0 || now-at>data.getLong("cacheMaxAgeMillis"))) return null
+        if(at<=0 || at>now || interval<0 || interval>Long.MAX_VALUE/1000 ||
+            !input.verifiedModuleSnapshot && interval>0 && now-at>interval*1000 ||
+            data.has("cacheMaxAgeMillis") && (data.getLong("cacheMaxAgeMillis")<0 || now-at>data.getLong("cacheMaxAgeMillis"))) return null
         checkedShared(input)
         return input
     }
