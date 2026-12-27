@@ -67,14 +67,15 @@ def prefetch_pom(home, download=subprocess.run):
             return cached
     with tempfile.TemporaryDirectory(prefix='prefetch-', dir=store) as staging:
         candidate = Path(staging) / filename
-        # Both Central hostnames serve the same repository, not independent mirrors.
+        # Use the existing Google mirror for this exact POM to avoid Central rate limits.
         # Use a cacheable URL and curl's exponential backoff / Retry-After handling.
         download(['curl', '--fail', '--location', '--silent', '--show-error',
                   '--proto', '=https', '--proto-redir', '=https',
                   '--connect-timeout', '15', '--max-time', '45',
                   '--retry', '6', '--retry-max-time', '240',
                   '--output', str(candidate),
-                  f'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/{MODULE}/{VERSION}/{filename}'],
+                  'https://maven-central.storage-download.googleapis.com/maven2/'
+                  f'org/jetbrains/kotlin/{MODULE}/{VERSION}/{filename}'],
                  check=True, timeout=300)
         if not candidate.is_file() or digest(candidate, 'sha256') != POM_SHA256:
             raise ValueError('Kotlin POM checksum mismatch; refusing cache publication')

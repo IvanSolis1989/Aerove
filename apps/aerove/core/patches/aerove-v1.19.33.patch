@@ -2163,18 +2163,18 @@ index 2fbb1cf9e350605e47c2ebf478ac6ab0f4ebf472..78a53c8cd31f77b27a43e472ff36edcb
  	}
  
 diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
-index 86dbc14ae428ba7927dd2dc3ab52d78f0ddb1e87..92afa7066da57ebdfd9477337f3c7b5000c9d1cf 100644
+index 9821fe56e1e54db3efee274440056f1e4e76ee26..921f15e52200394a58b6026eb992c4d28a743440 100644
 --- a/tunnel/tunnel.go
 +++ b/tunnel/tunnel.go
-@@ -231,6 +231,7 @@ func UpdateProxies(newProxies map[string]C.Proxy, newProviders map[string]P.Prox
- 	configMux.Lock()
+@@ -237,6 +237,7 @@ func UpdateProxies(newProxies map[string]C.Proxy, newProviders map[string]P.Prox
+ 	oldProviders = providers
  	proxies = newProxies
  	providers = newProviders
 +	invalidateAllProxies()
  	configMux.Unlock()
+ 	return
  }
- 
-@@ -336,7 +337,7 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
+@@ -343,7 +344,7 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
  	helper := C.RuleMatchHelper{
  		ResolveIP: func() {
  			if !resolved && metadata.Host != "" && !metadata.Resolved() {
@@ -2183,7 +2183,7 @@ index 86dbc14ae428ba7927dd2dc3ab52d78f0ddb1e87..92afa7066da57ebdfd9477337f3c7b50
  				defer cancel()
  				ip, err := resolver.ResolveIP(ctx, metadata.Host)
  				if err != nil {
-@@ -351,7 +352,7 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
+@@ -358,7 +359,7 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
  		FindProcess: func() {
  			if attemptProcessLookup {
  				attemptProcessLookup = false

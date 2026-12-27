@@ -116,7 +116,7 @@ class PomPrefetchTests(unittest.TestCase):
         return target
 
     def download(self, args, **kwargs):
-        self.assertEqual(args[-1], 'https://repo.maven.apache.org/maven2/'
+        self.assertEqual(args[-1], 'https://maven-central.storage-download.googleapis.com/maven2/'
                          f'org/jetbrains/kotlin/{subject.MODULE}/{subject.VERSION}/{self.filename}')
         self.assertEqual(args[args.index('--retry') + 1], '6')
         self.assertEqual(args[args.index('--retry-max-time') + 1], '240')
@@ -163,7 +163,7 @@ class PomPrefetchTests(unittest.TestCase):
         target = subject.prefetch_pom(self.home, self.download)
         self.assertEqual(target, self.store / self.sha1 / self.filename)
 
-    def test_rate_limit_and_timeout_fail_without_publication_or_alias_retry(self):
+    def test_rate_limit_and_timeout_fail_without_publication_or_source_retry(self):
         for error in (subprocess.CalledProcessError(22, 'curl'),
                       subprocess.TimeoutExpired('curl', 300)):
             with self.subTest(error=type(error).__name__):

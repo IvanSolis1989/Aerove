@@ -92,12 +92,6 @@ jobs:
       PREPARE_SOURCES: ${{ inputs.prepare_sources }}
       VERIFICATION_RECHECK: ${{ inputs.verification_recheck }}
       ORIGINAL_BUILD_RUN: ${{ inputs.original_build_run }}
-      DIAGNOSTIC_TARGET: ${{ inputs.diagnostic_target }}
-      MEOW_HOST_ONLY: ${{ inputs.meow_host_only }}
-      QA84_ONLY: ${{ inputs.qa84_only }}
-      QA79_ONLY: ${{ inputs.qa79_only }}
-      CLIENT_PREFLIGHT: ${{ inputs.client_preflight }}
-      NATIVE_PREFLIGHT: ${{ inputs.native_preflight }}
     steps:
       - name: Reject ambiguous build and promotion requests before any producer
         working-directory: ${{ github.workspace }}
@@ -113,9 +107,9 @@ jobs:
                   raise SystemExit('accepted_build_run must be a positive original run ID')
               if e['GITHUB_EVENT_NAME'] != 'workflow_dispatch' or e['GITHUB_REF'] != 'refs/heads/main':
                   raise SystemExit('Promotion requires an explicit main workflow dispatch')
-              flags = ('BUILD_APK', 'PREPARE_SOURCES', 'VERIFICATION_RECHECK', 'MEOW_HOST_ONLY', 'QA84_ONLY', 'QA79_ONLY', 'CLIENT_PREFLIGHT', 'NATIVE_PREFLIGHT')
-              if any(e.get(key) == 'true' for key in flags) or e.get('DIAGNOSTIC_TARGET', '') not in ('', 'none') or e.get('ORIGINAL_BUILD_RUN'):
-                  raise SystemExit('Promotion cannot build, recheck, prepare or diagnose')
+              flags = ('BUILD_APK', 'PREPARE_SOURCES', 'VERIFICATION_RECHECK')
+              if any(e.get(key) == 'true' for key in flags) or e.get('ORIGINAL_BUILD_RUN'):
+                  raise SystemExit('Promotion cannot build, recheck or prepare sources')
           elif e.get('ORIGINAL_BUILD_RUN') and e.get('VERIFICATION_RECHECK') != 'true':
               raise SystemExit('original_build_run belongs only to verification_recheck')
           PY
@@ -648,6 +642,13 @@ jobs:
             ~/.gradle/wrapper
           key: ${{ runner.os }}-aerove-gradle-v1-jdk17-r28c-${{ hashFiles('apps/aerove/android/**/*.gradle*', 'apps/aerove/android/gradle/wrapper/gradle-wrapper.properties', 'apps/aerove/pubspec.lock') }}
           restore-keys: ${{ runner.os }}-aerove-gradle-v1-jdk17-r28c-
+      - name: Register Maven Central before the Flutter SDK plugin portal
+        run: |
+          settings="$FLUTTER_ROOT/packages/flutter_tools/gradle/settings.gradle.kts"
+          if ! grep -Eq '^[[:space:]]*pluginManagement[[:space:]]*\{' "$settings"; then
+            sed -i '1i pluginManagement {\n    repositories {\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}' "$settings"
+          fi
+      - uses: ./.github/actions/maven-central-mirror
       - name: Build Android arm64
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
