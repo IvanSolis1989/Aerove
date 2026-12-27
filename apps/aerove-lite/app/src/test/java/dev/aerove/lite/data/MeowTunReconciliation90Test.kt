@@ -36,6 +36,48 @@ class MeowTunReconciliation90Test {
         val error = assertThrows(ConfigValidationException::class.java, block)
         assertEquals(path, error.issues.single().path)
     }
+    @Test fun customAndroidDnsIsInterceptedWithGlobalDnsHijackDisabled() {
+        val input = source.replace("  dns-hijack: ['any:53', '1.1.1.1:53']", "  dns-hijack: []")
+        val receipt = MeowTunReconciliation.reconcile(input, LiteSettings(ipv6 = true))
+        val core = composer(temporary.newFolder()).compose(input, receipt.settings, 41, 49152, "a".repeat(32),
+            tunOptions = options(receipt.settings), tunReconciliation = receipt)
+        val targets = JSONObject(core.planJson()).getJSONObject("tun").getJSONArray("dnsHijack")
+        assertEquals(listOf("10.77.0.2:53", "[fd11:0:0:0:0:0:0:2]:53"), (0 until targets.length()).map(targets::getString))
+    }
+    @Test fun flutterDefaultsAllowExplicitSourceButConflictingPreferenceFails() {
+        fun projection(ipv4: String): JSONObject = JSONObject().put("vpnOptions", JSONObject()
+            .put("ipv6", true).put("inet4Address", ipv4).put("inet6Address", ""))
+        val defaults = meowReconcileFlutterTun(source, LiteSettings(ipv6 = true), projection(""))
+        assertEquals("10.77.0.1/24", defaults.settings.network.tunInet4Address)
+        assertEquals("", defaults.shared.getJSONObject("vpnOptions").getString("inet4Address"))
+        rejects("$.vpnOptions.inet4Address") {
+            meowReconcileFlutterTun(source, LiteSettings(ipv6 = true), projection("10.78.0.1/24"))
+        }
+    }
+    @Test fun appliedProfileChecksTheNewFakeIpPoolAgainstAnExistingVpn() {
+        val settings = LiteSettings(ipv6 = false, network = NetworkSettings(tunInet4Address = "198.19.0.1/30"))
+        val safe = "dns: {enable: true, enhanced-mode: fake-ip, fake-ip-range: '198.18.0.1/16'}"
+        val conflict = safe.replace("198.18.0.1/16", "198.19.0.1/16")
+        MeowTunReconciliation.requireActual(safe, settings, options(settings))
+        rejects("$.tun.inet4-address") { MeowTunReconciliation.requireActual(conflict, settings, options(settings)) }
+        val stock = LiteSettings(ipv6 = false)
+        MeowTunReconciliation.requireActual(safe, stock, options(stock))
+        val proxy = settings.copy(network = settings.network.copy(vpnEnabled = false))
+        MeowTunReconciliation.requireActual(conflict, proxy, options(proxy))
+        val corrected = settings.copy(network = settings.network.copy(tunInet4Address = "198.20.0.1/30"))
+        MeowTunReconciliation.requireActual(conflict, corrected, options(corrected))
+    }
+
+    @Test fun storedHostOnlyAddressesStillWorkWhenNoSyntheticVpnDnsIsRequired() {
+        val original = NetworkSettings(tunInet4Address = "10.77.0.1/32", tunInet6Address = "fd11::1/128")
+        val stored = NetworkSettingsJson.decode(JSONObject(NetworkSettingsJson.encode(original).toString()))
+        assertEquals(original, stored)
+        val settings = LiteSettings(ipv6 = true, network = stored)
+        MeowTunReconciliation.requireActual("dns: {enable: false}", settings, options(settings))
+        rejects("$.tun.inet4-address") { MeowTunReconciliation.requireActual("dns: {enable: true}", settings, options(settings)) }
+        val proxy = settings.copy(network = stored.copy(vpnEnabled = false))
+        MeowTunReconciliation.requireActual("dns: {enable: true}", proxy, options(proxy))
+    }
     @Test fun sourceRequiresExactContextAndTypedBuilderAndCoreReadbackAgree() {
         val file = File(temporary.newFolder(),"source.yaml").apply {writeText(source)}
         val original = file.readBytes()

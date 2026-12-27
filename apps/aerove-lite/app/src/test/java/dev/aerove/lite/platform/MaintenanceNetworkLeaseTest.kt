@@ -13,6 +13,7 @@ class MaintenanceNetworkLeaseTest {
         lateinit var events: PhysicalNetworkEvents<String, String, String>
         override val activeNetwork = "wifi"
         override fun seed() = ObservedPhysicalNetworks(setOf("wifi"), mapOf("wifi" to "wifi"), mapOf("wifi" to "dns1:10.0.0.2"))
+        override fun registerPreferred(events: PhysicalNetworkEvents<String, String, String>): AutoCloseable = AutoCloseable { }
         override fun register(includeLocation: Boolean, events: PhysicalNetworkEvents<String, String, String>): AutoCloseable {
             assertFalse(includeLocation); registrations++; this.events = events
             return AutoCloseable { closes++ }

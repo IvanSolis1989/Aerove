@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 from lite_release import download_artifact, _gh_json, PromotionError
-from verify_apk import RESOURCE_HEALTH_CASES, _validate_core_test_proof, native_identity, validate_native_receipt, CORE_LIBRARY, MEOW_ROOT, CORE_JNI_SYMBOLS, exported_functions, valid_elf64_shared_object, MEOW_SOURCE
+from verify_apk import RESOURCE_HEALTH_CASES, _validate_core_test_proof, native_identity, validate_native_receipt, CORE_LIBRARY, MEOW_ROOT, CORE_JNI_SYMBOLS, exported_functions, valid_elf64_shared_object
 
 
 HOST_ASSESSMENT_ROOT = Path(__file__).with_name('regexp2-assessment')

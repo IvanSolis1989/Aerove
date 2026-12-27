@@ -8,6 +8,8 @@ import dev.aerove.lite.data.ProfileLease
 import dev.aerove.lite.data.SystemDnsSnapshot
 import dev.aerove.lite.networksettings.applyVpnNetworkPolicy
 import dev.aerove.lite.networksettings.applyVpnTunPolicy
+import dev.aerove.lite.networksettings.dnsHostRouteIfNeeded
+import dev.aerove.lite.networksettings.vpnDnsAddresses
 import java.io.File
 
 /** Shared Builder policy; both backends use the same Android address/routes/app-filter/underlying rules. */
@@ -36,9 +38,14 @@ internal fun establishAndroidTun(service: LiteVpnService, plan: VpnPlan, port: I
         applications.allowed?.forEach { addApplication(it, true) }
         applications.disallowed.forEach { addApplication(it, false) }
         underlying()?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
-        val dns = if (dnsEnabled) listOf("198.18.0.2") + if (vpnBuilderIpv6(plan)) listOf("fdfe:dcba:9876::2") else emptyList()
+        val dns = if (dnsEnabled) vpnDnsAddresses(networkPlan.inet4Address, networkPlan.inet6Address)
             else physicalBuilderDns(dnsSnapshot, vpnBuilderIpv6(plan))
         check(dns.isNotEmpty()) { "The underlying network has no DNS server while custom DNS is disabled" }
+        if (dnsEnabled) {
+            dnsHostRouteIfNeeded(networkPlan.inet4Address, false, networkPlan.routes)?.let { builder.addRoute(it.substringBefore('/'), 32) }
+            networkPlan.inet6Address?.let { dnsHostRouteIfNeeded(it, true, networkPlan.routes) }
+                ?.let { builder.addRoute(it.substringBefore('/'), 128) }
+        }
         dns.forEach(builder::addDnsServer)
         return checkNotNull(builder.establish()) { "VPN authorization was revoked" }.also { service.recordBuilderDns(dns) }
 

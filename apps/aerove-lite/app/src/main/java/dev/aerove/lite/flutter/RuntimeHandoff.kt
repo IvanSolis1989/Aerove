@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-const val MEOW_RUNTIME_CORE_SHA = "2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a"
+const val MEOW_RUNTIME_CORE_SHA = "431797e00eb5118e5f69f3d3726cc41217fbaba5"
 
 data class RuntimeHandoffResource(val relativePath: String, val sourcePath: String, val sha256: String)
 

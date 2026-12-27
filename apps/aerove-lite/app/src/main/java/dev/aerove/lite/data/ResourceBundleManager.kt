@@ -195,29 +195,32 @@ class ResourceBundleManager(
                     require(sha256(captured) == sha256(actual)) { "$key: captured transport payload changed" }
                     return captured.canonicalPath
                 }
+                fun captureProxyFiles(nodes: List<*>?, key: String) {
+                    nodes?.forEachIndexed { index, node ->
+                        @Suppress("UNCHECKED_CAST") val proxy = node as MutableMap<String, Any?>
+                        listOf("tls-cert", "tls-key", "ca").forEach { field ->
+                            (proxy[field] as? String)?.let { proxy[field] = actualPath(it, "$key[$index].$field") }
+                        }
+                    }
+                }
                 (transport["proxy-providers"] as? Map<*, *>)?.forEach { (name, value) ->
                     @Suppress("UNCHECKED_CAST") val provider = value as MutableMap<String, Any?>
                     val key = "$.proxy-providers.$name"
-                    require(provider["type"] == "file") { "$key: named download requires its provider payload to be materialized first" }
-                    provider["path"] = actualPath(provider["path"] as String, "$key.path")
-                    val payload = ConfigYaml.parse(File(provider["path"] as String).readText())
-                    (payload["proxies"] as? List<*>)?.forEachIndexed { index, node ->
-                        @Suppress("UNCHECKED_CAST") val proxy = node as MutableMap<String, Any?>
-                        listOf("tls-cert", "tls-key", "ca").forEach { field ->
-                            (proxy[field] as? String)?.let { proxy[field] = actualPath(it, "$key.proxies[$index].$field") }
+                    when (provider["type"]) {
+                        "inline" -> captureProxyFiles(provider["payload"] as List<*>, "$key.payload")
+                        "file" -> {
+                            val sourcePath = actualPath(provider["path"] as String, "$key.path")
+                            val payload = ConfigYaml.parse(File(sourcePath).readText())
+                            captureProxyFiles(payload["proxies"] as? List<*>, "$key.proxies")
+                            val projected = File(read, "provider-${UUID.randomUUID()}.yaml")
+                            check(projected.createNewFile()) { "Could not create transport projection" }
+                            projected.writeText(ConfigYaml.dump(payload))
+                            provider["path"] = projected.canonicalPath
                         }
-                    }
-                    val projected = File(read, "provider-${UUID.randomUUID()}.yaml")
-                    check(projected.createNewFile()) { "Could not create transport projection" }
-                    projected.writeText(ConfigYaml.dump(payload))
-                    provider["path"] = projected.canonicalPath
-                }
-                (transport["proxies"] as? List<*>)?.forEachIndexed { index, node ->
-                    @Suppress("UNCHECKED_CAST") val proxy = node as MutableMap<String, Any?>
-                    listOf("tls-cert", "tls-key", "ca").forEach { field ->
-                        (proxy[field] as? String)?.let { proxy[field] = actualPath(it, "$.proxies[$index].$field") }
+                        else -> throw problem(key, "Named download requires its provider payload to be materialized first")
                     }
                 }
+                captureProxyFiles(transport["proxies"] as? List<*>, "$.proxies")
                 for (field in listOf("mmdb", "asn-mmdb", "geosite"))
                     (transport[field] as? String)?.let { transport[field] = actualPath(it, "$.$field") }
                 factory.open(ProviderDownloadContext(validator.providerDownloadInput(ConfigYaml.dump(transport)),
@@ -359,6 +362,15 @@ class ResourceBundleManager(
         }
 
         fun finalPath(record: Record): String = File(destination, record.file).path
+        suspend fun materializeProxyFiles(nodes: List<*>?, path: String) {
+            nodes?.forEachIndexed { index, raw ->
+                @Suppress("UNCHECKED_CAST") val proxy = raw as MutableMap<String, Any?>
+                listOf("tls-cert", "tls-key", "ca").forEach { field ->
+                    val original = proxy[field] as? String ?: return@forEach
+                    proxy[field] = finalPath(materialize("$path[$index].$field", "private-file", null, original))
+                }
+            }
+        }
         fun derived(key: String, kind: String, content: String, behavior: String = "", format: String = "yaml",
             compatibility: MeowProviderCompatibility? = null): Record {
             val identity = sha256(JSONArray(listOf(key, kind, "derived")).toString())
@@ -392,13 +404,18 @@ class ResourceBundleManager(
 
         }
         return try {
-            (rootConfig["proxies"] as? List<*>)?.forEachIndexed { index, raw ->
-                @Suppress("UNCHECKED_CAST")
-                val proxy = raw as MutableMap<String, Any?>
-                listOf("tls-cert", "tls-key", "ca").forEach { key ->
-                    val path = proxy[key] as? String ?: return@forEach
-                    val record = materialize("$.proxies[$index].$key", "private-file", null, path)
-                    proxy[key] = finalPath(record)
+            materializeProxyFiles(rootConfig["proxies"] as? List<*>, "$.proxies")
+            val inlineProviderNames = mutableSetOf<String>()
+            // Geo and provider downloads can both borrow these nodes as transport.
+            (rootConfig["proxy-providers"] as? Map<*, *>)?.forEach { (name, raw) ->
+                @Suppress("UNCHECKED_CAST") val provider = raw as MutableMap<String, Any?>
+                if (provider["type"] == "inline") {
+                    currentCoroutineContext().ensureActive()
+                    val payload = validator.prepareProxyPayload(ConfigYaml.dump(mapOf("proxies" to provider["payload"])))
+                    val nodes = payload["proxies"] as List<*>
+                    materializeProxyFiles(nodes, "$.proxy-providers.$name.payload")
+                    nodes.forEach { inlineProviderNames.add((it as Map<*, *>)["name"] as String) }
+                    provider["payload"] = nodes
                 }
             }
 
@@ -414,7 +431,7 @@ class ResourceBundleManager(
                     val rule = namespace == "rule-providers"
                     val behavior = if (rule) provider["behavior"] as String else ""
                     val format = if (rule) provider["format"] as? String ?: "yaml" else "yaml"
-                    val inline = provider["inline-rules"] ?: provider["payload"]
+                    val inline = if (rule) provider["inline-rules"] ?: provider["payload"] else null
                     if (inline != null) {
                         val lines = stringList(inline, "$key.payload")
                         if (lines.isNotEmpty()) {
@@ -450,15 +467,7 @@ class ResourceBundleManager(
                         val text = payloadFile.inputStream().use { it.readBounded(MAX_PROFILE_BYTES).strictUtf8() }
                         val projection = if (validator.coreVersion == MeowUnsupportedOutbounds.CORE) MeowProviderProjection.prepare(text) else null
                         val payload = validator.prepareProxyPayload(ConfigYaml.dump(projection?.payload ?: ConfigYaml.parse(text)))
-                        (payload["proxies"] as List<*>).forEachIndexed { index, value ->
-                            @Suppress("UNCHECKED_CAST")
-                            val proxy = value as MutableMap<String, Any?>
-                            listOf("tls-cert", "tls-key", "ca").forEach certLoop@ { keyName ->
-                                val original = proxy[keyName] as? String ?: return@certLoop
-                                val cert = materialize("$key.proxies[$index].$keyName", "private-file", null, original)
-                                proxy[keyName] = finalPath(cert)
-                            }
-                        }
+                        materializeProxyFiles(payload["proxies"] as List<*>, "$key.proxies")
                         val preparedPayload = ConfigYaml.dump(payload)
                         val compatibility = projection?.let { MeowProviderCompatibility(record.sha256, sha256(preparedPayload), it.retained, it.removedByType, it.removedByReason) }
                         provider["path"] = finalPath(derived("$key.prepared", "proxy-provider", preparedPayload, compatibility = compatibility))
@@ -569,7 +578,7 @@ class ResourceBundleManager(
                     val nodes = ConfigYaml.parse(privateResource(destination, record.file).readText())["proxies"] as? List<*> ?: emptyList<Any?>()
                     nodes.mapNotNull { ((it as? Map<*, *>)?.get("name") as? String) }
                 }.toSet()
-                validateDnsOutboundReferences(rootConfig, providerNames)
+                validateDnsOutboundReferences(rootConfig, providerNames + inlineProviderNames)
                 verifyPreparedBytes(destination, manifest.toString())
                 validator.validatePrepared(prepared, destination)
                 verifyPreparedBytes(destination, manifest.toString())
@@ -797,10 +806,22 @@ class ResourceBundleManager(
                 captureShared(key,input.path,true)
             }
         }
-        (config["proxies"] as? List<*>)?.forEachIndexed {index,raw ->
-            val proxy=raw as? Map<*,*> ?: return@forEachIndexed
-            listOf("tls-cert","tls-key","ca").forEach {field ->(proxy[field] as? String)?.let {captureShared("$.proxies[$index].$field",it,true)} }
+        fun visitProxyFiles(visit: (String, String) -> Unit) {
+            fun visitNodes(nodes: Any?, path: String) {
+                (nodes as? List<*>)?.forEachIndexed { index, raw ->
+                    val proxy = raw as? Map<*, *> ?: return@forEachIndexed
+                    listOf("tls-cert", "tls-key", "ca").forEach { field ->
+                        (proxy[field] as? String)?.let { visit("$path[$index].$field", it) }
+                    }
+                }
+            }
+            visitNodes(config["proxies"], "$.proxies")
+            (config["proxy-providers"] as? Map<*, *>)?.forEach { (name, raw) ->
+                val provider = raw as? Map<*, *> ?: return@forEach
+                if (provider["type"] == "inline") visitNodes(provider["payload"], "$.proxy-providers.$name.payload")
+            }
         }
+        visitProxyFiles { key, path -> captureShared(key, path, true) }
         listOf("mmdb","asn-mmdb","geosite").forEach {key ->(config[key] as? String)?.let {captureShared("$.$key",it,true)} }
         for(namespace in listOf("proxy-providers","rule-providers")) {
             (config[namespace] as? Map<*,*>)?.forEach {(name,raw) ->
@@ -836,9 +857,7 @@ class ResourceBundleManager(
             }
         }
         try {
-            (config["proxies"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach { proxy ->
-                listOf("tls-cert", "tls-key", "ca").forEach { visit(proxy[it]) }
-            }
+            visitProxyFiles { _, path -> visit(path) }
             listOf("mmdb", "asn-mmdb", "geosite").forEach { visit(config[it]) }
             listOf("proxy-providers", "rule-providers").forEach { namespace ->
                 (config[namespace] as? Map<*, *>)?.values?.filterIsInstance<Map<*, *>>()
@@ -1093,7 +1112,13 @@ class ResourceBundleManager(
             return buildSet {
                 if (country || (!fallback.isNullOrEmpty() && filter?.get("geoip") != false)) add("mmdb")
                 if (asn) add("asn-mmdb")
-                if (site || (dns?.get("nameserver-policy") as? Map<*, *>)?.keys?.any { (it as? String)?.startsWith("geosite:", ignoreCase = true) == true } == true) add("geosite")
+                val policyUsesGeosite = (dns?.get("nameserver-policy") as? Map<*, *>)?.keys
+                    ?.any { (it as? String)?.trimStart()?.startsWith("geosite:", ignoreCase = true) == true } == true
+                val fakeIpUsesGeosite = dns != null && dns["enable"] == true && dns["enhanced-mode"] == "fake-ip" &&
+                    (dns["fake-ip-filter"] as? List<*>)?.any {
+                        (it as? String)?.trimStart()?.startsWith("geosite:", ignoreCase = true) == true
+                    } == true
+                if (site || policyUsesGeosite || fakeIpUsesGeosite) add("geosite")
             }
         }
     }

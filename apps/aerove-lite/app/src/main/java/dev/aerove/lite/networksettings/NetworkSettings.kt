@@ -27,8 +27,8 @@ data class NetworkSettings(
     val mtu: Int = 9000,
     val routeAuto: Boolean = true,
     val routeDefaultsPerFamily: Boolean = false,
-    val tunInet4Address: String = "198.18.0.1/30",
-    val tunInet6Address: String = "fdfe:dcba:9876::1/126",
+    val tunInet4Address: String = DEFAULT_VPN_IPV4,
+    val tunInet6Address: String = DEFAULT_VPN_IPV6,
     val tunDnsHijack: List<String>? = null,
     val bypassPrivateRoute: Boolean = true,
     val routeAddress: List<String> = emptyList(),
@@ -98,6 +98,8 @@ fun NetworkSettings.requireValid(): NetworkSettings {
     if (issues.isNotEmpty()) throw NetworkSettingsException(issues)
     return this
 }
+
+internal fun validVpnAddress(value: String, ipv6: Boolean): Boolean = runCatching { vpnDnsAddress(value, ipv6) }.isSuccess
 
 internal fun validTunAddress(value: String, ipv6: Boolean): Boolean {
     if (!validateRouteCidr(value) || (':' in value.substringBefore('/')) != ipv6) return false

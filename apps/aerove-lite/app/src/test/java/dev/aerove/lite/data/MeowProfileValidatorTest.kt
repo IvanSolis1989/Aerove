@@ -56,7 +56,7 @@ class MeowProfileValidatorTest {
         for (field in listOf("dns", "hosts", "tun", "mode", "port", "external-controller", "secret", "sniffer")) assertEquals(original[field], actual[field])
         assertTrue((actual["rules"] as List<*>).any { (it as String).startsWith("AND,") })
         assertTrue((actual["rule-providers"] as Map<*, *>).values.all { (it as Map<*, *>)["proxy"] == "🚫 受限网站" })
-        assertEquals("meow-rs/0.31.3/2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a", validator.coreVersion)
+        assertEquals("meow-rs/0.33.3/431797e00eb5118e5f69f3d3726cc41217fbaba5", validator.coreVersion)
     }
 
     @Test fun finalPreparedConversionReceivesActualRootAndExactNativeFieldFailure() {

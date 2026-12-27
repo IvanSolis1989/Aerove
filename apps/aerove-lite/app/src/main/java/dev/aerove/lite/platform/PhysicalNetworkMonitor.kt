@@ -31,12 +31,15 @@ internal interface PhysicalNetworkEvents<N, C, L> {
     fun lost(network: N)
     fun capabilities(network: N, value: C)
     fun links(network: N, value: L)
+    fun preferredAvailable(network: N)
+    fun preferredLost(network: N)
 }
 
 internal interface PhysicalNetworkDriver<N, C, L> {
     val activeNetwork: N?
     fun seed(): ObservedPhysicalNetworks<N, C, L>
     fun register(includeLocation: Boolean, events: PhysicalNetworkEvents<N, C, L>): AutoCloseable
+    fun registerPreferred(events: PhysicalNetworkEvents<N, C, L>): AutoCloseable
 }
 
 internal class LeasedPhysicalNetworks<N, C, L>(
@@ -54,10 +57,11 @@ internal class LeasedPhysicalNetworks<N, C, L>(
     private val leases = linkedMapOf<Long, Boolean>()
     private var leaseSequence = 0L
     private var callbackGeneration = 0L
-    private var registration: AutoCloseable? = null
-    private var pendingRetirement: AutoCloseable? = null
+    private val registrations = mutableListOf<AutoCloseable>()
+    private var registered = false
     private var registeredLocation = false
     private var physicalKey: String? = null
+    private var selected: N? = null
     private val networks = linkedSetOf<N>()
     private val capabilities = linkedMapOf<N, C>()
     private val links = linkedMapOf<N, L>()
@@ -82,7 +86,7 @@ internal class LeasedPhysicalNetworks<N, C, L>(
     @Synchronized private fun update(token: Long, includeLocation: Boolean) {
         val previous = leases[token] ?: return
         if (previous == includeLocation) {
-            if (registration == null || pendingRetirement != null) reconcile()
+            if (!registered) reconcile()
             return
         }
         leases[token] = includeLocation
@@ -94,12 +98,12 @@ internal class LeasedPhysicalNetworks<N, C, L>(
     }
 
     @Synchronized private fun release(token: Long) {
-        if (leases.remove(token) != null || pendingRetirement != null) reconcile()
+        if (leases.remove(token) != null || (!registered && registrations.isNotEmpty())) reconcile()
     }
 
     @Synchronized fun refresh() {
         if (leases.isEmpty()) return
-        if (registration == null || pendingRetirement != null) { reconcile(); return }
+        if (!registered) { reconcile(); return }
         seed()
         publish()
     }
@@ -116,23 +120,20 @@ internal class LeasedPhysicalNetworks<N, C, L>(
 
     private fun reconcile() {
         val location = leases.values.any { it }
-        if (registration != null && pendingRetirement == null && leases.isNotEmpty() && location == registeredLocation) return
+        if (registered && leases.isNotEmpty() && location == registeredLocation) return
         val generation = ++callbackGeneration
-        registration?.let { active ->
-            check(pendingRetirement == null)
-            pendingRetirement = active
-            registration = null
-        }
-        pendingRetirement?.let { pending ->
-            pending.close()
-            pendingRetirement = null
+        registered = false
+        while (registrations.isNotEmpty()) {
+            registrations.last().close()
+            registrations.removeAt(registrations.lastIndex)
         }
         if (leases.isEmpty()) return
         observed.clear()
         seed()
+        selected = driver.activeNetwork?.takeIf { it in networks } ?: selected?.takeIf { it in networks }
         val events = object : PhysicalNetworkEvents<N, C, L> {
             private fun accept(action: () -> Unit) = synchronized(this@LeasedPhysicalNetworks) {
-                if (generation != callbackGeneration || leases.isEmpty()) return@synchronized
+                if (generation != callbackGeneration || !registered) return@synchronized
                 action()
                 publish()
             }
@@ -144,17 +145,19 @@ internal class LeasedPhysicalNetworks<N, C, L>(
                 networks += network; capabilities[network] = value; observed += network
             }
             override fun links(network: N, value: L) = accept { networks += network; links[network] = value }
+            override fun preferredAvailable(network: N) = accept { selected = network }
+            override fun preferredLost(network: N) = accept { if (selected == network) selected = null }
         }
-        registration = driver.register(location, events)
+        registrations += driver.register(location, events)
+        registrations += driver.registerPreferred(events)
+        registered = true
         registeredLocation = location
         publish()
     }
 
     private fun publish() {
         val available = networks.filter { capabilities[it]?.let(eligible) == true }
-        val active = driver.activeNetwork
-        val preferred = available.firstOrNull { it == active }
-            ?: available.firstOrNull { capabilities[it]?.let(wifi) == true } ?: available.firstOrNull()
+        val preferred = selected
         val ordered = available.sortedBy { when { it == preferred -> 0; capabilities[it]?.let(wifi) == true -> 1; else -> 2 } }
         mutableSnapshots.value = ObservedPhysicalNetworks(networks.toSet(), capabilities.toMap(), links.toMap(),
             observed.toSet(), preferred, address(ordered.mapNotNull(links::get)))
@@ -195,6 +198,15 @@ internal class PhysicalNetworkMonitor(context: Context, onRevision: (Long) -> Un
                 override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = events.links(network, properties)
             }
             connectivity.registerNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
+            return AutoCloseable { connectivity.unregisterNetworkCallback(callback) }
+        }
+        // The inventory listener still receives SSID capabilities for every Wi-Fi network.
+        override fun registerPreferred(events: PhysicalNetworkEvents<Network, NetworkCapabilities, LinkProperties>): AutoCloseable {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = events.preferredAvailable(network)
+                override fun onLost(network: Network) = events.preferredLost(network)
+            }
+            connectivity.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
             return AutoCloseable { connectivity.unregisterNetworkCallback(callback) }
         }
     }, ::eligible, { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }, { network, links ->

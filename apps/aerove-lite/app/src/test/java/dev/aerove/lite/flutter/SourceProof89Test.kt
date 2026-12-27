@@ -98,7 +98,8 @@ class SourceProof89Test {
 
     @Test fun resourceCaptureIncludesPrivateFileGeoAndCertificateInputs() {
         listOf("file","http").forEach { type -> listOf("proxy-providers","rule-providers").forEach { kind -> assertTrue(meowNeedsResourceCapture(mapOf(kind to mapOf("p" to mapOf("type" to type))))) } }
-        assertFalse(meowNeedsResourceCapture(mapOf("proxy-providers" to mapOf("p" to mapOf("type" to "inline")))))
+        val inline = mapOf("type" to "inline", "payload" to listOf(mapOf("name" to "local", "type" to "direct")))
+        assertTrue(meowNeedsResourceCapture(mapOf("proxy-providers" to mapOf("p" to inline))))
         listOf("mmdb","asn-mmdb","geosite","mmdb-download-url","asn-mmdb-download-url","geosite-download-url").forEach { key -> assertTrue(meowNeedsResourceCapture(mapOf(key to "source"))) }
         assertTrue(meowNeedsResourceCapture(mapOf("geodata" to mapOf("mmdb-path" to "source"))))
         assertTrue(meowNeedsResourceCapture(mapOf("geodata" to mapOf("url" to mapOf("asn" to "https://example.test/asn")))))

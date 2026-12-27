@@ -11,6 +11,18 @@ internal object ProviderBootstrapGraph {
         val names = linkedSetOf<String>()
         val providerNames = linkedSetOf<String>()
         private val visiting = linkedSetOf<String>()
+        private fun visitProvider(name: String) {
+            if (!providerNames.add(name)) return
+            val provider = providers[name] as? Map<*, *> ?: return
+            if (provider["type"] != "inline") return
+            val providerDialer = (provider["dialer-proxy"] as? String)?.takeIf { it.isNotEmpty() }
+            val overrideDialer = (provider["override"] as? Map<*, *>)?.get("dialer-proxy") as? String
+            (provider["payload"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach { node ->
+                // Fixed core applies the explicit override (including an empty clear) before the provider and node values.
+                val dialer = overrideDialer ?: providerDialer ?: node["dialer-proxy"] as? String
+                dialer?.trim()?.takeIf { it.isNotEmpty() }?.let(::visit)
+            }
+        }
         fun visit(name: String) {
             if (name in setOf("DIRECT", "REJECT")) return
             if (name in visiting) fail("$.provider-download.proxy", "Bootstrap outbound cycle: ${(visiting + name).joinToString(" -> ")}")
@@ -20,8 +32,8 @@ internal object ProviderBootstrapGraph {
             if (group != null) {
                 if (group["include-all-proxies"] == true) nodes.keys.forEach(::visit)
                 if (group["include-all"] == true || group["include-all-providers"] == true)
-                    providers.keys.forEach { providerNames.add(it as String) }
-                else (group["use"] as? List<*>)?.filterIsInstance<String>()?.forEach { providerNames.add(it) }
+                    providers.keys.filterIsInstance<String>().forEach(::visitProvider)
+                else (group["use"] as? List<*>)?.filterIsInstance<String>()?.forEach(::visitProvider)
                 (group["proxies"] as? List<*>)?.filterIsInstance<String>()?.forEach(::visit)
             }
             (nodes[name]?.get("dialer-proxy") as? String)?.let(::visit)
@@ -77,13 +89,15 @@ internal object ProviderBootstrapGraph {
     fun capture(root: Map<String, Any?>, proxy: String?): MutableMap<String, Any?> {
         val copied = ConfigYaml.parse(ConfigYaml.dump(root))
         val dependencies = Dependencies(copied).apply { capture(proxy) }
-        val unsealed = dependencies.providers.filterValues { (it as Map<*, *>)["type"] != "file" }.keys
+        val unsealed = dependencies.providers.filterValues { (it as Map<*, *>)["type"] !in setOf("file", "inline") }.keys
         if (unsealed.isEmpty()) return copied
         dependencies.providerNames.firstOrNull { it in unsealed }?.let {
             fail("$.proxy-providers.$it", "Resource transport depends on an unsealed provider; its bootstrap dependency must complete first")
         }
         // Unknown names may be nodes supplied by a materialized file provider. Native resolves them and reports errors.
-        copied["proxy-providers"] = dependencies.providers.filterKeys { it !in unsealed }
+        copied["proxy-providers"] = dependencies.providers.filter { (name, value) ->
+            name !in unsealed && ((value as Map<*, *>)["type"] != "inline" || name in dependencies.providerNames)
+        }
         copied["proxy-groups"] = dependencies.groups.filterKeys { it in dependencies.names }.values.toList()
         val keptNodes = dependencies.nodes.filterKeys { it in dependencies.names }.values.toList()
         copied["proxies"] = keptNodes

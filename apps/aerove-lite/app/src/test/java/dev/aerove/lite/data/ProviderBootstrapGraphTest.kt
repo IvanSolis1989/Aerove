@@ -1,7 +1,9 @@
 package dev.aerove.lite.data
 
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +83,74 @@ class ProviderBootstrapGraphTest {
         assertTrue((graph["proxy-providers"] as Map<*, *>).isEmpty())
         assertEquals(false, ((graph["proxy-groups"] as List<*>).single() as Map<*, *>)["include-all-proxies"])
         assertEquals(listOf("remote"), ProviderBootstrapGraph.orderedProviders(raw, raw["proxy-providers"] as Map<*, *>).map { it.key })
+    }
+
+    @Test fun inlineProxyProviderReachesPreparedAdmissionAndNamedDownloadWithoutAFileVehicle() = runBlocking<Unit> {
+        val runtime = File(temporary.root, "runtime")
+        val source = """
+            proxy-providers:
+              local:
+                type: inline
+                filter: '^member$'
+                payload: [{name: member, type: http, server: 127.0.0.1, port: 1111, dialer-proxy: Front}]
+            proxies: [{name: Front, type: socks5, server: 127.0.0.1, port: 2222}]
+            proxy-groups: [{name: Route, type: select, use: [local]}]
+            rules: ['MATCH,Route']
+        """.trimIndent()
+        val remote = "  remote: {type: http, url: 'https://example.invalid/provider', proxy: Route}"
+        val mixed = source.replace("\nproxies:", "\n$remote\nproxies:")
+        val expected = (ConfigYaml.parse(source)["proxy-providers"] as Map<*, *>)["local"]
+        fun providers(yaml: String) = ConfigYaml.parse(yaml)["proxy-providers"] as Map<*, *>
+        var conversions = 0
+        val schema = CompatibilityValidator.forMeow(NativeConfigValidator { null }, runtime,
+            NativePreparedConfigValidator { yaml, _ ->
+                assertEquals(expected, providers(yaml)["local"])
+                conversions++
+                null
+            }) { emptySet() }
+        var downloads = 0
+        var closed = 0
+        var cancel = false
+        val manager = ResourceBundleManager(runtime, schema, NativeResourceValidator { _, _, _, _ -> null }, ResourceDownloader(),
+            providerDownloads = ProviderDownloadFactory { context ->
+                val graph = ConfigYaml.parse(context.candidateYaml)
+                assertEquals(mapOf("local" to expected), graph["proxy-providers"])
+                assertEquals(ConfigYaml.parse(source)["proxies"], graph["proxies"])
+                object : ProviderDownloadScope {
+                    override suspend fun download(request: ProviderDownloadRequest): ProviderDownloadResult {
+                        downloads++
+                        assertEquals("Route", request.proxy)
+                        assertEquals("https://example.invalid/provider", request.url)
+                        if (cancel) throw CancellationException("download cancelled")
+                        request.destination.writeText("proxies: [{name: remote-node, type: http, server: 127.0.0.1, port: 3333}]\n")
+                        return ProviderDownloadResult(request.destination.length(), sha256(request.destination))
+                    }
+                    override suspend fun closeAndJoin() { closed++ }
+                }
+            })
+        val sealer = FlutterResourceSealer(manager, "AEROVE/inline-provider-test")
+        val inline = sealer.prepare(source, true)
+        try {
+            val manifest = JSONObject(File(inline.directory, "manifest.json").readText())
+            assertEquals(expected, providers(inline.yaml)["local"])
+            assertTrue(manifest.isNull("nextRefreshAt"))
+            assertEquals(0, downloads)
+        } finally { inline.closeAndJoin() }
+        val prepared = sealer.prepare(mixed, true)
+        try {
+            assertEquals(expected, providers(prepared.yaml)["local"])
+            assertEquals("file", (providers(prepared.yaml)["remote"] as Map<*, *>)["type"])
+            assertEquals(1, downloads)
+            assertEquals(1, closed)
+            assertEquals(2, conversions)
+        } finally { prepared.closeAndJoin() }
+        val bundles = File(runtime, "bundles")
+        val before = bundles.walkTopDown().filter(File::isFile).toSet()
+        cancel = true
+        assertThrows(CancellationException::class.java) { runBlocking { sealer.prepare(mixed, true) } }
+        assertEquals(2, closed)
+        assertEquals(2, conversions)
+        assertEquals(before, bundles.walkTopDown().filter(File::isFile).toSet())
     }
 
     @Test fun mixedSealedAndHttpResourcesComposeUnderOldReaderLeaseAndKeepOriginalInput() = runBlocking<Unit> {

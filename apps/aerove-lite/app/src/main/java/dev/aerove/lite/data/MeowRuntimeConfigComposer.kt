@@ -151,12 +151,18 @@ class MeowRuntimeConfigComposer(privateDirectory: File, private val defaultUserA
         @Suppress("UNCHECKED_CAST")
         val dns = root["dns"] as? MutableMap<String, Any?>
         if (dns?.containsKey("listen") == true) user["dns-listen"] = dns.remove("listen")
+        val dnsTargets = if (mode == RuntimeMode.Proxy || dns?.get("enable") != true) emptyList() else {
+            val explicit = if (actual.dnsHijacking) actual.dnsHijackTargets ?: listOf("any:53") else emptyList()
+            if ("any:53" in explicit) explicit else (explicit + dev.aerove.lite.networksettings.vpnDnsAddresses(
+                actual.inet4Address, actual.inet6Address.takeIf { actual.ipv6 },
+            ).map { if (':' in it) "[$it]:53" else "$it:53" }).distinct()
+        }
         val tun = if (mode == RuntimeMode.Proxy) null else MeowTunPlan(if (parked) null else fd,
             ConfigYaml.dump(linkedMapOf<String, Any?>("enable" to true, "auto-route" to false,
                 "inet4-address" to actual.inet4Address, "mtu" to actual.mtu,
-                "dns-hijack" to if (dns?.get("enable") == true && actual.dnsHijacking) actual.dnsHijackTargets ?: listOf("any:53") else emptyList<String>())
+                "dns-hijack" to dnsTargets)
                 .apply { if (actual.ipv6) put("inet6-address", actual.inet6Address) }), actual.mtu, actual.ipv6,
-            if (dns?.get("enable") == true && actual.dnsHijacking) actual.dnsHijackTargets ?: listOf("any:53") else emptyList(), actual.inet4Address, actual.inet6Address)
+            dnsTargets, actual.inet4Address, actual.inet6Address)
         root["tun"] = linkedMapOf("enable" to false, "auto-route" to false)
         @Suppress("UNCHECKED_CAST")
         val geo = (root["geodata"] as? MutableMap<String, Any?>) ?: linkedMapOf()

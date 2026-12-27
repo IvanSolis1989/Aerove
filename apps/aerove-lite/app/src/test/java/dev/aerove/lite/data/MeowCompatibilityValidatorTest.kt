@@ -93,7 +93,7 @@ class MeowCompatibilityValidatorTest {
                 fail("Mieru must remain rejected by the fixed core")
             } catch (error: ConfigValidationException) {
                 assertEquals("$.proxies[1].type", error.issues.single().path)
-                assertEquals("No outbound implementation in fixed Meow v0.31.3: mieru", error.issues.single().reason)
+                assertEquals("No outbound implementation in fixed Meow v0.33.3: mieru", error.issues.single().reason)
             }
             assertEquals(before, ConfigYaml.dump(source))
         }
@@ -104,6 +104,14 @@ class MeowCompatibilityValidatorTest {
             assertEquals("$.proxies[0].type", error.issues.single().path)
             assertEquals("Unknown proxy type or spelling", error.issues.single().reason)
         }
+    }
+    @Test fun retainsAnyTlsPoolOptionsAndRejectsWrongTypes() {
+        val prefix = "proxies: [{name: t, type: anytls, server: example.com, port: 443, password: secret, "
+        val options = "idle-session-check-interval: 1, idle-session-timeout: 30, min-idle-session: 2, disable-reuse: false"
+        val source = ConfigYaml.parse(prefix + options + "}]")
+        assertEquals(source["proxies"], normalize(source)["proxies"])
+        rejects("$.proxies[0].disable-reuse", prefix + "disable-reuse: 'true'}]")
+        rejects("$.proxies[0].min-idle-session", prefix + "min-idle-session: -1}]")
     }
     @Test fun rejectsWrongScalarTypes() {
         rejects("$.ipv6", "ipv6: yes")

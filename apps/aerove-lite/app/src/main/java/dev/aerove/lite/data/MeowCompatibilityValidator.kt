@@ -17,7 +17,7 @@ internal object MeowCompatibilityValidator {
         checkFields(root, "$", setOf("strict", "port", "socks-port", "mixed-port", "allow-lan", "bind-address", "mode", "log-level", "ipv6", "external-controller", "secret", "dns", "proxies", "proxy-groups", "rules", "tun", "hosts", "sniffer", "rule-providers", "proxy-providers", "geodata"))
         root["strict"]?.let { if (it != true) fail("$.strict", "Strict parsing must remain enabled") }
         root["strict"] = true
-        MeowEngineSchema.validate(root)
+        MeowEngineSchema.validate(root) { node, path -> proxy(node, path, verifiedNativeFeatures) }
         for (key in listOf("port", "socks-port", "mixed-port")) root[key]?.let { integer(it, "$.${key}", 0, 65535) }
         for (key in listOf("allow-lan", "ipv6")) root[key]?.let { bool(it, "$.${key}") }
         for (key in listOf("bind-address", "external-controller", "secret", "log-level")) root[key]?.let { string(it, "$.${key}") }
@@ -31,7 +31,7 @@ internal object MeowCompatibilityValidator {
 
     private fun proxy(p: MutableMap<String, Any?>, path: String, features: Set<String>) {
         val type = string(p["type"], "$path.type")
-        if (type in MeowUnsupportedOutbounds.types) fail("$path.type", "No outbound implementation in fixed Meow v0.31.3: $type")
+        if (type in MeowUnsupportedOutbounds.types) fail("$path.type", "No outbound implementation in fixed Meow v0.33.3: $type")
         if (type in setOf("ss", "trojan", "anytls", "vmess", "vless", "hysteria2", "snell", "trusttunnel") && type !in features)
             fail("$path.type", "Core supports $type; native feature verification required: $type")
         MeowProxySchema.validateDialer(p, path)
@@ -42,7 +42,9 @@ internal object MeowCompatibilityValidator {
         val common = setOf("name", "type", "server", "port", "udp", "dialer-proxy")
         val fields = when (type) {
             "ss" -> setOf("password", "cipher")
-            "trojan", "anytls" -> setOf("password", "sni", "skip-cert-verify")
+            "trojan" -> setOf("password", "sni", "skip-cert-verify")
+            "anytls" -> setOf("password", "sni", "skip-cert-verify", "idle-session-check-interval",
+                "idle-session-timeout", "min-idle-session", "disable-reuse")
             "vmess" -> setOf("uuid", "alterId", "alter-id", "cipher", "network", "tls", "servername", "server-name", "alpn", "client-fingerprint", "skip-cert-verify", "ws-opts")
             "direct" -> emptySet()
             // A pending admission audit is a delivery gate, never a claim of missing core capability.
@@ -58,6 +60,12 @@ internal object MeowCompatibilityValidator {
         if (type == "ss") string(p["cipher"], "$path.cipher")
         p["sni"]?.let { string(it, "$path.sni") }
         p["skip-cert-verify"]?.let { bool(it, "$path.skip-cert-verify") }
+        if (type == "anytls") {
+            for (key in listOf("idle-session-check-interval", "idle-session-timeout", "min-idle-session")) {
+                if (p.containsKey(key)) integer(p[key], "$path.$key", 0, Long.MAX_VALUE)
+            }
+            if (p.containsKey("disable-reuse")) bool(p["disable-reuse"], "$path.disable-reuse")
+        }
         if (type != "vmess") return
         alias(p, "server-name", "servername", path)
         alias(p, "alter-id", "alterId", path)

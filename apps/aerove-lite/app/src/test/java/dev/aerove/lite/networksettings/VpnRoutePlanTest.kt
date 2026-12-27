@@ -7,6 +7,16 @@ import org.junit.Test
 import java.net.InetAddress
 
 class VpnRoutePlanTest {
+    @Test fun customVpnAddressDeterminesDnsAndMinimalHostRoutes() {
+        assertEquals(listOf("10.77.0.2", "fd11:0:0:0:0:0:0:2"), vpnDnsAddresses("10.77.0.1/30", "fd11::1/126"))
+        assertEquals("10.77.0.2/32", dnsHostRouteIfNeeded("10.77.0.1/30", false, listOf("8.8.8.0/24")))
+        assertNull(dnsHostRouteIfNeeded("10.77.0.1/30", false, listOf("10.77.0.0/30")))
+        assertNull(dnsHostRouteIfNeeded(DEFAULT_VPN_IPV4, false, emptyList()))
+        assertFalse(validVpnAddress("10.77.0.2/30", false))
+        assertFalse(validVpnAddress("fd11::3/126", true))
+        assertFalse(validVpnAddress("::ffff:10.77.0.1/112", true))
+    }
+
     private fun fails(code: NetworkIssueCode, field: String, block: () -> Unit) {
         try { block(); fail("Expected $field: $code") } catch (error: NetworkSettingsException) {
             assertTrue(error.issues.any { it.field == field && it.code == code })

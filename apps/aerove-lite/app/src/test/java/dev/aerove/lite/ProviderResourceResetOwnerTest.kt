@@ -45,6 +45,7 @@ class ProviderResourceResetOwnerTest {
         val driver = object : PhysicalNetworkDriver<String, Boolean, String> {
             override val activeNetwork = "wifi"
             override fun seed() = ObservedPhysicalNetworks(setOf("wifi"), mapOf("wifi" to true), mapOf("wifi" to "1.1.1.1"))
+            override fun registerPreferred(events: PhysicalNetworkEvents<String, Boolean, String>): AutoCloseable = AutoCloseable { }
             override fun register(includeLocation: Boolean, observer: PhysicalNetworkEvents<String, Boolean, String>): AutoCloseable {
                 assertFalse(includeLocation)
                 events = observer

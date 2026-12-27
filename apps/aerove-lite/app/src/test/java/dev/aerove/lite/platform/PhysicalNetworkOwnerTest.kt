@@ -13,9 +13,12 @@ class PhysicalNetworkOwnerTest {
         var initial = ObservedPhysicalNetworks(setOf("wifi"), mapOf("wifi" to Caps(wifi = true)), mapOf("wifi" to Links("1.1.1.1")))
         val callbacks = mutableListOf<PhysicalNetworkEvents<String, Caps, Links>>()
         val flags = mutableListOf<Boolean>()
+        val preferredCallbacks = mutableListOf<PhysicalNetworkEvents<String, Caps, Links>>()
         var active = 0
         var maximum = 0
         var failNext = false
+        var failNextPreferred = false
+        var preferredActive = 0
         var closeFailures = 0
         override fun seed() = initial
         override fun register(includeLocation: Boolean, events: PhysicalNetworkEvents<String, Caps, Links>): AutoCloseable {
@@ -32,6 +35,15 @@ class PhysicalNetworkOwnerTest {
                     active--; check(active == 0); released = true
                 }
             }
+        }
+        override fun registerPreferred(events: PhysicalNetworkEvents<String, Caps, Links>): AutoCloseable {
+            if (failNextPreferred) {
+                failNextPreferred = false
+                throw IllegalStateException("preferred registration failed")
+            }
+            check(++preferredActive == 1)
+            preferredCallbacks += events
+            return AutoCloseable { check(--preferredActive == 0) }
         }
     }
     private fun owner(driver: Driver) = LeasedPhysicalNetworks(driver, { it.internet }, { it.wifi },
@@ -52,14 +64,17 @@ class PhysicalNetworkOwnerTest {
         service.close()
         assertEquals(1, driver.active)
         driver.callbacks.single().lost("wifi")
+        driver.preferredCallbacks.single().preferredLost("wifi")
         assertNull(owner.snapshots.value.preferred)
         driver.callbacks.single().available("wifi")
         driver.callbacks.single().capabilities("wifi", Caps(wifi = true))
         driver.callbacks.single().links("wifi", Links("1.1.1.1"))
+        driver.preferredCallbacks.single().preferredAvailable("wifi")
         assertEquals(3L, owner.revision.value)
         val retained = owner.snapshots.value
         maintenance.close()
         assertEquals(0, driver.active)
+        assertEquals(0, driver.preferredActive)
         assertEquals(retained, owner.snapshots.value)
         val revision = owner.revision.value
         driver.callbacks.single().lost("wifi")
@@ -87,10 +102,10 @@ class PhysicalNetworkOwnerTest {
         events.links("wifi", Links("9.9.9.9"))
         assertEquals("10.0.0.2", owner.snapshots.value.address)
         assertEquals(revision + 1, owner.revision.value)
-        driver.activeNetwork = "cell"
         events.available("cell")
         events.capabilities("cell", Caps())
         events.links("cell", Links("9.9.9.9"))
+        driver.preferredCallbacks.single().preferredAvailable("cell")
         assertEquals("cell", owner.snapshots.value.preferred)
         assertEquals(revision + 2, owner.revision.value)
         lease.close()
@@ -121,26 +136,78 @@ class PhysicalNetworkOwnerTest {
         assertEquals(1, driver.maximum)
     }
 
-    @Test fun unknownLinksRemainUnknownUntilRealDnsArrivesAndSelectionKeepsOriginalOrder() {
+    @Test fun bestPhysicalNetworkFollowsSystemWhileVpnAndBothTransportsStayConnected() {
         val driver = Driver()
-        driver.activeNetwork = null
-        driver.initial = ObservedPhysicalNetworks(linkedSetOf("cell", "wifi"), mapOf("cell" to Caps(), "wifi" to Caps(wifi = true)))
+        driver.activeNetwork = "vpn"
+        driver.initial = ObservedPhysicalNetworks(
+            linkedSetOf("cell", "wifi"),
+            mapOf("cell" to Caps(), "wifi" to Caps(wifi = true)),
+            mapOf("cell" to Links("8.8.8.8", "10.0.1.2"), "wifi" to Links("1.1.1.1")),
+        )
         val owner = owner(driver)
         val lease = owner.acquire()
+        val inventory = driver.callbacks.single()
+        val preferred = driver.preferredCallbacks.single()
+        assertNull(owner.snapshots.value.preferred)
+        assertEquals(0L, owner.revision.value)
+
+        preferred.preferredAvailable("wifi")
         assertEquals("wifi", owner.snapshots.value.preferred)
-        assertEquals(0L, owner.revision.value)
-        assertNull(owner.snapshots.value.address)
-        val events = driver.callbacks.single()
-        events.links("wifi", Links(null))
-        assertEquals(0L, owner.revision.value)
-        events.links("wifi", Links("1.1.1.1"))
         assertEquals(1L, owner.revision.value)
-        driver.activeNetwork = "cell"
-        events.links("cell", Links("8.8.8.8"))
+
+        preferred.preferredAvailable("cell")
+        preferred.preferredLost("wifi")
+        inventory.links("wifi", Links("9.9.9.9"))
+        owner.refresh()
+        assertEquals(setOf("wifi", "cell"), owner.snapshots.value.networks)
         assertEquals("cell", owner.snapshots.value.preferred)
-        events.lost("cell")
+        assertEquals("10.0.1.2", owner.snapshots.value.address)
+        assertEquals(2L, owner.revision.value)
+
+        preferred.preferredAvailable("wifi")
         assertEquals("wifi", owner.snapshots.value.preferred)
+        assertEquals(3L, owner.revision.value)
+        inventory.lost("wifi")
+        preferred.preferredLost("wifi")
+        assertNull(owner.snapshots.value.preferred)
+        assertEquals(4L, owner.revision.value)
+
+        preferred.preferredAvailable("cell")
+        assertEquals(5L, owner.revision.value)
         lease.close()
+    }
+
+    @Test fun newSelectionWaitsForDnsBeforeAdvancingRevision() {
+        val driver = Driver()
+        val owner = owner(driver)
+        val lease = owner.acquire()
+        val inventory = driver.callbacks.single()
+        driver.preferredCallbacks.single().preferredAvailable("cell")
+        assertEquals("cell", owner.snapshots.value.preferred)
+        assertEquals(1L, owner.revision.value)
+        inventory.capabilities("cell", Caps())
+        inventory.links("cell", Links(null))
+        assertEquals(1L, owner.revision.value)
+        inventory.links("cell", Links("8.8.8.8"))
+        assertEquals(2L, owner.revision.value)
+        lease.close()
+    }
+
+    @Test fun failedPreferredRegistrationRetiresInventoryBeforeRestoringLocationDemand() {
+        val driver = Driver()
+        val owner = owner(driver)
+        val app = owner.acquire()
+        val retiredPreferred = driver.preferredCallbacks.single()
+        driver.failNextPreferred = true
+        try { owner.acquire(true); fail("must report preferred registration failure") } catch (_: IllegalStateException) { }
+        assertEquals(listOf(false, true, false), driver.flags)
+        assertEquals(1, driver.active)
+        assertEquals(1, driver.preferredActive)
+        retiredPreferred.preferredLost("wifi")
+        assertEquals("wifi", owner.snapshots.value.preferred)
+        app.close()
+        assertEquals(0, driver.active)
+        assertEquals(0, driver.preferredActive)
     }
 
     @Test fun registrationFailureRestoresExistingDemandAndRejectsRetiredCallbacks() {
@@ -210,6 +277,7 @@ class PhysicalNetworkOwnerTest {
         assertEquals(listOf(false, false), driver.flags)
         val revision = owner.revision.value
         driver.callbacks.last().lost("wifi")
+        driver.preferredCallbacks.last().preferredLost("wifi")
         assertEquals(revision + 1, owner.revision.value)
         app.close()
         assertEquals(0, driver.active)

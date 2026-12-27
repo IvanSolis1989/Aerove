@@ -13,6 +13,50 @@ private fun whole(bits: Int) = RouteRange(bits, BigInteger.ZERO, one.shiftLeft(b
 /** No hostname lookup: only validated decimal IPv4 or hexadecimal IPv6 literals reach InetAddress. */
 internal fun validateRouteCidr(text: String): Boolean = runCatching { parseRoute(text); true }.getOrDefault(false)
 
+internal fun vpnCidrsOverlap(left: String, right: String): Boolean {
+    val a = parseRoute(left)
+    val b = parseRoute(right)
+    return a.bits == b.bits && a.first <= b.last && b.first <= a.last
+}
+
+internal fun sameVpnCidr(left: String, right: String): Boolean = left == right ||
+    left.substringAfter('/').toInt() == right.substringAfter('/').toInt() &&
+    InetAddress.getByName(left.substringBefore('/')) == InetAddress.getByName(right.substringBefore('/'))
+
+internal const val DEFAULT_VPN_IPV4 = "198.18.0.1/30"
+internal const val DEFAULT_VPN_IPV6 = "fdfe:dcba:9876::1/126"
+
+internal fun vpnDnsAddress(cidr: String, ipv6: Boolean): String {
+    if (!ipv6 && cidr == DEFAULT_VPN_IPV4) return "198.18.0.2"
+    if (ipv6 && cidr == DEFAULT_VPN_IPV6) return "fdfe:dcba:9876::2"
+    val range = parseRoute(cidr)
+    val host = InetAddress.getByName(cidr.substringBefore('/'))
+    require((host.address.size == 16) == ipv6 && !host.isAnyLocalAddress && !host.isLoopbackAddress && !host.isMulticastAddress)
+    val ip = BigInteger(1, host.address)
+    val next = ip + one
+    require(next <= range.last && (ipv6 || ip > range.first && next < range.last))
+    val literal = address(next, range.bits)
+    val dns = InetAddress.getByName(literal)
+    require(!dns.isAnyLocalAddress && !dns.isLoopbackAddress && !dns.isMulticastAddress)
+    return literal
+}
+
+internal fun vpnDnsAddresses(inet4: String, inet6: String?): List<String> = buildList {
+    add(vpnDnsAddress(inet4, false))
+    inet6?.let { add(vpnDnsAddress(it, true)) }
+}
+
+internal fun dnsHostRouteIfNeeded(cidr: String, ipv6: Boolean, routes: List<String>): String? {
+    if (cidr == (if (ipv6) DEFAULT_VPN_IPV6 else DEFAULT_VPN_IPV4)) return null
+    val host = "${vpnDnsAddress(cidr, ipv6)}/${if (ipv6) 128 else 32}"
+    val endpoint = parseRoute(host)
+    val covered = routes.any {
+        val route = parseRoute(it)
+        route.bits == endpoint.bits && endpoint.first in route.first..route.last
+    }
+    return host.takeUnless { covered }
+}
+
 private fun parseRoute(text: String): RouteRange {
     val parts = text.split('/')
     require(parts.size == 2 && text.length <= 128)

@@ -81,6 +81,29 @@ async fn captured_policy_uses_selected_nonfirst_proxy_and_preserves_explicit_hea
 }
 
 #[tokio::test]
+async fn transport_bootstrap_keeps_inline_members_without_resolving_final_fake_ip_filters() {
+    let files = Files::new();
+    let owner = files.owner();
+    let source = r#"
+strict: true
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter: ['rule-set:later', 'geosite:later']
+  nameserver: ['127.0.0.1:9']
+proxy-providers:
+  inline: {type: inline, payload: [{name: builtin, type: direct}]}
+proxy-groups:
+  - {name: PICK, type: select, use: [inline]}
+rule-providers:
+  later: {type: inline, behavior: domain, payload: ['+.fixture.invalid']}
+rules: ['MATCH,PICK']
+"#;
+    load(&owner, source.to_owned()).await.unwrap();
+    owner.close_and_join().await.unwrap();
+}
+
+#[tokio::test]
 async fn unsupported_cached_selection_is_diagnosed_before_any_download() {
     let files=Files::new();let ingress=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=ingress.local_addr().unwrap();
     for (name,member) in [("NODE","NODE")] {

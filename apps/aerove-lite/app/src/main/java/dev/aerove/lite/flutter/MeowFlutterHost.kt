@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -213,7 +214,7 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
     }
 
     private data class PermissionWait(val attempt: MeowFlutterPermissionStart, val revision: Long,
-        val completed: CompletableDeferred<Boolean>, val dispatched: AtomicBoolean)
+        val completed: CompletableDeferred<Boolean>, val dispatched: AtomicBoolean, var dismiss: ((Int) -> Unit)?)
     private data class StartIntent(val token: Long, val wireRevision: Int, val owner: Long, val generation: Long,
         val adopted: Boolean = false)
 
@@ -221,6 +222,7 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
         val resolved = permissionLedger.resolve(code) ?: return@ActivityResultListener false
         if (resolved.cancelled || permission !== resolved.entry) return@ActivityResultListener true
         val waiting = resolved.entry.value
+        waiting.dismiss = null
         permission = null
         scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -497,27 +499,31 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
             if (!attached || revision != intent.get() || owner !== current) null
             else commands.preparePermissionConnect(binding)
         } ?: return false
-        val waiting = PermissionWait(attempt, revision, CompletableDeferred(), dispatched)
         var receipt: MeowPermissionEntry<PermissionWait>? = null
         var launched = false
         try {
-            withContext(Dispatchers.Main.immediate) {
+            val waiting = withContext(Dispatchers.Main.immediate) {
                 if (!attached || revision != intent.get() || current !== owner)
                     throw CancellationException("VPN authorization was superseded")
                 check(permission == null) { "A VPN authorization request is already active" }
-                val issued = permissionLedger.issue(waiting)
+                val host = checkNotNull(activity?.activity) { "VPN Activity detached before authorization" }
+                val request = PermissionWait(attempt, revision, CompletableDeferred(), dispatched, host::finishActivity)
+                val issued = permissionLedger.issue(request)
                 receipt = issued
                 permission = issued
-                checkNotNull(activity?.activity) { "VPN Activity detached before authorization" }
-                    .startActivityForResult(prepare, issued.requestCode)
+                host.startActivityForResult(prepare, issued.requestCode)
                 launched = true
+                request
             }
             return waiting.completed.await()
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) {
                 receipt?.let {
-                    if (permission === it) permission = null
-                    if (launched) permissionLedger.cancel(it) else permissionLedger.resolve(it.requestCode)
+                    if (launched) closePermission(it)
+                    else {
+                        if (permission === it) permission = null
+                        permissionLedger.resolve(it.requestCode)
+                    }
                 }
             }
             if (!attempt.resolved.get()) {
@@ -533,8 +539,29 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
     private suspend fun cancelPermission(expectedIntent: Long? = null) {
         val pending = withContext(Dispatchers.Main.immediate) {
             if (expectedIntent != null && expectedIntent != intent.get()) null
-            else permission.also { it?.let(permissionLedger::cancel); permission = null }
-        }?.value ?: return
+            else permission?.let(::closePermission)
+        } ?: return
+        settleCancelledPermission(pending)
+    }
+
+    private fun closePermission(entry: MeowPermissionEntry<PermissionWait>): PermissionWait? {
+        if (permission !== entry || !permissionLedger.cancel(entry)) return null
+        permission = null
+        val dismiss = entry.value.dismiss
+        entry.value.dismiss = null
+        try { dismiss?.invoke(entry.requestCode) }
+        catch (failure: RuntimeException) { logMeowHostFailure("permission_dismiss_failed", "start", failure) }
+        return entry.value
+    }
+
+    private fun closeDetachedPermission(): PermissionWait? {
+        val entry = permission ?: return null
+        val waiting = closePermission(entry)
+        permissionLedger.resolve(entry.requestCode)
+        return waiting
+    }
+
+    private suspend fun settleCancelledPermission(pending: PermissionWait) {
         val outcome = commands.cancelPermissionConnect(pending.attempt)
         if (outcome == OwnedStartCancellation.TerminationUnconfirmed) {
             val failure = MeowProtocolFailure("termination_unconfirmed", "Pending VPN start did not join")
@@ -596,8 +623,11 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
     override fun onDetachedFromActivityForConfigChanges() = unbindActivity()
     override fun onDetachedFromActivity() {
+        val pending = closeDetachedPermission()
         unbindActivity()
-        scope.launch { cancelPermission() }
+        if (pending != null) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) { settleCancelledPermission(pending) }
+        }
     }
     private fun unbindActivity() {
         activity?.removeActivityResultListener(activityResult)
@@ -610,16 +640,20 @@ private class MeowServiceBridge : FlutterPlugin, ActivityAware {
         newIntent()
         serviceChannel.setMethodCallHandler(null)
         coreChannel.setMethodCallHandler(null)
+        val pending = closeDetachedPermission()
         unbindActivity()
         // Cleanup is independent of the cancelled engine scope; it never sends ACTION_STOP.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            try { cancelPermission(); detachAttachment() }
+            try { pending?.let { settleCancelledPermission(it) } }
             finally {
-                try { sharedState.clear() }
+                try { detachAttachment() }
                 finally {
-                    scope.cancel()
-                    replies.toList().forEach { it.error("detached", "Meow engine is detached") }
-                    coroutineContext.cancel()
+                    try { sharedState.clear() }
+                    finally {
+                        scope.cancel()
+                        replies.toList().forEach { it.error("detached", "Meow engine is detached") }
+                        coroutineContext.cancel()
+                    }
                 }
             }
         }

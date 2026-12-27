@@ -157,6 +157,7 @@ impl Settings {
                 port,
                 listen: self.bind_address.clone(),
                 max_connections: previous.map_or(256, |entry| entry.max_connections),
+                client_acl: previous.and_then(|entry| entry.client_acl.clone()),
             }
         })
         .collect()

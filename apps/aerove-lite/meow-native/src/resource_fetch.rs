@@ -191,7 +191,11 @@ impl ResourceFetch {
             // Transport bootstrap is not full configuration validation. The original
             // candidate remains with Kotlin until all resources pass prepared conversion.
             raw.strict=Some(true); raw.rules=Some(vec!["MATCH,DIRECT".into()]); raw.rule_providers=None; raw.sub_rules=None;
-            if let Some(dns)=raw.dns.as_mut() { dns.store_fake_ip=Some(false); }
+            if let Some(dns) = raw.dns.as_mut() {
+                dns.store_fake_ip = Some(false);
+                // Bootstrap uses real DNS resolution and does not have the final rule providers.
+                dns.fake_ip_filter = None;
+            }
             for (name, provider) in raw.proxy_providers.iter().flat_map(|providers| providers.iter()) {
                 if provider.allow_external_plugin == Some(true) {
                     return Err(error(format!("$.proxy-providers.{name}.allow-external-plugin: forbidden in resource bootstrap")));

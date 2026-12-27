@@ -2,7 +2,7 @@ package dev.aerove.lite.data
 
 /** Engine-root syntax admission only. Resource containment and native lifecycle admission remain separate gates. */
 internal object MeowEngineSchema {
-    fun validate(root: MutableMap<String, Any?>) {
+    fun validate(root: MutableMap<String, Any?>, inlineProxy: (MutableMap<String, Any?>, String) -> Unit) {
         root["tun"]?.let { value ->
             val p = "$.tun"; val m = map(value, p)
             fields(m, p, setOf("enable", "auto-route"))
@@ -18,7 +18,7 @@ internal object MeowEngineSchema {
         for (kind in listOf("rule-providers", "proxy-providers")) root[kind]?.let { v ->
             map(v, "$.$kind").forEach { (name, entry) ->
                 if (name.isBlank()) fail("$.$kind", "Empty provider name")
-                provider(map(entry, "$.$kind.$name"), "$.$kind.$name", kind == "rule-providers")
+                provider(map(entry, "$.$kind.$name"), "$.$kind.$name", kind == "rule-providers", inlineProxy)
             }
         }
     }
@@ -65,16 +65,24 @@ internal object MeowEngineSchema {
         m["url"]?.let { v -> val urls = map(v, "$p.url"); fields(urls, "$p.url", setOf("mmdb", "asn", "geosite")); urls.forEach { (key, value) -> url(value, "$p.url.$key") } }
     }
 
-    private fun provider(m: MutableMap<String, Any?>, p: String, rules: Boolean) {
-        val common = setOf("type", "url", "path", "interval", "proxy", "header")
-        fields(m, p, common + if (rules) setOf("behavior", "format", "payload") else setOf("filter", "exclude-filter", "exclude-type", "health-check", "allow-external-plugin", "dialer-proxy", "override"))
+    private fun provider(m: MutableMap<String, Any?>, p: String, rules: Boolean, inlineProxy: (MutableMap<String, Any?>, String) -> Unit) {
+        val common = setOf("type", "url", "path", "interval", "proxy", "header", "payload")
+        fields(m, p, common + if (rules) setOf("behavior", "format") else setOf("filter", "exclude-filter", "exclude-type", "health-check", "allow-external-plugin", "dialer-proxy", "override"))
         val type = text(m["type"], "$p.type")
-        if (type !in if (rules) setOf("http", "file", "inline") else setOf("http", "file")) fail("$p.type", "Unsupported provider type")
+        if (type !in setOf("http", "file", "inline")) fail("$p.type", "Unsupported provider type")
         if (type == "file") text(m["path"], "$p.path")
         if (type == "http") url(m["url"], "$p.url")
         m["path"]?.let { text(it, "$p.path") }
         m["interval"]?.let { uint(it, "$p.interval", 0, 315360000) }
         if (type != "http") for (key in listOf("url", "proxy", "header")) if (m.containsKey(key)) fail("$p.$key", "HTTP fetch field has no consumer for $type provider")
+        if (type == "inline") {
+            if (m.containsKey("path")) fail("$p.path", "Inline provider has no path consumer")
+            if (((m["interval"] as? Number)?.toLong() ?: 0) > 0) fail("$p.interval", "Inline provider does not consume refresh interval")
+            if (rules) strings(m["payload"], "$p.payload") else {
+                val payload = m["payload"] as? List<*> ?: fail("$p.payload", "Expected proxy list")
+                payload.forEachIndexed { i, value -> inlineProxy(map(value, "$p.payload[$i]"), "$p.payload[$i]") }
+            }
+        } else if (m.containsKey("payload")) fail("$p.payload", "payload only applies to inline provider")
         m["proxy"]?.let { text(it, "$p.proxy", allowEmpty = true) }
         m["header"]?.let { v -> map(v, "$p.header").forEach { (key, value) ->
             if (key.isBlank()) fail("$p.header", "Empty header name")
@@ -83,11 +91,7 @@ internal object MeowEngineSchema {
         if (rules) {
             if (text(m["behavior"], "$p.behavior") !in setOf("domain", "ipcidr", "classical")) fail("$p.behavior", "Unknown rule-provider behavior")
             m["format"]?.let { if (text(it, "$p.format") !in setOf("yaml", "text", "mrs")) fail("$p.format", "Unknown rule-provider format") }
-            if (type != "http" && ((m["interval"] as? Number)?.toLong() ?: 0) > 0) fail("$p.interval", "Fixed file/inline provider does not consume refresh interval")
-            if (type == "inline") {
-                strings(m["payload"], "$p.payload")
-                if (m.containsKey("path")) fail("$p.path", "Inline provider has no path consumer")
-            } else if (m.containsKey("payload")) fail("$p.payload", "payload only applies to inline provider")
+            if (type == "file" && ((m["interval"] as? Number)?.toLong() ?: 0) > 0) fail("$p.interval", "Fixed file provider does not consume refresh interval")
         } else {
             for (key in listOf("filter", "exclude-filter")) m[key]?.let { text(it, "$p.$key", allowEmpty = true) }
             m["exclude-type"]?.let { if (it is String) text(it, "$p.exclude-type", allowEmpty = true) else strings(it, "$p.exclude-type") }

@@ -605,7 +605,7 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
 
     private fun manifest(directory: File): JSONObject {
         val manifest = JSONObject(read(checkedFile(File(directory, "manifest.json")), 1024 * 1024))
-        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.31.3/$MEOW_RUNTIME_CORE_SHA" ||
+        if (manifest.getInt("schema") != 1 || manifest.getString("coreVersion") != "meow-rs/0.33.3/$MEOW_RUNTIME_CORE_SHA" ||
             manifest.getString("profileId") != directory.parentFile.name || manifest.getString("generation") != directory.name ||
             !manifest.getString("sourceSha256").matches(Regex("[0-9a-f]{64}"))) bad("$.resources", "Sealed source identity mismatch")
         for ((name, key) in listOf("config.yaml" to "configSha256", "input.yaml" to "compiledInputSha256")) {
@@ -687,6 +687,13 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
             val domains = strings(row, "bypassDomain", "$.vpnOptions.bypassDomain")
             val routes = if (row.has("routeAddress")) strings(row, "routeAddress", "$.vpnOptions.routeAddress") else emptyList()
             val mtu = if (row.has("mtu")) integer(row, "mtu", "$.vpnOptions.mtu", 0, 65535) else 0
+            fun address(key: String, fallback: String, ipv6: Boolean): String {
+                if (!row.has(key)) return fallback
+                val field = "$.vpnOptions.$key"
+                val value = text(row, key, field).ifEmpty { fallback }
+                if (!dev.aerove.lite.networksettings.validTunAddress(value, ipv6)) bad(field, "Expected a literal VPN address and CIDR prefix")
+                return value
+            }
             return previous.copy(network = previous.network.copy(vpnEnabled = enabled, systemProxy = enabled && row.getBoolean("systemProxy"),
                 allowBypass = enabled && row.getBoolean("allowBypass"), dnsHijacking = enabled && row.getBoolean("dnsHijacking"),
                 bypassDomains = if (enabled && row.getBoolean("systemProxy")) domains else emptyList(), routeAddress = if (row.has("rawRouteAddress")) strings(row,"rawRouteAddress","$.vpnOptions.rawRouteAddress") else routes,
@@ -695,8 +702,8 @@ class MeowSetupProtocol(homeDir: File, private val store: RuntimeHandoffStore, p
                 routeDefaultsPerFamily = if (row.has("routeDefaultsPerFamily")) flag(row,"routeDefaultsPerFamily","$.vpnOptions.routeDefaultsPerFamily") else row.has("rawRouteAddress"),
                 routeAuto = if (row.has("routeAuto")) flag(row,"routeAuto","$.vpnOptions.routeAuto") else row.has("rawRouteAddress") || routes.isEmpty(),
                 routeExcludeAddress = if (row.has("rawRouteExcludeAddress")) strings(row,"rawRouteExcludeAddress","$.vpnOptions.rawRouteExcludeAddress") else if (row.has("routeExcludeAddress")) strings(row,"routeExcludeAddress","$.vpnOptions.routeExcludeAddress") else emptyList(),
-                tunInet4Address = if(row.has("inet4Address")) text(row,"inet4Address","$.vpnOptions.inet4Address") else "198.18.0.1/30",
-                tunInet6Address = if(row.has("inet6Address")) text(row,"inet6Address","$.vpnOptions.inet6Address") else "fdfe:dcba:9876::1/126",
+                tunInet4Address = address("inet4Address", dev.aerove.lite.networksettings.DEFAULT_VPN_IPV4, false),
+                tunInet6Address = address("inet6Address", dev.aerove.lite.networksettings.DEFAULT_VPN_IPV6, true),
                 tunDnsHijack = if(row.has("dnsHijackTargets") && !row.isNull("dnsHijackTargets")) strings(row,"dnsHijackTargets","$.vpnOptions.dnsHijackTargets") else null),
                 appFilterMode = if (!enabled || !accessEnabled) AppFilterMode.All else if (mode == "acceptSelected") AppFilterMode.Include else AppFilterMode.Exclude,
                 packages = if (!enabled || !accessEnabled) emptySet() else (if (mode == "acceptSelected") accepts else rejects).toSet())
@@ -798,7 +805,8 @@ internal fun meowNeedsResourceCapture(root: Map<*, *>): Boolean {
     fun source(value: Any?) = value is String && value.isNotEmpty()
     if (source(root["aerove-native-resource-manifest"])) return true
     if (listOf("proxy-providers", "rule-providers").any { namespace ->
-        (root[namespace] as? Map<*, *>)?.values?.any { (it as? Map<*, *>)?.get("type") in setOf("file", "http") } == true
+        val vehicles = if (namespace == "proxy-providers") setOf("file", "http", "inline") else setOf("file", "http")
+        (root[namespace] as? Map<*, *>)?.values?.any { (it as? Map<*, *>)?.get("type") in vehicles } == true
     }) return true
     val geoKeys = setOf("mmdb", "asn-mmdb", "geosite", "mmdb-download-url", "asn-mmdb-download-url", "geosite-download-url")
     if (geoKeys.any { source(root[it]) }) return true

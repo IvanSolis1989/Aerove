@@ -1,8 +1,13 @@
 package dev.aerove.lite.data
 
 import dev.aerove.lite.LiteSettings
+import dev.aerove.lite.networksettings.DEFAULT_VPN_IPV4
+import dev.aerove.lite.networksettings.DEFAULT_VPN_IPV6
+import dev.aerove.lite.networksettings.sameVpnCidr
 import dev.aerove.lite.networksettings.validateRouteCidr
 import dev.aerove.lite.networksettings.validTunAddress
+import dev.aerove.lite.networksettings.validVpnAddress
+import dev.aerove.lite.networksettings.vpnCidrsOverlap
 import java.util.Collections
 
 /** A per-preparation value, not start authority or a platform owner. */
@@ -51,21 +56,41 @@ class MeowTunReconciliation private constructor(private val sourceTun: Map<Strin
             val proof = reconcile(source, actual)
             val builder = actual.copy(network = options.builderNetwork ?: actual.network.copy(mtu=options.mtu, dnsHijacking=options.dnsHijacking,
                 tunInet4Address=options.inet4Address, tunInet6Address=options.inet6Address, tunDnsHijack=options.dnsHijackTargets), ipv6=options.ipv6)
-            val reserved = reservedRanges(source, builder.ipv6)
-            if (dev.aerove.lite.networksettings.effectiveVpnNetworkOptions(proof.settings.network, builder.ipv6, reserved) !=
-                dev.aerove.lite.networksettings.effectiveVpnNetworkOptions(builder.network, builder.ipv6, actualReservedRanges ?: reserved)) fail("$.tun", "Source TUN policy differs from the actual Android Builder plan")
             val network = builder.network
             if (options.mtu != network.mtu || options.ipv6 != builder.ipv6 || options.dnsHijacking != network.dnsHijacking ||
                 options.inet4Address != network.tunInet4Address || options.inet6Address != network.tunInet6Address || options.dnsHijackTargets != network.tunDnsHijack)
                 fail("$.tun", "Core TUN plan differs from the actual Android Builder plan")
+            val dns = ConfigYaml.parse(source)["dns"] as? Map<*, *>
+            if (network.vpnEnabled) requireVpnDns(dns, options)
+            val reserved = reservedRanges(dns, builder.ipv6)
+            if (dev.aerove.lite.networksettings.effectiveVpnNetworkOptions(proof.settings.network, builder.ipv6, reserved) !=
+                dev.aerove.lite.networksettings.effectiveVpnNetworkOptions(builder.network, builder.ipv6, actualReservedRanges ?: reserved)) fail("$.tun", "Source TUN policy differs from the actual Android Builder plan")
         }
 
-        internal fun reservedRanges(source: String, ipv6: Boolean): List<String> {
-            val dns = ConfigYaml.parse(source)["dns"] as? Map<*, *> ?: return emptyList()
-            if (dns["enable"] != true) return emptyList()
-            val fake = if (dns["enhanced-mode"] == "fake-ip") listOf(dns["fake-ip-range"] as? String ?: "198.18.0.1/16").filter { ipv6 || ':' !in it } else emptyList()
+        private fun requireVpnDns(dns: Map<*, *>?, options: TunRuntimeOptions) {
+            if (dns?.get("enable") != true) return
+            val pool = fakeIpRange(dns)
+            if (pool != null && !validateRouteCidr(pool)) fail("$.dns.fake-ip-range", "Expected a literal Fake IP pool CIDR")
+            fun validate(field: String, address: String, fallback: String, ipv6: Boolean) {
+                if (sameVpnCidr(address, fallback)) return
+                if (pool != null && vpnCidrsOverlap(address, pool)) fail(field, "VPN subnet $address overlaps the active DNS Fake IP pool $pool")
+                if (!validVpnAddress(address, ipv6)) fail(field, "The active DNS resolver requires an address and its DNS neighbor in the VPN subnet")
+            }
+            validate("$.tun.inet4-address", options.inet4Address, DEFAULT_VPN_IPV4, false)
+            if (options.ipv6) validate("$.tun.inet6-address", options.inet6Address, DEFAULT_VPN_IPV6, true)
+        }
+
+        internal fun reservedRanges(source: String, ipv6: Boolean): List<String> =
+            reservedRanges(ConfigYaml.parse(source)["dns"] as? Map<*, *>, ipv6)
+
+        private fun reservedRanges(dns: Map<*, *>?, ipv6: Boolean): List<String> {
+            if (dns?.get("enable") != true) return emptyList()
+            val fake = listOfNotNull(fakeIpRange(dns)).filter { ipv6 || ':' !in it }
             return (fake + if (ipv6) listOf("fdfe:dcba:9876::2/128") else emptyList()).distinct()
         }
+
+        private fun fakeIpRange(dns: Map<*, *>): String? =
+            if (dns["enhanced-mode"] == "fake-ip") dns["fake-ip-range"] as? String ?: "198.18.0.1/16" else null
 
         internal fun sourcePolicy(source: String): Map<String, Any?> {
             val raw = ConfigYaml.parse(source)["tun"] ?: return emptyMap()
@@ -86,7 +111,13 @@ class MeowTunReconciliation private constructor(private val sourceTun: Map<Strin
                     "route-address", "route-exclude-address" -> value is List<*> && value.all { it is String && validateRouteCidr(it) }
                     else -> false
                 }
-                if (!valid) fail("$.tun.$key", when(key) {"device" -> "Android owns the TUN descriptor; an explicit device cannot be reconciled"; "stack" -> "The fixed Meow core uses lwIP"; "congestion-controller" -> "The fixed lwIP core uses builtin congestion control"; else -> "Invalid typed TUN value"})
+                if (!valid) fail("$.tun.$key", when (key) {
+                    "device" -> "Android owns the TUN descriptor; an explicit device cannot be reconciled"
+                    "stack" -> "The fixed Meow core uses lwIP"
+                    "congestion-controller" -> "The fixed lwIP core uses builtin congestion control"
+                    "inet4-address", "inet6-address" -> "Expected a literal VPN address and CIDR prefix"
+                    else -> "Invalid typed TUN value"
+                })
             }
             return Collections.unmodifiableMap(raw.entries.associate { (key, value) -> key as String to if (value is List<*>) Collections.unmodifiableList(value.toList()) else value })
         }

@@ -33,6 +33,10 @@ class GeoResource91Test {
         for(rule in listOf("GEOIP,CN,DIRECT","IP-ASN,64500,DIRECT","GEOSITE,fixture,DIRECT","OR,((DOMAIN,fixture.invalid),(GEOIP,CN)),DIRECT")) assertTrue(rule,sealer.requiresGeoCapture(source(rule)))
         assertTrue(sealer.requiresGeoCapture("rule-providers: {fixture: {type: inline, behavior: classical, payload: ['GEOSITE,fixture,DIRECT']}}"))
         assertTrue(sealer.requiresGeoCapture("dns: {nameserver-policy: {'geosite:fixture': ['1.1.1.1']}}"))
+        assertTrue(sealer.requiresGeoCapture("dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter: ['  GeoSite:fixture,other']}"))
+        assertFalse(sealer.requiresGeoCapture("dns: {enable: true, enhanced-mode: redir-host, fake-ip-filter: ['geosite:fixture']}"))
+        assertFalse(sealer.requiresGeoCapture("dns: {enable: false, enhanced-mode: fake-ip, fake-ip-filter: ['geosite:fixture']}"))
+        assertFalse(sealer.requiresGeoCapture("dns: {enable: true, enhanced-mode: fake-ip, fake-ip-filter: ['rule-set:fixture']}"))
         assertTrue(sealer.requiresGeoCapture("dns: {fallback: ['1.1.1.1']}"))
         assertFalse(sealer.requiresGeoCapture("dns: {fallback: ['1.1.1.1'], fallback-filter: {geoip: false}}"))
     }

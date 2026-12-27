@@ -62,6 +62,23 @@ class MeowEngineSchemaTest {
         reject("$.proxy-providers.p.health-check.enable", "proxy-providers: {p: {type: file, path: /nodes, health-check: {}}}")
         reject("$.proxy-providers.p.header.X[0]", "proxy-providers: {p: {type: http, url: 'https://example.com/n', header: {X: [1]}}}")
     }
+    @Test fun inlineProxyProviderRetainsItsNodesAndRejectsInactiveFetchFields() {
+        val nodes = "[{name: node, type: socks5, server: 127.0.0.1, port: 1080}]"
+        fun source(fields: String) = "proxy-providers: {p: {$fields}}"
+        val valid = source("type: inline, interval: 0, payload: $nodes")
+        assertEquals(ConfigYaml.parse(valid)["proxy-providers"], ConfigYaml.parse(normalize(valid))["proxy-providers"])
+        normalize(source("type: inline, payload: []"))
+        reject("$.proxy-providers.p.payload", source("type: inline"))
+        reject("$.proxy-providers.p.payload[0]", source("type: inline, payload: [node]"))
+        reject("$.proxy-providers.p.payload[0].port", source("type: inline, payload: ${nodes.replace("1080", "0")}"))
+        reject("$.proxy-providers.p.payload[0].unused", source("type: inline, payload: ${nodes.replace("port: 1080", "port: 1080, unused: true")}"))
+        reject("$.proxy-providers.p.payload", source("type: file, path: local.yaml, payload: $nodes"))
+        reject("$.proxy-providers.p.payload", source("type: http, url: 'https://example.invalid/nodes', payload: $nodes"))
+        mapOf("path" to "local.yaml", "url" to "'https://example.invalid/nodes'", "interval" to "60",
+            "proxy" to "DIRECT", "header" to "{a: b}").forEach { (key, value) ->
+            reject("$.proxy-providers.p.$key", source("type: inline, payload: $nodes, $key: $value"))
+        }
+    }
     @Test fun geodataRejectsWarnOnlyAndClampedValues() {
         normalize("geodata: {auto-update: false, url: {mmdb: 'https://example.com/country'}}")
         reject("$.geodata.geoip-matcher", "geodata: {geoip-matcher: succinct}")
