@@ -1,3 +1,4 @@
+import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -15,6 +16,12 @@ import '../../helpers/dashboard_host.dart';
 
 void main() {
   setUpAll(() => registerFallbackValue(false));
+
+  void useLegacyTrafficTotals(DashboardHost host) {
+    when(() => host.core.getNativeUsageSnapshot()).thenThrow(
+      const CoreMethodException(code: 'not_implemented', message: ''),
+    );
+  }
 
   testWidgets('a running start bubble repaints itself, not the status card', (
     tester,
@@ -92,6 +99,7 @@ void main() {
   testWidgets('a dashboard nobody sees asks the Core for no traffic and '
       'redraws nothing', (tester) async {
     final host = await pumpDashboardHost(tester);
+    useLegacyTrafficTotals(host);
     final action = host.container.read(commonActionProvider.notifier);
     await action.updateTraffic();
     verify(() => host.core.getTraffic(any())).called(1);
@@ -129,6 +137,7 @@ void main() {
   testWidgets('a page pushed over the dashboard stops the sampling until it '
       'is popped', (tester) async {
     final host = await pumpDashboardHost(tester);
+    useLegacyTrafficTotals(host);
     final action = host.container.read(commonActionProvider.notifier);
     await action.updateTraffic();
     verify(() => host.core.getTraffic(any())).called(1);

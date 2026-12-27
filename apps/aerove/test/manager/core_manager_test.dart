@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/core_manager.dart';
@@ -112,9 +114,8 @@ _MockCoreHandlerInterface _coreInterface() {
   final coreInterface = _MockCoreHandlerInterface();
   when(() => coreInterface.startLog()).thenAnswer((_) {});
   when(() => coreInterface.stopLog()).thenAnswer((_) {});
-  when(
-    () => coreInterface.setUiTelemetryActive(any()),
-  ).thenAnswer((_) async {});
+  when(() => coreInterface.setUiTelemetryActive(any()))
+      .thenAnswer((_) async {});
   when(coreInterface.getLatestDelays).thenAnswer((_) async => const []);
   return coreInterface;
 }
@@ -157,14 +158,16 @@ Future<ProviderContainer> _pumpCoreManager(
 // callback from firing on a disposed container.
 Future<void> _waitForSetupToSettle(
   WidgetTester tester,
-  bool Function() condition,
-) async {
+  bool Function() condition, {
+  bool drainLoading = true,
+}) async {
   await tester.runAsync(() async {
     final deadline = DateTime.now().add(const Duration(seconds: 10));
     while (!condition() && DateTime.now().isBefore(deadline)) {
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
+    if (!drainLoading) return;
     final drainDeadline = DateTime.now().add(
       const Duration(milliseconds: 1100),
     );
@@ -307,9 +310,8 @@ void main() {
   ) async {
     final coreInterface = _coreInterface();
     final enable = Completer<void>();
-    when(
-      () => coreInterface.setUiTelemetryActive(true),
-    ).thenAnswer((_) => enable.future);
+    when(() => coreInterface.setUiTelemetryActive(true))
+        .thenAnswer((_) => enable.future);
     final container = await _pumpCoreManager(tester, coreInterface);
     container
         .read(appSettingProvider.notifier)
@@ -332,9 +334,8 @@ void main() {
   ) async {
     final coreInterface = _coreInterface();
     final enabled = Completer<void>();
-    when(
-      () => coreInterface.setUiTelemetryActive(true),
-    ).thenAnswer((_) => enabled.future);
+    when(() => coreInterface.setUiTelemetryActive(true))
+        .thenAnswer((_) => enabled.future);
     final container = await _pumpCoreManager(tester, coreInterface);
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
     await tester.pump();
@@ -358,12 +359,11 @@ void main() {
     final action = _GroupRecordingProxiesAction()..succeed = false;
     final coreInterface = _coreInterface();
     var providerReads = 0;
-    when(() => coreInterface.getExternalProvider('remote')).thenAnswer((
-      _,
-    ) async {
-      if (++providerReads == 1) throw StateError('temporarily unavailable');
-      return null;
-    });
+    when(() => coreInterface.getExternalProvider('remote'))
+        .thenAnswer((_) async {
+          if (++providerReads == 1) throw StateError('temporarily unavailable');
+          return null;
+        });
     final container = await _pumpCoreManager(
       tester,
       coreInterface,
@@ -919,7 +919,16 @@ void main() {
       setupStateProvider.overrideWith((_, _) => _nullProfileSetupState),
     ];
 
-    setUp(() {
+    setUp(() async {
+      final priorDatabase = db.database;
+      final database = db.Database(NativeDatabase.memory());
+      db.database = database;
+      addTearDown(() async {
+        db.database = priorDatabase;
+        await database.close();
+      });
+      // Open the fixture outside any widget test's fake async zone.
+      await database.customSelect('PRAGMA user_version').get();
       previous = Profile.normal(label: 'previous');
       next = Profile.normal(label: 'next');
     });
@@ -953,15 +962,18 @@ void main() {
       tester,
     ) async {
       final coreInterface = _coreInterface();
-      var setupCalls = 0;
+      final attemptedIds = <int?>[];
+      final bResponse = Completer<String>();
+      late final ProviderContainer container;
       when(() => coreInterface.setupConfig(any())).thenAnswer((_) async {
-        setupCalls++;
+        attemptedIds.add(container.read(currentProfileIdProvider));
+        if (attemptedIds.length == 1) return bResponse.future;
         return 'rejected';
       });
       final a = Profile.normal(label: 'a');
       final b = Profile.normal(label: 'b');
       final c = Profile.normal(label: 'c');
-      final container = await _pumpCoreManager(
+      container = await _pumpCoreManager(
         tester,
         coreInterface,
         overrides: [
@@ -973,12 +985,19 @@ void main() {
       );
       globalState.container = container;
 
-      container.read(currentProfileIdProvider.notifier).value = b.id;
-      container.read(currentProfileIdProvider.notifier).value = c.id;
-      await _waitForSetupToSettle(tester, () => setupCalls >= 2);
+      final selected = container.read(currentProfileIdProvider.notifier);
+      selected.value = b.id;
+      await _waitForSetupToSettle(
+        tester,
+        () => attemptedIds.isNotEmpty,
+        drainLoading: false,
+      );
+      selected.value = c.id;
+      bResponse.complete('rejected');
+      await _waitForSetupToSettle(tester, () => attemptedIds.length >= 2);
 
+      expect(attemptedIds, [b.id, c.id]);
       expect(container.read(currentProfileIdProvider), c.id);
-      expect(setupCalls, 2);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -1007,12 +1026,9 @@ void main() {
         globalState.container = container;
 
         container.read(currentProfileIdProvider.notifier).value = missingId;
-        await _waitForSetupToSettle(
-          tester,
-          () => container.read(currentProfileIdProvider) == previous.id,
-        );
+        await _waitForSetupToSettle(tester, () => setupCalls >= 2);
 
-        expect(setupCalls, lessThanOrEqualTo(3));
+        expect(setupCalls, 2);
         expect(container.read(currentProfileIdProvider), previous.id);
 
         await tester.pumpWidget(const SizedBox.shrink());

@@ -22,7 +22,7 @@ void main() {
     'abi': 'arm64-v8a',
   });
   for (final brightness in Brightness.values) {
-    testWidgets('390px $brightness identifies and copies original build', (
+    testWidgets('390 dp $brightness identifies and copies original build', (
       tester,
     ) async {
       final messenger = tester.binding.defaultBinaryMessenger;

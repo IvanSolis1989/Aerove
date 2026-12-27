@@ -1,8 +1,7 @@
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/l10n/l10n.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('unset and invalid selections follow system without rewriting explicit choices', () {
@@ -18,7 +17,9 @@ void main() {
   testWidgets(
     'unset locale follows Chinese system and explicit selections take precedence',
     (tester) async {
-      tester.binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+      tester.binding.platformDispatcher.localesTestValue = const [
+        Locale('zh', 'CN'),
+      ];
       addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
       Future<void> render(String? savedLocale) async {
         await tester.pumpWidget(
@@ -27,9 +28,7 @@ void main() {
             supportedLocales: AppLocalizations.delegate.supportedLocales,
             localizationsDelegates: const [
               AppLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
             ],
             home: Builder(
               builder: (context) =>

@@ -145,7 +145,6 @@ class _EntryDialogState<T> extends State<EntryDialog<T>> {
             : TextInputLimits.limit(widget.valueMaxLength!),
         keyboardType: TextInputType.text,
         autocorrect: false,
-        enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
         controller: _valueController,
         contextMenuBuilder: glassEditableTextContextMenu,
@@ -263,7 +262,6 @@ class _BatchInputField<T> extends StatelessWidget {
       maxLines: null,
       keyboardType: TextInputType.multiline,
       autocorrect: false,
-      enableSuggestions: false,
       enableIMEPersonalizedLearning: false,
       onChanged: onChanged,
       decoration: InputDecoration(

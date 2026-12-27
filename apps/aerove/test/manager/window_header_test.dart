@@ -770,19 +770,24 @@ void main() {
     testWidgets('the overlay offset reserves exactly what the header takes', (
       tester,
     ) async {
-      for (final viewSize in [const Size(420, 800), const Size(1200, 800)]) {
-        await pumpContainer(tester, version: 15, viewSize: viewSize);
+      const narrow = Size(420, 800);
+      const wide = Size(1200, 800);
+      await pumpContainer(tester, version: 15, viewSize: narrow);
 
-        final shows = _hostShowsHeader(
-          version: 15,
-          isMobileView: viewSize.width <= maxMobileWidth,
-        );
+      void expectOverlayMatchesHeader(Size viewSize) {
+        final headerHeight = tester.getTopLeft(find.byKey(_contentKey)).dy;
         expect(
           container.read(overlayTopOffsetProvider),
-          pageToolbarHeight + (shows ? kHeaderHeight : 0),
+          pageToolbarHeight + headerHeight,
           reason: 'view size $viewSize',
         );
       }
+
+      expectOverlayMatchesHeader(narrow);
+      container.read(viewSizeProvider.notifier).value = wide;
+      tester.view.physicalSize = wide;
+      await tester.pump();
+      expectOverlayMatchesHeader(wide);
     });
   });
 
@@ -809,9 +814,8 @@ void main() {
             enabled: glass,
             child: Builder(
               builder: (context) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(highContrast: highContrast),
+                data: MediaQuery.of(context)
+                    .copyWith(highContrast: highContrast),
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: WindowHeaderBar(
