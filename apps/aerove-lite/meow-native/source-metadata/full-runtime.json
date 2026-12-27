@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "patch": "patches/full-runtime.patch",
-  "patchSha256": "512b42c72bfa5fa32fe04f157a9139d13584150972f87e100462ad850db6e9b5",
+  "patchSha256": "ed5f12b46e78eba0b3076f3a6311f701430eb179fe058803181d3db456b9d5d1",
   "rawFileManifestSha256": "f3b32e4354e68b11a2006f20faff42b9d58a6af745227f9d3de46c94365ad9b4",
-  "adaptedFileManifestSha256": "21822aad1cc0f1d944a90386c6b3ba8b58cbadfd9e186933ade478af32ace1f1",
+  "adaptedFileManifestSha256": "1238a3a763111bc2369c00b5a130cbd38fa9974a2c25dfc1ac20f5ceb313b846",
   "changes": {
     "crates/meow-anytls/src/client/client.rs": {
       "beforeSha256": "bb3ab7fa4a6842d9df6ee51396dd02bc83db13ffc2d3b46765d3543dbabb843e",
@@ -247,7 +247,7 @@
     },
     "crates/meow-listener/src/lib.rs": {
       "beforeSha256": "0125bd8d4bcab20fddcff873aecf70ec7ace5aa09fa181f934caba262005596f",
-      "afterSha256": "6a48861d8c05f9d10cb71f2a033c15a3f480ed153dfa8ca356b6463337e451f0"
+      "afterSha256": "72ed9405f5074c4d6c57bcb92951509ad627ac8b4c7e3eb36a84bdfd2c261778"
     },
     "crates/meow-listener/src/owned_ingress.rs": {
       "beforeSha256": null,
@@ -1041,7 +1041,7 @@
     "crates/meow-listener/src/anytls.rs": "ab545cb623303574b4df7036bc07b42f751befaa02dd03f473f2fe979de2fb48",
     "crates/meow-listener/src/anytls_uot.rs": "bd58e3ef38c1526ef1a149f1c8c912e57b86338efced489362436b2267b6bbc3",
     "crates/meow-listener/src/http_proxy.rs": "583feb42a994c5c955e2d0f3f8f1b5264e6102f4a720c8cfecafff5f44f01436",
-    "crates/meow-listener/src/lib.rs": "6a48861d8c05f9d10cb71f2a033c15a3f480ed153dfa8ca356b6463337e451f0",
+    "crates/meow-listener/src/lib.rs": "72ed9405f5074c4d6c57bcb92951509ad627ac8b4c7e3eb36a84bdfd2c261778",
     "crates/meow-listener/src/mixed.rs": "c2658b0102913b5af27bee81e60264f80c71ec0c6ee71fc65bb058ffe6bae7df",
     "crates/meow-listener/src/owned_ingress.rs": "055d0d7fe7cb66c7cb819b016209e5eebed41a73026ff351c90415b3dfdada21",
     "crates/meow-listener/src/shadowsocks.rs": "76596d35000bcb485fd9ac7e0e9b4dd8d19ae20a1afbbd8d2be26e2c757f1590",

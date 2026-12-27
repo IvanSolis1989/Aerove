@@ -12117,7 +12117,14 @@
                          // keep the path. Rebuild headers without Proxy-* headers while
 --- a/crates/meow-listener/src/lib.rs
 +++ b/crates/meow-listener/src/lib.rs
-@@ -18,6 +18,9 @@
+@@ -1,3 +1,6 @@
++// The optional Shadowsocks accept task needs a deeper Send trait check.
++#![cfg_attr(feature = "listener-shadowsocks", recursion_limit = "256")]
++
+ //! Inbound protocol listeners for the meow-rs proxy kernel.
+ //!
+ //! Mixed, HTTP, SOCKS5, and TProxy/Redir acceptors, plus feature-gated TUN
+@@ -18,6 +21,9 @@
      feature = "listener-vless"
  ))]
  mod tcp_posture;
