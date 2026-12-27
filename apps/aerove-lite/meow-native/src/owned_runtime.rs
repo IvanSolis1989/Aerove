@@ -253,7 +253,7 @@ impl OwnedRuntime {
                     tokio::task::spawn_blocking(move || resolver.shutdown_fake_ip())
                         .await.map_err(io::Error::other).and_then(|persisted| persisted)
                 } else {
-                    Ok(())
+                    Err(error("activeDnsResolverMissing"))
                 }
             } else {
                 Ok(())
@@ -552,15 +552,16 @@ impl OwnedRuntime {
         if !plan.initially_parked && self.listener_intents.load(Ordering::Acquire) == 0 {
             self.activate(core_slot.as_mut().expect("installed core"), &json, &plan, fd, &network, &specs, &auth).await?;
         } else { drop(fd); }
-        self.status.send_modify(|status| {
-            if !self.cancel.is_cancelled() {
-                if let Some(resolver) = self.network_slot.current_core_resolver() {
-                    resolver.activate_fake_ip_persistence();
-                }
+        {
+            let admission = self.plane.gate.lock();
+            if !admission.closed && !self.cancel.is_cancelled() {
+                let resolver = self.network_slot.current_core_resolver()
+                    .ok_or_else(|| error("activeDnsResolverMissing"))?;
+                resolver.activate_fake_ip_persistence();
                 self.safe_startup.lock().running();
-                status.state = "Running";
+                self.status.send_modify(|status| status.state = "Running");
             }
-        });
+        }
         loop { tokio::select! { biased;
             _ = self.cancel.cancelled() => { if let Some(cause) = user.failure() { return Err(error(cause)); } if let Some(cause) = self.network_policy()?.failure() { return Err(error(cause)); } return Ok(()); },
             changed = user_failure.changed() => { if changed.is_err() { return Err(error("userControllerFailureChannelClosed")); } if let Some(cause) = user.failure() { return Err(error(cause)); } },
@@ -1436,7 +1437,11 @@ mod cleanup_ack_tests {
     async fn allocate_fake_ip(
         owner: &OwnedRuntime, name: &str, record: hickory_proto::rr::RecordType,
     ) -> std::net::IpAddr {
-        use hickory_proto::{op::{Message, MessageType, OpCode, Query}, rr::RData};
+        use hickory_proto::{
+            op::{Message, MessageType, OpCode, Query},
+            rr::RData,
+            serialize::binary::{BinDecodable, BinEncodable},
+        };
         let resolver = owner.network_slot.current_core_resolver().unwrap();
         let mut query = Message::new(23, MessageType::Query, OpCode::Query);
         query.add_query(Query::query(name.parse().unwrap(), record));
@@ -1704,7 +1709,7 @@ mod cleanup_ack_tests {
     fn protocol_and_urltest_admission_preserves_fields_and_rejects_unowned_groups() {
         let cases = [("http",true),("socks5",true),("direct",true),("ss",cfg!(feature="ss")),
             ("trojan",cfg!(feature="trojan")),("vmess",cfg!(feature="vmess")),("vless",cfg!(feature="vless")),
-            ("snell",cfg!(feature="snell")),("hysteria2",cfg!(feature="hysteria2")),
+            ("snell",cfg!(feature="snell")),("hysteria2",cfg!(feature="hysteria2")),("tuic",cfg!(feature="tuic")),
             ("anytls",cfg!(feature="anytls")),("trusttunnel",cfg!(feature="trusttunnel"))];
         for (kind,enabled) in cases {
             let json = attachment_fixture(None,"127.0.0.1:39875".parse().unwrap(),39876,"proxy","{}");
@@ -1717,7 +1722,7 @@ mod cleanup_ack_tests {
                 Err(_) => assert!(!enabled,"compiled protocol {kind} was rejected"),
             }
         }
-        for kind in ["ssh","wireguard","tailscale","shadowquic","tuic","unknown"] { assert!(!runtime_protocol_enabled(kind)); }
+        for kind in ["ssh","wireguard","tailscale","shadowquic","unknown"] { assert!(!runtime_protocol_enabled(kind)); }
         for group in ["{name: BLOCKED,type: relay,proxies: [DIRECT],use: [feed]}","{name: BLOCKED,type: load-balance,proxies: [DIRECT],strategy: sticky-sessions}","{name: BLOCKED,type: unknown,proxies: [DIRECT]}"] {
             let json = attachment_fixture(None,"127.0.0.1:39875".parse().unwrap(),39876,"proxy","{}");let mut plan=RuntimePlan::parse(&json,-1,false,false).unwrap();
             plan.engine_yaml=format!("strict: true\nproxy-groups: [{group}]\n"); assert!(managed_yaml(&plan).is_err());

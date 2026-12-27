@@ -1591,7 +1591,8 @@ mod core_field_compat_tests {
         for (kind, options) in [("http", ""), ("socks5", ""), ("ss", "cipher: aes-128-gcm, password: secret,"),
             ("trojan", "password: secret,"), ("vmess", "uuid: 12345678-1234-1234-1234-123456789012,"),
             ("vless", "uuid: 12345678-1234-1234-1234-123456789012,"), ("snell", "psk: secret,"),
-            ("trusttunnel", "username: user, password: secret,")] {
+            ("trusttunnel", "username: user, password: secret,"),
+            ("tuic", "uuid: b831381d-6324-4d53-ad4f-8cda48b30811, password: fixture,")] {
             let result = normalize_config_fields(&config(kind, &format!("{options} dialer-proxy: ' FRONT '"))).unwrap();
             let parsed: Value = serde_yaml::from_str(&result).unwrap();
             assert_eq!(parsed["proxies"][0]["dialer-proxy"].as_str(), Some(" FRONT "));
@@ -1607,7 +1608,8 @@ mod core_field_compat_tests {
         assert!(normalize_config_fields(&config("http", "dialer-proxy: ''")).is_ok());
         assert!(normalize_config_fields("proxies: [{name: OUT, type: direct, dialer-proxy: ''}]\n").is_ok());
         assert!(normalize_config_fields(&config("http", "dialer-proxy: FRONT, unknown-chain-option: true")).unwrap_err().contains("unknown-chain-option"));
-        assert!(normalize_config_fields(&config("tuic", "dialer-proxy: FRONT")).unwrap_err().contains("unsupported protocol"));
+        let legacy = normalize_config_fields(&config("tuic", "token: legacy, dialer-proxy: FRONT")).unwrap_err();
+        assert!(legacy.contains("$.proxies[0].token") && legacy.contains("TUIC v4"));
     }
 
     #[tokio::test]

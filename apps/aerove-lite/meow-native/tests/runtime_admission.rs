@@ -46,6 +46,7 @@ fn samples()->Vec<(&'static str,bool,&'static str,&'static str)> {
         ("snell",cfg!(feature="snell"),"type: snell\nserver: 127.0.0.1\nport: 443\npsk: fixture\nversion: 4","Snell"),
         ("anytls",cfg!(feature="anytls"),"type: anytls\nserver: 127.0.0.1\nport: 443\npassword: fixture","AnyTLS"),
         ("hysteria2",cfg!(feature="hysteria2"),"type: hysteria2\nserver: 127.0.0.1\nport: 443\npassword: fixture","Hysteria2"),
+        ("tuic",cfg!(feature="tuic"),"type: tuic\nserver: 127.0.0.1\nport: 443\nuuid: b831381d-6324-4d53-ad4f-8cda48b30811\npassword: fixture\nheartbeat-interval: 1500","Tuic"),
         ("trusttunnel",cfg!(feature="trusttunnel"),"type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: false","TrustTunnel"),
         ("trusttunnel-h3",cfg!(feature="trusttunnel-h3"),"type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: true","TrustTunnel"),
         ("mux",cfg!(feature="mux"),"type: ss\nserver: 127.0.0.1\nport: 443\ncipher: aes-256-gcm\npassword: fixture\nsmux: {enabled: true}","Shadowsocks"),
@@ -76,9 +77,13 @@ async fn compiled_protocol_options_pass_real_registry_factory_api_and_stop_join_
 async fn unsupported_protocol_unowned_group_provider_and_malformed_factory_still_fail_closed() {
     let _serial=LOCK.lock().await;
     let mut configurations=Vec::new();
-    for kind in ["ssh","wireguard","tailscale","shadowquic","tuic","unknown"] {
+    for kind in ["ssh","wireguard","tailscale","shadowquic","unknown"] {
         configurations.push(format!("strict: true\nproxies: [{{name: NODE,type: {kind},server: 127.0.0.1,port: 443}}]\nrules: ['MATCH,NODE']\n"));
     }
+    if !cfg!(feature = "tuic") {
+        configurations.push("strict: true\nproxies: [{name: NODE,type: tuic,server: 127.0.0.1,port: 443,uuid: b831381d-6324-4d53-ad4f-8cda48b30811,password: fixture}]\nrules: ['MATCH,NODE']\n".into());
+    }
+    configurations.push("strict: true\nproxies: [{name: NODE,type: tuic,server: 127.0.0.1,port: 443,token: legacy}]\nrules: ['MATCH,NODE']\n".into());
     for group in ["{name: GROUP,type: relay,proxies: [DIRECT,REJECT],use: [feed]}","{name: GROUP,type: load-balance,proxies: [DIRECT,REJECT],strategy: sticky-sessions}"] {
         configurations.push(format!("strict: true\nproxy-groups: [{group}]\nrules: ['MATCH,GROUP']\n"));
     }
