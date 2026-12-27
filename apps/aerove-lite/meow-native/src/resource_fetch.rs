@@ -191,6 +191,10 @@ impl ResourceFetch {
             // Transport bootstrap is not full configuration validation. The original
             // candidate remains with Kotlin until all resources pass prepared conversion.
             raw.strict=Some(true); raw.rules=Some(vec!["MATCH,DIRECT".into()]); raw.rule_providers=None; raw.sub_rules=None;
+            raw.module=None;
+            if let Some(profile) = raw.profile.as_mut() {
+                profile.store_fake_ip = Some(false);
+            }
             if let Some(dns) = raw.dns.as_mut() {
                 dns.store_fake_ip = Some(false);
                 // Bootstrap uses real DNS resolution and does not have the final rule providers.
@@ -536,7 +540,7 @@ impl OfflineResourceOwner {
     /// JNI MeowNativeCore.validate: Ok(Err(reason)) is the converter's diagnostic; Err is owner, cancel or bridge failure.
     pub async fn validate_config(&self, source: String) -> io::Result<Result<(), String>> {
         self.validate_owned(Arc::new(OfflineConversion), move |scope, _| async move {
-            let normalized = crate::config_validation::normalize_config_fields(&source)?;
+            let normalized = crate::config_validation::normalize_prepared_config_fields(&source)?;
             crate::config_validation::scoped_offline_validation(&normalized, &scope).await
         }).await
     }
@@ -547,7 +551,7 @@ impl OfflineResourceOwner {
         };
         let read = roots.resource_read_root.clone();
         self.validate_owned(Arc::new(PreparedContext(roots)), move |scope, cancel| async move {
-            let normalized = crate::config_validation::normalize_config_fields(&source)?;
+            let normalized = crate::config_validation::normalize_prepared_config_fields(&source)?;
             let raw = meow_config::parse_raw_yaml(&normalized).map_err(|cause| cause.to_string())?;
             if let Some(geo) = raw.geodata.as_ref() {
                 for (path, kind, format) in [(geo.mmdb_path.as_ref(), "mmdb", "mmdb"), (geo.asn_path.as_ref(), "mmdb", "mmdb"), (geo.geosite_path.as_ref(), "geosite", "dat")] {

@@ -3,13 +3,13 @@ use std::io;
 
 static VERIFIED: tokio::sync::OnceCell<Capabilities> = tokio::sync::OnceCell::const_new();
 
-const COMMIT: &str = "431797e00eb5118e5f69f3d3726cc41217fbaba5";
+const COMMIT: &str = "965877fa7674d28e8d6c1ffee05103c20b54ca12";
 const PROVENANCE: &str = include_str!("../.upstream/meow-rs/AEROVE_SOURCE_PROVENANCE.json");
 const FEATURES: &[(&str, bool)] = &[
     ("ss", cfg!(feature = "ss")), ("trojan", cfg!(feature = "trojan")), ("vless", cfg!(feature = "vless")),
     ("vless-vision", cfg!(feature = "vless-vision")), ("vless-encryption", cfg!(feature = "vless-encryption")),
     ("ech-tls-tunnel", cfg!(feature = "ech-tls-tunnel")), ("vmess", cfg!(feature = "vmess")), ("snell", cfg!(feature = "snell")),
-    ("hysteria2", cfg!(feature = "hysteria2")), ("mux", cfg!(feature = "mux")), ("kcptun", cfg!(feature = "kcptun")),
+    ("hysteria2", cfg!(feature = "hysteria2")), ("tuic", cfg!(feature = "tuic")), ("mux", cfg!(feature = "mux")), ("kcptun", cfg!(feature = "kcptun")),
     ("anytls", cfg!(feature = "anytls")), ("trusttunnel", cfg!(feature = "trusttunnel")), ("trusttunnel-h3", cfg!(feature = "trusttunnel-h3")),
 ];
 #[derive(Serialize)]
@@ -38,11 +38,11 @@ fn source_identity() -> io::Result<SourceIdentity> {
         if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) { return Err(invalid()); } Ok(value) };
     let source = SourceIdentity { repository: text("repository")?, commit: text("commit")?, tag: text("tag")?,
         raw_file_manifest_sha256: hash("rawFileManifestSha256")?, adapted_file_manifest_sha256: hash("fileManifestSha256")?, overlay_sha256: hash("overlaySha256")? };
-    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "v0.33.3"
-        || source.raw_file_manifest_sha256 != "f3b32e4354e68b11a2006f20faff42b9d58a6af745227f9d3de46c94365ad9b4"
-        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("cbb1a552644fa83757985758f911cf1adf8ccc773d8cd0a767cf55cc0a1a5848")
+    if source.commit != COMMIT || source.repository != "https://github.com/meow-rs/meow-rs" || source.tag != "Prerelease-Alpha"
+        || source.raw_file_manifest_sha256 != "752801f54946db67efb21c2232416e4c0d7451a5d94abde229bb21eeaeaae8b2"
+        || value.get("archiveSha256").and_then(serde_json::Value::as_str) != Some("ec440cc166cd40a9f828e650db3952982efe6587efc0bd3dfd902e8e7509b687")
         || value.get("licenseSha256").and_then(serde_json::Value::as_str) != Some("b7a39018faacfd98597da373045fbacf2c3f134fd755e553894a6a9adad38db5")
-        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("ffdc5a5b29c9150d52d870e3dde7d0cec484ab56cdaa7a7aa1fc0bc120251656")
+        || value.get("upstreamLockSha256").and_then(serde_json::Value::as_str) != Some("c1ad25609ee2aa54de9867c9884c05b5268ae2287856e2d03763e9a77b7d0be9")
         || value.get("archiveHashBootstrapped").and_then(serde_json::Value::as_bool) != Some(false) { return Err(invalid()); }
     Ok(source)
 }
@@ -60,6 +60,7 @@ fn node(feature: &str) -> Option<String> {
         "snell" => "type: snell\nserver: 127.0.0.1\nport: 443\npsk: fixture\nversion: 4".into(),
         "anytls" => "type: anytls\nserver: 127.0.0.1\nport: 443\npassword: fixture".into(),
         "hysteria2" => "type: hysteria2\nserver: 127.0.0.1\nport: 443\npassword: fixture".into(),
+        "tuic" => "type: tuic\nserver: 127.0.0.1\nport: 443\nuuid: b831381d-6324-4d53-ad4f-8cda48b30811\npassword: fixture".into(),
         "trusttunnel" | "trusttunnel-h3" => format!("type: trusttunnel\nserver: 127.0.0.1\nport: 443\nusername: fixture\npassword: fixture\nquic: {}",feature == "trusttunnel-h3"),
         "mux" => format!("{SS}\nsmux: {{enabled: true}}"),
         "kcptun" => format!("{SS}\nplugin: kcptun\nplugin-opts: {{crypt: salsa20, mode: fast3, conn: 2, nocomp: true, datashard: 6, parityshard: 3}}"),
@@ -126,6 +127,7 @@ mod tests {
     protocol!(vmess_fixed_factory,"vmess");
     protocol!(snell_fixed_factory,"snell");
     protocol!(hysteria2_fixed_factory,"hysteria2");
+    protocol!(tuic_fixed_factory,"tuic");
     protocol!(mux_fixed_factory,"mux");
     protocol!(kcptun_fixed_factory,"kcptun");
     protocol!(anytls_fixed_factory,"anytls");
@@ -137,10 +139,10 @@ mod tests {
     }
     #[tokio::test]
     async fn unknown_feature_and_fixed_core_absent_protocols_fail_explicitly() {
-        for name in ["not-a-feature","external-ui-download","full","ssh","wireguard","tailscale","shadowquic","tuic"] {
+        for name in ["not-a-feature","external-ui-download","full","ssh","wireguard","tailscale","shadowquic"] {
             assert!(verify_feature(name).await.is_err());
         }
-        for name in ["ssh","wireguard","tailscale","shadowquic","tuic"] {
+        for name in ["ssh","wireguard","tailscale","shadowquic"] {
             let sample = configuration(&format!("type: {name}\nserver: 127.0.0.1\nport: 443"));
             assert!(meow_config::validate_offline_config(&sample).await.is_err());
         }

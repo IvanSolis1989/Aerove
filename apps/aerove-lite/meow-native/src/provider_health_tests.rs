@@ -92,6 +92,22 @@ fn provider_policy_fields_defaults_disabled_and_fail_closed() {
 }
 
 #[test]
+fn provider_check_uses_global_default_and_preserves_explicit_override() {
+    let providers = "proxy-providers:\n P: {health-check: {enable: true, url: 'http://127.0.0.1/p'}}\n Q: {health-check: {enable: true, url: 'http://127.0.0.1/q', lazy: true}}\n R: {health-check: {enable: true, url: 'http://127.0.0.1/r', lazy: false}}\n";
+    for (setting, expected) in [("", true), ("health-check-lazy: false\n", false), ("health-check-lazy: true\n", true)] {
+        let policies = Policy::parse(&format!("{setting}{providers}")).unwrap();
+        let effective = |name| policies.iter().find(|policy| policy.name == name).unwrap().lazy;
+        assert_eq!(effective("P"), expected);
+        assert!(effective("Q"));
+        assert!(!effective("R"));
+    }
+    for invalid in ["null", "'true'", "1"] {
+        let error = Policy::parse(&format!("health-check-lazy: {invalid}\n{providers}")).unwrap_err();
+        assert!(error.to_string().contains("health-check-lazy"));
+    }
+}
+
+#[test]
 fn providers_keep_distinct_policies_and_only_declared_group_touch_mapping() {
     let policies=Policy::parse("proxy-providers:\n P: {health-check: {enable: true,url: 'http://127.0.0.1/p',interval: 2,timeout: 90,expected-status: 204,lazy: false}}\n Q: {health-check: {enable: true,url: 'http://127.0.0.1/q',interval: 3,timeout: 120,expected-status: '200-299'}}\n OFF: {health-check: {enable: false,url: 'http://127.0.0.1/off'}}\nproxy-groups: [{name: P_ONLY,use: [P]},{name: Q_ONLY,use: [Q]},{name: ALL,include-all-providers: true},{name: STATIC,proxies: [DIRECT]}]\n").unwrap();
     assert_eq!(policies.len(),2);

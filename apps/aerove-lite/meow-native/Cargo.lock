@@ -51,6 +51,7 @@ dependencies = [
  "meow-dns",
  "meow-listener",
  "meow-lwip",
+ "meow-module",
  "meow-proxy",
  "meow-transport",
  "meow-trie",
@@ -396,6 +397,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "bloomfilter"
+version = "3.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31e5ceddd1bbfd0277575e19e3c248840a8b5c3c9643a7e0418830f6cd5eb2c5"
+dependencies = [
+ "getrandom 0.2.17",
+ "siphasher",
 ]
 
 [[package]]
@@ -1163,8 +1174,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1927,6 +1940,8 @@ dependencies = [
  "maxminddb",
  "meow-common",
  "meow-dns",
+ "meow-http",
+ "meow-module",
  "meow-proxy",
  "meow-rules",
  "meow-transport",
@@ -1941,6 +1956,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -1978,6 +1994,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "meow-http"
+version = "0.33.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "boring",
+ "boring-sys",
+ "foreign-types",
+ "http",
+ "hyper",
+ "hyper-util",
+ "lru 0.18.5",
+ "meow-common",
+ "meow-module",
+ "meow-transport",
+ "parking_lot",
+ "regex",
+ "tokio",
+ "tokio-boring",
+]
+
+[[package]]
 name = "meow-listener"
 version = "0.33.3"
 dependencies = [
@@ -2012,6 +2050,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "meow-module"
+version = "0.33.3"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "meow-proxy"
 version = "0.33.3"
 dependencies = [
@@ -2022,9 +2067,11 @@ dependencies = [
  "blake2",
  "blake3",
  "boring",
+ "boring-sys",
  "bytes",
  "crc32fast",
  "ctr 0.9.2",
+ "foreign-types",
  "futures",
  "h2",
  "hex",
@@ -3028,6 +3075,7 @@ dependencies = [
  "aes 0.9.3",
  "base64 0.23.1",
  "blake3",
+ "bloomfilter",
  "byte_string",
  "bytes",
  "cfg-if",
@@ -3140,6 +3188,12 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "siphasher"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "slab"
@@ -3593,16 +3647,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-serde"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
-dependencies = [
- "serde",
- "tracing-core",
-]
-
-[[package]]
 name = "tracing-subscriber"
 version = "0.3.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3612,15 +3656,12 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
- "serde",
- "serde_json",
  "sharded-slab",
  "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
  "tracing-log",
- "tracing-serde",
 ]
 
 [[package]]

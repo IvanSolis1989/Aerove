@@ -56,7 +56,7 @@ pub fn validate_source_config(source: &str, cancel: CancellationToken) -> Result
 
 /// Runs the real fixed parser/converter inside an owned offline load scope; never flips CLI globals.
 pub async fn validate_config(source: &str) -> Result<(), String> {
-    let normalized = normalize_config_fields(source)?;
+    let normalized = normalize_prepared_config_fields(source)?;
     let work: futures::future::BoxFuture<'_, Result<(), String>> = Box::pin(meow_config::validate_offline_config(&normalized));
     work.await
 }
@@ -74,9 +74,22 @@ pub(crate) fn scoped_prepared_validation<'a>(source: &'a str, scope: &'a Arc<Own
 
 /// Strict field projection only; callers must still await validate_config for real conversion.
 pub fn normalize_config_fields(source: &str) -> Result<String, String> {
-    validate_config_syntax(source)?;
-    let mut original: Value = serde_yaml::from_str(source).map_err(|e| e.to_string())?;
+    normalize_config_fields_with_modules(source, false)
+}
+
+pub(crate) fn normalize_prepared_config_fields(source: &str) -> Result<String, String> {
+    normalize_config_fields_with_modules(source, true)
+}
+
+fn normalize_config_fields_with_modules(source: &str, prepared: bool) -> Result<String, String> {
+    if source.len() > MAX_TEXT_BYTES { return Err("$: configuration input limit exceeded".into()); }
+    let mut original: Value = serde_yaml::from_str(source).map_err(|e| format!("$: {e}"))?;
     original.apply_merge().map_err(|e| e.to_string())?;
+    if prepared {
+        crate::surge_modules::validate_prepared(&mut original)?;
+    } else {
+        crate::surge_modules::validate_source(&mut original)?;
+    }
     normalize_proxy_options(&mut original)?;
     let normalized = serde_yaml::to_string(&original).map_err(|e| e.to_string())?;
     let raw = meow_config::parse_raw_yaml(&normalized).map_err(|e| format!("$: {e}"))?;
@@ -651,10 +664,29 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
         "socks5" => &["username", "password", "tls", "skip-cert-verify"],
         "snell" => &["psk", "version", "reuse", "mode", "obfs-opts"],
         "hysteria2" => &["password", "sni", "skip-cert-verify", "up", "down", "obfs", "obfs-password", "ports", "hop-interval", "fingerprint", "fast-open", "alpn"],
+        "tuic" => &["uuid", "password", "token", "ip", "sni", "disable-sni", "skip-cert-verify", "alpn",
+            "congestion-controller", "udp-relay-mode", "reduce-rtt", "heartbeat-interval",
+            "udp-over-stream", "udp-over-stream-version"],
         "trusttunnel" => &["username", "password", "sni", "skip-cert-verify", "name-cert-verify", "client-fingerprint", "platform", "app-name", "headers", "quic", "alpn", "max-connections", "min-streams", "max-streams"],
         "direct" => &["dns", "connect-timeout"],
         _ => return Err(format!("{path}.type: unsupported protocol {kind}")),
     };
+    if kind == "tuic" {
+        if node.get("token").is_some_and(|token| !token.as_str().is_some_and(|value| value.trim().is_empty())) {
+            return Err(format!("{path}.token: TUIC v4 token is unsupported; use TUIC v5 uuid and password"));
+        }
+        let uot = node.get("udp-over-stream").and_then(Value::as_bool);
+        if uot == Some(true) {
+            if node.get("udp-over-stream-version").and_then(Value::as_u64) != Some(2) {
+                return Err(format!("{path}.udp-over-stream-version: TUIC requires UoT version 2"));
+            }
+            if node.get("udp-relay-mode").is_some_and(|mode| !mode.as_str().is_some_and(|value| value.trim().is_empty())) {
+                return Err(format!("{path}.udp-relay-mode: specify either native/QUIC relay or UoT"));
+            }
+        } else if node.get("udp-over-stream-version").is_some() {
+            return Err(format!("{path}.udp-over-stream-version: requires udp-over-stream true"));
+        }
+    }
     for key in row.keys() { let key = key.as_str().ok_or_else(|| format!("{path}: keys must be strings"))?; if !common.contains(&key) && !specific.contains(&key) { return Err(format!("{path}.{key}: no consumed field in fixed protocol factory")); } }
     if kind == "direct" { for key in row.keys() { let key = key.as_str().unwrap_or(""); if !["name", "type", "dns", "connect-timeout", "dialer-proxy"].contains(&key) { return Err(format!("{path}.{key}: direct factory has no consumer")); } } }
     if let Some(value) = node.get("dialer-proxy") {
@@ -663,7 +695,7 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
             if target.trim().is_empty() || node.get("name").and_then(Value::as_str) == Some(target.trim()) {
                 return Err(format!("{path}.dialer-proxy: whitespace or self-reference is not an admissible dialer"));
             }
-            if !matches!(kind, "ss" | "trojan" | "vmess" | "vless" | "http" | "socks5" | "snell" | "trusttunnel")
+            if !matches!(kind, "ss" | "trojan" | "vmess" | "vless" | "http" | "socks5" | "snell" | "trusttunnel" | "tuic")
                 || (kind == "trusttunnel" && node.get("quic").and_then(Value::as_bool) == Some(true)) {
                 return Err(format!("{path}.dialer-proxy: fixed strict factory does not carry an injected TCP dialer for this transport"));
             }
@@ -672,7 +704,7 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
             }
         }
     }
-    for key in ["udp", "tls", "skip-cert-verify", "reuse", "fast-open", "quic", "disable-reuse"] {
+    for key in ["udp", "tls", "skip-cert-verify", "reuse", "fast-open", "quic", "disable-reuse", "disable-sni", "reduce-rtt", "udp-over-stream"] {
         if let Some(value) = node.get(key) { if !value.is_bool() { return Err(format!("{path}.{key}: expected boolean")); } }
     }
     for key in ["name", "type", "server", "password", "cipher", "uuid", "network", "sni", "servername", "client-fingerprint", "flow", "encryption", "psk", "username", "obfs", "obfs-password", "fingerprint", "ports", "platform", "app-name", "name-cert-verify"] {

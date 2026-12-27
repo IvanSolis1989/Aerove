@@ -12,9 +12,20 @@ struct Health {
     #[serde(default)] interval: u64,
     #[serde(default)] timeout: u64,
     #[serde(default, deserialize_with = "status")] expected_status: Option<String>,
-    #[serde(default = "yes")] lazy: bool,
+    #[serde(default)] lazy: Option<bool>,
 }
-fn yes() -> bool { true }
+
+pub(crate) fn default_lazy(root: &serde_yaml::Value) -> io::Result<bool> {
+    let configured = root.get("health-check-lazy").map(|value| {
+        value.as_bool().ok_or_else(|| io::Error::other(crate::runtime::Failure {
+            code: "managedHealthConfigRejected",
+            field: Some("health-check-lazy".into()),
+            reason: Some("expected boolean".into()),
+        }))
+    }).transpose()?;
+    Ok(meow_config::effective_health_check_lazy(configured))
+}
+
 fn status<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<String>,D::Error> {
     let value=Option::<serde_yaml::Value>::deserialize(deserializer)?;
     match value {
@@ -33,13 +44,16 @@ pub struct Policy {
 impl Policy {
     pub fn parse(yaml: &str) -> io::Result<Vec<Self>> {
         let root: serde_yaml::Value = serde_yaml::from_str(yaml).map_err(io::Error::other)?;
+        let default_lazy = default_lazy(&root)?;
         let mut policies = Vec::new();
         if let Some(providers) = root.get("proxy-providers").and_then(serde_yaml::Value::as_mapping) {
             for (name, raw) in providers {
                 let name = name.as_str().ok_or_else(|| io::Error::other("invalidProviderName"))?;
                 let Some(health) = raw.get("health-check") else { continue; };
-                if health.get("enable").is_some_and(|value|!value.is_bool()) {
-                    return Err(io::Error::other(format!("proxy-providers.{name}.health-check.enable: expected boolean")));
+                for field in ["enable", "lazy"] {
+                    if health.get(field).is_some_and(|value| !value.is_bool()) {
+                        return Err(io::Error::other(format!("proxy-providers.{name}.health-check.{field}: expected boolean")));
+                    }
                 }
                 let health: Health = serde_yaml::from_value(health.clone()).map_err(|error|io::Error::other(format!("proxy-providers.{name}.health-check: {error}")))?;
                 if !health.enable || health.url.trim().is_empty() { continue; }
@@ -56,7 +70,8 @@ impl Policy {
                         || group.get("use").and_then(serde_yaml::Value::as_sequence).is_some_and(|names| names.iter().any(|item| item.as_str() == Some(name))))
                     .filter_map(|group| group.get("name").and_then(serde_yaml::Value::as_str).map(str::to_owned)).collect();
                 policies.push(Self { name: name.to_owned(), url: health.url, interval: Duration::from_secs(interval),
-                    timeout: Duration::from_millis(timeout), expected: health.expected_status, lazy: health.lazy, groups });
+                    timeout: Duration::from_millis(timeout), expected: health.expected_status,
+                    lazy: health.lazy.unwrap_or(default_lazy), groups });
             }
         }
         Ok(policies)

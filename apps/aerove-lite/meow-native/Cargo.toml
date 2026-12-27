@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 # Explicit file-driven host diagnostic; never a production default.
 fresh-producer-replay = []
-default = ["ss", "ss-obfs", "ss-v2ray-plugin", "trojan", "vless", "vless-vision", "vless-encryption", "ech-tls-tunnel", "vmess", "snell", "hysteria2", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3", "shadow-tls", "restls", "jls", "gost-plugin", "dns-encrypted"]
+default = ["ss", "ss-obfs", "ss-v2ray-plugin", "trojan", "vless", "vless-vision", "vless-encryption", "ech-tls-tunnel", "vmess", "snell", "hysteria2", "tuic", "mux", "kcptun", "anytls", "trusttunnel", "trusttunnel-h3", "shadow-tls", "restls", "jls", "gost-plugin", "dns-encrypted", "surge-module-core"]
 ss = ["meow-config/ss"]
 trojan = ["meow-config/trojan"]
 vless = ["meow-config/vless"]
@@ -22,6 +22,8 @@ ech-tls-tunnel = ["ss", "meow-config/ech-tls-tunnel"]
 vmess = ["meow-config/vmess"]
 snell = ["meow-config/snell"]
 hysteria2 = ["meow-config/hysteria2"]
+tuic = ["meow-config/tuic"]
+surge-module-core = ["meow-config/surge-module-core"]
 mux = ["ss", "meow-config/mux"]
 kcptun = ["ss", "mux", "meow-config/kcptun"]
 anytls = ["meow-config/anytls"]
@@ -45,6 +47,7 @@ url = "2"
 meow-common = { path = ".upstream/meow-rs/crates/meow-common", features = ["aerove-android-runtime"] }
 meow-dns = { path = ".upstream/meow-rs/crates/meow-dns", default-features = false, features = ["aerove-android-runtime"] }
 meow-config = { path = ".upstream/meow-rs/crates/meow-config", default-features = false }
+meow-module = { path = ".upstream/meow-rs/crates/meow-module", default-features = false }
 meow-tunnel = { path = ".upstream/meow-rs/crates/meow-tunnel" }
 meow-trie = { path = ".upstream/meow-rs/crates/meow-trie" }
 meow-listener = { path = ".upstream/meow-rs/crates/meow-listener", default-features = false, features = ["listener-mixed", "aerove-android-runtime"] }

@@ -18,6 +18,19 @@ fn directory(value: &str, field: &'static str) -> io::Result<PathBuf> {
     if !canonical.is_dir() || canonical.as_os_str() != path.as_os_str() { return Err(invalid(field)); }
     Ok(canonical)
 }
+/// The trusted Android host places the durable directory beside its session-cache parent.
+pub(crate) fn validate_fake_ip_root(root: &str, cache: Option<&str>) -> io::Result<PathBuf> {
+    let field = "fakeIpStoreRoot";
+    let root = directory(root, field)?;
+    let cache = directory(cache.ok_or_else(|| invalid(field))?, field)?;
+    let session_parent = cache.parent().ok_or_else(|| invalid(field))?;
+    if !session_parent.ends_with("meow-cache") || session_parent.parent() != root.parent()
+        || !root.ends_with("fake-ip") {
+        return Err(invalid(field));
+    }
+    Ok(root)
+}
+
 impl ResourceRoots {
     pub fn validate(read: Option<&str>, cache: Option<&str>) -> io::Result<Self> {
         let cache = directory(cache.ok_or_else(|| invalid("cacheRootMissing"))?, "cacheRoot")?;

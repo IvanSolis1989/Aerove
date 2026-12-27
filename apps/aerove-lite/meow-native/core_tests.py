@@ -170,6 +170,7 @@ MODE_SELECTION_STALE='policy-runtime-selection-stale-v1'
 MODE_COUNTER_EPOCH='policy-runtime-counter-epoch-v1'
 MEOW_0313_CORE_SOURCE='2bfa4e992b7a2d1910da3f0cb4eb62a63e19fb0a'
 MEOW_0333_CORE_SOURCE='431797e00eb5118e5f69f3d3726cc41217fbaba5'
+MEOW_ALPHA_CORE_SOURCE='965877fa7674d28e8d6c1ffee05103c20b54ca12'
 CASES=[
     ('meow-common',name) for name in [
         'cli_without_scope_keeps_output_and_real_join_error','observer_does_not_consume_protocol_output_or_panic',
@@ -317,7 +318,7 @@ def feature_matrix(metadata,upstream,mode=MODE,source_commit=None):
     """Project only features from the real bridge graph onto the exact prepared member paths."""
     packages={p['id']:p for p in metadata['packages']};nodes={n['id']:n for n in metadata['resolve']['nodes']};result={}
     for name in packages_for_mode(mode):
-        version = '0.33.3' if source_commit == MEOW_0333_CORE_SOURCE else '0.31.3'
+        version = '0.33.3' if source_commit in (MEOW_0333_CORE_SOURCE, MEOW_ALPHA_CORE_SOURCE) else '0.31.3'
         found=[p for p in packages.values() if p['name']==name and p['version']==version]
         if len(found)!=1 or Path(found[0]['manifest_path']).resolve()!=(upstream/'crates'/name/'Cargo.toml').resolve():
             raise ValueError('Core unit package bypasses the prepared source')
@@ -332,7 +333,7 @@ def command(package,name,features):
     return result+[name,'--','--test-threads=1','--nocapture']
 
 def entries(mode, source_commit=None):
-    if mode == MODE_COUNTER_EPOCH and source_commit in (MEOW_0313_CORE_SOURCE, MEOW_0333_CORE_SOURCE):
+    if mode == MODE_COUNTER_EPOCH and source_commit in (MEOW_0313_CORE_SOURCE, MEOW_0333_CORE_SOURCE, MEOW_ALPHA_CORE_SOURCE):
         return CASES_COUNTER_EPOCH_MEOW_0313
     if mode in (MODE_SELECTION_STALE,MODE_COUNTER_EPOCH):return CASES_SELECTION_STALE
     if mode==MODE:return [dict(package=p,filter=f,expectedPass=COUNTS.get((p,f),1),target='lib',requiredFeatures=[]) for p,f in CASES]

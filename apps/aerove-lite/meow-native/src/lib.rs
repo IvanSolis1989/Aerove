@@ -7,6 +7,7 @@ mod startup_diagnostic;
 pub mod transport_tasks;
 pub mod capabilities;
 pub mod config_validation;
+mod surge_modules;
 pub mod api;
 pub mod control;
 pub mod routed_probe;

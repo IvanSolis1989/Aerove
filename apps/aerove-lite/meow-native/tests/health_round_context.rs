@@ -52,3 +52,46 @@ async fn real_periodic_round_reenters_context_and_rejects_old_epoch_health_befor
     assert_eq!(direct.health().delay_history().len(),history+1);assert!(direct.health().last_delay()>0);
     api.control.cancel();scope.close().await.unwrap();assert!(health.await.unwrap_err().is_cancelled());if let Err(error)=events.await{assert!(error.is_cancelled());}api.cancel();api.join().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn owned_groups_honor_global_lazy_and_wake_on_user_traffic() {
+    let lazy_origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let eager_origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let business_origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let lazy_address = lazy_origin.local_addr().unwrap();
+    let eager_address = eager_origin.local_addr().unwrap();
+    let yaml = format!("strict: true\nhealth-check-lazy: true\nproxy-groups:\n - {{name: LAZY,type: fallback,proxies: [DIRECT],url: 'http://{lazy_address}/health',interval: 60}}\n - {{name: EAGER,type: url-test,proxies: [DIRECT],url: 'http://{eager_address}/health',interval: 60,lazy: false}}\nrules: ['MATCH,LAZY']\n");
+    let scope = OwnedLoadScope::new();
+    let config = meow_config::load_config_from_str_owned(&yaml, &scope).await.unwrap();
+    let specs = meow_config::extract_health_check_specs_with_default(
+        config.raw.proxy_groups.as_deref().unwrap(), config.general.health_check_lazy);
+    let tunnel = Tunnel::new_with_slot(config.dns.resolver_slot.clone());
+    tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
+    let tasks: Vec<_> = meow_tunnel::health_check::owned_health_check_loops(tunnel.weak_inner(), specs)
+        .map(|health| scope.spawn_owned(health).unwrap()).collect();
+    let respond = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+    request(&eager_origin).await.write_all(respond).await.unwrap();
+
+    let lazy = tunnel.route_snapshot().proxies["LAZY"].clone();
+    let mut metadata = meow_common::Metadata {
+        host: "127.0.0.1".into(),
+        dst_port: business_origin.local_addr().unwrap().port(),
+        internal: true,
+        ..Default::default()
+    };
+    let connection = lazy.dial_tcp(&metadata).await.unwrap();
+    drop((connection, business_origin.accept().await.unwrap()));
+    assert_eq!(lazy.usage_generation(), 0);
+    assert!(tokio::time::timeout(Duration::from_millis(150), lazy_origin.accept()).await.is_err());
+
+    metadata.internal = false;
+    let connection = lazy.dial_tcp(&metadata).await.unwrap();
+    drop((connection, business_origin.accept().await.unwrap()));
+    assert_eq!(lazy.usage_generation(), 1);
+    request(&lazy_origin).await.write_all(respond).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(150), lazy_origin.accept()).await.is_err());
+    scope.close().await.unwrap();
+    for task in tasks {
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+}

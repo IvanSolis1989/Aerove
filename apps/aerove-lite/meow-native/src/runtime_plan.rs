@@ -53,6 +53,8 @@ pub struct RuntimePlan {
     pub resource_read_root: Option<String>,
     #[serde(default)]
     pub cache_root: Option<String>,
+    #[serde(default)]
+    pub fake_ip_store_root: Option<String>,
     #[serde(default)] pub host_binding: Option<HostBinding>,
     #[serde(default)] pub host_raw_selected_map: Option<BTreeMap<String,String>>,
     #[serde(default)] pub geo_read_root_authority: Option<String>,

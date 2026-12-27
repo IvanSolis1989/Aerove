@@ -123,6 +123,9 @@ impl OwnedRuntime {
         let mode = serde_json::from_str::<serde_json::Value>(&json).ok().and_then(|v| v.get("runtimeMode").and_then(|v| v.as_str()).map(str::to_owned));
         safe_startup.lock().advance(crate::startup_diagnostic::Stage::PlanDecode);
         let plan = Arc::new(RuntimePlan::parse(&json, raw_fd, mode.as_deref() == Some("tun"), false)?);
+        let fake_ip_root = plan.fake_ip_store_root.as_deref()
+            .map(|root| crate::resource_roots::validate_fake_ip_root(root, plan.cache_root.as_deref()))
+            .transpose()?;
         safe_startup.lock().advance(crate::startup_diagnostic::Stage::HostPolicy);
         let initial_probe = crate::probe_policy::ProbePolicies::from_host(&plan.host_policy_yaml)?;
         let initial_policy = crate::request_policies::RequestPolicies::from_host(&plan.host_policy_yaml)?;
@@ -159,7 +162,7 @@ impl OwnedRuntime {
         let transports = crate::transport_tasks::TransportTasks::new();
         let transport_scope = Arc::new(std::sync::OnceLock::new());
         let network = network.with_transport(transports.clone(), transport_scope.clone());
-        let scope = OwnedLoadScope::with_context(Arc::new(network.clone()));
+        let scope = OwnedLoadScope::with_context_and_fake_ip_root(Arc::new(network.clone()), fake_ip_root);
         transport_scope.set(Arc::downgrade(&scope)).map_err(|_| error("transportScopeAlreadySet"))?;
         let (status, _) = watch::channel(OwnedStatus { state: "Starting", error: None, api_address: None,
             runtime_mode: if plan.runtime_mode == RuntimeMode::Tun { "tun" } else { "proxy" },
@@ -245,6 +248,16 @@ impl OwnedRuntime {
             let loaded = scope.close().await;
             cleanup_details.insert("probes".into(),serde_json::json!({"ok":true}));
             cleanup_details.insert("loads".into(),cleanup_outcome(&loaded));
+            let fake_ip = if closed.is_ok() && loaded.is_ok() && worker.safe_startup.lock().completed {
+                if let Some(resolver) = worker.network_slot.current_core_resolver() {
+                    tokio::task::spawn_blocking(move || resolver.shutdown_fake_ip())
+                        .await.map_err(io::Error::other).and_then(|persisted| persisted)
+                } else {
+                    Ok(())
+                }
+            } else {
+                Ok(())
+            };
             let processes = worker.processes.close_after_flows_join();
             cleanup_details.insert("processes".into(),cleanup_outcome(&processes));
             let closed = closed.and(processes);
@@ -269,8 +282,19 @@ impl OwnedRuntime {
                 reason:Some(serde_json::Value::Object(cleanup_details).to_string()),
             });
             if let Some(detail) = &cleanup_failure { *worker.failure.lock() = Some(detail.clone()); }
+            let fake_ip_failure = fake_ip.err().map(|cause| crate::runtime::Failure {
+                code: "fakeIpPersistFailed",
+                field: Some("profile.store-fake-ip".into()),
+                reason: Some(cause.to_string()),
+            });
             let failure = match (result, loaded, closed) {
                 (_, _, _) if cleanup_failed => cleanup_failure.map(|failure|failure.to_string()),
+                (_, _, _) if fake_ip_failure.is_some() => {
+                    let detail = fake_ip_failure.expect("checked Fake-IP persistence error");
+                    let message = detail.to_string();
+                    *worker.failure.lock() = Some(detail);
+                    Some(message)
+                },
                 (_, Err(_), _) => Some("loadJoinFailed".to_owned()),
                 (_, _, _) if network_policy.as_ref().and_then(|owner| owner.failure()).is_some() => network_policy.as_ref().and_then(|owner| owner.failure()).map(str::to_owned),
                 (_, _, _) if user.as_ref().and_then(|owner| owner.failure()).is_some() => user.as_ref().and_then(|owner| owner.failure()).map(str::to_owned),
@@ -482,16 +506,17 @@ impl OwnedRuntime {
         let mut auth = Arc::new(meow_common::AuthConfig::new(config.auth.credentials.clone(), Vec::new()));
         self.network_state.lock().settings = Some(crate::network_api::initial(
             &specs, config.general.allow_lan, &config.general.bind_address, &auth));
-        let health_specs = meow_config::extract_health_check_specs(config.raw.proxy_groups.as_deref().unwrap_or(&[]));
+        let health_specs = meow_config::extract_health_check_specs_with_default(
+            config.raw.proxy_groups.as_deref().unwrap_or(&[]), config.general.health_check_lazy);
         tunnel.update_routing(config.proxies, config.rules, config.sub_rules, config.dialer_registry);
         self.safe_startup.lock().advance(crate::startup_diagnostic::Stage::GraphActivation);
         let group_events = api.control.activate_groups(&scope).map_err(group_activation_error)?;
         core_slot.as_mut().expect("installed core").group_events = Some(group_events);
-        for spec in health_specs {
-            let inner = tunnel.weak_inner(); let probe = self.probes.scope();
+        for health in meow_tunnel::health_check::owned_health_check_loops(tunnel.weak_inner(), health_specs) {
+            let probe = self.probes.scope();
             let health_fault = fault.clone(); let health_cancel = self.cancel.clone();
             let work = async move {
-                let result = AssertUnwindSafe(probe.run_owned(meow_tunnel::health_check::run_health_check_loop(inner, spec))).catch_unwind().await;
+                let result = AssertUnwindSafe(probe.run_owned(health)).catch_unwind().await;
                 if !health_cancel.is_cancelled() || result.is_err() { let _ = health_fault.try_send("healthOwnerExited"); }
             };
             let task = scope.spawn_owned(work).map_err(|_| error("healthOwnerAdmissionFailed"))?;
@@ -526,7 +551,15 @@ impl OwnedRuntime {
         if !plan.initially_parked && self.listener_intents.load(Ordering::Acquire) == 0 {
             self.activate(core_slot.as_mut().expect("installed core"), &json, &plan, fd, &network, &specs, &auth).await?;
         } else { drop(fd); }
-        self.status.send_modify(|status| { if !self.cancel.is_cancelled() { self.safe_startup.lock().running(); status.state = "Running"; } });
+        self.status.send_modify(|status| {
+            if !self.cancel.is_cancelled() {
+                if let Some(resolver) = self.network_slot.current_core_resolver() {
+                    resolver.activate_fake_ip_persistence();
+                }
+                self.safe_startup.lock().running();
+                status.state = "Running";
+            }
+        });
         loop { tokio::select! { biased;
             _ = self.cancel.cancelled() => { if let Some(cause) = user.failure() { return Err(error(cause)); } if let Some(cause) = self.network_policy()?.failure() { return Err(error(cause)); } return Ok(()); },
             changed = user_failure.changed() => { if changed.is_err() { return Err(error("userControllerFailureChannelClosed")); } if let Some(cause) = user.failure() { return Err(error(cause)); } },
@@ -928,6 +961,7 @@ fn runtime_protocol_enabled(kind: &str) -> bool {
         "ss" => cfg!(feature = "ss"), "trojan" => cfg!(feature = "trojan"),
         "vmess" => cfg!(feature = "vmess"), "vless" => cfg!(feature = "vless"),
         "snell" => cfg!(feature = "snell"), "hysteria2" => cfg!(feature = "hysteria2"),
+        "tuic" => cfg!(feature = "tuic"),
         "anytls" => cfg!(feature = "anytls"), "trusttunnel" => cfg!(feature = "trusttunnel"),
         _ => false,
     }
@@ -1015,12 +1049,14 @@ fn managed_yaml(plan: &RuntimePlan) -> io::Result<String> {
         }
     }
     let mut root: serde_yaml::Value = serde_yaml::from_str(&plan.engine_yaml).map_err(|_| error("invalidEngineYaml"))?;
+    root.apply_merge().map_err(|_| error("invalidEngineYaml"))?;
+    let default_health_lazy = provider_health::default_lazy(&root)?;
     let map = root.as_mapping_mut().ok_or_else(|| error("invalidEngineYaml"))?;
     // Standard provider defaults, before Meow's different implicit defaults.
     if let Some(providers)=map.get_mut(&serde_yaml::Value::String("proxy-providers".into())).and_then(serde_yaml::Value::as_mapping_mut) {
         for definition in providers.values_mut() {
             if let Some(health)=definition.get_mut("health-check").and_then(serde_yaml::Value::as_mapping_mut) {
-                for (key,value) in [("enable",serde_yaml::Value::Bool(false)),("lazy",serde_yaml::Value::Bool(true))] {
+                for (key,value) in [("enable",serde_yaml::Value::Bool(false)),("lazy",serde_yaml::Value::Bool(default_health_lazy))] {
                     health.entry(serde_yaml::Value::String(key.into())).or_insert(value);
                 }
                 // An empty URL preserves Standard's disabled timer instead of Meow's implicit gstatic URL.
@@ -1079,6 +1115,7 @@ fn managed_yaml(plan: &RuntimePlan) -> io::Result<String> {
         if !["mixed-port", "port", "socks-port", "allow-lan", "bind-address", "authentication", "listeners"].contains(&key_string) { return Err(error("inboundFieldNotIntegrated")); }
         if map.insert(key.clone(), value.clone()).is_some() { return Err(error("duplicateManagedField")); }
     }
+    crate::surge_modules::validate_prepared(&mut root).map_err(io::Error::other)?;
     let yaml=serde_yaml::to_string(&root).map_err(|_| error("invalidEngineYaml"))?;
     provider_health::Policy::parse(&yaml)?;
     Ok(yaml)
@@ -1363,6 +1400,119 @@ mod cleanup_ack_tests {
             "hostPolicyYaml":host,"profileId":null,"revision":null,"resourceGeneration":null,
             "resourceReadRoot":roots.map(|roots|roots.read.to_str().unwrap()),"cacheRoot":roots.map(|roots|roots.cache.to_str().unwrap())}).to_string()
     }
+    async fn start_fake_ip_owner(
+        roots: &super::resume_roots::Roots,
+        cache_id: &str,
+        profile: &str,
+        range: &str,
+        legacy: bool,
+        register: RegisterControl,
+    ) -> Arc<OwnedRuntime> {
+        let private = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mixed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&attachment_fixture(
+            Some(roots), private.local_addr().unwrap(), mixed.local_addr().unwrap().port(), "proxy", "{}"
+        )).unwrap();
+        let cache = roots.base.join("meow-cache").join(cache_id);
+        let durable = roots.base.join("fake-ip");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::create_dir_all(&durable).unwrap();
+        json["cacheRoot"] = cache.to_str().unwrap().into();
+        json["fakeIpStoreRoot"] = durable.to_str().unwrap().into();
+        json["engineYaml"] = format!(
+            "strict: true\n{profile}dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: {range}\n  store-fake-ip: {legacy}\n  nameserver: ['rcode://success']\nrules: ['MATCH,DIRECT']\n"
+        ).into();
+        let resources = Arc::new(crate::resource_roots::ResourceRoots::validate(
+            roots.read.to_str(), cache.to_str()
+        ).unwrap());
+        let cancel = CancellationToken::new();
+        let network = NetworkContext::platform(cancel.clone()).with_resource_roots(resources)
+            .with_physical_dns(vec!["127.0.0.1:53".parse().unwrap()]);
+        drop((private, mixed));
+        OwnedRuntime::start(json.to_string(), None, network, 4242, cancel, register, None, |_| {}).unwrap()
+    }
+
+    async fn allocate_fake_ip(owner: &OwnedRuntime, name: &str) -> std::net::IpAddr {
+        use hickory_proto::{op::{Message, MessageType, OpCode, Query}, rr::{RData, RecordType}};
+        let resolver = owner.network_slot.current_core_resolver().unwrap();
+        let mut query = Message::new(23, MessageType::Query, OpCode::Query);
+        query.add_query(Query::query(name.parse().unwrap(), RecordType::A));
+        let answer = meow_dns::DnsServer::handle_query(&query.to_bytes().unwrap(), &resolver).await.unwrap();
+        let response = Message::from_bytes(&answer).unwrap();
+        let RData::A(address) = response.answers[0].data else { panic!("expected Fake-IP answer") };
+        std::net::IpAddr::V4(address.0)
+    }
+
+    #[tokio::test]
+    async fn fake_ip_snapshots_survive_runtime_switch_and_rejected_start() {
+        use tokio::time::timeout;
+        let roots = super::resume_roots::Roots::new();
+        let okay: RegisterControl = Arc::new(|_, _| true);
+        let snapshot = roots.base.join("fake-ip/fakeip-v4-c6120000-16.json");
+        let range = "198.18.0.1/16";
+        let first = start_fake_ip_owner(&roots, "first", "profile: {store-fake-ip: true}\n", range, false, okay.clone()).await;
+        timeout(Duration::from_secs(5), first.ready()).await.unwrap().unwrap();
+        let address = allocate_fake_ip(&first, "mapping.example").await;
+        first.cancel();
+        let stopped = timeout(Duration::from_secs(5), first.wait()).await.unwrap().unwrap();
+        assert_eq!(stopped.state, "Exited");
+        assert!(first.cleanup_confirmed());
+        let persisted = std::fs::read(&snapshot).unwrap();
+        assert!(!roots.base.join("meow-cache/first/fakeip-v4-c6120000-16.json").exists());
+
+        let reject: RegisterControl = Arc::new(|_, tunnel| {
+            let resolver = tunnel.resolver();
+            let prefix = resolver.fake_ip_v4_net().unwrap();
+            let pool = resolver.fakeip_pool_over(prefix).unwrap();
+            assert!(pool.lookup("rejected.example").is_some());
+            false
+        });
+        let rejected = start_fake_ip_owner(&roots, "rejected", "", range, true, reject).await;
+        let rejected_status = timeout(Duration::from_secs(5), rejected.wait()).await.unwrap().unwrap();
+        assert_ne!(rejected_status.state, "Running");
+        assert!(rejected.cleanup_confirmed());
+        assert_eq!(std::fs::read(&snapshot).unwrap(), persisted);
+
+        let memory = start_fake_ip_owner(&roots, "memory", "profile: {store-fake-ip: false}\n", range, true, okay.clone()).await;
+        timeout(Duration::from_secs(5), memory.ready()).await.unwrap().unwrap();
+        assert!(!memory.network_slot.current_core_resolver().unwrap().is_fake_ip(address));
+        allocate_fake_ip(&memory, "temporary.example").await;
+        memory.cancel();
+        assert_eq!(timeout(Duration::from_secs(5), memory.wait()).await.unwrap().unwrap().state, "Exited");
+        assert_eq!(std::fs::read(&snapshot).unwrap(), persisted);
+
+        let switched = start_fake_ip_owner(&roots, "switched", "", "198.19.0.1/16", true, okay.clone()).await;
+        timeout(Duration::from_secs(5), switched.ready()).await.unwrap().unwrap();
+        let switched_address = allocate_fake_ip(&switched, "mapping.example").await;
+        assert_eq!(switched_address, "198.19.0.4".parse::<std::net::IpAddr>().unwrap());
+        switched.cancel();
+        assert_eq!(timeout(Duration::from_secs(5), switched.wait()).await.unwrap().unwrap().state, "Exited");
+        assert_eq!(std::fs::read(&snapshot).unwrap(), persisted);
+
+        let restarted = start_fake_ip_owner(&roots, "restart", "", range, true, okay).await;
+        timeout(Duration::from_secs(5), restarted.ready()).await.unwrap().unwrap();
+        assert!(restarted.network_slot.current_core_resolver().unwrap().is_fake_ip(address));
+        assert_eq!(allocate_fake_ip(&restarted, "mapping.example").await, address);
+        restarted.cancel();
+        assert_eq!(timeout(Duration::from_secs(5), restarted.wait()).await.unwrap().unwrap().state, "Exited");
+    }
+
+    #[tokio::test]
+    async fn failed_fake_ip_flush_releases_runtime_and_reports_error() {
+        use tokio::time::timeout;
+        let roots = super::resume_roots::Roots::new();
+        let owner = start_fake_ip_owner(&roots, "failure", "", "198.18.0.1/16", true, Arc::new(|_, _| true)).await;
+        timeout(Duration::from_secs(5), owner.ready()).await.unwrap().unwrap();
+        let impossible_target = roots.base.join("fake-ip/fakeip-v4-c6120000-16.json");
+        std::fs::create_dir(impossible_target).unwrap();
+        allocate_fake_ip(&owner, "unwritable.example").await;
+        owner.cancel();
+        let status = timeout(Duration::from_secs(5), owner.wait()).await.unwrap().unwrap();
+        assert_eq!(status.state, "Failed");
+        assert!(owner.cleanup_confirmed());
+        assert_eq!(owner.failure().unwrap().code, "fakeIpPersistFailed");
+    }
+
     #[test]
     fn explicit_null_startup_policies_are_rejected_but_missing_defaults_remain() {
         for field in ["only-statistics-proxy","user-controller","cors-allow-origins","unknown-field"] {
