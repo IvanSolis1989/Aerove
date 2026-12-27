@@ -710,17 +710,15 @@ fn proxy_fields(node: &Value, path: &str) -> Result<(), String> {
         if policy != meow_common::IpVersion::Dual {
             let fixed_ip = node.get("ip").and_then(Value::as_str).filter(|ip| kind == "tuic" && !ip.trim().is_empty());
             let chained = node.get("dialer-proxy").and_then(Value::as_str).is_some_and(|dialer| !dialer.trim().is_empty());
-            if fixed_ip.is_some() || chained {
-                let host = fixed_ip.or_else(|| node.get("server").and_then(Value::as_str)).unwrap_or("").trim();
-                let literal = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
-                if let Ok(ip) = literal.parse::<std::net::IpAddr>() {
-                    let ipv4 = ip.to_canonical().is_ipv4();
-                    if policy == meow_common::IpVersion::Ipv4 && !ipv4 || policy == meow_common::IpVersion::Ipv6 && ipv4 {
-                        return Err(format!("{path}.ip-version: the fixed endpoint has the opposite address family"));
-                    }
-                } else if fixed_ip.is_none() {
-                    return Err(format!("{path}.ip-version: the front proxy resolves the endpoint domain"));
+            let host = fixed_ip.or_else(|| node.get("server").and_then(Value::as_str)).unwrap_or("").trim();
+            let literal = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
+            if let Ok(ip) = literal.parse::<std::net::IpAddr>() {
+                let ipv4 = ip.to_canonical().is_ipv4();
+                if policy == meow_common::IpVersion::Ipv4 && !ipv4 || policy == meow_common::IpVersion::Ipv6 && ipv4 {
+                    return Err(format!("{path}.ip-version: the fixed endpoint has the opposite address family"));
                 }
+            } else if fixed_ip.is_none() && chained {
+                return Err(format!("{path}.ip-version: the front proxy resolves the endpoint domain"));
             }
         }
     }
@@ -1652,6 +1650,17 @@ mod core_field_compat_tests {
         for invalid in ["prefer-v6", "6", "null", "true"] {
             assert!(normalize_config_fields(&config("http", &format!("ip-version: {invalid}")))
                 .unwrap_err().contains("$.proxies[0].ip-version"));
+        }
+        for kind in ["http", "socks5"] {
+            for (server, matching, opposite) in [("127.0.0.1", "ipv4", "ipv6"),
+                ("[::1]", "ipv6", "ipv4"), ("::ffff:127.0.0.1", "ipv4", "ipv6")] {
+                let literal = config(kind, &format!("ip-version: {opposite}"))
+                    .replace("example.com", &format!("'{server}'"));
+                assert!(normalize_config_fields(&literal).unwrap_err().contains("$.proxies[0].ip-version"));
+                assert!(normalize_config_fields(&literal.replace(opposite, matching)).is_ok());
+                assert!(normalize_config_fields(&literal.replace(opposite, &format!("{opposite}-prefer"))).is_ok());
+            }
+            assert!(normalize_config_fields(&config(kind, "ip-version: ipv6")).is_ok());
         }
         let domain = config("http", "ip-version: ipv6-prefer, dialer-proxy: FRONT");
         assert!(normalize_config_fields(&domain).unwrap_err().contains("$.proxies[0].ip-version"));

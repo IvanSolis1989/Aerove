@@ -231,6 +231,21 @@ class MeowProxySchemaTest {
     @Test fun nodeAddressFamilyPolicyRejectsBadValuesAndUnconsumedCombinations() {
         for (invalid in listOf("prefer-v6", "6", "null", "true"))
             reject("ip-version", "http", "ip-version: $invalid")
+        for (kind in listOf("http", "socks5")) {
+            for ((server, matching, opposite) in listOf(Triple("127.0.0.1", "ipv4", "ipv6"),
+                Triple("[::1]", "ipv6", "ipv4"), Triple("::ffff:127.0.0.1", "ipv4", "ipv6"))) {
+                val literal = yaml(kind, "ip-version: $opposite").replace("example.com", "'$server'")
+                val problem = assertThrows(ConfigValidationException::class.java) {
+                    MeowCompatibilityValidator.normalize(literal)
+                }
+                assertEquals("$.proxies[0].ip-version", problem.issues.single().path)
+                assertTrue(MeowCompatibilityValidator.normalize(literal.replace("ip-version: $opposite", "ip-version: $matching"))
+                    .contains("ip-version: $matching"))
+                assertTrue(MeowCompatibilityValidator.normalize(literal.replace("ip-version: $opposite", "ip-version: $opposite-prefer"))
+                    .contains("ip-version: $opposite-prefer"))
+            }
+            accept(kind, "ip-version: ipv6")
+        }
         reject("ip-version", "http", "ip-version: ipv6-prefer, dialer-proxy: FRONT")
         val literal = yaml("http", "ip-version: ipv6-prefer, dialer-proxy: FRONT").replace("example.com", "127.0.0.1")
         assertTrue(MeowCompatibilityValidator.normalize(literal).contains("ip-version: ipv6-prefer"))

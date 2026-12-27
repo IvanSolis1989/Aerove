@@ -20,10 +20,10 @@ internal object MeowProxySchema {
         choice(policy, "$path.ip-version", "dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer")
         if (policy == "dual") return
         val fixedIp = (p["ip"] as? String)?.takeIf { p["type"] == "tuic" && it.isNotBlank() }
-        if (fixedIp == null && (p["dialer-proxy"] as? String).isNullOrBlank()) return
         val literal = (fixedIp ?: p["server"] as? String).orEmpty().trim().removeSurrounding("[", "]")
         if (!isIpLiteral(literal)) {
-            if (fixedIp == null) fail("$path.ip-version", "The front proxy resolves the endpoint domain")
+            if (fixedIp == null && !(p["dialer-proxy"] as? String).isNullOrBlank())
+                fail("$path.ip-version", "The front proxy resolves the endpoint domain")
             return
         }
         val ipv4 = ':' !in literal || InetAddress.getByName(literal) is Inet4Address
