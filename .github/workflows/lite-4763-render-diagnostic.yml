@@ -1,0 +1,117 @@
+name: Lite 4763 startup renderer diagnostic
+
+on:
+  push:
+    branches: [codex/lite-4763-render-diagnostic]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  api33-render:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/lite-4763-render-diagnostic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standard-guest-swangle, lite-host-swangle, official-swiftshader]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Select diagnostic work and evidence directories
+        run: |
+          printf 'EVIDENCE=%s\nRUNTIME_INPUT=%s\n' \
+            "$RUNNER_TEMP/lite-4763-render-evidence" "$RUNNER_TEMP/lite-4763-runtime-input" >> "$GITHUB_ENV"
+      - name: Verify the original runtime-contract APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py prepare \
+            --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - name: Install fixed emulator and API33 system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $(uname -m) == x86_64 && -c /dev/kvm ]]
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq acl python3-pil
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          timeout 180 sdkmanager --install 'build-tools;37.0.0' --channel=0
+          work=$(mktemp -d "$RUNNER_TEMP/lite-4763-api33.XXXXXX")
+          curl -fLsS --retry 2 --max-time 300 \
+            https://dl.google.com/android/repository/emulator-linux_x64-16740729.zip -o "$work/emulator.zip"
+          curl -fLsS --retry 2 --max-time 300 \
+            https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip -o "$work/image.zip"
+          (
+            cd "$work"
+            test "$(stat -c %s emulator.zip)" = 349658551
+            test "$(stat -c %s image.zip)" = 1707857511
+            printf '%s\n' 'cbc7c3cfb83220b8a0f9c513fdab557712e74d339ec19ddffa43f23350ae9bdd  emulator.zip' |
+              sha256sum --check --strict > "$EVIDENCE/emulator-archive-check.txt"
+            printf '%s\n' '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' |
+              sha1sum --check --strict > "$EVIDENCE/system-image-archive-check.txt"
+          )
+          sdk="$work/sdk"
+          img="$sdk/system-images/android-33/google_apis/x86_64"
+          mkdir -p "$(dirname "$img")" "$work/unpacked" "$work/android-user" "$work/avd/probe.avd"
+          unzip -q "$work/emulator.zip" -d "$sdk"
+          unzip -q "$work/image.zip" -d "$work/unpacked"
+          mv "$work/unpacked/x86_64" "$img"
+          test -f "$img/system.img"
+          grep -E '^Pkg\.Revision[[:space:]]*=[[:space:]]*17([[:space:]]*)$' "$img/source.properties"
+          cp "$img/source.properties" "$EVIDENCE/system-image-source.properties"
+          cp "$sdk/emulator/source.properties" "$EVIDENCE/emulator-source.properties"
+          ln -s "$ANDROID_HOME/build-tools" "$sdk/build-tools"
+          ln -s "$ANDROID_HOME/platform-tools" "$sdk/platform-tools"
+          cat > "$work/avd/probe.ini" <<AVD
+          avd.ini.encoding=UTF-8
+          path=$work/avd/probe.avd
+          target=android-33
+          AVD
+          cat > "$work/avd/probe.avd/config.ini" <<'AVD'
+          AvdId=probe
+          avd.ini.displayname=probe
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.ramSize=2048
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          AVD
+          cp "$work/avd/probe.avd/config.ini" "$EVIDENCE/avd-config.ini"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\nANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' \
+            "$sdk" "$sdk" "$work/android-user" "$work/avd" >> "$GITHUB_ENV"
+      - name: Capture original Lite startup and system control
+        env:
+          DIAGNOSTIC_MODE: ${{ matrix.mode }}
+        run: |
+          /usr/bin/python3 -B .github/diagnostics/lite_4763_render_diagnostic.py compare \
+            --mode "$DIAGNOSTIC_MODE" --input "$RUNTIME_INPUT" --evidence "$EVIDENCE"
+      - name: Preserve startup evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lite-4763-render-${{ matrix.mode }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lite-4763-render-evidence
+          if-no-files-found: error
+          retention-days: 7
