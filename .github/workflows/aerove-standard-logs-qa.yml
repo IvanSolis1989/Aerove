@@ -5,6 +5,7 @@ name: AEROVE Standard Logs Android API 33 compatibility QA
     paths:
       - .github/workflows/aerove-standard-logs-qa.yml
       - apps/aerove/tool/standard_logs_android_qa.py
+      - apps/aerove/tool/test_standard_logs_android_qa.py
       - apps/aerove/tool/standard_logs_observer/**
   workflow_dispatch:
 permissions:
@@ -45,6 +46,7 @@ jobs:
             "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             | tee "$RUNNER_TEMP/standard-logs-evidence/source.txt" >> "$GITHUB_STEP_SUMMARY"
           python3 tooling/workspace.py check
+          python3 -B -m unittest discover -s apps/aerove/tool -p test_standard_logs_android_qa.py
       - uses: ./.github/actions/flutter
         with:
           channel: stable
@@ -171,6 +173,21 @@ jobs:
           fi
           stage=ready
           printf 'STANDARD_LOGS_OBSERVER_APK=%s\n' "$observer" >> "$GITHUB_ENV"
+      - name: Resolve the isolated Standard QA APK version
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/standard-logs-evidence/apk-build-inputs.json"
+          import json, os, subprocess
+          from apps.aerove.tool.aerove_version import resolve_product_version
+
+          source = os.environ["GITHUB_SHA"]
+          pubspec = subprocess.check_output(
+              ["git", "show", f"{source}:apps/aerove/pubspec.yaml"], encoding="utf-8",
+          )
+          version = resolve_product_version(pubspec, int(os.environ["GITHUB_RUN_NUMBER"]))
+          print(json.dumps(dict(source=source, versionName=version["name"], versionCode=version["number"]),
+                           sort_keys=True))
+          PY
       - name: Build the stock Standard x86_64 APK once
         working-directory: apps/aerove
         env:
@@ -233,7 +250,11 @@ jobs:
           test "$(git hash-object --no-filters "$setup")" = "$(git rev-parse HEAD:.github/actions/flutter/setup.sh)"
           chmod a-x "$setup"
           git diff --exit-code HEAD --ignore-submodules=dirty
-          flutter build apk --no-pub --release --target-platform android-x64
+          inputs="$RUNNER_TEMP/standard-logs-evidence/apk-build-inputs.json"
+          version_name=$(jq -er '.versionName' "$inputs")
+          version_code=$(jq -er '.versionCode' "$inputs")
+          flutter build apk --no-pub --release --target-platform android-x64 \
+            --build-name "$version_name" --build-number "$version_code"
           grep -Fxq selector=reached "$AEROVE_GRADLE_SELECTOR_EVIDENCE"
           git diff --exit-code HEAD --ignore-submodules=dirty
           verify_go_locks
@@ -252,39 +273,41 @@ jobs:
           set -euo pipefail
           apk=apps/aerove/build/app/outputs/flutter-apk/app-release.apk
           tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
-          "$tools/apksigner" verify --verbose "$apk" > "$RUNNER_TEMP/standard-logs-signature.txt"
-          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/standard-logs-cert.txt"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/standard-logs-badging.txt"
+          evidence="$RUNNER_TEMP/standard-logs-evidence"
+          "$tools/apksigner" verify --verbose "$apk" > "$evidence/standard-logs-signature.txt"
+          "$tools/apksigner" verify --print-certs "$apk" > "$evidence/standard-logs-cert.txt"
+          "$tools/aapt" dump badging "$apk" > "$evidence/standard-logs-badging.txt"
           python3 - "$apk" "$RUNNER_TEMP" <<'PY'
-          import hashlib, json, re, sys
+          import hashlib, json, os, re, sys
           from pathlib import Path
-          from tooling.standard_x86_qa import native_libraries
-          sys.path.insert(0, str(Path("apps/aerove/tool").resolve()))
-          from aerove_artifact import _verify_original_signer
+          from apps.aerove.tool.aerove_artifact import _verify_original_signer
+          from tooling.standard_x86_qa import PACKAGE, badging_matches, native_libraries
+
           apk, temp = map(Path, sys.argv[1:])
-          badging = (temp / "standard-logs-badging.txt").read_text()
-          signature = (temp / "standard-logs-signature.txt").read_text()
+          evidence = temp / "standard-logs-evidence"
+          badging = (evidence / "standard-logs-badging.txt").read_text()
+          signature = (evidence / "standard-logs-signature.txt").read_text()
           signer = (temp / "standard-logs-signer.txt").read_text().strip()
           if not re.fullmatch(r"[0-9a-f]{64}", signer):
               raise SystemExit("Invalid ephemeral certificate digest")
           if not re.search(r"^Verified using v(?:2|3(?:\.1)?) scheme[^:\n]*: true\s*$", signature, re.M):
               raise SystemExit("APK lacks a verified v2 or v3 signature")
-          _verify_original_signer((temp / "standard-logs-cert.txt").read_text(), signer)
-          package = re.search(r"^package: name='com\.follow\.clash\.dev' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
-          version = re.search(r"^version: ([^+\s]+)\+([0-9]+)$",
-                              Path("apps/aerove/pubspec.yaml").read_text(), re.M)
-          if not package or not version or (package[2], package[1]) != version.groups():
-              raise SystemExit("The isolated Standard package or version differs from the source")
+          _verify_original_signer((evidence / "standard-logs-cert.txt").read_text(), signer)
+          planned = json.loads((evidence / "apk-build-inputs.json").read_text())
+          if planned["source"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("The isolated Standard APK build inputs belong to another source")
+          if not badging_matches(badging, planned["versionName"], str(planned["versionCode"])):
+              raise SystemExit("The isolated Standard package or version differs from the build inputs")
           sdk = re.findall(r"^sdkVersion:'([0-9]+)'$", badging, re.M)
           if len(sdk) != 1 or not 1 <= int(sdk[0]) <= 33:
               raise SystemExit("The isolated Standard APK does not declare API 33 compatibility")
           libraries = native_libraries(apk, "x86_64", badging)
           with apk.open("rb") as stream:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
-          row = dict(package="com.follow.clash.dev", versionCode=int(package[1]), version=package[2],
+          row = dict(package=PACKAGE, versionCode=planned["versionCode"], version=planned["versionName"],
                      apkSha256=digest, apkBytes=apk.stat().st_size, signerSha256=signer, abi="x86_64",
                      nativeLibraries=libraries, minSdk=int(sdk[0]), releaseAccepted=False)
-          (temp/"standard-logs-evidence"/"apk.json").write_text(json.dumps(row, sort_keys=True)+"\n")
+          (evidence / "apk.json").write_text(json.dumps(row, sort_keys=True) + "\n")
           PY
       - name: Exercise the stock Logs screen on an isolated offline Android emulator
         run: |
