@@ -20,6 +20,8 @@ import 'linux_elevation.dart';
 import 'print.dart';
 import 'system.dart';
 
+part 'mitm_linux_preview_anchor.dart';
+
 /// The name of the leaf the Core signs for a trust store to verify.
 const mitmCheckHost = 'mitm-check.flclash.invalid';
 
@@ -443,38 +445,6 @@ else
 fi
 ''';
 
-  static const previewAnchorScript = r'''
-set -e
-name=flclash-preview-mitm-ca.crt
-if [ -d /etc/pki/ca-trust/source/anchors ] && command -v update-ca-trust >/dev/null; then
-  anchor=/etc/pki/ca-trust/source/anchors/$name
-  set -- "$1" "$2" update-ca-trust extract
-elif [ -d /etc/ca-certificates/trust-source/anchors ] && command -v update-ca-trust >/dev/null; then
-  anchor=/etc/ca-certificates/trust-source/anchors/$name
-  set -- "$1" "$2" update-ca-trust extract
-elif [ -d /etc/pki/trust/anchors ] && command -v update-ca-certificates >/dev/null; then
-  anchor=/etc/pki/trust/anchors/$name
-  set -- "$1" "$2" update-ca-certificates
-elif [ -d /usr/local/share/ca-certificates ] && command -v update-ca-certificates >/dev/null; then
-  anchor=/usr/local/share/ca-certificates/$name
-  set -- "$1" "$2" update-ca-certificates
-else
-  echo "no supported trust store" >&2
-  exit 3
-fi
-if [ -L "$anchor" ] || { [ -e "$anchor" ] && ! cmp -s "$2" "$anchor"; }; then
-  echo "preview anchor belongs to a different certificate" >&2
-  exit 4
-fi
-case "$1" in
-  install) install -m 0644 "$2" "$anchor" ;;
-  remove) [ -e "$anchor" ] || exit 0; rm -f "$anchor" ;;
-  *) exit 2 ;;
-esac
-shift 2
-"$@"
-''';
-
   static Future<String?> _readFile(String path) async {
     try {
       return await File(path).readAsString();
@@ -660,7 +630,7 @@ shift 2
         }
       }
       final anchorCommand = preview
-          ? ['/bin/sh', '-c', previewAnchorScript, 'flclash', 'install', path]
+          ? ['/bin/sh', '-c', _previewAnchorScript, 'flclash', 'install', path]
           : ['/bin/sh', '-c', installScript, 'flclash', path];
       if (!await elevate(anchorCommand)) {
         throw MessageException(currentAppLocalizations.mitmSystemStoreFailed);
@@ -717,7 +687,7 @@ shift 2
               (path) => elevate([
                 '/bin/sh',
                 '-c',
-                previewAnchorScript,
+                _previewAnchorScript,
                 'flclash',
                 'remove',
                 path,

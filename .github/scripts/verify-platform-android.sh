@@ -37,13 +37,109 @@ if [[ "$file_version" != "$build_name.$build_number" || "$tag" != "concord-v$ver
 fi
 
 core_sha=$(git rev-parse "$source_sha:$app/concord")
-source_is_clean() {
-  [[ "$(git rev-parse HEAD)" == "$source_sha" ]] &&
-    [[ "$(git -C "$app/concord" rev-parse HEAD)" == "$core_sha" ]] &&
-    git diff --exit-code --ignore-submodules=none HEAD -- "$app" &&
-    git -C "$app/concord" diff --exit-code HEAD --
+core_dir="$app/concord"
+ca_path=assets/ca-certificates.crt
+ca_sha=$(git show "$source_sha:.github/workflows/aerove-concord.yaml" |
+  sed -n 's/^  CA_BUNDLE_SHA256: \([0-9a-f]\{64\}\)$/\1/p')
+if [[ ! "$ca_sha" =~ ^[0-9a-f]{64}$ || "${CA_BUNDLE_SHA256:-$ca_sha}" != "$ca_sha" ]]; then
+  echo 'Android CA bundle pin disagrees with the fixed release workflow.' >&2
+  exit 2
+fi
+locale_pathspec=":(glob)$app/lib/l10n/l10n*.dart"
+locale_exclude=":(exclude,glob)$app/lib/l10n/l10n*.dart"
+
+no_untracked() {
+  local paths
+  paths=$(git "$@") || return
+  if [[ -n "$paths" ]]; then
+    printf 'Unexpected untracked build inputs:\n%s\n' "$paths" >&2
+    return 1
+  fi
 }
-source_is_clean
+
+verify_sources() {
+  local phase=$1 submodules ca_mode
+  local -a app_paths=("$app" .github/scripts/verify-platform-android.sh .github/scripts/verify-platform-android.py)
+  local -a working_paths=("${app_paths[@]}")
+  if [[ "$phase" == after ]]; then
+    working_paths+=("$locale_exclude")
+  fi
+
+  [[ "$(git rev-parse HEAD)" == "$source_sha" ]] &&
+    [[ "$(git -C "$core_dir" rev-parse HEAD)" == "$core_sha" ]] || return 1
+  git diff --cached --exit-code --ignore-submodules=dirty HEAD -- "${app_paths[@]}" || return
+  git diff --exit-code --ignore-submodules=dirty HEAD -- "${working_paths[@]}" || return
+  no_untracked ls-files --others --exclude-standard -- "${app_paths[@]}" || return
+
+  submodules=$(git submodule status --recursive -- "$core_dir") || return
+  if [[ -z "$submodules" ]] || grep -q '^[^ ]' <<< "$submodules"; then
+    printf 'The pinned Concord submodules are not all checked out:\n%s\n' "$submodules" >&2
+    return 1
+  fi
+  git -C "$core_dir" ls-files --error-unmatch -- "$ca_path" >/dev/null || return
+  if [[ ! -f "$core_dir/$ca_path" || -L "$core_dir/$ca_path" ]] ||
+     ! printf '%s  %s\n' "$ca_sha" "$core_dir/$ca_path" | sha256sum --status -c -; then
+    echo 'Concord CA bundle does not match the fixed source pin.' >&2
+    return 1
+  fi
+  ca_mode=$(git -C "$core_dir" diff --summary HEAD -- "$ca_path") || return
+  if [[ -n "$ca_mode" ]]; then
+    printf 'Unexpected change to the CA bundle file mode:\n%s\n' "$ca_mode" >&2
+    return 1
+  fi
+  git submodule foreach --quiet --recursive '
+    case "$displaypath" in
+      apps/aerove-concord/concord) set -- . ":(exclude,literal)assets/ca-certificates.crt" ;;
+      apps/aerove-concord/concord/*) set -- . ;;
+      *) exit 0 ;;
+    esac
+    git diff --cached --exit-code --ignore-submodules=dirty HEAD -- &&
+    git diff --exit-code --ignore-submodules=dirty HEAD -- "$@" &&
+    untracked=$(git ls-files --others --exclude-standard) &&
+    if [ -n "$untracked" ]; then
+      printf "Unexpected untracked inputs in %s:\n%s\n" "$displaypath" "$untracked" >&2
+      exit 1
+    fi
+  ' || return
+}
+
+locale_snapshot() {
+  local summary
+  summary=$(git diff --summary HEAD -- "$locale_pathspec") || return
+  if [[ -n "$summary" ]]; then
+    printf 'Unexpected localization file mode change:\n%s\n' "$summary" >&2
+    return 1
+  fi
+  git ls-files -z -- "$locale_pathspec" |
+    while IFS= read -r -d '' file; do
+      [[ -f "$file" && ! -L "$file" ]] && sha256sum -- "$file" || return 1
+    done
+}
+
+verify_generated_sources() {
+  local status=0 before after
+  local registrant="$app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java"
+  verify_sources after || return
+  git diff --exit-code --no-renames --diff-filter=ACDRTUXB HEAD -- "$locale_pathspec" || return
+  git diff --quiet HEAD -- "$locale_pathspec" || status=$?
+  if [[ "$status" == 1 ]]; then
+    before=$(locale_snapshot) || return
+    (cd "$app" && flutter gen-l10n) || return
+    after=$(locale_snapshot) || return
+    if [[ "$before" != "$after" ]]; then
+      echo 'Android localization output did not match the pinned generator.' >&2
+      return 1
+    fi
+    verify_sources after || return
+  elif [[ "$status" != 0 ]]; then
+    return "$status"
+  fi
+  if [[ ! -s "$registrant" || -L "$registrant" ]] || grep -Fq integration_test "$registrant"; then
+    echo 'The release registrant is missing, is a symlink, or contains integration_test.' >&2
+    return 1
+  fi
+}
+verify_sources before
 test -x "$tools/aapt"
 test -x "$tools/apksigner"
 test -x "$readelf"
@@ -77,7 +173,7 @@ build_status=0
 ) || build_status=$?
 
 source_status=0
-source_is_clean || source_status=$?
+verify_generated_sources || source_status=$?
 
 python3 .github/scripts/verify-platform-android.py "$source_sha" "$core_sha" "$apk_dir" "$output" \
   "$build_name" "$build_number" "$file_version" "$scratch/candidate.der" "$tools" "$readelf" \
