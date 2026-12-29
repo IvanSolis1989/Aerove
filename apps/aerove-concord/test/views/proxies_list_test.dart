@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/scaffold.dart';
+import 'package:prism_ui/sliver_glass_group.dart';
 
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
@@ -288,6 +289,8 @@ void main() {
       lessThan(groups.length ~/ 2),
     );
     final pinned = find.byType(PinnedHeaderSliver, skipOffstage: false);
+    final expandedGroups = find.byType(SliverGlassGroup, skipOffstage: false);
+    expect(expandedGroups, findsOneWidget);
     expect(pinned.evaluate().length, lessThan(groups.length ~/ 2));
 
     final position = tester
@@ -304,6 +307,7 @@ void main() {
     );
     expect(tester.getRect(far).top, tester.element(far).contentTopPadding);
     expect(find.text('G0', skipOffstage: false), findsNothing);
+    expect(expandedGroups, findsOneWidget);
     expect(pinned.evaluate().length, lessThan(groups.length ~/ 2));
     expect(position.maxScrollExtent, extent);
     position.jumpTo(0);

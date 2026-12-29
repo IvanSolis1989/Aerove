@@ -124,6 +124,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             child: switch (shown) {
               _Layout.phone => _MobileDashboard(
                 controller: _controller,
+                side: dashboardMobileSideOf(constraints.maxWidth),
                 platform: platform,
                 gap: gap,
                 editing: _editing == shown,
@@ -439,9 +440,10 @@ class _Dimmed extends StatelessWidget {
   }
 }
 
-class _MobileDashboard extends ConsumerWidget {
+class _MobileDashboard extends ConsumerStatefulWidget {
   const _MobileDashboard({
     required this.controller,
+    required this.side,
     required this.platform,
     required this.gap,
     required this.editing,
@@ -450,6 +452,7 @@ class _MobileDashboard extends ConsumerWidget {
   });
 
   final ScrollController controller;
+  final double side;
   final SupportPlatform platform;
   final double gap;
   final bool editing;
@@ -457,64 +460,111 @@ class _MobileDashboard extends ConsumerWidget {
   final VoidCallback onDone;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MobileDashboard> createState() => _MobileDashboardState();
+}
+
+class _MobileDashboardState extends ConsumerState<_MobileDashboard> {
+  final _visibility = _CardVisibility();
+  var _checkPending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_checkAfterLayout);
+  }
+
+  @override
+  void didUpdateWidget(_MobileDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_checkAfterLayout);
+      widget.controller.addListener(_checkAfterLayout);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_checkAfterLayout);
+    _visibility.dispose();
+    super.dispose();
+  }
+
+  // Positions can change through scrolling or through the layout of a card
+  // above. Check the finished geometry once, without rebuilding the flow.
+  void _checkAfterLayout() {
+    if (widget.editing || _checkPending) return;
+    _checkPending = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _checkPending = false;
+      if (mounted && !widget.editing) _visibility.check();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final saved = ref.watch(
       dashboardStateProvider.select((state) => state.dashboardWidgets),
     );
     final top = context.contentTopPadding;
     final bottom = 16 + context.bottomInset;
+    final platform = widget.platform;
+    final side = widget.side;
+    _checkAfterLayout();
     return CustomScrollView(
-      controller: controller,
+      controller: widget.controller,
       slivers: [
-        SliverLayoutBuilder(
-          builder: (context, constraints) {
-            final side = dashboardMobileSideOf(constraints.crossAxisExtent);
-            return SliverPadding(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                side,
-                top,
-                side,
-                bottom,
-              ).subtract(DashboardEditBadge.room),
-              // A lazy list estimates the cards it has not laid out from the
-              // ones it has; cards this uneven move the scroll end as it goes.
-              sliver: SliverToBoxAdapter(
-                child: DashboardFlow(
-                  platform: platform,
-                  fuseCards: platform == SupportPlatform.Android,
-                  widgets: [
-                    for (final widget in saved)
-                      if (widget.platforms.contains(platform)) widget,
-                  ],
-                  twoColumns: false,
-                  gap: gap,
-                  editing: editing,
-                  revealPadding: EdgeInsets.only(top: top, bottom: bottom),
-                  cardBuilder: (widget, {required editing, required members}) {
-                    final card = RepaintBoundary(
-                      key: cardKeyOf(widget),
-                      child: members == null
-                          ? widget.card
-                          : widget.groupedCard(members, editing: editing),
-                    );
-                    return editing ? card : _OnScreen(child: card);
-                  },
-                  onDone: onDone,
-                ),
-              ),
-            );
-          },
+        SliverPadding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            side,
+            top,
+            side,
+            bottom,
+          ).subtract(DashboardEditBadge.room),
+          // A lazy list estimates the cards it has not laid out from the
+          // ones it has; cards this uneven move the scroll end as it goes.
+          sliver: SliverToBoxAdapter(
+            child: DashboardFlow(
+              platform: platform,
+              fuseCards: platform == SupportPlatform.Android,
+              widgets: [
+                for (final card in saved)
+                  if (card.platforms.contains(platform)) card,
+              ],
+              twoColumns: false,
+              gap: widget.gap,
+              editing: widget.editing,
+              revealPadding: EdgeInsets.only(top: top, bottom: bottom),
+              cardBuilder: (card, {required editing, required members}) {
+                final content = RepaintBoundary(
+                  key: widget.cardKeyOf(card),
+                  child: members == null
+                      ? card.card
+                      : card.groupedCard(members, editing: editing),
+                );
+                return editing
+                    ? content
+                    : _OnScreen(visibility: _visibility, child: content);
+              },
+              onDone: widget.onDone,
+              onLayout: _checkAfterLayout,
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
+class _CardVisibility extends ChangeNotifier {
+  void check() => notifyListeners();
+}
+
 /// Stops a card's tickers, polls and provider updates out of view, where an
 /// update still costs Impeller a frame of the whole screen.
 class _OnScreen extends StatefulWidget {
-  const _OnScreen({required this.child});
+  const _OnScreen({required this.visibility, required this.child});
 
+  final Listenable visibility;
   final Widget child;
 
   @override
@@ -522,36 +572,27 @@ class _OnScreen extends StatefulWidget {
 }
 
 class _OnScreenState extends State<_OnScreen> {
-  ScrollPosition? _position;
   var _shown = true;
-  var _checkPending = false;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final position = Scrollable.maybeOf(context)?.position;
-    if (position != _position) {
-      _position?.removeListener(_checkAfterLayout);
-      _position = position?..addListener(_checkAfterLayout);
+  void initState() {
+    super.initState();
+    widget.visibility.addListener(_check);
+  }
+
+  @override
+  void didUpdateWidget(_OnScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visibility != oldWidget.visibility) {
+      oldWidget.visibility.removeListener(_check);
+      widget.visibility.addListener(_check);
     }
   }
 
   @override
   void dispose() {
-    _position?.removeListener(_checkAfterLayout);
+    widget.visibility.removeListener(_check);
     super.dispose();
-  }
-
-  // Only layout places the card, and a card above can move it unscrolled.
-  void _checkAfterLayout() {
-    if (_checkPending) {
-      return;
-    }
-    _checkPending = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _checkPending = false;
-      _check();
-    });
   }
 
   void _check() {
@@ -574,8 +615,6 @@ class _OnScreenState extends State<_OnScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    _checkAfterLayout();
-    return TickerMode(enabled: _shown, child: widget.child);
-  }
+  Widget build(BuildContext context) =>
+      TickerMode(enabled: _shown, child: widget.child);
 }

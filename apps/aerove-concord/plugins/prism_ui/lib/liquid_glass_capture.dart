@@ -1179,26 +1179,29 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     // Slots that blur alike lie together, under one layer that blurs them;
     // one that does not blur lies alone, so it is kept or drawn on its own.
     final classes = <Object, List<_Behind>>{};
-    final wallpaperSlots = <(ui.Image, Rect, double, Size), _Behind>{};
-    final aliases = <_Behind, _Behind>{};
+    List<(_Behind, _Behind)>? aliases;
+    _Behind? lastWallpaperSlot;
     for (final entry in members) {
       final wallpaper = entry.wallpaper;
       // No second atlas blur may mix this slot with its neighbors.
-      if (wallpaper != null &&
+      final canShare =
+          wallpaper != null &&
           entry.flatSnapshot == null &&
-          (entry.sourceBlur != null || entry.blurSigma == 0)) {
-        final key = (
-          entry.sourceBlur ?? wallpaper.image,
-          entry.slot,
-          entry.texelsPerDp,
-          entry.texels,
-        );
-        final original = wallpaperSlots.putIfAbsent(key, () => entry);
-        if (!identical(original, entry)) {
-          aliases[entry] = original;
-          continue;
-        }
+          (entry.sourceBlur != null || entry.blurSigma == 0);
+      final original = lastWallpaperSlot;
+      if (canShare &&
+          original != null &&
+          entry.slot == original.slot &&
+          entry.texelsPerDp == original.texelsPerDp &&
+          entry.texels == original.texels &&
+          identical(
+            entry.sourceBlur ?? wallpaper.image,
+            original.sourceBlur ?? original.wallpaper!.image,
+          )) {
+        (aliases ??= []).add((entry, original));
+        continue;
       }
+      lastWallpaperSlot = canShare ? entry : null;
       (classes[entry.sourceBlur != null && entry.blurSigma > 0
                   ? _sourceBlurredBand
                   : entry.blurSigma == 0
@@ -1233,8 +1236,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       bands.add((rect: rect, sigma: sigma, drawn: drawn));
       top = rect.bottom;
     }
-    for (final alias in aliases.entries) {
-      alias.key.place = alias.value.place;
+    if (aliases != null) {
+      for (final (entry, original) in aliases) {
+        entry.place = original.place;
+      }
     }
     final size = Size(
       bands.fold(0.0, (width, band) => math.max(width, band.rect.width)),

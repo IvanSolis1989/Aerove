@@ -61,6 +61,9 @@ class _GroupListState extends ConsumerState<_GroupList> {
   final _opening = <String>{};
   final _closing = <String>{};
   final _headerKeys = <String, GlobalKey>{};
+  late Set<String> _groupNames = {
+    for (final group in widget.groups) group.name,
+  };
   int _columns = 1;
   int _groupColumns = 1;
   double _gap = 0;
@@ -70,25 +73,17 @@ class _GroupListState extends ConsumerState<_GroupList> {
     super.initState();
     _controller = sheetScrollController(context);
     FocusManager.instance.addListener(_revealFocusedProxyCard);
-    ref.listenManual(unfoldSetProvider, (previous, next) {
-      if (previous == null) return;
-      setState(() {
-        _opening.addAll(next.difference(previous).difference(_closing));
-        _closing
-          ..addAll(previous.difference(next))
-          ..removeAll(next);
-      });
-    });
+    ref.listenManual(unfoldSetProvider, _handleFoldChange);
   }
 
   @override
   void didUpdateWidget(_GroupList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(widget.groups, oldWidget.groups)) return;
-    final names = {for (final group in widget.groups) group.name};
-    _opening.removeWhere((name) => !names.contains(name));
-    _closing.removeWhere((name) => !names.contains(name));
-    _headerKeys.removeWhere((name, _) => !names.contains(name));
+    _groupNames = {for (final group in widget.groups) group.name};
+    _opening.removeWhere((name) => !_groupNames.contains(name));
+    _closing.removeWhere((name) => !_groupNames.contains(name));
+    _headerKeys.removeWhere((name, _) => !_groupNames.contains(name));
   }
 
   @override
@@ -100,6 +95,18 @@ class _GroupListState extends ConsumerState<_GroupList> {
 
   GlobalKey _headerKeyOf(String name) =>
       _headerKeys.putIfAbsent(name, GlobalKey.new);
+
+  void _handleFoldChange(Set<String>? previous, Set<String> next) {
+    if (previous == null) return;
+    final opening = next.difference(previous).difference(_closing);
+    opening.retainAll(_groupNames);
+    _opening.addAll(opening);
+    _closing
+      ..addAll(previous.difference(next).where(_groupNames.contains))
+      ..removeAll(next);
+    // Closing groups keep their position in the column until the spring ends.
+    if (opening.isNotEmpty) setState(() {});
+  }
 
   void _handleSettled(String name, bool open) {
     _opening.remove(name);

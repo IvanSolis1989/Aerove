@@ -57,6 +57,7 @@ class DashboardFlowLayout extends MultiChildRenderObjectWidget {
     required this.heldFrom,
     required this.heldOffset,
     required this.raised,
+    this.onLayout,
     required super.children,
   });
 
@@ -71,6 +72,7 @@ class DashboardFlowLayout extends MultiChildRenderObjectWidget {
   final Rect heldFrom;
   final ValueListenable<Offset> heldOffset;
   final DashboardWidget? raised;
+  final VoidCallback? onLayout;
 
   @override
   RenderDashboardFlow createRenderObject(BuildContext context) {
@@ -92,6 +94,7 @@ class DashboardFlowLayout extends MultiChildRenderObjectWidget {
       ..held = held
       ..heldFrom = heldFrom
       ..raised = raised
+      ..onLayout = onLayout
       ..textDirection = Directionality.of(context)
       ..markNeedsLayout();
   }
@@ -120,6 +123,7 @@ class RenderDashboardFlow extends RenderBox
   DashboardWidget? held;
   var heldFrom = Rect.zero;
   DashboardWidget? raised;
+  VoidCallback? onLayout;
   var textDirection = TextDirection.ltr;
 
   int? _laidMoves;
@@ -241,6 +245,7 @@ class RenderDashboardFlow extends RenderBox
     targetHeight = layout.height;
     _shownHeight = lerpDouble(_fromHeight, targetHeight, t)!;
     size = constraints.constrain(Size(width, _shownHeight));
+    onLayout?.call();
   }
 
   Offset _placeOf(RenderBox child) {

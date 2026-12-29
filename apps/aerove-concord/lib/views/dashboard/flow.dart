@@ -58,6 +58,7 @@ class DashboardFlow extends ConsumerStatefulWidget {
     required this.revealPadding,
     required this.cardBuilder,
     required this.onDone,
+    this.onLayout,
     this.fuseCards = false,
   });
 
@@ -79,6 +80,7 @@ class DashboardFlow extends ConsumerStatefulWidget {
   })
   cardBuilder;
   final VoidCallback onDone;
+  final VoidCallback? onLayout;
 
   @override
   ConsumerState<DashboardFlow> createState() => _DashboardFlowState();
@@ -661,6 +663,7 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
           heldFrom: _heldFrom,
           heldOffset: _heldOffset,
           raised: _raised,
+          onLayout: widget.onLayout,
           children: [
             for (final card in _cards)
               DashboardFlowChild(

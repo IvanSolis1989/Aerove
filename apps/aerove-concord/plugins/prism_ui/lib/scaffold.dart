@@ -224,10 +224,7 @@ class _PrismScaffoldState extends State<PrismScaffold> {
     final highContrast = MediaQuery.highContrastOf(context);
     final tracksHeader = !highContrast;
     final samplesBody =
-        barFloats &&
-        !surface.isModal &&
-        tracksHeader &&
-        LiquidGlassScope.of(context);
+        tracksHeader && (surface.isModal || LiquidGlassScope.of(context));
     final scrollingBody = tracksHeader
         ? NotificationListener<ScrollNotification>(
             onNotification: (notification) {
@@ -334,13 +331,21 @@ class _PrismScaffoldState extends State<PrismScaffold> {
         ),
       );
     }
+    final sheetToolbar = SheetToolBar(
+      appBar: tracksHeader
+          ? HeaderButtonGlassScope(progress: _headerProgress, child: bar)
+          : bar,
+      dragHandle: surface.hasDragHandle,
+    );
     final sheetBody = FloatingHeaderBody(
-      header: SheetToolBar(
-        appBar: tracksHeader
-            ? HeaderButtonGlassScope(progress: _headerProgress, child: bar)
-            : bar,
-        dragHandle: surface.hasDragHandle,
-      ),
+      header: tracksHeader
+          ? _sheetFloatingHeader(
+              context,
+              backgroundColor,
+              _headerProgress,
+              sheetToolbar,
+            )
+          : sheetToolbar,
       footer: foot == null || footHidden
           ? null
           : BarItemPresence.foot(child: foot),
@@ -404,7 +409,15 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
   Widget _floating(BuildContext context, Widget bar) {
     final content = _WindowControlsClearance(child: bar);
     if (ScaffoldSurface.of(context).isModal) {
-      return content;
+      final header = HeaderButtonGlassScope.of(context);
+      return header == null
+          ? content
+          : _sheetFloatingHeader(
+              context,
+              backgroundColor,
+              header.progress,
+              content,
+            );
     }
     final top = MediaQuery.paddingOf(context).top;
     final glass =
@@ -445,6 +458,23 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
       ],
     );
   }
+}
+
+Widget _sheetFloatingHeader(
+  BuildContext context,
+  Color? backgroundColor,
+  ValueListenable<double> progress,
+  Widget child,
+) {
+  return FloatingHeader(
+    backgroundColor:
+        backgroundColor ?? SurfaceLevel.page.colorOf(context.colorScheme),
+    fadeStart: 0.72,
+    overhang: _headerOverhang,
+    glass: LiquidGlassScope.of(context),
+    scrollProgress: progress,
+    child: child,
+  );
 }
 
 class _ToolbarBodyClearance extends SingleChildRenderObjectWidget {

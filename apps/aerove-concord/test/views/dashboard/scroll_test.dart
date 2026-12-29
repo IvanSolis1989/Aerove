@@ -1,8 +1,12 @@
+import 'package:aerove_concord/core/service_probe.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/views/dashboard/dashboard.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
+import 'package:aerove_concord/views/dashboard/widgets/network_controls.dart';
+import 'package:aerove_concord/views/dashboard/widgets/profiles.dart';
+import 'package:aerove_concord/views/dashboard/widgets/service_status.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,6 +113,68 @@ void main() {
 
     await teardown(tester);
   });
+
+  testWidgets('scrolling within sight keeps the mounted card configurations', (
+    tester,
+  ) async {
+    final position = await pumpDashboard(
+      tester,
+      const Size(412, 700),
+      SupportPlatform.Android,
+    );
+    final controls = find.byType(DashboardNetworkControls);
+    final services = find.byType(ServiceStatusCard);
+    final beforeControls = tester.widget<DashboardNetworkControls>(controls);
+    final beforeServices = tester.widget<ServiceStatusCard>(services);
+
+    position.jumpTo(24);
+    await tester.pump();
+    await tester.pump();
+    expect(position.pixels, 24);
+    expect(
+      tester.widget<DashboardNetworkControls>(controls),
+      same(beforeControls),
+    );
+    expect(tester.widget<ServiceStatusCard>(services), same(beforeServices));
+
+    await teardown(tester);
+  });
+
+  testWidgets(
+    'a changing card height updates visibility while scroll is still',
+    (tester) async {
+      final position = await pumpDashboard(
+        tester,
+        const Size(412, 500),
+        SupportPlatform.Android,
+      );
+      final profile = find.byType(ProfilesCard);
+      final viewport = tester.getRect(find.byType(Viewport).first);
+      final target = tester.getTopLeft(profile).dy - viewport.bottom - 12;
+      position.jumpTo(target);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getTopLeft(profile).dy, greaterThan(viewport.bottom));
+      expect(TickerMode.valuesOf(tester.element(profile)).enabled, isFalse);
+
+      container
+          .read(appSettingProvider.notifier)
+          .update(
+            (settings) => settings.copyWith(
+              disabledServices: [
+                for (final service in ServiceTarget.values.skip(1)) service.id,
+              ],
+            ),
+          );
+      await tester.pump();
+      await tester.pump();
+      expect(position.pixels, target);
+      expect(tester.getRect(profile).overlaps(viewport), isTrue);
+      expect(TickerMode.valuesOf(tester.element(profile)).enabled, isTrue);
+
+      await teardown(tester);
+    },
+  );
 
   testWidgets('the desktop grid bounces when it fits the window', (
     tester,

@@ -1667,6 +1667,20 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       weight: FontWeight.w500,
     );
     final labels = _measureLabels(labelStyle);
+    // Keep glyphs stable while the collapsible dock lays its destinations out.
+    final icons = [
+      for (final (index, destination) in widget.destinations.indexed)
+        IconTheme.merge(
+          data: IconThemeData(
+            size: _iconSize,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          child: GlyphIcon(
+            destination.glyph,
+            fill: index == _selectedIndex ? 1 : 0,
+          ),
+        ),
+    ];
     final lineHeight = labels.fold(
       0.0,
       (height, label) => math.max(height, label.height),
@@ -1738,6 +1752,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                               width: layout.cells[index],
                               child: _FloatingBarItem(
                                 destination: destination,
+                                icon: icons[index],
                                 selected: index == _selectedIndex,
                                 index: index,
                                 part: part,
@@ -1942,6 +1957,7 @@ enum _LensPart { both, outside, inside }
 class _FloatingBarItem extends StatefulWidget {
   const _FloatingBarItem({
     required this.destination,
+    required this.icon,
     required this.selected,
     required this.index,
     required this.part,
@@ -1958,6 +1974,7 @@ class _FloatingBarItem extends StatefulWidget {
   });
 
   final NavigationDockDestination destination;
+  final Widget icon;
   final bool selected;
   final int index;
 
@@ -2020,13 +2037,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconTheme.merge(
-              data: IconThemeData(size: _iconSize, color: color),
-              child: GlyphIcon(
-                widget.destination.glyph,
-                fill: widget.selected ? 1 : 0,
-              ),
-            ),
+            widget.icon,
             if (visibility > 0) ...[
               SizedBox(height: _labelGap * visibility),
               SizedBox(

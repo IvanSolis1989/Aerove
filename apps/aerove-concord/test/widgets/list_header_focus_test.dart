@@ -171,16 +171,22 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(focusedHeaderActionIndex(), 0);
+    final toggle = FocusManager.instance.primaryFocus;
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(focusedHeaderActionIndex(), 2);
+    expect(FocusManager.instance.primaryFocus, same(toggle));
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(focusedHeaderActionIndex(), 0);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(toggle));
 
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(toggle));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });

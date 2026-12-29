@@ -237,22 +237,19 @@ void main() {
 
     final header = find.byType(SheetToolBar);
     final bounds = tester.getRect(header);
+    final point = Offset(bounds.right - 24, bounds.bottom - 10);
+    final empty = (await _paintedColorAt(tester, point))!;
     expect(tester.getTopLeft(find.text('0')).dy, bounds.bottom);
     scroll.jumpTo(60);
     await tester.pumpAndSettle();
     expect(tester.getRect(header), bounds);
     final overlap = tester.getRect(find.text('1')).intersect(bounds);
-    expect(overlap.isEmpty, isFalse);
-    expect(
-      await _paintedColorAt(
-        tester,
-        Offset(overlap.right - 24, overlap.center.dy),
-      ),
-      marker,
-    );
+    expect(overlap.contains(point), isTrue);
+    final scrolled = (await _paintedColorAt(tester, point))!;
+    expect(scrolled.r - scrolled.g, greaterThan(empty.r - empty.g));
     expect(
       find.ancestor(of: header, matching: find.byType(FloatingHeader)),
-      findsNothing,
+      findsOneWidget,
     );
   });
 
@@ -272,13 +269,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.ancestor(
-            of: find.byType(AppBar),
-            matching: find.byType(FloatingHeader),
-          ),
-          type == SheetType.sideSheet ? findsNothing : findsOneWidget,
+        final header = find.ancestor(
+          of: find.byType(AppBar),
+          matching: find.byType(FloatingHeader),
         );
+        expect(header, findsOneWidget);
+        if (type == SheetType.sideSheet) {
+          expect(
+            find.descendant(
+              of: header,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is DecoratedBox &&
+                    widget.decoration is BoxDecoration &&
+                    (widget.decoration as BoxDecoration).gradient != null,
+              ),
+            ),
+            findsNothing,
+          );
+        }
         final barBottom = tester.getRect(find.byType(AppBar)).bottom;
         expect(tester.getRect(find.text('0')).top, barBottom);
 

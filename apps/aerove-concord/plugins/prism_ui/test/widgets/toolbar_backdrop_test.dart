@@ -36,6 +36,84 @@ void _usePhoneView(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('a compact glass toolbar softens the scrolling sheet content', (
+    tester,
+  ) async {
+    _usePhoneView(tester);
+    final scroll = ScrollController();
+    final loading = ValueNotifier(false);
+    addTearDown(scroll.dispose);
+    addTearDown(loading.dispose);
+    await tester.pumpWidget(
+      TestApp(
+        homeBuilder: (child) => ViewScope(
+          size: const Size(400, 700),
+          isMobile: true,
+          child: ColoredBox(
+            color: _wallpaper,
+            child: LiquidGlassScope(
+              enabled: true,
+              quality: LiquidGlassQuality.standard,
+              child: Builder(
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        ),
+        child: SheetProvider(
+          type: SheetType.bottomSheet,
+          child: PrismScaffold(
+            bar: ScaffoldBar(
+              isCompact: true,
+              listenable: loading,
+              loading: loading,
+              builder: (_) => const AppBar(
+                toolbarHeight: sheetToolbarHeight,
+                title: Text('Sheet title'),
+              ),
+            ),
+            body: Builder(
+              builder: (context) => ListView(
+                controller: scroll,
+                padding: EdgeInsets.only(top: context.contentTopPadding),
+                children: const [
+                  SizedBox(height: 40),
+                  SizedBox(
+                    height: 40,
+                    child: ColoredBox(
+                      color: _bodyInk,
+                      child: Text('Sheet row'),
+                    ),
+                  ),
+                  SizedBox(height: 900),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final bottom = tester.getRect(find.byType(SheetToolBar)).bottom.round();
+    final before = await _pixelAt(tester, 350, bottom - 8);
+    expect(find.byType(HeaderBlur), findsNothing);
+    scroll.jumpTo(60);
+    await tester.pumpAndSettle();
+    final after = await _pixelAt(tester, 350, bottom - 8);
+    expect(find.byType(HeaderBlur), findsOneWidget);
+    expect(after.r, greaterThan(before.r + 0.10));
+    expect(after, isNot(_bodyInk));
+
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.byType(HeaderBlur), findsNothing);
+    expect(await _pixelAt(tester, 350, bottom - 8), before);
+  });
+
   testWidgets(
     'a transparent toolbar keeps its safe area clear while scrolling',
     (tester) async {

@@ -76,6 +76,7 @@ class FloatingHeader extends StatelessWidget {
     this.fadeStart = 0.5,
     this.overhang = 0,
     this.glass = false,
+    this.scrollProgress,
     required this.child,
   });
 
@@ -88,6 +89,7 @@ class FloatingHeader extends StatelessWidget {
   final double fadeStart;
   final double overhang;
   final bool glass;
+  final ValueListenable<double>? scrollProgress;
   final Widget child;
 
   Gradient _scrimOf(double height) {
@@ -114,6 +116,29 @@ class FloatingHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final progress = scrollProgress;
+    Widget fill = LayoutBuilder(
+      builder: (_, constraints) => glass
+          ? HeaderBlur(
+              fullStrengthHeight:
+                  (constraints.maxHeight - overhang) * _fullBlurFraction,
+              readableHeight:
+                  constraints.maxHeight - overhang - _blurTailInsideBar,
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: _scrimOf(constraints.maxHeight),
+              ),
+            ),
+    );
+    if (progress != null) {
+      fill = ValueListenableBuilder(
+        valueListenable: progress,
+        child: fill,
+        builder: (_, value, child) =>
+            value > 0 ? child! : const SizedBox.shrink(),
+      );
+    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -123,25 +148,7 @@ class FloatingHeader extends StatelessWidget {
             left: 0,
             right: 0,
             bottom: -overhang,
-            child: IgnorePointer(
-              child: LayoutBuilder(
-                builder: (_, constraints) => glass
-                    ? HeaderBlur(
-                        fullStrengthHeight:
-                            (constraints.maxHeight - overhang) *
-                            _fullBlurFraction,
-                        readableHeight:
-                            constraints.maxHeight -
-                            overhang -
-                            _blurTailInsideBar,
-                      )
-                    : DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: _scrimOf(constraints.maxHeight),
-                        ),
-                      ),
-              ),
-            ),
+            child: IgnorePointer(child: fill),
           ),
         child,
       ],
