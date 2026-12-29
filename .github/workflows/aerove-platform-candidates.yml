@@ -34,7 +34,12 @@ jobs:
   build:
     name: Candidate · ${{ matrix.group }}
     if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/restore-aerove-optics'
-    runs-on: ${{ matrix.runner }}
+    # Use the last digit to alternate runners when retrying after an acquisition failure.
+    runs-on: >-
+      ${{ matrix.group == 'macos-arm64' &&
+          (endsWith(github.run_attempt, '0') || endsWith(github.run_attempt, '2') ||
+           endsWith(github.run_attempt, '4') || endsWith(github.run_attempt, '6') ||
+           endsWith(github.run_attempt, '8')) && 'macos-15' || matrix.runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -44,7 +49,7 @@ jobs:
           - {group: windows-amd64, platform: windows, runner: windows-2022, arch: amd64, formats: 'exe,zip', flutter-channel: master, rust-targets: x86_64-pc-windows-msvc}
           - {group: windows-arm64, platform: windows, runner: windows-11-arm, arch: arm64, formats: 'exe,zip', flutter-channel: master, rust-targets: aarch64-pc-windows-msvc}
           - {group: macos-amd64, platform: macos, runner: macos-15-intel, arch: amd64, formats: dmg, flutter-channel: stable, rust-targets: x86_64-apple-darwin}
-          - {group: macos-arm64, platform: macos, runner: macos-15, arch: arm64, formats: dmg, flutter-channel: stable, rust-targets: aarch64-apple-darwin}
+          - {group: macos-arm64, platform: macos, runner: macos-26, arch: arm64, formats: dmg, flutter-channel: stable, rust-targets: aarch64-apple-darwin}
           - {group: linux-amd64, platform: linux, runner: ubuntu-22.04, arch: amd64, formats: 'deb,rpm,appimage', flutter-channel: stable, rust-targets: x86_64-unknown-linux-gnu}
           - {group: linux-arm64, platform: linux, runner: ubuntu-24.04-arm, arch: arm64, formats: 'deb,rpm,appimage', flutter-channel: master, rust-targets: aarch64-unknown-linux-gnu}
     env:
@@ -184,6 +189,14 @@ jobs:
           test -d "$DEVELOPER_DIR"
           xcodebuild -version
           printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+
+      - name: Select the pinned Node.js for the macOS ARM64 package
+        if: matrix.group == 'macos-arm64'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          architecture: arm64
+          package-manager-cache: false
 
       - name: Install the pinned DMG packaging tool
         if: matrix.platform == 'macos'

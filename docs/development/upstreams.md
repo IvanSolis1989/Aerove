@@ -58,6 +58,7 @@
 - [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4) 用于编译 Windows 安装程序，遵守 [Inno Setup 许可](https://jrsoftware.org/files/is/license.txt)。[llvm-mingw 20261104](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104) 提供 Windows ARM64 构建工具，保留[上游的工具链许可说明](https://github.com/mstorsjo/llvm-mingw/tree/20261104)。两者由[候选工作流](../../.github/workflows/aerove-platform-candidates.yml)核验下载摘要。
 
 - [node-appdmg 0.6.6](https://github.com/LinusU/node-appdmg/tree/bb0f693a74341fda7934b42fd0adcb37022f6e05)（[MIT](https://github.com/LinusU/node-appdmg/blob/v0.6.6/LICENSE)）用于制作 macOS 安装镜像。候选工作流校验 npm 归档的 SHA-512，在临时构建目录安装该工具。
+- [actions/setup-node v7.2.0](https://github.com/actions/setup-node/tree/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce)（[MIT](https://github.com/actions/setup-node/blob/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/LICENSE)）为 Apple Silicon 构建任务选择 ARM64 版 Node.js 22.24.0，使不同 macOS 运行器使用相同的 DMG 打包环境。
 
 ### Telegram 发行通知
 
