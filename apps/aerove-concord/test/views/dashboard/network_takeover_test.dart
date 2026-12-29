@@ -159,21 +159,32 @@ void main() {
       const LiquidGlassScope(enabled: true, child: NetworkTakeoverCard()),
     );
     final tun = switchOf(_rowCases[1]);
+    final systemProxy = switchOf(_rowCases[0]);
+    final panes = find.byType(LiquidGlass);
     Finder lensOf(Finder toggle) =>
-        find.descendant(of: toggle, matching: find.byType(LiquidGlass));
+        find.descendant(of: toggle, matching: panes);
+    final backing = find.ancestor(of: tun, matching: panes);
 
-    expect(find.byType(LiquidGlass), findsNothing);
+    expect(panes, findsOneWidget);
+    expect(backing, findsOneWidget);
+    expect(lensOf(tun), findsNothing);
+    expect(lensOf(systemProxy), findsNothing);
 
     final gesture = await tester.startGesture(tester.getCenter(tun));
     await tester.pump(kPressTimeout);
     await tester.pump(const Duration(milliseconds: 100));
+    expect(panes, findsNWidgets(2));
+    expect(backing, findsOneWidget);
     expect(lensOf(tun), findsOneWidget);
-    expect(lensOf(switchOf(_rowCases[0])), findsNothing);
+    expect(lensOf(systemProxy), findsNothing);
     await gesture.up();
     await tester.pumpAndSettle();
 
     expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
-    expect(find.byType(LiquidGlass), findsNothing);
+    expect(panes, findsOneWidget);
+    expect(backing, findsOneWidget);
+    expect(lensOf(tun), findsNothing);
+    expect(lensOf(systemProxy), findsNothing);
   });
 
   testWidgets('a row says what it is set to', (tester) async {

@@ -78,19 +78,24 @@ void main() {
   ) async {
     final position = await pumpDashboard(
       tester,
-      const Size(412, 700),
+      const Size(412, 500),
       SupportPlatform.Android,
     );
     bool ticking(Finder card) =>
         TickerMode.valuesOf(tester.element(card)).enabled;
     final first = find.byType(DashboardCard).first;
     final last = find.byType(DashboardCard).last;
+    final viewport = tester.getRect(find.byType(Viewport).first);
+    expect(tester.getRect(first).overlaps(viewport), isTrue);
+    expect(tester.getRect(last).top, greaterThanOrEqualTo(viewport.bottom));
     expect(ticking(first), isTrue);
     expect(ticking(last), isFalse);
 
     position.jumpTo(position.maxScrollExtent);
     await tester.pump();
     await tester.pump();
+    expect(tester.getRect(first).bottom, lessThanOrEqualTo(viewport.top));
+    expect(tester.getRect(last).overlaps(viewport), isTrue);
     expect(ticking(first), isFalse);
     expect(ticking(last), isTrue);
 
