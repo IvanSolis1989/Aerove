@@ -1,7 +1,7 @@
 name: aerove_concord
-description: AEROVE Concord, the independent AEROVE edition built on the Rust/Concord core and aligned with FlClash v0.9.7.
+description: AEROVE, the open-source client built on the Concord core.
 publish_to: 'none'
-version: 0.2.0-alpha.1+2026122701
+version: 0.2.0-alpha.2+2026122901
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'
@@ -19,6 +19,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: any
+  material_color_utilities: ^0.13.0
   path_provider: ^2.1.6
   path: ^1.9.1
   shared_preferences: ^2.5.6

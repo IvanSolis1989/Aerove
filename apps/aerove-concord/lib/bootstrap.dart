@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:aerove_concord/common/boot_record.dart';
+import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/common/launch.dart';
 import 'package:aerove_concord/common/tray.dart';
@@ -91,6 +92,7 @@ class Bootstrap {
     final storedConfig = await preferences.getConfigMap();
     _resetMixedPort = unusableMixedPort(storedConfig?['patchClashConfig']);
     var config = await migration.run();
+    final bundledScript = await installBundledConcordScript(database);
     if (_resetMixedPort != null) {
       await preferences.saveConfig(config);
     }
@@ -123,6 +125,7 @@ class Bootstrap {
       overrides: [
         ...appStateOverrides,
         ...configOverrides,
+        bundledConcordInstallationProvider.overrideWithValue(bundledScript),
         hostCredentialProvider.overrideWithValue(hostCredential),
       ],
     );

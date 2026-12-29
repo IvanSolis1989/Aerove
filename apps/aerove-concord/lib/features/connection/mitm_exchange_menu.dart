@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:aerove_concord/core/core.dart';
+
 import 'dart:io';
 
 import 'package:aerove_concord/common/common.dart';
@@ -238,7 +240,7 @@ Future<void> _exportHar(WidgetRef ref, MitmExchange exchange) async {
     ));
     final host = Uri.tryParse(exchange.url)?.host ?? '';
     final saved = await picker.saveFile(
-      '${host.isEmpty ? appName : host}-${exchange.id}.har',
+      '${host.isEmpty ? appDisplayName : host}-${exchange.id}.har',
       utf8.encode(har),
     );
     if (saved != null) {
@@ -294,9 +296,9 @@ Future<void> _addRule(
 }) async {
   if (module != null) {
     final text = await globalState.safeRun(
-      () async => File(
-        join(await appPath.mitmModulesDirPath, module.fileName),
-      ).readAsString(),
+      () async =>
+          File(join(await appPath.mitmModulesDirPath, module.fileName))
+              .readAsString(),
     );
     if (text == null) {
       return;

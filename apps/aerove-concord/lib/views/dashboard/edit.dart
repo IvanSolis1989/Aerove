@@ -155,19 +155,25 @@ class DashboardEditSectionLabel extends StatelessWidget {
 }
 
 class DashboardEditRow extends StatelessWidget {
-  const DashboardEditRow({super.key, required this.item, required this.onAdd});
+  const DashboardEditRow({
+    super.key,
+    required this.item,
+    this.label,
+    required this.onAdd,
+  });
 
   static const height = 64.0;
   static const gap = 8.0;
 
   final DashboardWidget item;
+  final String? label;
   final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
-    final label = item.label(context);
+    final label = this.label ?? item.label(context);
     final description = item.description(context);
     return Semantics(
       button: true,

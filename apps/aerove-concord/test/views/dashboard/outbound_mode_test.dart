@@ -5,6 +5,7 @@ import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
+import 'package:aerove_concord/views/dashboard/widgets/network_controls.dart';
 import 'package:aerove_concord/views/dashboard/widgets/outbound_mode.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -14,7 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../helpers/glyph_finders.dart';
 import '../../helpers/test_app.dart';
 import '../../helpers/test_profiles.dart';
+
 import 'package:prism_ui/prism_ui.dart';
+
 import '../../helpers/host_scaffold.dart';
 
 void main() {
@@ -77,6 +80,27 @@ void main() {
     return (shape.borderRadius as BorderRadius).topLeft.x;
   }
 
+  testWidgets('the dashboard capsule cycles modes and opens direct selection', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const DashboardNetworkControls(members: {DashboardWidget.outboundMode}),
+    );
+    final mode = find.byKey(const ValueKey('dashboard-control-outboundMode'));
+    for (final expected in [Mode.global, Mode.direct, Mode.rule]) {
+      await tester.tap(mode);
+      await tester.pumpAndSettle();
+      expect(container.read(patchClashConfigProvider).mode, expected);
+    }
+
+    await tester.longPress(mode);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(Mode.direct.label));
+    await tester.pumpAndSettle();
+    expect(container.read(patchClashConfigProvider).mode, Mode.direct);
+  });
+
   testWidgets('the card shows every mode with its own glyph', (tester) async {
     await pump(tester, const OutboundModeCard());
 
@@ -96,9 +120,8 @@ void main() {
     tester,
   ) async {
     await pump(tester, const OutboundModeCard());
-    final colorScheme = Theme.of(
-      tester.element(find.byType(OutboundModeCard)),
-    ).colorScheme;
+    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
+        .colorScheme;
     expect(decorationOf(tester, Mode.rule).color, colorScheme.primary);
     final innerRadius = startRadiusOf(tester, Mode.direct);
 
@@ -116,11 +139,19 @@ void main() {
       tester,
       const LiquidGlassScope(enabled: true, child: OutboundModeCard()),
     );
-    final colorScheme = Theme.of(
-      tester.element(find.byType(OutboundModeCard)),
-    ).colorScheme;
+    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
+        .colorScheme;
 
-    expect(find.byType(LiquidGlass), findsNothing);
+    final pane = find.byType(LiquidGlass);
+    expect(pane, findsOneWidget);
+    expect(
+      find.descendant(of: pane, matching: buttonOf(Mode.rule)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: buttonOf(Mode.rule), matching: pane),
+      findsNothing,
+    );
     expect(decorationOf(tester, Mode.rule).color, colorScheme.primary);
   });
 
@@ -128,9 +159,8 @@ void main() {
     tester,
   ) async {
     await pump(tester, const OutboundModeCard());
-    final colorScheme = Theme.of(
-      tester.element(find.byType(OutboundModeCard)),
-    ).colorScheme;
+    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
+        .colorScheme;
     double swellOf(Mode mode) {
       final box = tester.renderObject<RenderBox>(buttonOf(mode));
       return ElasticPress.paintBoundsOf(box).width / box.size.width;

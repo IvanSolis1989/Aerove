@@ -9,13 +9,6 @@ body:
         MiMo AI 会根据公开文字和仓库片段初步分析；提交前请隐藏凭据和个人信息。
         请描述同条件下的实际观测；系统电量百分比、模拟器截图或语言/内核选型本身不能证明能耗差异。
         没有专业工具也可以反馈：填写设备、操作、持续时间和观察结果即可，不必先跑大型基准。
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 产品版本 / Edition
-      options: [AEROVE 标准版, AEROVE Lite, 两版对比]
-    validations:
-      required: true
   - type: input
     id: environment
     attributes:

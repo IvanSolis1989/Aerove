@@ -10,13 +10,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'card.dart';
+import 'connection_stats.dart';
 import 'service_status_badge.dart';
 import 'service_status_sheet.dart';
 
 class ServiceStatusCard extends ConsumerStatefulWidget {
-  const ServiceStatusCard({super.key, this.columns = 2});
+  const ServiceStatusCard({
+    super.key,
+    this.columns = 2,
+    this.showConnections = false,
+  });
 
   final int columns;
+  final bool showConnections;
 
   @override
   ConsumerState<ServiceStatusCard> createState() => _ServiceStatusCardState();
@@ -70,7 +76,8 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
     final mobile = !density.isDesktop;
     final appLocalizations = context.appLocalizations;
     // At most four: what the Core checks at once (serviceCheckConcurrency).
-    final shownCount = (mobile ? 1 : 2) * widget.columns;
+    final shownCount =
+        (mobile && !widget.showConnections ? 1 : 2) * widget.columns;
     final stacked = widget.columns == 1;
     final shown = ref
         .watch(enabledServiceTargetsProvider)
@@ -111,7 +118,7 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
     );
     return DashboardCard(
       semanticLabel: appLocalizations.serviceStatus,
-      onTap: mobile ? openSheet : null,
+      onTap: mobile && !widget.showConnections ? openSheet : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
@@ -119,10 +126,10 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
           DashboardCardHeader(
             glyph: AppGlyphs.radar,
             title: appLocalizations.serviceStatus,
-            chevron: mobile,
+            chevron: mobile && !widget.showConnections,
             trailing: [
               if (!stacked) ?verdict,
-              if (!mobile)
+              if (!mobile || widget.showConnections)
                 Transform.translate(
                   offset: const Offset(8, 0),
                   child: Row(
@@ -145,6 +152,10 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
           ),
           if (mobile) const SizedBox(height: 12) else const Spacer(),
           grid,
+          if (widget.showConnections) ...[
+            const SizedBox(height: 8),
+            const ConnectionStatsCard(embedded: true),
+          ],
         ],
       ),
     );

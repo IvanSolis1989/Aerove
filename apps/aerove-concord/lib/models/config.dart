@@ -151,12 +151,14 @@ const List<DashboardWidget> defaultDashboardWidgets = [
   DashboardWidget.connectionStats,
 ];
 
-/// A phone starts without the VPN switch and the diagnostic cards, which stay
-/// addable.
 const List<DashboardWidget> androidDefaultDashboardWidgets = [
   DashboardWidget.currentOutbound,
   DashboardWidget.networkSpeed,
   DashboardWidget.outboundMode,
+  DashboardWidget.vpnButton,
+  DashboardWidget.intranetIp,
+  DashboardWidget.serviceStatus,
+  DashboardWidget.connectionStats,
   DashboardWidget.profiles,
   DashboardWidget.proxyGroups,
 ];
@@ -595,6 +597,17 @@ Object? _readLiquidGlass(Map<dynamic, dynamic> json, String key) {
   };
 }
 
+const _defaultAuroraColors = [0xFF65BDD2, 0xFFC589CA, 0xFF75CCA8];
+
+List<int> _auroraColorsFromJson(Object? value) {
+  if (value is! List ||
+      value.isEmpty ||
+      value.any((color) => color is! int || color < 0 || color > 0xFFFFFFFF)) {
+    return _defaultAuroraColors;
+  }
+  return [for (final color in value.take(3)) (color as int) | 0xFF000000];
+}
+
 @freezed
 abstract class ThemeProps with _$ThemeProps {
   const factory ThemeProps({
@@ -610,6 +623,12 @@ abstract class ThemeProps with _$ThemeProps {
     @Default(LiquidGlassMode.none)
     @JsonKey(readValue: _readLiquidGlass)
     LiquidGlassMode liquidGlass,
+    @Default(false) bool auroraEnabled,
+    @Default(_defaultAuroraColors)
+    @JsonKey(fromJson: _auroraColorsFromJson)
+    List<int> auroraColors,
+    @Default(271828) int auroraSeed,
+    @Default(0) int auroraRotationDay,
     @Default(TextScale()) TextScale textScale,
     // `fontFamily` held the names of a removed enum, which old configs may
     // still carry.

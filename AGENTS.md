@@ -1,46 +1,18 @@
 # AEROVE workspace instructions
 
-[文档导航](docs/README.md) · [开发维护](docs/development/README.md)
+[文档导航](docs/README.md) · [开发维护](docs/development/README.md) · [应用说明](docs/aerove-concord/README.md)
 
-仓库开发入口：产品规则、开发导航与交付边界。
+## 单一产品
 
-Read this entry point, then the applicable product instructions. The Standard edition, Lite and AEROVE Concord are independent build roots:
+AEROVE 基于 FlClash v0.9.7，唯一应用根为 `apps/aerove-concord/`。Android、Windows、macOS 与 Linux 共用 Flutter 客户端和 Rust Concord 内核，保留 Prism UI 和 AEROVE 的界面优化。应用命令从该目录执行，仓库检查从根目录执行。
 
-Canonical Flutter client source is [packages/aerove_client](packages/aerove_client/). Standard's thin entry remains in `apps/aerove/`; Lite's Flutter host and Meow protocol integration remain in progress. Shared source extraction is not Android or release acceptance. AEROVE Concord is a standalone Rust/Concord edition with its own Flutter tree under `apps/aerove-concord/`, aligned with FlClash v0.9.7.
+先读[仓库布局](docs/development/REPOSITORY_LAYOUT.md)、[项目说明](.agents/project.md)、[架构](.agents/architecture.md)、[命令](.agents/commands.md)和[工程规则](.agents/rules.md)。
 
-- [AEROVE 标准版](apps/aerove/AGENTS.md): Flutter and official Mihomo; run its commands in `apps/aerove/`.
-- [AEROVE Lite](apps/aerove-lite/AGENTS.md): shared Flutter client UI with native Android platform integration and meow-rs (migration in progress); run platform and core commands in `apps/aerove-lite/` and confirm the canonical shared Flutter source/build root before client work.
-- [AEROVE Concord](docs/aerove-concord/README.md): standalone Rust/Concord edition; run its commands in `apps/aerove-concord/` and preserve its separate license, source attribution and identity boundaries.
-- [Workspace and document policy](docs/development/REPOSITORY_LAYOUT.md): ownership, paths and archival rules.
-- [Project context](.agents/project.md), [commands](.agents/commands.md) and [engineering rules](.agents/rules.md).
-
-## 三版本开发硬契约（每次开发必读）
-
-- 产品名称为 **AEROVE 标准版**（原完整版）、**AEROVE Lite** 和 **AEROVE Concord**。三版本现阶段并行开发、独立安装和发行；Standard 与 Lite 的 Android 共用同一份 Flutter 客户端 UI、交互与动效源码；Lite 保留原生 Android 平台接入与 meow-rs、最低 Android 13/API 33，标准版保留官方 Mihomo 与现有桌面支持。
-- **AEROVE Concord** 是独立第三版本：源码根为 `apps/aerove-concord/`，保留独立 Flutter/Prism UI 源码树并使用 Rust Concord 核心，对齐 FlClash `v0.9.7`；不并入共享 `packages/aerove_client` 契约，不改变 Standard 的 Mihomo 与 Lite 的 meow-rs 固定核心。
-- 两版 Android 共用同一份界面、交互、动效和客户端刷新门禁实现，不复制两份 UI 分别维护。任一版的新增功能、修复或微调均须双向核对；
-  另一版已正确实现时复用其证据，不制造无意义改动。不能把单端退化同步成新标准。
-- 只有固定 Rust 核心源码证明确实不支持的能力才可暂缓；必须记录核心 SHA、源码路径、行为证据和具体字段。
-  “尚未移植”、缺少 JNI/API/包装、框架差异、工期及首版目标均不是例外，而是交付阻断。
-- 内核例外只进开发记录，APP 不出现占位、灰置或“待实现”入口。不兼容配置必须指出字段和原因，禁止静默忽略。
-- 保留仪表盘状态信息、大控制按钮、分层卡片及布局编辑；导航、表单、菜单、弹层、状态、字体、间距、图标、
-  连续圆角、主题配色、动画和无障碍均属于契约，不能用通用连接页或平台默认控件代替。
-- 简约纯色、柔光磨砂、流光清透 × 普通主题/灵动极光 × 浅色/深色均须一致；磨砂没有折射，清透必须有真实
-  背景位移。不能以半透明加模糊冒充液态玻璃，不能靠降低画质满足性能目标。
-- 启动品牌底色覆盖整个窗口及系统栏：标准版黑底亮飘带，Lite 白底黑飘带；不随系统深浅色改变，不露图标方块。
-- 同功能的刷新、采集、缓存、请求合并、退避、动画门禁和前后台暂停策略一致。禁止额外轮询、重复请求、隐形页面
-  持续重绘；重任务离开 UI 线程。原生/Rust 更省电是待测目标，不能当成已验证结论。
-- 共同变更须留下两版入口与数据流、状态/交互对照、相关验证及例外依据。仅有组件、包装、静态映射或截图不算闭环。
-- Lite 首发须提交真实 Android 渲染的十二宫格（三档材质 × 两种底图 × 深浅色），由用户确认细节；还须完成真实
-  功能、取消/恢复、核心与 APK 验收。演示数据、模拟器截图和桌面 JVM 测试不冒充生产或真机能耗结果。
-- 两版各自按产品变更选择主/次/修订版本，禁止复制 FlClash、Mihomo、meow-rs 或历史 clash-rs 的版本号。上游版本仅记录来源；
-  Android 安装编号保持各产品单调递增。具体规则见[独立版本规范](docs/development/VERSIONING.md)。
-- 共同界面和功能更新可以同批发行；各自独立的内核、平台或维护更新按需单独发行，不为对齐版本号或日期重发另一版。
-- 真实应用变更完整构建一次，main 推广同一已验证 APK；不得改写原构建身份、重用其他源码的包，或因文档和流程改动
-  重编已验收应用。预览版不覆盖标准版稳定 latest，Lite 使用独立更新入口。
-
-详细规格只有一份：[双向实现与功能契约](docs/shared/UI_CONTRACT.md)、[外观参数](docs/shared/appearance.md)、
-[验收边界](docs/shared/ACCEPTANCE.md)。调研、产品文档和子目录规则不得放宽本契约；未完成项如实记录，不能以改文档代替实现。
+- 保留仪表盘状态、大控制按钮、分层卡片及布局编辑，兼顾桌面、键盘、读屏和减少动态效果偏好。
+- 简约纯色、柔光磨砂、流光清透与普通主题、灵动极光及深浅色组合均须验证。磨砂不折射，清透必须有真实背景位移。不能用模糊冒充折射或降低画质换取性能。启动窗口及系统栏使用黑底亮飘带。
+- 保留请求合并、退避、缓存及前后台动画门禁，重任务离开 UI 线程。禁止静默忽略不兼容配置，保留字段及错误原因。
+- 依据[界面契约](docs/shared/UI_CONTRACT.md)、[外观参数](docs/shared/appearance.md)和[验收边界](docs/shared/ACCEPTANCE.md)验收。十二宫格须有真实 Android 画面并由用户确认；真机 VPN 与能耗单列。
+- 按[版本规范](docs/development/VERSIONING.md)独立维护产品版本与递增安装编号，保留签名和安装身份，预览包不得覆盖稳定版。
 
 ## Public documentation language
 
@@ -49,7 +21,7 @@ Public README, documentation entry points, repository About/Description and rele
 ## 提交说明语言
 
 - 提交标题和正文优先使用中文，简明说明实际变更及原因。
-- 保留 Conventional Commits 的类型和可选作用域等必要格式，例如 `fix(lite): 修复核心接口不一致`；代码符号、路径、SHA 和机器读取字段沿用原文。
+- 保留 Conventional Commits 的类型和可选作用域等必要格式，例如 `fix(client): 修复核心接口不一致`；代码符号、路径、SHA 和机器读取字段沿用原文。
 - `Changelog:` 等发布工具字段继续遵守对应格式与语言要求；普通提交说明仍优先中文。
 
 ## 开发前检索与开源复用
@@ -62,12 +34,12 @@ Public README, documentation entry points, repository About/Description and rele
 
 ## 内置脚本与 Smart-Config-Kit 联动
 
-- [Smart-Config-Kit](https://github.com/IvanSolis1989/Smart-Config-Kit) 是两版内置分流脚本的上游。标准版使用 Mihomo 系 FlClash 脚本，Lite 使用 Meow 系 AEROVE Lite 专版；不得混用其他内核或通用版本。具体来源以各版随包来源记录为准，不另建漂移清单。
+- [Smart-Config-Kit](https://github.com/IvanSolis1989/Smart-Config-Kit) 的 Concord 目录是本应用内置分流脚本的来源。手机端支持 smart 策略组时采用 FlClash(concord).js，核实实际组类型、成员与路由。
 - 相关开发、内置脚本升级及候选构建前，先核对上游当前主线，再固定实际提交。脚本正文、运行时更新链接、版本、Git blob／SHA-256、来源记录和相关验证须作为同一项变更同步；不得只改链接而保留过期内置正文，或只换正文却沿用失效链接。固定源码地址与跟随主线的更新地址须分别记录。
 - 原样采用上游生成脚本，保留许可证、版权和文件头，不手改派生产物。更新后须验证真实内容与哈希、链接可用性及本产品实际脚本执行／配置结果；新内容不得沿用冒名的旧测试来源或只改测试哈希。输入未变的有效证据可复用。
 - 上游移动目录或更新地址时，同时检查新安装、已完成初始化的存量数据及运行中备份恢复／合并入口。仅对明确的旧官方地址迁移 URL 元数据，使用现有事务及旧值条件保护并发编辑；保留自定义来源、脚本正文、选择和订阅关联，不重新添加已删除的脚本。内置快照升级不得强制覆盖用户已有正文，后续内容更新沿用用户可控的更新流程。
 - 发现脚本本身的缺陷时，与上游仓库及已授权开发会话联动，提供固定版本、最小复现和真实输入／输出证据；上游修复后同步内置内容与链接，再回到对应 App 完成联调。客户端接线或取消缺陷须在客户端修复，不以未经证实的脚本改动代替根因处理。
-- 来源与鸣谢统一更新[开源来源清单](docs/development/upstreams.md#开源来源与鸣谢)。两版分别核对各自脚本，另一版已与固定来源一致时复用证据；实际内容变化按产品版本规则构建新目标，纯来源说明或流程维护不重编已验收 APK，也不为独立更新机械同步发版。
+- 来源与鸣谢统一更新[开源来源清单](docs/development/upstreams.md#开源来源与鸣谢)。实际内容变化按产品版本规则构建新目标，纯来源说明或流程维护不重编已验收 APK，也不为独立更新机械同步发版。
 
 ## Safe implementation and delivery
 

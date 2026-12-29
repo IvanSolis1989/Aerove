@@ -115,7 +115,7 @@ class AppTray implements TrayPort {
         toolTip: trayState.developerBuild
             ? '${appTitle(developerBuild: true)}\n'
                   '${currentAppLocalizations.developerNoSystemChanges}'
-            : appName,
+            : appDisplayName,
         menu: _buildMenu(trayState: trayState, read: read),
       ),
     );

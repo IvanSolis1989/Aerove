@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: AEROVE 使用与版本说明
     url: https://github.com/IvanSolis1989/Aerove#readme
-    about: 先查看产品介绍、系统要求和官方发行入口
+    about: 先查看产品介绍、安装要求和开发文档
   - name: 官方讨论群 / Telegram
     url: https://t.me/Olympus_Habitue
     about: 使用交流可进入 Olympus 官方讨论群；可复现的问题请保留在 Issue 中

@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' show ClipOp;
 
+import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/state.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
@@ -60,27 +62,29 @@ class DashboardCard extends StatelessWidget {
     );
     final onTap = this.onTap;
     final color = DashboardColors.of(context).card;
+    final solid = AeroAppearance.materialOf(context) == LiquidGlassMode.none;
+    final body = onTap == null
+        ? content
+        : PressSurface(
+            fill: Colors.transparent,
+            shape: shape,
+            onPressed: onTap,
+            childFills: true,
+            child: Semantics(label: semanticLabel, child: content),
+          );
     final card = Container(
       clipBehavior: clipBehavior,
-      decoration: ShapeDecoration(color: color, shape: shape),
+      decoration: ShapeDecoration(shape: shape),
       foregroundDecoration: side == BorderSide.none
           ? null
           : ShapeDecoration(shape: shape.copyWith(side: side)),
-      child: onTap == null
-          ? content
-          : PressSurface(
-              fill: Colors.transparent,
-              shape: shape,
-              onPressed: onTap,
-              childFills: true,
-              child: Semantics(label: semanticLabel, child: content),
-            ),
+      child: AeroSurface(shape: shape, color: color, child: body),
     );
     final shadowed = CustomPaint(
       painter: _CardShadowPainter(
         shape: shape,
         shadows: DashboardShadows.e1(context),
-        opaque: color.a == 1,
+        opaque: solid && color.a == 1,
         textDirection: Directionality.of(context),
       ),
       child: card,

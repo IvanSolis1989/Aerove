@@ -1,15 +1,15 @@
-.PHONY: help check full-analyze lite-test
+APP_DIR := apps/aerove-concord
+
+.PHONY: help check analyze test package-android
 
 help:
-	@echo 'make check         # validate workspace layout and document links'
-	@echo 'make full-analyze  # analyze apps/aerove'
-	@echo 'make lite-test     # test apps/aerove-lite'
+	@echo 'make check            # validate workspace layout and document links'
+	@echo 'make analyze          # analyze AEROVE'
+	@echo 'make test             # test AEROVE'
+	@echo 'make package-android  # package the AEROVE Android APKs'
 
 check:
 	python tooling/workspace.py check
 
-full-analyze:
-	python tooling/workspace.py run aerove -- flutter analyze --no-fatal-infos
-
-lite-test:
-	python tooling/workspace.py run aerove-lite -- gradle :app:testReleaseUnitTest
+analyze test package-android:
+	$(MAKE) -C $(APP_DIR) $@

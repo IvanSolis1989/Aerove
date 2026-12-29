@@ -1,16 +1,4 @@
-# freezed emits lines of trailing spaces, and generated code is never edited by hand.
-apps/aerove/lib/**/generated/** -whitespace
-# Replayed patches retain diff context whitespace; vendored hashes use exact bytes.
-apps/aerove/core/patches/*.patch -text -whitespace
-apps/aerove-lite/native/*.patch -text -whitespace
-apps/aerove-lite/meow-native/patches/*.patch -text -whitespace
-apps/aerove-lite/regexp2/agebridge/testdata/* -text
-apps/aerove-lite/tool/regexp2-assessment/* -text
-apps/aerove-lite/third_party/material-color-utilities/src/**/*.java -text
-apps/aerove-lite/tool/fixtures/angle-shader-translator/* -text -whitespace
-apps/aerove-lite/app/src/main/java/dev/aerove/lite/editor/assets/editor/licenses/JetBrainsMono-OFL.txt -text -whitespace
+*.sh text eol=lf
 .github/actions/flutter/action.yaml -text
 .github/actions/flutter/setup.sh -text
 .github/actions/flutter/LICENSE -text
-# Preserve the upstream bundled script and its provenance bytes on every host.
-apps/aerove-lite/app/src/main/assets/scripts/smart-config-kit-meow* -text

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'edit.dart';
 import 'flow_layout.dart';
+import 'fusion.dart';
 import 'grid.dart';
 import 'layout.dart';
 import 'status_settings.dart';
@@ -59,6 +60,7 @@ class DashboardFlow extends ConsumerStatefulWidget {
     required this.revealPadding,
     required this.cardBuilder,
     required this.onDone,
+    this.fuseCards = false,
   });
 
   final SupportPlatform platform;
@@ -66,12 +68,17 @@ class DashboardFlow extends ConsumerStatefulWidget {
   final bool twoColumns;
   final double gap;
   final bool editing;
+  final bool fuseCards;
 
   /// What floats over the viewport's edges, kept clear of an added card.
   final EdgeInsets revealPadding;
 
   /// The card under a key that lasts, so it keeps its state as it moves.
-  final Widget Function(DashboardWidget widget, {required bool editing})
+  final Widget Function(
+    DashboardWidget widget, {
+    required bool editing,
+    required Set<DashboardWidget>? members,
+  })
   cardBuilder;
   final VoidCallback onDone;
 
@@ -95,7 +102,8 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
   final _flow = GlobalKey();
   final _heldOffset = ValueNotifier(Offset.zero);
 
-  late var _cards = widget.widgets;
+  late var _cards = _projectedCards;
+  late final _groupMembers = _groupsOf(widget.widgets);
   final _leaving = <DashboardWidget>{};
   final _entering = <DashboardWidget>{};
   final _collapsing = <DashboardWidget>{};
@@ -129,6 +137,23 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
       if (!_leaving.contains(card)) card,
   ];
 
+  Map<DashboardWidget, Set<DashboardWidget>> _groupsOf(
+    Iterable<DashboardWidget> cards,
+  ) => widget.fuseCards ? dashboardGroups(cards, widget.platform) : {};
+
+  List<DashboardWidget> get _projectedCards => [
+    for (final card
+        in widget.fuseCards ? _groupsOf(widget.widgets).keys : widget.widgets)
+      if (card != DashboardWidget.networkSpeed) card,
+  ];
+
+  Widget _buildCard(DashboardWidget card, {required bool editing}) =>
+      widget.cardBuilder(
+        card,
+        editing: editing,
+        members: widget.fuseCards ? _groupMembers[card] : null,
+      );
+
   RenderDashboardFlow? get _box {
     final box = _flow.currentContext?.findRenderObject();
     return box is RenderDashboardFlow && box.hasSize ? box : null;
@@ -145,9 +170,12 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
   @override
   void didUpdateWidget(DashboardFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.editing || !listEquals(widget.widgets, _shown)) {
+    // The outgoing card keeps its content until the removal animation ends.
+    _groupMembers.addAll(_groupsOf(widget.widgets));
+    final projected = _projectedCards;
+    if (!widget.editing || !listEquals(projected, _shown)) {
       _release(keep: false);
-      _cards = widget.widgets;
+      _cards = projected;
       _leaving.clear();
       _entering.clear();
       _collapsing.clear();
@@ -192,27 +220,29 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
     }
   }
 
-  void _save() {
+  void _save(List<DashboardWidget> Function(List<DashboardWidget>) editGroup) {
     final shown = _shown;
-    if (listEquals(shown, widget.widgets)) {
+    if (listEquals(shown, _projectedCards)) {
       return;
     }
     ref
         .read(appSettingProvider.notifier)
         .update(
           (state) => state.copyWith(
-            dashboardWidgets: dashboardWidgetsKeeping(
-              state.dashboardWidgets,
-              shown,
-              widget.platform,
-            ),
+            dashboardWidgets: widget.fuseCards
+                ? editGroup(state.dashboardWidgets)
+                : dashboardWidgetsKeeping(
+                    state.dashboardWidgets,
+                    shown,
+                    widget.platform,
+                  ),
           ),
         );
   }
 
   void _remove(DashboardWidget card) {
     setState(() => _leaving.add(card));
-    _save();
+    _save((saved) => hideDashboardGroup(saved, widget.platform, card));
   }
 
   void _add(DashboardWidget card) {
@@ -231,7 +261,7 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
         (_) => _scrollToRoomOf(card),
       );
     }
-    _save();
+    _save((saved) => restoreDashboardGroup(saved, widget.platform, card));
   }
 
   // With animations off an animation's end arrives while it is being built.
@@ -461,9 +491,15 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
     if (!mounted) {
       return;
     }
+    final moved = _held;
     _reorder(() => _release(keep: keep));
-    if (keep) {
-      _save();
+    if (keep && moved != null) {
+      final shown = _shown;
+      final index = shown.indexOf(moved);
+      final before = index + 1 < shown.length ? shown[index + 1] : null;
+      _save(
+        (saved) => moveDashboardGroup(saved, widget.platform, moved, before),
+      );
     }
   }
 
@@ -476,8 +512,13 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
           padding: DashboardEditBadge.room,
           child: Listener(
             onPointerDown: (event) => _press(card, event),
-            child: AbsorbPointer(
-              child: widget.cardBuilder(card, editing: true),
+            behavior: HitTestBehavior.opaque,
+            child: ExcludeFocus(
+              child: Semantics(
+                label: _labelOf(card),
+                excludeSemantics: true,
+                child: IgnorePointer(child: _buildCard(card, editing: true)),
+              ),
             ),
           ),
         ),
@@ -494,17 +535,16 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
             end: 0,
             child: DashboardEditBadge(
               glyph: AppGlyphs.remove,
-              tooltip:
-                  '${context.appLocalizations.remove} ${card.label(context)}',
+              tooltip: '${context.appLocalizations.remove} ${_labelOf(card)}',
               color: colorScheme.destructive,
               onPressed: () => _remove(card),
             ),
           )
         else if (card == DashboardWidget.currentOutbound)
-          const PositionedDirectional(
+          PositionedDirectional(
             top: 0,
             end: 0,
-            child: StatusSettingsBadge(),
+            child: StatusSettingsBadge(aeroveMobile: widget.fuseCards),
           ),
       ],
     );
@@ -527,6 +567,11 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
   }
 
   List<Widget> _addable(List<DashboardWidget> cards) {
+    Widget editRow(DashboardWidget card) => DashboardEditRow(
+      item: card,
+      label: _labelOf(card),
+      onAdd: () => _add(card),
+    );
     Widget row(DashboardWidget card) => _Collapse(
       key: ValueKey(card),
       collapsing: _collapsing.contains(card),
@@ -535,10 +580,10 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
       child: ExcludeSemantics(
         excluding: _collapsing.contains(card),
         child: widget.twoColumns
-            ? DashboardEditRow(item: card, onAdd: () => _add(card))
+            ? editRow(card)
             : Padding(
                 padding: const EdgeInsets.only(bottom: DashboardEditRow.gap),
-                child: DashboardEditRow(item: card, onAdd: () => _add(card)),
+                child: editRow(card),
               ),
       ),
     );
@@ -577,15 +622,25 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
     ];
   }
 
+  String _labelOf(DashboardWidget card) =>
+      widget.fuseCards && card == DashboardWidget.outboundMode
+      ? context.appLocalizations.network
+      : card.label(context);
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.editing;
     final density = DashboardDensityScope.of(context);
     final held = _held;
     final shown = _shown;
+    final available = widget.fuseCards
+        ? _groupsOf(DashboardWidget.values).keys
+        : DashboardWidget.values.where(
+            (card) => card.platforms.contains(widget.platform),
+          );
     final addable = [
-      for (final card in DashboardWidget.values)
-        if (card.platforms.contains(widget.platform) &&
+      for (final card in available)
+        if (card != DashboardWidget.networkSpeed &&
             (!shown.contains(card) || _collapsing.contains(card)))
           card,
     ];
@@ -630,7 +685,7 @@ class _DashboardFlowState extends ConsumerState<DashboardFlow>
                       )
                     : Padding(
                         padding: DashboardEditBadge.room,
-                        child: widget.cardBuilder(card, editing: false),
+                        child: _buildCard(card, editing: false),
                       ),
               ),
           ],

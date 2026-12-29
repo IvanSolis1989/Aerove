@@ -11,8 +11,8 @@ AppLocalizations get currentAppLocalizations =>
     lookupAppLocalizations(_currentLocale);
 
 String appTitle({required bool developerBuild}) => developerBuild
-    ? currentAppLocalizations.developerAppTitle(appName)
-    : appName;
+    ? currentAppLocalizations.developerAppTitle(appDisplayName)
+    : appDisplayName;
 
 AppLocalizations loadAppLocalizations(Locale locale) {
   _currentLocale = AppLocalizations.delegate.isSupported(locale)

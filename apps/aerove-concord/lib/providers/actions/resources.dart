@@ -1,5 +1,9 @@
 part of '../action.dart';
 
+final bundledConcordInstallationProvider = Provider<BundledConcordInstallation>(
+  (ref) => const BundledConcordInstallation(),
+);
+
 @Riverpod(keepAlive: true)
 class ResourcesAction extends _$ResourcesAction {
   var _autoUpdating = false;
@@ -163,10 +167,14 @@ class ResourcesAction extends _$ResourcesAction {
         }
       }
       final scripts = ref.read(scriptsActionProvider.notifier);
+      final bundled = ref.read(bundledConcordInstallationProvider);
       for (final id
           in await database.scriptsDao.query().map((s) => s.id).get()) {
         final script = await database.scriptsDao.get(id).getSingleOrNull();
-        if (script?.url != null && _isDue(script!.lastUpdateTime)) {
+        if (script != null &&
+            script.url != null &&
+            !bundled.requiresManualUpdate(script) &&
+            _isDue(script.lastUpdateTime)) {
           yield (script.label, () => scripts.updateScript(script));
         }
       }

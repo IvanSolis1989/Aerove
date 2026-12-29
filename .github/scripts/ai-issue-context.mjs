@@ -1,24 +1,20 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-const baseline = ['docs/aerove/README.md', 'docs/aerove-lite/README.md', 'docs/shared/UI_CONTRACT.md',
-  'docs/development/VERSIONING.md', 'apps/aerove/pubspec.yaml', 'apps/aerove-lite/version.properties',
-  'apps/aerove/core/mihomo-upstream.json'];
+const app = 'apps/aerove-concord';
+const baseline = ['docs/README.md', 'docs/development/VERSIONING.md', `${app}/pubspec.yaml`];
 const topics = [
   [/安装|更新|最低|系统要求|minSdk|install|update|android\s*1[0-9]/i,
-    ['apps/aerove/android/app/build.gradle.kts', 'apps/aerove/android/gradle/libs.versions.toml',
-      'apps/aerove-lite/app/build.gradle.kts', 'docs/development/upstreams.md']],
+    [`${app}/android/app/build.gradle.kts`, `${app}/android/gradle/libs.versions.toml`, 'docs/development/upstreams.md']],
   [/vpn|tun|连接|断网|启停|后台|休眠|通知|permission|connect|background/i,
-    ['docs/aerove/network-defaults.md', 'docs/aerove/background.md', 'apps/aerove/lib/core/service.dart',
-      'apps/aerove/android/app/src/main/kotlin/com/follow/clash/ServiceState.kt',
-      'apps/aerove-lite/app/src/main/java/dev/aerove/lite/vpn/LiteVpnService.kt']],
+    [`${app}/lib/core/service.dart`, `${app}/android/app/src/main/kotlin/com/follow/clash/ServiceState.kt`,
+      `${app}/android/service/src/main/java/com/follow/clash/service/VpnService.kt`]],
   [/配置|订阅|导入|备份|profile|subscription|import|backup/i,
-    ['apps/aerove/lib/providers/actions/profiles.dart',
-      'apps/aerove-lite/app/src/main/java/dev/aerove/lite/data/ProfileRepository.kt']],
+    [`${app}/lib/providers/actions/profiles.dart`]],
   [/dns|ipv6|解析|分流|路由|rule/i,
-    ['docs/aerove/network-defaults.md', 'apps/aerove/lib/views/config/dns.dart', 'docs/aerove-lite/core/clash-rs-audit.md']],
+    [`${app}/lib/views/config/dns.dart`, `${app}/lib/common/system_dns.dart`]],
   [/界面|主题|材质|磨砂|清透|极光|ui|theme|glass|滚动|动画|卡顿|耗电|性能|battery|performance/i,
-    ['docs/shared/appearance.md', 'docs/shared/ACCEPTANCE.md', 'docs/aerove/background.md']],
+    [`${app}/lib/views/theme.dart`, `${app}/lib/views/dashboard/dashboard.dart`]],
 ];
 
 export function redact(text) {

@@ -1,6 +1,3 @@
-[submodule "core/Clash.Meta"]
-	path = apps/aerove/core/Clash.Meta
-	url = https://github.com/MetaCubeX/mihomo.git
 [submodule "apps/aerove-concord/concord"]
 	path = apps/aerove-concord/concord
 	url = https://github.com/concord-net/concord.git

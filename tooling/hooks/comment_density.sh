@@ -25,7 +25,7 @@ is_checkable() {
     *) return 1 ;;
   esac
   case "$file" in
-    */build/* | */generated/* | */l10n/intl/* | */l10n/l10n.dart | */Clash.Meta/* | */.dart_tool/* | */third_party/material-color-utilities/src/* | */.github/actions/flutter/action.yaml) return 1 ;;
+    */build/* | */generated/* | */l10n/intl/* | */l10n/l10n.dart | */.dart_tool/* | */.github/actions/flutter/action.yaml) return 1 ;;
     *.g.dart | *.freezed.dart | */frb_generated*.dart | */frb_generated.rs | */open_container.dart) return 1 ;;
   esac
   return 0
@@ -138,7 +138,21 @@ if [ "$#" -gt 0 ]; then
 else
   mode='hook'
   payload="$(cat)"
-  file="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_response.filePath // empty' 2>/dev/null || true)"
+  python_command="$(command -v python || command -v python3)"
+  file="$(printf '%s' "$payload" | "$python_command" -c '
+import json
+import sys
+
+try:
+    event = json.loads(sys.stdin.buffer.read())
+    path = (event.get("tool_input") or {}).get("file_path") or (
+        event.get("tool_response") or {}
+    ).get("filePath")
+    if isinstance(path, str):
+        sys.stdout.buffer.write(path.encode("utf-8"))
+except (json.JSONDecodeError, AttributeError):
+    pass
+')"
   if [ -n "$file" ]; then
     findings="$(collect "$file")"
   else

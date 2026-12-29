@@ -10,7 +10,7 @@ import { buildRequest, interpret, callModel, endpoint, models } from './ai-issue
 const root = process.cwd();
 const sha = 'a'.repeat(40);
 const issue = { number: 7, state: 'open', user: { type: 'User' }, labels: [{ name: 'bug' }],
-  title: '标准版和 Lite 后台断网', body: '锁屏十分钟后断开，如何定位？' };
+  title: 'AEROVE 后台断网', body: '锁屏十分钟后断开，如何定位？' };
 const plan = eventPlan('issues', { action: 'opened', issue });
 const completion = content => ({ choices: [{ finish_reason: 'stop', message: { content } }] });
 const bot = body => ({ user: { login: 'github-actions[bot]', type: 'Bot' }, body });
@@ -38,17 +38,17 @@ test('redacts credentials and subscription URLs without removing repository evid
   assert.doesNotMatch(redact('password: "two secret words"\nAuthorization: Bearer xyz123\n"api_key": "key with spaces"'), /secret words|xyz123|key with spaces/);
 });
 
-test('builds bounded current source evidence for both products without arbitrary file reads', () => {
-  const context = buildContext(root, '标准版 Lite VPN 订阅 界面 耗电 docs/../../.codex/config.toml', sha);
-  assert.match(context, /apps\/aerove\/lib\/core\/service.dart/);
-  assert.match(context, /LiteVpnService.kt/);
-  assert.match(context, /docs\/shared\/appearance.md/);
+test('builds bounded current source evidence for AEROVE without arbitrary file reads', () => {
+  const context = buildContext(root, 'AEROVE VPN 订阅 界面 耗电 docs/../../.codex/config.toml', sha);
+  assert.match(context, /apps\/aerove-concord\/lib\/core\/service.dart/);
+  assert.match(context, /VpnService.kt/);
+  assert.match(context, /apps\/aerove-concord\/lib\/views\/theme.dart/);
   assert.doesNotMatch(context, /config.toml/);
   assert.ok(context.length < 55000);
   assert.match(context, new RegExp(`/blob/${sha}/`));
-  const install = buildContext(root, 'Android 12 Lite 无法安装', sha);
-  assert.match(install, /apps\/aerove\/android\/app\/build.gradle.kts/);
-  assert.match(install, /apps\/aerove-lite\/app\/build.gradle.kts/);
+  const install = buildContext(root, 'AEROVE 在 Android 12 无法安装', sha);
+  assert.match(install, /apps\/aerove-concord\/android\/app\/build.gradle.kts/);
+  assert.match(install, /apps\/aerove-concord\/android\/gradle\/libs.versions.toml/);
 });
 
 test('separates untrusted reports from policy and never grants tools or code modification', () => {
@@ -116,7 +116,7 @@ test('preview calls the provider without posting; missing keys never add setup n
   const forbidden = async () => { throw new Error('Unexpected GitHub mutation'); };
   const preview = eventPlan('workflow_dispatch', { inputs: { mode: 'preview' } });
   assert.equal((await respond({ plan: preview, api: forbidden, root, sha,
-    requestModel: async () => ({ status: 'ok', reply: 'Lite 要求 Android 13 或以上。' }) })).posted, false);
+    requestModel: async () => ({ status: 'ok', reply: '请核对 APK 对应版本的系统要求。' }) })).posted, false);
   const result = await respond({ plan, api: async route => {
     assert.ok(!route.endsWith('/comments'));
     return route.includes('/comments?') ? [] : issue;

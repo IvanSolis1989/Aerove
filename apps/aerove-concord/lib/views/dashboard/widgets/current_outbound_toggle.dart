@@ -22,6 +22,48 @@ Path _morphPath(double progress) => _startMorph.toPath(progress: progress);
 
 double _morphTurn(double progress) => progress * 2 * math.pi / 9;
 
+// The Aerove start control uses the previous radial droplet outline.
+Path _dropletPath(double progress) {
+  const segments = 24;
+  const step = 2 * math.pi / segments;
+  final base = 0.41 + 0.025 * progress;
+  final squeeze = 0.168 * progress * (1 - progress);
+  final phase = progress * 1.2;
+
+  (Offset, Offset) sample(double angle) {
+    final tilt = 2 * angle + 1.1 + phase;
+    final lobe = 3 * angle + 0.6 - 0.7 * phase;
+    final reach =
+        base *
+        (1 +
+            squeeze * math.cos(2 * angle) +
+            0.025 * math.cos(tilt) +
+            0.03 * math.cos(lobe));
+    final rise =
+        -base *
+        (2 * squeeze * math.sin(2 * angle) +
+            0.05 * math.sin(tilt) +
+            0.09 * math.sin(lobe));
+    final axis = Offset(math.cos(angle), math.sin(angle));
+    return (
+      const Offset(0.5, 0.5) + axis * reach,
+      axis * rise + Offset(-axis.dy, axis.dx) * reach,
+    );
+  }
+
+  var (point, tangent) = sample(0);
+  final path = Path()..moveTo(point.dx, point.dy);
+  for (var index = 1; index <= segments; index++) {
+    final (end, endTangent) = sample(index * step);
+    final out = point + tangent * (step / 3);
+    final into = end - endTangent * (step / 3);
+    path.cubicTo(out.dx, out.dy, into.dx, into.dy, end.dx, end.dy);
+    point = end;
+    tangent = endTangent;
+  }
+  return path..close();
+}
+
 /// What the start buttons share: the tap, the name they announce, and the M3
 /// state layer, which each paints inside its shape: the card's decoration
 /// covers the button, so ink on the card would never show.
@@ -96,11 +138,13 @@ class OutboundStartToggle extends StatefulWidget {
     required this.size,
     required this.running,
     required this.suspended,
+    this.droplet = false,
   });
 
   final double size;
   final bool running;
   final bool suspended;
+  final bool droplet;
 
   @override
   State<OutboundStartToggle> createState() => _OutboundStartToggleState();
@@ -118,6 +162,12 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
     curve: Curves.easeOutBack,
     reverseCurve: Curves.easeInCubic,
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = context.motionDuration(outboundMorphDuration);
+  }
 
   @override
   void didUpdateWidget(OutboundStartToggle oldWidget) {
@@ -152,7 +202,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
               )
             : TweenAnimationBuilder<double>(
                 tween: Tween(end: widget.running ? 1 : 0),
-                duration: outboundMorphDuration,
+                duration: context.motionDuration(outboundMorphDuration),
                 curve: Curves.easeOutBack,
                 builder: (_, progress, _) => GlyphIcon(
                   AppGlyphs.playPause(progress),
@@ -174,6 +224,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
             color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
             shadow: colorScheme.primary.withValues(alpha: 0.3),
             ring: ring,
+            droplet: widget.droplet,
           ),
           child: child,
         ),
@@ -189,6 +240,7 @@ class _MorphPainter extends CustomPainter {
     required this.color,
     required this.shadow,
     required this.ring,
+    required this.droplet,
   });
 
   static const _shadowOffset = Offset(0, 6);
@@ -198,14 +250,15 @@ class _MorphPainter extends CustomPainter {
   final Color color;
   final Color shadow;
   final BorderSide? ring;
+  final bool droplet;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = _morphPath(progress);
+    final path = droplet ? _dropletPath(progress) : _morphPath(progress);
     canvas
       ..save()
       ..translate(size.width / 2, size.height / 2)
-      ..rotate(_morphTurn(progress))
+      ..rotate(droplet ? 0 : _morphTurn(progress))
       ..scale(size.width, size.height)
       ..translate(-0.5, -0.5);
     if (shadow.a > 0) {
@@ -238,7 +291,8 @@ class _MorphPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.color != color ||
       oldDelegate.shadow != shadow ||
-      oldDelegate.ring != ring;
+      oldDelegate.ring != ring ||
+      oldDelegate.droplet != droplet;
 }
 
 const _bloomSpan = Duration(milliseconds: 500);

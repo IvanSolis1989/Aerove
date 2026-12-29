@@ -1,4 +1,4 @@
-/* Quiet teal, periwinkle and cool paper echo the repository's download artwork. */
+/* Quiet teal, periwinkle and cool paper echo the repository's artwork. */
 :root {
   color-scheme:light;
   --bg:#f4f8fa;
@@ -209,11 +209,6 @@ section {
 .button:hover {
   border-color:var(--link)
 }
-.hero-note {
-  font-size:12px;
-  color:var(--muted);
-  margin-top:20px
-}
 .brand-art {
   position:relative;
   display:grid;
@@ -276,11 +271,6 @@ section {
   align-items:flex-end;
   margin-bottom:32px
 }
-.section-label {
-  font-size:13px;
-  color:var(--muted);
-  margin-bottom:12px
-}
 .section-heading h2 {
   font-size:34px;
   letter-spacing:-.03em
@@ -290,99 +280,25 @@ section {
   color:var(--muted);
   font-size:15px
 }
-.release-grid {
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  gap:22px
-}
 .release-card {
   padding:32px;
   border:1px solid var(--line);
   border-radius:32px;
-  background:var(--surface);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--teal) 52%,var(--surface)),var(--surface) 75%);
   box-shadow:var(--shadow);
   display:flex;
-  align-items:flex-start;
-  flex-direction:column
-}
-.release-card.stable {
-  background:linear-gradient(145deg,color-mix(in srgb,var(--teal) 52%,var(--surface)),var(--surface) 75%)
-}
-.badge {
-  display:inline-block;
-  border:1px solid var(--line);
-  border-radius:10px;
-  padding:3px 10px;
-  font-size:12px;
-  color:var(--muted);
-  background:color-mix(in srgb,var(--surface) 65%,transparent)
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:20px
 }
 .release-card h3 {
-  font-size:24px;
-  margin-top:24px
+  font-size:24px
 }
-.version {
-  font-variant-numeric:tabular-nums;
-  font-size:15px;
-  overflow-wrap:anywhere;
-  margin:10px 0 14px;
-  color:var(--link)
-}
-.release-card>p:not(.version) {
+.release-card p {
+  margin-top:10px;
   color:var(--muted);
-  font-size:14px;
-  margin-bottom:26px
-}
-.release-card .button {
-  margin-top:auto;
-  width:100%;
-  min-width:0
-}
-.release-link {
-  font-size:13px;
-  margin-top:18px
-}
-.download-note {
-  font-size:13px;
-  color:var(--muted);
-  margin-top:24px;
-  max-width:880px
-}
-.download-note a {
-  white-space:nowrap
-}
-.lite-card {
-  display:flex;
-  gap:24px;
-  border:1px solid var(--line);
-  border-radius:26px;
-  margin-top:34px;
-  padding:26px 30px;
-  background:color-mix(in srgb,var(--surface) 45%,transparent)
-}
-.lite-icon {
-  flex:0 0 56px;
-  padding-top:4px
-}
-.lite-icon img {
-  border-radius:17px
-}
-.lite-heading {
-  display:flex;
-  gap:15px;
-  align-items:center;
-  flex-wrap:wrap
-}
-.lite-heading h3 {
-  font-size:20px
-}
-.lite-card p {
-  color:var(--muted);
-  font-size:14px;
-  margin-block:10px
-}
-.lite-card a {
-  font-size:13px
+  font-size:14px
 }
 .start-section {
   background:color-mix(in srgb,var(--teal) 19%,var(--bg));
@@ -483,7 +399,7 @@ section {
 .footer {
   padding-block:56px 30px
 }
-.footer-top,.footer-bottom {
+.footer-bottom {
   display:flex;
   justify-content:space-between;
   gap:24px;
@@ -507,7 +423,7 @@ section {
   flex-wrap:wrap
 }
 @supports(corner-shape:superellipse(1.3)) {
-  .tool,.button,.release-card,.lite-card,.doc-card,.community,.badge,.brand img,.brand-art img,.lite-icon img,.steps li:before {
+  .tool,.button,.release-card,.doc-card,.community,.brand img,.brand-art img,.steps li:before {
     corner-shape:superellipse(1.3)
   }
 }
@@ -609,10 +525,6 @@ section {
     min-height:52px;
     border-radius:19px
   }
-  .hero-note {
-    font-size:11px;
-    line-height:1.8
-  }
   .brand-art {
     height:240px;
     aspect-ratio:auto;
@@ -664,7 +576,7 @@ section {
     margin-top:18px;
     font-size:14px
   }
-  .release-grid,.doc-grid,.steps {
+  .doc-grid,.steps {
     grid-template-columns:1fr;
     gap:18px
   }
@@ -673,28 +585,10 @@ section {
     border-radius:28px
   }
   .release-card h3 {
-    margin-top:20px;
     font-size:23px
   }
   .release-card .button {
     font-size:14px
-  }
-  .lite-card {
-    gap:16px;
-    padding:24px 20px;
-    align-items:flex-start
-  }
-  .lite-icon {
-    flex-basis:42px
-  }
-  .lite-heading {
-    gap:8px
-  }
-  .lite-heading h3 {
-    font-size:18px
-  }
-  .lite-card p {
-    font-size:13px
   }
   .steps {
     gap:26px;
@@ -745,11 +639,8 @@ section {
   .footer {
     padding-top:42px
   }
-  .footer-top,.footer-bottom {
+  .footer-bottom {
     display:block
-  }
-  .footer-top p {
-    margin-top:10px
   }
   .footer nav {
     margin-top:18px;
@@ -757,9 +648,6 @@ section {
   }
   .footer-bottom p {
     max-width:290px
-  }
-  .download-note {
-    font-size:12px
   }
 }
 @media(prefers-reduced-motion:reduce) {

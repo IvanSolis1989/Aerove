@@ -11,7 +11,9 @@ import 'package:flutter/widgets.dart';
 import 'layout.dart';
 import 'system.dart';
 
-/// Product name shown in the UI, User-Agent and backup names.
+const appDisplayName = 'AEROVE';
+
+/// The existing integration name used for WebDAV, autostart, TUN and User-Agent.
 const appName = 'AEROVE Concord';
 
 /// Internal Core socket directory accepted by the Helper. Kept distinct from

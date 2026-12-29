@@ -11,6 +11,7 @@ import 'package:aerove_concord/models/custom_profile_import.dart';
 import 'package:aerove_concord/models/custom_proxy_names.dart';
 import 'package:aerove_concord/providers/app_data.dart';
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/macos_update.dart';
 import 'package:aerove_concord/common/mitm_module_file.dart';
 import 'package:aerove_concord/common/release_asset.dart';

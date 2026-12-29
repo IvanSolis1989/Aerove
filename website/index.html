@@ -35,21 +35,22 @@
   </header>
   <main id="main">
     <section class="hero wrap" id="top" aria-labelledby="hero-title">
-      <div class="hero-copy"><p class="intro">{{intro}}</p><h1 id="hero-title">{{heroTitle}}</h1><p class="lede">{{heroDescription}}</p><div class="actions"><a class="button primary" href="#download">{{getStandard}} <span aria-hidden="true">↗</span></a><a class="button secondary" href="{{repo}}/blob/main/docs/README.md">{{exploreDocs}}</a></div><p class="hero-note">{{heroNote}}</p></div>
+      <div class="hero-copy"><p class="intro">{{intro}}</p><h1 id="hero-title">{{heroTitle}}</h1><p class="lede">{{heroDescription}}</p><div class="actions"><a class="button primary" href="#download">{{releaseStatus}}</a><a class="button secondary" href="{{repo}}/blob/main/docs/README.md">{{exploreDocs}}</a></div></div>
       <div class="brand-art" aria-hidden="true"><canvas id="field" width="560" height="480"></canvas><img src="{{up}}icon.png" width="176" height="176" alt=""><span class="art-caption">AEROVE</span></div>
     </section>
     <section class="overview wrap" aria-label="{{overview}}"><div><h2>{{feature1}}</h2><p>{{feature1Text}}</p></div><div><h2>{{feature2}}</h2><p>{{feature2Text}}</p></div><div><h2>{{feature3}}</h2><p>{{feature3Text}}</p></div></section>
     <section class="section wrap" id="download" aria-labelledby="download-title">
-      <div class="section-heading"><div><p class="section-label">AEROVE Standard</p><h2 id="download-title">{{chooseVersion}}</h2></div><p>{{downloadLead}}</p></div>
-      <div class="release-grid">{{releases}}</div>
-      <p class="download-note">{{downloadNote}} <a href="{{repo}}/releases">{{allReleases}}</a></p>
-      <aside class="lite-card"><div class="lite-icon"><img src="{{up}}lite-icon.png" width="56" height="56" alt=""></div><div><div class="lite-heading"><h3>AEROVE Lite</h3><span class="badge">{{notReleased}}</span></div><p>{{liteDescription}}</p><a href="{{repo}}/blob/main/docs/aerove-lite/README.md">{{liteProgress}}</a></div></aside>
+      <div class="section-heading"><h2 id="download-title">{{releaseStatus}}</h2></div>
+      <div class="release-card">
+        <div><h3>{{releaseTitle}}</h3><p>{{releaseLead}}</p></div>
+        <a class="button secondary" href="{{repo}}/blob/main/docs/aerove-concord/README.md#verification-and-release">{{checkProgress}} <span aria-hidden="true">↗</span></a>
+      </div>
     </section>
-    <section class="section start-section" id="start" aria-labelledby="start-title"><div class="wrap"><div class="section-heading"><div><p class="section-label">{{startLabel}}</p><h2 id="start-title">{{startTitle}}</h2></div><p>{{startLead}}</p></div><ol class="steps"><li><h3>{{step1}}</h3><p>{{step1Text}}</p></li><li><h3>{{step2}}</h3><p>{{step2Text}}</p></li><li><h3>{{step3}}</h3><p>{{step3Text}}</p></li></ol></div></section>
-    <section class="section wrap" id="docs" aria-labelledby="docs-title"><div class="section-heading"><div><p class="section-label">{{readMore}}</p><h2 id="docs-title">{{docsTitle}}</h2></div><a class="text-link" href="{{repo}}/blob/main/docs/README.md">{{docsIndex}}</a></div><div class="doc-grid"><a class="doc-card" href="{{repo}}/blob/main/docs/aerove/README.md"><h3>{{doc1}}</h3><p>{{doc1Text}}</p><span aria-hidden="true">↗</span></a><a class="doc-card" href="{{repo}}/blob/main/docs/aerove/CHANGELOG.md"><h3>{{doc2}}</h3><p>{{doc2Text}}</p><span aria-hidden="true">↗</span></a><a class="doc-card" href="{{repo}}/blob/main/docs/development/README.md"><h3>{{doc3}}</h3><p>{{doc3Text}}</p><span aria-hidden="true">↗</span></a></div></section>
+    <section class="section start-section" id="start" aria-labelledby="start-title"><div class="wrap"><div class="section-heading"><h2 id="start-title">{{startTitle}}</h2><p>{{startLead}}</p></div><ol class="steps"><li><h3>{{step1}}</h3><p>{{step1Text}}</p></li><li><h3>{{step2}}</h3><p>{{step2Text}}</p></li><li><h3>{{step3}}</h3><p>{{step3Text}}</p></li></ol></div></section>
+    <section class="section wrap" id="docs" aria-labelledby="docs-title"><div class="section-heading"><h2 id="docs-title">{{docsTitle}}</h2><a class="text-link" href="{{repo}}/blob/main/docs/README.md">{{docsIndex}}</a></div><div class="doc-grid"><a class="doc-card" href="{{repo}}/blob/main/docs/aerove-concord/README.md#configuration-and-use"><h3>{{doc1}}</h3><p>{{doc1Text}}</p><span aria-hidden="true">↗</span></a><a class="doc-card" href="{{repo}}/blob/main/apps/aerove-concord/{{buildGuide}}"><h3>{{doc2}}</h3><p>{{doc2Text}}</p><span aria-hidden="true">↗</span></a><a class="doc-card" href="{{repo}}/blob/main/docs/development/README.md"><h3>{{doc3}}</h3><p>{{doc3Text}}</p><span aria-hidden="true">↗</span></a></div></section>
     <section class="community wrap" aria-labelledby="community-title"><div><h2 id="community-title">{{communityTitle}}</h2><p>{{communityText}}</p></div><nav aria-label="{{communityTitle}}"><a href="https://t.me/IvanSolis89">{{channel}}</a><a href="https://t.me/Olympus_Habitue">{{group}}</a><a href="{{repo}}/issues">{{issues}}</a></nav></section>
   </main>
-  <footer class="wrap footer"><div class="footer-top"><a class="brand" href="#top">AEROVE</a><p>{{footerText}}</p></div><div class="footer-bottom"><p>{{attribution}}</p><nav aria-label="{{footerLinks}}"><a href="{{repo}}">GitHub</a><a href="{{repo}}/blob/main/LICENSE">GPL-3.0</a><a href="{{repo}}/blob/main/docs/development/upstreams.md#开源来源与鸣谢">{{acknowledgements}}</a></nav></div></footer>
+  <footer class="wrap footer"><div class="footer-top"><a class="brand" href="#top">AEROVE</a></div><div class="footer-bottom"><p>{{attribution}}</p><nav aria-label="{{footerLinks}}"><a href="{{repo}}">GitHub</a><a href="{{repo}}/blob/main/LICENSE">GPL-3.0</a><a href="{{repo}}/blob/main/docs/development/upstreams.md#开源来源与鸣谢">{{acknowledgements}}</a></nav></div></footer>
   <script src="{{up}}assets/field.js"></script><script src="{{up}}assets/app.js"></script>
 </body>
 </html>

@@ -2,11 +2,13 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/state.dart';
+import 'package:aerove_concord/ui/aurora_wallpaper.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'aurora_settings.dart';
 import 'font_family.dart';
 import 'theme_color.dart';
 import 'theme_preview.dart';
@@ -28,6 +30,11 @@ class ThemeView extends StatelessWidget {
         children: [
           const ThemeLivePreview(),
           const SizedBox(height: infoSectionSpacing),
+          const _LiquidGlassItem(),
+          const SizedBox(height: infoSectionSpacing),
+          const _WallpaperItem(),
+          const AuroraSettings(),
+          const SizedBox(height: infoSectionSpacing),
           const _ThemeModeItem(),
           const SizedBox(height: infoSectionSpacing),
           const _PureBlackItem(),
@@ -37,8 +44,6 @@ class ThemeView extends StatelessWidget {
           const _NavigationBarItem(),
           const SizedBox(height: infoSectionSpacing),
           const _TabAnimationItem(),
-          const SizedBox(height: infoSectionSpacing),
-          const _LiquidGlassItem(),
           const SizedBox(height: infoSectionSpacing),
           if (system.isMacOS || system.isWindows) ...const [
             _SidebarBlurItem(),
@@ -61,20 +66,21 @@ class _ThemeModeItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final themeMode = ref.watch(
-      themeSettingProvider.select((state) => state.themeMode),
-    );
+    final theme = ref.watch(themeSettingProvider);
+    final themeMode = theme.themeMode;
     final floatingBar = ref.watch(themeFloatingBarProvider);
-    final liquidGlass = ref.watch(themeLiquidGlassProvider);
+    final material = ref.watch(themeMaterialProvider);
     final light = MiniScreen(
       colorScheme: ref.watch(genColorSchemeProvider(Brightness.light)),
       floatingBar: floatingBar,
-      liquidGlass: liquidGlass,
+      material: material,
+      wallpaper: auroraThemePreview(context, theme, Brightness.light),
     );
     final dark = MiniScreen(
       colorScheme: ref.watch(genColorSchemeProvider(Brightness.dark)),
       floatingBar: floatingBar,
-      liquidGlass: liquidGlass,
+      material: material,
+      wallpaper: auroraThemePreview(context, theme, Brightness.dark),
     );
     return PreviewChoiceGroup<ThemeMode>(
       info: Info(label: appLocalizations.themeMode, glyph: AppGlyphs.sun),
@@ -113,18 +119,23 @@ class _PureBlackItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final pureBlack = ref.watch(
-      themeSettingProvider.select((state) => state.pureBlack),
-    );
+    final theme = ref.watch(themeSettingProvider);
+    final pureBlack = theme.pureBlack;
     final floatingBar = ref.watch(themeFloatingBarProvider);
-    final liquidGlass = ref.watch(themeLiquidGlassProvider);
+    final material = ref.watch(themeMaterialProvider);
     Widget preview(bool pureBlack) => MiniScreenThumb(
       screen: MiniScreen(
         colorScheme: ref.watch(
           genColorSchemeProvider(Brightness.dark, pureBlack: pureBlack),
         ),
         floatingBar: floatingBar,
-        liquidGlass: liquidGlass,
+        material: material,
+        wallpaper: auroraThemePreview(
+          context,
+          theme,
+          Brightness.dark,
+          pureBlack: pureBlack,
+        ),
       ),
     );
     return PreviewChoiceGroup<bool>(
@@ -161,7 +172,7 @@ class _NavigationBarItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final floatingBar = ref.watch(themeFloatingBarProvider);
-    final liquidGlass = ref.watch(themeLiquidGlassProvider);
+    final material = ref.watch(themeMaterialProvider);
     final colorScheme = context.colorScheme;
     return PreviewChoiceGroup<bool>(
       info: Info(
@@ -177,7 +188,7 @@ class _NavigationBarItem extends ConsumerWidget {
             screen: MiniScreen(
               colorScheme: colorScheme,
               floatingBar: true,
-              liquidGlass: liquidGlass,
+              material: material,
             ),
           ),
         ),
@@ -185,7 +196,11 @@ class _NavigationBarItem extends ConsumerWidget {
           value: false,
           label: appLocalizations.docked,
           pictogram: MiniScreenThumb(
-            screen: MiniScreen(colorScheme: colorScheme, floatingBar: false),
+            screen: MiniScreen(
+              colorScheme: colorScheme,
+              floatingBar: false,
+              material: material,
+            ),
           ),
         ),
       ],
@@ -208,13 +223,13 @@ class _TabAnimationItem extends ConsumerWidget {
       appSettingProvider.select((state) => state.tabAnimation),
     );
     final floatingBar = ref.watch(themeFloatingBarProvider);
-    final liquidGlass = ref.watch(themeLiquidGlassProvider);
+    final material = ref.watch(themeMaterialProvider);
     final colorScheme = context.colorScheme;
     Widget switching(TabAnimation tabAnimation) => MiniScreenThumb(
       screen: MiniScreen(
         colorScheme: colorScheme,
         floatingBar: floatingBar,
-        liquidGlass: liquidGlass,
+        material: material,
         selected: 1,
         previous: 0,
         progress: 0.55,
@@ -255,37 +270,35 @@ class _LiquidGlassItem extends ConsumerWidget {
       themeSettingProvider.select((state) => state.liquidGlass),
     );
     final colorScheme = context.colorScheme;
-    // Floating either way, as a docked bar stays a fill, over the list page,
-    // whose rows run on under the bar where glass shows them.
-    Widget preview(bool liquidGlass) => MiniScreenThumb(
+    Widget preview(LiquidGlassMode material) => MiniScreenThumb(
       screen: MiniScreen(
         colorScheme: colorScheme,
         floatingBar: true,
-        liquidGlass: liquidGlass,
+        material: material,
         selected: 1,
       ),
     );
     return PreviewChoiceGroup<LiquidGlassMode>(
       info: Info(
-        label: appLocalizations.liquidGlass,
+        label: appLocalizations.surfaceMaterial,
         glyph: AppGlyphs.liquidGlass,
       ),
       value: mode,
       choices: [
         PreviewChoice(
           value: LiquidGlassMode.none,
-          label: appLocalizations.none,
-          pictogram: preview(false),
+          label: appLocalizations.liquidGlassModeNone,
+          pictogram: preview(LiquidGlassMode.none),
         ),
         PreviewChoice(
           value: LiquidGlassMode.standard,
-          label: appLocalizations.standard,
-          pictogram: preview(true),
+          label: appLocalizations.liquidGlassModeStandard,
+          pictogram: preview(LiquidGlassMode.standard),
         ),
         PreviewChoice(
           value: LiquidGlassMode.ultra,
-          label: appLocalizations.ultra,
-          pictogram: preview(true),
+          label: appLocalizations.liquidGlassModeUltra,
+          pictogram: preview(LiquidGlassMode.ultra),
         ),
       ],
       onChanged: (value) {
@@ -293,6 +306,51 @@ class _LiquidGlassItem extends ConsumerWidget {
             .read(themeSettingProvider.notifier)
             .update((state) => state.copyWith(liquidGlass: value));
       },
+    );
+  }
+}
+
+class _WallpaperItem extends ConsumerWidget {
+  const _WallpaperItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = context.appLocalizations;
+    final theme = ref.watch(themeSettingProvider);
+    final colors = context.colorScheme;
+    Widget thumbnail(bool aurora) => SizedBox(
+      width: 42,
+      height: 30,
+      child: ClipRSuperellipse(
+        borderRadius: AppRadius.sm,
+        child: aurora
+            ? SeededAuroraWallpaper(
+                colors: [for (final color in theme.auroraColors) Color(color)],
+                seed: theme.auroraSeed,
+                brightness: colors.brightness,
+                pureBlack: theme.pureBlack,
+              )
+            : ColoredBox(color: SurfaceLevel.page.colorOf(colors)),
+      ),
+    );
+    return PreviewChoiceGroup<bool>(
+      info: Info(label: strings.wallpaper, glyph: AppGlyphs.sparkle),
+      value: theme.auroraEnabled,
+      choices: [
+        PreviewChoice(
+          value: false,
+          label: strings.classicWallpaper,
+          pictogram: thumbnail(false),
+        ),
+        PreviewChoice(
+          value: true,
+          label: strings.auroraWallpaper,
+          pictogram: thumbnail(true),
+        ),
+      ],
+      onChanged: (aurora) => ref
+          .read(themeSettingProvider.notifier)
+          .update((theme) => theme.copyWith(auroraEnabled: aurora)),
     );
   }
 }

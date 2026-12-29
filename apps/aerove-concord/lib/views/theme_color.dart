@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:aerove_concord/common/common.dart';
-import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/state.dart';
@@ -17,8 +16,8 @@ final themeFloatingBarProvider = appSettingProvider.select(
   (state) => state.floatingNavigationBar,
 );
 
-final themeLiquidGlassProvider = themeSettingProvider.select(
-  (state) => state.liquidGlass != LiquidGlassMode.none,
+final themeMaterialProvider = themeSettingProvider.select(
+  (state) => state.liquidGlass,
 );
 
 IconButtonData themeResetAction(
@@ -559,7 +558,7 @@ class _CustomColorPreview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final floatingBar = ref.watch(themeFloatingBarProvider);
-    final liquidGlass = ref.watch(themeLiquidGlassProvider);
+    final material = ref.watch(themeMaterialProvider);
     final level = context.raisedSurfaceLevel;
     Widget screen(Brightness brightness) => ExcludeSemantics(
       child: SizedBox.fromSize(
@@ -574,7 +573,7 @@ class _CustomColorPreview extends ConsumerWidget {
                   genColorSchemeProvider(brightness, color: color),
                 ),
                 floatingBar: floatingBar,
-                liquidGlass: liquidGlass,
+                material: material,
               ),
             ),
           ),

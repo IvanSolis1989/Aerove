@@ -10,16 +10,17 @@ String _read(String path) => File(path).readAsStringSync();
 YamlMap _yaml(String path) => loadYaml(_read(path)) as YamlMap;
 
 void main() {
-  test('the app keeps its own AEROVE Concord package identity', () {
+  test('the app displays AEROVE and keeps its package identity', () {
     final pubspec = _yaml('pubspec.yaml');
+    expect(appDisplayName, 'AEROVE');
     expect(appName, 'AEROVE Concord');
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
-    expect(pubspec['description'], contains(appName));
-    expect(pubspec['version'], '0.2.0-alpha.1+2026122701');
+    expect(pubspec['description'], contains(appDisplayName));
+    expect(pubspec['version'], '0.2.0-alpha.2+2026122901');
   });
 
-  test('build config carries the AEROVE Concord product and core id', () {
+  test('build config keeps the Concord Core product identity', () {
     final config = _yaml('build_config.yaml');
     expect(config['product_name'], appName);
     expect(config['core_bundle_id'], '$packageName.core');
@@ -28,11 +29,11 @@ void main() {
   test('Android installs under dev.aerove.concord with its own label', () {
     expect(
       _read('android/common/src/main/res/values/strings.xml'),
-      contains('<string name="app_name">$appName</string>'),
+      contains('<string name="app_name">$appDisplayName</string>'),
     );
     expect(
       _read('android/app/src/debug/AndroidManifest.xml'),
-      contains('android:label="$appName Debug"'),
+      contains('android:label="$appDisplayName Debug"'),
     );
     final gradle = _read('android/app/build.gradle.kts');
     expect(gradle, contains('applicationId = "$packageName"'));
@@ -57,12 +58,13 @@ void main() {
 
   test('macOS build, DMG and cask use the same owned app bundle', () {
     const bundle = '$appName.app';
-    final appInfo = _read('macos/Runner/Configs/AppInfo.xcconfig');
-    expect(appInfo, contains('PRODUCT_NAME = $appName\n'));
-    expect(appInfo, contains('PRODUCT_BUNDLE_IDENTIFIER = $packageName\n'));
+    final appInfo = _read('macos/Runner/Configs/AppInfo.xcconfig')
+        .split(RegExp(r'\r?\n'));
+    expect(appInfo, contains('PRODUCT_NAME = $appName'));
+    expect(appInfo, contains('PRODUCT_BUNDLE_IDENTIFIER = $packageName'));
     final project = _read('macos/Runner.xcodeproj/project.pbxproj');
     expect(
-      'INFOPLIST_KEY_CFBundleDisplayName = "$appName";'
+      'INFOPLIST_KEY_CFBundleDisplayName = "$appDisplayName";'
           .allMatches(project)
           .length,
       3,
@@ -79,7 +81,7 @@ void main() {
     );
     expect('BuildableName = "$bundle"'.allMatches(scheme).length, 5);
     final dmg = _yaml('macos/packaging/dmg/make_config.yaml');
-    expect(dmg['title'], appName);
+    expect(dmg['title'], appDisplayName);
     expect(
       (dmg['contents'] as YamlList).map((item) => item['path']),
       contains(bundle),
@@ -87,6 +89,7 @@ void main() {
     final cask = _read('.github/homebrew_cask_template.rb');
     const caskToken = 'aerove-concord';
     expect(cask, contains('cask "$caskToken"'));
+    expect(cask, contains('name "$appDisplayName"'));
     expect(cask, contains('app "$bundle"'));
     expect(cask, contains('"{{appdir}}/$bundle"'));
     expect(cask, contains('writable_paths: ["$bundle"]'));
@@ -117,28 +120,30 @@ void main() {
     );
     final runner = _read('windows/runner/Runner.rc');
     expect(runner, contains('"CompanyName", "dev.aerove"'));
-    expect(runner, contains('"FileDescription", "$appName"'));
+    expect(runner, contains('"FileDescription", "$appDisplayName"'));
     expect(runner, contains('"ProductName", "$productDirectory"'));
     expect(runner, contains('"OriginalFilename", "$binary.exe"'));
     expect(runner, contains('"InternalName", "clash"'));
     expect(
       _read('windows/runner/main.cpp'),
-      contains('window.Create(L"$appName"'),
+      contains('window.Create(L"$appDisplayName"'),
     );
 
     final installer = _yaml('windows/packaging/exe/make_config.yaml');
-    expect(installer['app_name'], appName);
-    expect(installer['display_name'], appName);
+    expect(installer['app_name'], appDisplayName);
+    expect(installer['display_name'], appDisplayName);
+    expect(installer['autostart_id'], appName);
     expect(installer['executable_name'], '$binary.exe');
     expect(
       installer['app_id'],
       isNot('728B3532-C74B-4870-9068-BE70FE12A3E6'),
       reason: 'does not share FlClash uninstall/install identity',
     );
-    expect(installer['install_dir_name'], isNull);
+    expect(installer['install_dir_name'], '{autopf64}\\$appName');
     final inno = _read('windows/packaging/exe/inno_setup.iss');
     expect(inno, contains('{userappdata}\\dev.aerove\\$productDirectory'));
     expect(inno, contains('{localappdata}\\dev.aerove\\$productDirectory'));
+    expect(inno, contains("'{{AUTOSTART_ID}}'"));
     expect(inno, contains('-Name FlClash,$coreFileName,$appHelperService'));
   });
 
@@ -148,13 +153,15 @@ void main() {
     expect(cmake, contains('set(APPLICATION_ID "$packageName")'));
     expect(linuxUrlHandlerDesktopId, 'aerove-concord-url-handler.desktop');
     expect(
-      '"$appName"'.allMatches(_read('linux/runner/my_application.cc')).length,
+      '"$appDisplayName"'
+          .allMatches(_read('linux/runner/my_application.cc'))
+          .length,
       2,
     );
     for (final format in ['deb', 'rpm', 'appimage']) {
       final config = _yaml('linux/packaging/$format/make_config.yaml');
-      expect(config['display_name'], appName, reason: format);
-      expect(config['generic_name'], appName, reason: format);
+      expect(config['display_name'], appDisplayName, reason: format);
+      expect(config['generic_name'], appDisplayName, reason: format);
     }
     expect(
       _yaml('linux/packaging/deb/make_config.yaml')['package_name'],

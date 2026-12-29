@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:aerove_concord/common/common.dart';
@@ -6,6 +7,7 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/manager/app_manager.dart';
 import 'package:aerove_concord/models/common.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
@@ -27,24 +29,27 @@ class HomePage extends ConsumerWidget {
     if (!hasViewSize) {
       return ColoredBox(color: SurfaceLevel.page.colorOf(context.colorScheme));
     }
-    return HomeBackScopeContainer(
-      child: AppSidebarContainer(
-        child: _HomeShell(
-          child: Consumer(
-            builder: (_, ref, _) {
-              final navigationItems = ref.watch(homePagesProvider).value;
-              return _HomePageView(
-                navigationItems: navigationItems,
-                pageBuilder: (_, index) {
-                  final navigationItem = navigationItems[index];
-                  return _NavigationPage(
-                    key: ValueKey(navigationItem.label),
-                    item: navigationItem,
-                    view: navigationItem.builder(context),
-                  );
-                },
-              );
-            },
+    return TickerMode(
+      enabled: ref.watch(appVisibleProvider),
+      child: HomeBackScopeContainer(
+        child: AppSidebarContainer(
+          child: _HomeShell(
+            child: Consumer(
+              builder: (_, ref, _) {
+                final navigationItems = ref.watch(homePagesProvider).value;
+                return _HomePageView(
+                  navigationItems: navigationItems,
+                  pageBuilder: (_, index) {
+                    final navigationItem = navigationItems[index];
+                    return _NavigationPage(
+                      key: ValueKey(navigationItem.label),
+                      item: navigationItem,
+                      view: navigationItem.builder(context),
+                    );
+                  },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -61,25 +66,108 @@ bool _usesRootNavigator(WidgetRef ref, PageLabel label) {
   );
 }
 
-class _HomeShell extends ConsumerWidget {
+class _HomeShell extends ConsumerStatefulWidget {
   const _HomeShell({required this.child});
 
   final Widget child;
 
-  void _handleToPage(PageLabel pageLabel, WidgetRef ref) {
-    ref.read(currentPageLabelProvider.notifier).toPage(pageLabel);
+  @override
+  ConsumerState<_HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<_HomeShell> {
+  final _dockCollapsed = ValueNotifier(false);
+  final _fixedBarKey = GlobalKey();
+  ScrollDirection _scrollDirection = ScrollDirection.idle;
+  double _scrollTravel = 0;
+
+  void _resetDock() {
+    _dockCollapsed.value = false;
+    _scrollDirection = ScrollDirection.idle;
+    _scrollTravel = 0;
+  }
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical ||
+        notification.context
+                ?.getInheritedWidgetOfExactType<PageActivityScope>()
+                ?.isActive ==
+            false) {
+      return false;
+    }
+    if (notification is UserScrollNotification) {
+      _scrollDirection = notification.direction;
+      _scrollTravel = 0;
+    }
+    if (notification is ScrollUpdateNotification) {
+      if (notification.metrics.extentBefore <= 0) {
+        _dockCollapsed.value = false;
+        _scrollTravel = 0;
+      } else if (notification.dragDetails != null &&
+          _scrollDirection != ScrollDirection.idle) {
+        _scrollTravel += (notification.scrollDelta ?? 0).abs();
+        if (_scrollTravel >= 12) {
+          _dockCollapsed.value = _scrollDirection == ScrollDirection.reverse;
+        }
+      }
+    }
+    return false;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _dockCollapsed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(navigationStateProvider);
     final showBar = _usesRootNavigator(ref, state.pageLabel);
     final navigationItems = state.navigationItems;
-    final floating = ref.watch(
-      appSettingProvider.select((state) => state.floatingNavigationBar),
+    final floatingProvider = appSettingProvider.select(
+      (state) => state.floatingNavigationBar,
     );
+    final floating = ref.watch(floatingProvider);
+    ref.listen(shownPageLabelProvider, (_, _) => _resetDock());
+    ref.listen(floatingProvider, (_, _) => _resetDock());
+    ref.listen(isMobileViewProvider, (_, _) => _resetDock());
+    ref.listen(appVisibleProvider, (_, visible) {
+      if (!visible) _resetDock();
+    });
+
+    void selectDestination(int index) => ref
+        .read(currentPageLabelProvider.notifier)
+        .toPage(navigationItems[index].label);
+
+    final material = AeroAppearance.materialOf(context);
+    final overlayFixed = material != LiquidGlassMode.none;
+    final fixedBar = AnimatedVisibility.bottomNavigation(
+      key: _fixedBarKey,
+      visible: showBar && !floating,
+      child: _NavigationPadding(
+        child: _FixedNavigationBar(
+          overlay: overlayFixed,
+          child: NavigationBar(
+            destinations: [
+              for (final (index, item) in navigationItems.indexed)
+                NavigationDestination(
+                  icon: AnimatedGlyph(
+                    glyph: item.glyph,
+                    filled: index == state.currentIndex,
+                  ),
+                  label: item.label.label,
+                ),
+            ],
+            selectedIndex: state.currentIndex,
+            onDestinationSelected: selectDestination,
+          ),
+        ),
+      ),
+    );
+
     return Surface(
-      color: SurfaceLevel.page.colorOf(context.colorScheme),
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(
         children: [
           Expanded(
@@ -91,8 +179,18 @@ class _HomeShell extends ConsumerWidget {
                     child: BottomInsetScope(
                       inset: showBar && floating
                           ? NavigationDock.insetOf(context)
+                          : showBar && overlayFixed
+                          ? _FixedNavigationBar.insetOf(context)
                           : 0,
-                      child: _BodyPadding(hasBottomBar: showBar, child: child),
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: showBar && floating
+                            ? _handleScroll
+                            : null,
+                        child: _BodyPadding(
+                          hasBottomBar: showBar,
+                          child: widget.child,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -104,51 +202,158 @@ class _HomeShell extends ConsumerWidget {
                     visible: showBar && floating,
                     child: BarItemPresence.held(
                       child: _NavigationPadding(
-                        child: NavigationDock(
-                          destinations: [
-                            for (final item in navigationItems)
-                              NavigationDockDestination(
-                                glyph: item.glyph,
-                                label: item.label.label,
-                              ),
-                          ],
-                          selectedIndex: state.currentIndex,
-                          onSelected: (index) {
-                            _handleToPage(navigationItems[index].label, ref);
-                          },
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _dockCollapsed,
+                          builder: (context, collapsed, child) => _DockViewport(
+                            collapsed: collapsed,
+                            count: navigationItems.length,
+                            child: child!,
+                          ),
+                          child: NavigationDock(
+                            destinations: [
+                              for (final item in navigationItems)
+                                NavigationDockDestination(
+                                  glyph: item.glyph,
+                                  label: item.label.label,
+                                ),
+                            ],
+                            selectedIndex: state.currentIndex,
+                            onSelected: selectDestination,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
+                if (overlayFixed)
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    child: fixedBar,
+                  ),
               ],
             ),
           ),
-          AnimatedVisibility.bottomNavigation(
-            visible: showBar && !floating,
-            child: _NavigationPadding(
-              child: NavigationBar(
-                destinations: [
-                  for (final (index, item) in navigationItems.indexed)
-                    NavigationDestination(
-                      icon: AnimatedGlyph(
-                        glyph: item.glyph,
-                        filled: index == state.currentIndex,
-                      ),
-                      label: item.label.label,
-                    ),
-                ],
-                selectedIndex: state.currentIndex,
-                onDestinationSelected: (index) {
-                  _handleToPage(navigationItems[index].label, ref);
-                },
-              ),
-            ),
-          ),
+          if (!overlayFixed) fixedBar,
         ],
       ),
     );
   }
+}
+
+class _DockViewport extends StatelessWidget {
+  const _DockViewport({
+    required this.collapsed,
+    required this.count,
+    required this.child,
+  });
+
+  final bool collapsed;
+  final int count;
+  final Widget child;
+
+  // The frosted pane tracks the pill bounds inside the pinned Prism dock.
+  static const _margin = 21.0;
+  static const _barPadding = 16.0;
+  static const _maxItemExtent = 86.0;
+  static const _widestPhone = 440.0;
+  static const _fullWidthCount = 5;
+  static const _compactExtent = 56.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final compactWidth =
+        count * _compactExtent * math.max(1.0, textScale) +
+        _barPadding +
+        _margin * 2;
+    final expandedWidth = count >= _fullWidthCount
+        ? _widestPhone
+        : count * _maxItemExtent + _barPadding + _margin * 2;
+    final material = AeroAppearance.materialOf(context);
+    final frosted = material == LiquidGlassMode.standard;
+    final height = NavigationDock.heightOf(context);
+    final bottom = NavigationDock.insetOf(context) - height;
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        child: AnimatedContainer(
+          width: math.min(
+            collapsed ? math.min(compactWidth, expandedWidth) : expandedWidth,
+            constraints.maxWidth,
+          ),
+          duration: TickerMode.valuesOf(context).enabled
+              ? context.motionDuration(const Duration(milliseconds: 240))
+              : Duration.zero,
+          curve: Curves.easeInOutCubic,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              if (frosted && constraints.maxWidth > _margin * 2)
+                Positioned(
+                  left: _margin,
+                  right: _margin,
+                  bottom: bottom,
+                  height: height,
+                  child: IgnorePointer(
+                    child: AeroSurface(
+                      shape: AppShape.full,
+                      color: _barColor(theme.colorScheme),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              LiquidGlassScope(
+                enabled: material == LiquidGlassMode.ultra,
+                quality: LiquidGlassScope.qualityOf(context),
+                child: Theme(
+                  data: frosted ? _transparentBarTheme(theme) : theme,
+                  child: child,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FixedNavigationBar extends StatelessWidget {
+  const _FixedNavigationBar({required this.overlay, required this.child});
+
+  final bool overlay;
+  final Widget child;
+
+  // Prism's fixed bar takes 80 dp plus the system bottom safe area.
+  static double insetOf(BuildContext context) =>
+      80 + MediaQuery.paddingOf(context).bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!overlay) return child;
+    final theme = Theme.of(context);
+    return AeroSurface(
+      shape: AppShape.none,
+      color: _barColor(theme.colorScheme),
+      child: Theme(data: _transparentBarTheme(theme), child: child),
+    );
+  }
+}
+
+Color _barColor(ColorScheme scheme) =>
+    SurfaceLevel.floatingOf(scheme).colorOf(scheme);
+
+// Prism reads this fill for the bar. Its selection indicator uses the next
+// surface level, so only the bar itself gives way to the material underneath.
+ThemeData _transparentBarTheme(ThemeData theme) {
+  final scheme = theme.colorScheme.copyWith(shadow: Colors.transparent);
+  return theme.copyWith(
+    colorScheme: scheme.brightness == Brightness.dark
+        ? scheme.copyWith(surfaceContainerHigh: Colors.transparent)
+        : scheme.copyWith(surfaceBright: Colors.transparent),
+  );
 }
 
 class _BodyPadding extends StatelessWidget {
@@ -290,16 +495,30 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
 
   List<int>? _order;
   int _slide = 0;
+  bool _animationsAllowed = true;
 
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(initialPage: _pageIndex);
+    _pageController = PageController(initialPage: math.max(0, _pageIndex));
     ref.listenManual(currentPageLabelProvider, (prev, next) {
       if (prev != next) {
         _toPage(next);
       }
     });
+    ref.listenManual(appVisibleProvider, (_, visible) {
+      if (!visible) _updatePageController();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _animationsAllowed =
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled &&
+        PageActivityScope.isActiveOf(context);
+    if (!_animationsAllowed) _updatePageController();
   }
 
   @override
@@ -333,21 +552,22 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
       return;
     }
     final index = _indexOf(pageLabel);
-    if (index == -1) {
+    if (index == -1 || !_pageController.hasClients) {
       return;
     }
     final tabAnimation = ref.read(appSettingProvider).tabAnimation;
     final isMobile = ref.read(isMobileViewProvider);
     final slide = ++_slide;
-    final page = _pageController.hasClients
-        ? _pageController.page?.round() ?? index
-        : index;
+    final page = _pageController.page?.round() ?? index;
     final current = _order?[page] ?? page;
     if (_order != null) {
       setState(() => _order = null);
       _pageController.jumpToPage(current);
     }
-    if (!isMobile || ignoreAnimateTo) {
+    if (!isMobile ||
+        ignoreAnimateTo ||
+        !_animationsAllowed ||
+        !ref.read(appVisibleProvider)) {
       _switching.value = false;
       _pageController.jumpToPage(index);
       return;

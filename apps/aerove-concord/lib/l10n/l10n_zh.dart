@@ -415,10 +415,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendFromPhonePermissionDenied =>
-      '从手机接收链接需要「附近的设备」权限，AEROVE Concord 才能访问局域网。请在应用设置中开启。';
+      '从手机接收链接需要「附近的设备」权限，AEROVE 才能访问局域网。请在应用设置中开启。';
 
   @override
-  String get sendFromPhonePageTitle => '把链接发送到 AEROVE Concord';
+  String get sendFromPhonePageTitle => '把链接发送到 AEROVE';
 
   @override
   String get sendFromPhonePageHint => '订阅链接或代理分享链接';
@@ -433,7 +433,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendFromPhoneConfirmTitle => '导入手机发来的链接？';
 
   @override
-  String get shareQrcodeTip => '在另一台设备上用 AEROVE Concord 扫码即可导入此配置。';
+  String get shareQrcodeTip => '在另一台设备上用 AEROVE 扫码即可导入此配置。';
 
   @override
   String get qrcodeTooLongTip => '链接过长，无法生成二维码，请改用“复制链接”。';
@@ -522,8 +522,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tabAnimation => '选项卡动画';
 
   @override
-  String get desc =>
-      'AEROVE Concord 是 AEROVE 基于 Concord 内核的独立版本，基线对齐 FlClash v0.9.7，简单易用、开源无广告。';
+  String get desc => 'AEROVE 是基于 Concord 内核的开源、无广告网络代理客户端。';
 
   @override
   String get startVpn => '正在启动VPN…';
@@ -1069,6 +1068,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get liquidGlass => '液态玻璃';
 
   @override
+  String get surfaceMaterial => '表面材质';
+
+  @override
+  String get wallpaper => '底图';
+
+  @override
+  String get classicWallpaper => '经典单色';
+
+  @override
+  String get liquidGlassModeNone => '简约纯色';
+
+  @override
+  String get liquidGlassModeStandard => '柔光磨砂';
+
+  @override
+  String get liquidGlassModeUltra => '流光清透';
+
+  @override
+  String get auroraWallpaper => '灵动极光';
+
+  @override
+  String get auroraColors => '底图配色';
+
+  @override
+  String auroraEditColor(int index) {
+    return '编辑底图颜色 $index';
+  }
+
+  @override
+  String get auroraRegenerate => '换一张';
+
+  @override
   String get keepAliveIntervalDesc => 'TCP保持活动间隔';
 
   @override
@@ -1340,7 +1371,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get disclaimerDesc =>
-      '在使用 AEROVE Concord（以下简称“本软件”）前，请仔细阅读并充分理解本声明。点击“同意”表示你已阅读并理解以下内容；如不想继续，可点击“退出”。';
+      '在使用 AEROVE（以下简称“本软件”）前，请仔细阅读并充分理解本声明。点击“同意”表示你已阅读并理解以下内容；如不想继续，可点击“退出”。';
 
   @override
   String get disclaimerSoftwareTitle => '软件性质';
@@ -2417,8 +2448,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputProxyGroupName => '输入策略组名称';
 
   @override
-  String get helperCorruptTip =>
-      'Helper 服务不可用，无法启用 TUN 模式，请重新安装 AEROVE Concord。';
+  String get helperCorruptTip => 'Helper 服务不可用，无法启用 TUN 模式，请重新安装 AEROVE。';
 
   @override
   String get helperInsecureDirTip =>
@@ -2432,12 +2462,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String coreBlockedByPolicyTip(Object code) {
-    return 'Windows 拒绝运行 FlClashCore.exe（错误 $code）。智能应用控制、AppLocker 等应用控制策略会拦截未签名程序，请在该策略中放行 AEROVE Concord 或关闭策略后重试。';
+    return 'Windows 拒绝运行 FlClashCore.exe（错误 $code）。智能应用控制、AppLocker 等应用控制策略会拦截未签名程序，请在该策略中放行 AEROVE 或关闭策略后重试。';
   }
 
   @override
   String get coreBlockedBySmartAppControlTip =>
-      'Windows 智能应用控制拦截了未签名的 FlClashCore.exe。请打开 Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置，选择「关闭」后重新启动 AEROVE Concord。智能应用控制关闭后无法再开启，除非重装 Windows。';
+      'Windows 智能应用控制拦截了未签名的 FlClashCore.exe。请打开 Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置，选择「关闭」后重新启动 AEROVE。智能应用控制关闭后无法再开启，除非重装 Windows。';
 
   @override
   String get hideFromList => '从列表中隐藏';
@@ -3272,7 +3302,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get initFailedTip =>
-      'AEROVE Concord 启动时出错，无法继续运行。可以复制错误详情用于反馈；如果问题反复出现，清除数据后通常可以重新启动。';
+      'AEROVE 启动时出错，无法继续运行。可以复制错误详情用于反馈；如果问题反复出现，清除数据后通常可以重新启动。';
 
   @override
   String get errorDetails => '错误详情';
@@ -4056,7 +4086,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mitmEnableTip =>
-      '开启后，AEROVE Concord 能读取发往被解密主机的全部内容，包括 Cookie 和密码。请只为需要改写的主机开启。';
+      '开启后，AEROVE 能读取发往被解密主机的全部内容，包括 Cookie 和密码。请只为需要改写的主机开启。';
 
   @override
   String get generateCertificate => '生成证书';
@@ -4066,7 +4096,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get regenerateCertificateTip =>
-      '新证书会替换当前证书，AEROVE Concord 会尽量把当前证书从本机信任的根证书中移除。信任当前证书的其他设备都需要安装新证书。';
+      '新证书会替换当前证书，AEROVE 会尽量把当前证书从本机信任的根证书中移除。信任当前证书的其他设备都需要安装新证书。';
 
   @override
   String get exportCertificate => '导出证书';
@@ -4147,7 +4177,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mitmInstallSystemCaTip =>
-      '检测到 root，证书将以 Magisk、KernelSU 或 APatch 模块“AEROVE Concord MITM CA”加入系统信任的根证书。之后本机所有应用都会信任它，持有其私钥的人可以解密本机的 HTTPS 流量。如需撤销，可重新生成证书，或在 root 管理器中移除该模块并重启。若拒绝 root 授权，将改为安装用户证书。';
+      '检测到 root，证书将以 Magisk、KernelSU 或 APatch 模块“AEROVE MITM CA”加入系统信任的根证书。之后本机所有应用都会信任它，持有其私钥的人可以解密本机的 HTTPS 流量。如需撤销，可重新生成证书，或在 root 管理器中移除该模块并重启。若拒绝 root 授权，将改为安装用户证书。';
 
   @override
   String get mitmInstallUserCaTip =>
@@ -4173,7 +4203,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mitmOldSystemCertificateLeftTip(Object name) {
-    return '旧证书 $name 仍在系统信任的证书中。请在 root 管理器中允许 AEROVE Concord 使用 root 后重新生成，或在其中移除“AEROVE Concord MITM CA”模块并重启。';
+    return '旧证书 $name 仍在系统信任的证书中。请在 root 管理器中允许 AEROVE 使用 root 后重新生成，或在其中移除“AEROVE MITM CA”模块并重启。';
   }
 
   @override
@@ -4198,14 +4228,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mitmRemoveSystemCertificateTip =>
-      '证书由 root 模块“AEROVE Concord MITM CA”加入系统。请在 root 管理器中允许 AEROVE Concord 使用 root 后再试，或在其中移除该模块并重启手机。';
+      '证书由 root 模块“AEROVE MITM CA”加入系统。请在 root 管理器中允许 AEROVE 使用 root 后再试，或在其中移除该模块并重启手机。';
 
   @override
   String get mitmDecryptHost => '解密此主机';
 
   @override
   String mitmDecryptHostTip(Object host) {
-    return '要把 $host 加入主机名列表吗？之后 AEROVE Concord 能读取发往它的内容，包括 Cookie 和密码。';
+    return '要把 $host 加入主机名列表吗？之后 AEROVE 能读取发往它的内容，包括 Cookie 和密码。';
   }
 
   @override
@@ -4299,7 +4329,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mitmClientSourceRisk(Object addresses) {
-    return '它只为这些客户端解密：$addresses。开启 TUN 时，本机应用经 TUN 地址连入 AEROVE Concord，可能因此不再解密。';
+    return '它只为这些客户端解密：$addresses。开启 TUN 时，本机应用经 TUN 地址连入 AEROVE，可能因此不再解密。';
   }
 
   @override
@@ -4349,22 +4379,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mitmSkipFinalRule => '模块的规则排在最前面，兜底规则会盖住后面的所有规则';
 
   @override
-  String get mitmSkipDeviceRule => '这类规则依赖 AEROVE Concord 读不到的设备或网络信息';
+  String get mitmSkipDeviceRule => '这类规则依赖 AEROVE 读不到的设备或网络信息';
 
   @override
   String get mitmSkipRequirement => '这一行的使用条件在本设备上不满足';
 
   @override
-  String get mitmSkipManagedCa => 'CA 证书由 AEROVE Concord 管理，模块不能更改';
+  String get mitmSkipManagedCa => 'CA 证书由 AEROVE 管理，模块不能更改';
 
   @override
   String get mitmSkipProxies => '模块不能修改节点和策略组';
 
   @override
-  String get mitmSkipAppOnly => '这是原 App 独有的功能，AEROVE Concord 没有对应项';
+  String get mitmSkipAppOnly => '这是原 App 独有的功能，AEROVE 没有对应项';
 
   @override
-  String get mitmSkipReflect => 'AEROVE Concord 不能把数据包原路弹回';
+  String get mitmSkipReflect => 'AEROVE 不能把数据包原路弹回';
 
   @override
   String get mitmSkipSkipVerifyAll => '不会对全部主机关闭证书校验';
@@ -4572,13 +4602,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateInstallPermissionDesc =>
-      'AEROVE Concord 还没有安装应用的权限，系统会拦下这次更新。请在系统设置中为 AEROVE Concord 打开“安装未知应用”，然后回来安装更新。';
+      'AEROVE 还没有安装应用的权限，系统会拦下这次更新。请在系统设置中为 AEROVE 打开“安装未知应用”，然后回来安装更新。';
 
   @override
   String get updateNotVerified => '下载的更新未通过校验。';
 
   @override
-  String get updateRestartTip => 'AEROVE Concord 将关闭以安装更新，完成后自动重新打开。';
+  String get updateRestartTip => 'AEROVE 将关闭以安装更新，完成后自动重新打开。';
 
   @override
   String get updateDownloadFailed => '无法下载更新。';
@@ -4837,10 +4867,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailnetNewLink => '重新获取链接';
 
   @override
-  String get tailnetStartHint => 'AEROVE Concord 服务启动后，Tailscale 会自动连接。';
+  String get tailnetStartHint => 'AEROVE 服务启动后，Tailscale 会自动连接。';
 
   @override
-  String get tailnetSuspendedDesc => 'AEROVE Concord 挂起结束后，Tailscale 会自动连接。';
+  String get tailnetSuspendedDesc => 'AEROVE 挂起结束后，Tailscale 会自动连接。';
 
   @override
   String get tailnetRetryHint => '重试会重新读取 Tailscale 状态，不会重新连接。';
@@ -5121,7 +5151,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certificate => '证书';
 
   @override
-  String get mitmNoCertificateTip => '解密 HTTPS 需要 AEROVE Concord 在本机生成的根证书。';
+  String get mitmNoCertificateTip => '解密 HTTPS 需要 AEROVE 在本机生成的根证书。';
 
   @override
   String get generate => '生成';

@@ -4,6 +4,8 @@ import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
+import 'widgets/network_controls.dart';
+
 extension DashboardWidgetView on DashboardWidget {
   Widget get card => switch (this) {
     DashboardWidget.currentOutbound => const StatusCard(),
@@ -19,6 +21,24 @@ extension DashboardWidgetView on DashboardWidget {
     DashboardWidget.memoryInfo => const MemoryInfo(),
     DashboardWidget.usageToday => const UsageTodayCard(),
   };
+
+  Widget groupedCard(Set<DashboardWidget> members, {required bool editing}) =>
+      switch (this) {
+        DashboardWidget.currentOutbound => const StatusCard(aeroveMobile: true),
+        DashboardWidget.outboundMode => DashboardNetworkControls(
+          members: members,
+          enabled: !editing,
+        ),
+        DashboardWidget.serviceStatus =>
+          members.contains(DashboardWidget.serviceStatus)
+              ? ServiceStatusCard(
+                  showConnections: members.contains(
+                    DashboardWidget.connectionStats,
+                  ),
+                )
+              : const ConnectionStatsCard(),
+        _ => card,
+      };
 
   Glyph get glyph => switch (this) {
     DashboardWidget.currentOutbound => AppGlyphs.status,

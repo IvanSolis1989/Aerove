@@ -30,9 +30,12 @@ dense() {
 
 run_stdin() {
   local target="${1:-}"
+  local response_path="${2:-}"
   local payload='{"tool_name":"apply_patch","tool_input":{}}'
   if [ -n "$target" ]; then
     payload="$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$target")"
+  elif [ -n "$response_path" ]; then
+    payload="$(printf '{"tool_response":{"filePath":"%s"}}' "$response_path")"
   fi
   set +e
   printf '%s' "$payload" | (cd "$repo" && bash "$checker") >"$temp_dir/out" 2>"$temp_dir/err"
@@ -93,6 +96,11 @@ expect_under 'a diff with a few real comments' "$repo/sparse.dart" "$(dense 2 40
 expect_under 'a small diff below the line floor' "$repo/tiny.dart" \
   'void main() {' '  // why this retries' '}'
 expect_under 'code with no comments at all' "$repo/clean.dart" "$(dense 0 40)"
+run_stdin '' "$repo/clean.dart"
+if [ "$status" -ne 0 ]; then
+  echo "FAIL: the response path should limit the check to the named file, got $status" >&2
+  failures=$((failures + 1))
+fi
 
 expect_under 'analyzer directives do not count' "$repo/directives.dart" \
   "$(
@@ -140,11 +148,8 @@ expect_over 'a Go directive lookalike in a non-Go file still counts' "$repo/dire
   "$(for i in $(seq 1 22); do echo "value$i: $i"; done)"
 expect_under 'a generated file is skipped' "$repo/model.g.dart" "$(dense 20 4)"
 expect_under 'generated plugin bindings are skipped' \
-  "$repo/plugins/rust_api/lib/src/rust/frb_generated.io.dart" "$(dense 20 4)"
+  "$repo/plugins/native/lib/src/rust/frb_generated.io.dart" "$(dense 20 4)"
 expect_under 'the intl_utils localization class is skipped' "$repo/lib/l10n/l10n.dart" "$(dense 20 4)"
-expect_under 'a vendored upstream file is skipped' "$repo/Clash.Meta/hub.go" "$(dense 20 4)"
-expect_under 'pinned material color source retains upstream comments' \
-  "$repo/apps/aerove-lite/third_party/material-color-utilities/src/Cam16.java" "$(dense 20 4)"
 expect_under 'pinned Flutter composite retains upstream comments' \
   "$repo/.github/actions/flutter/action.yaml" "$(dense 20 4)"
 expect_under 'a markdown file is skipped' "$repo/notes.md" "$(dense 20 4)"
@@ -243,17 +248,17 @@ git -C "$rename_repo" config core.autocrlf false
 printf '%s\n' "$(dense 24 370)" >"$rename_repo/original.go"
 git -C "$rename_repo" add original.go
 git -C "$rename_repo" commit --quiet -m 'seed original source'
-mkdir -p "$rename_repo/apps/aerove/core"
-mv "$rename_repo/original.go" "$rename_repo/apps/aerove/core/lib.go"
+mkdir -p "$rename_repo/apps/aerove-concord/lib"
+mv "$rename_repo/original.go" "$rename_repo/apps/aerove-concord/lib/lib.go"
 git -C "$rename_repo" add --all
-run_argv "$rename_repo/apps/aerove/core/lib.go"
+run_argv "$rename_repo/apps/aerove-concord/lib/lib.go"
 if [ "$status" -ne 0 ]; then
   echo 'FAIL: a pure rename must not count existing source comments as additions' >&2
   cat "$temp_dir/err" >&2
   failures=$((failures + 1))
 fi
-printf '%s\n' "$(dense 8 24)" >>"$rename_repo/apps/aerove/core/lib.go"
-run_argv "$rename_repo/apps/aerove/core/lib.go"
+printf '%s\n' "$(dense 8 24)" >>"$rename_repo/apps/aerove-concord/lib/lib.go"
+run_argv "$rename_repo/apps/aerove-concord/lib/lib.go"
 if [ "$status" -ne 1 ]; then
   echo 'FAIL: a renamed file with dense new comments must still fail' >&2
   failures=$((failures + 1))

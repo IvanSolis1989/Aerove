@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:aerove_concord/enum/enum.dart' show LiquidGlassMode;
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -589,13 +591,21 @@ class ScaffoldState extends State<Scaffold>
   }
 
   Widget _buildAppBarWrap(Widget appBar, {required bool barSearch}) {
+    final material = AeroAppearance.materialOf(context);
     return TonalButtonTheme(
       glass: LiquidGlassScope.of(context),
       child: Stack(
         key: _barKey,
         fit: StackFit.passthrough,
         children: [
-          appBar,
+          if (material == LiquidGlassMode.standard)
+            AeroSurface(
+              shape: AppShape.none,
+              color: SurfaceLevel.page.colorOf(context.colorScheme),
+              child: appBar,
+            )
+          else
+            appBar,
           if (barSearch)
             Positioned.fill(child: _buildBarSearch(fills: _searchFillsBar)),
           if (_isSearch || _sorting)

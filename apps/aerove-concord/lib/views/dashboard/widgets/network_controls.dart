@@ -1,0 +1,318 @@
+import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/appearance.dart';
+import 'package:aerove_concord/ui/icons/icons.dart';
+import 'package:aerove_concord/views/dashboard/layout.dart';
+import 'package:aerove_concord/views/dashboard/style.dart';
+import 'package:aerove_concord/widgets/widgets.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'outbound_mode.dart';
+
+/// The three independently saved controls share a row on Android.
+class DashboardNetworkControls extends ConsumerStatefulWidget {
+  const DashboardNetworkControls({
+    super.key,
+    required this.members,
+    this.enabled = true,
+  });
+
+  final Set<DashboardWidget> members;
+  final bool enabled;
+
+  @override
+  ConsumerState<DashboardNetworkControls> createState() =>
+      _DashboardNetworkControlsState();
+}
+
+class _DashboardNetworkControlsState
+    extends ConsumerState<DashboardNetworkControls> {
+  var _intent = 0;
+  var _pageActive = true;
+  VoidCallback? _cancelLan;
+
+  void _invalidateLan() {
+    _intent++;
+    _cancelLan?.call();
+    _cancelLan = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pageActive =
+        isPageActiveOf(context) && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (!_pageActive) _invalidateLan();
+  }
+
+  @override
+  void didUpdateWidget(DashboardNetworkControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled ||
+        !widget.members.contains(DashboardWidget.intranetIp)) {
+      _invalidateLan();
+    }
+  }
+
+  @override
+  void dispose() {
+    _invalidateLan();
+    super.dispose();
+  }
+
+  Future<void> _toggleLan() async {
+    final enable = !ref.read(patchClashConfigProvider).allowLan;
+    final confirm =
+        _pageActive &&
+        ref.read(appVisibleProvider) &&
+        ref.read(isStartProvider) &&
+        !ref.read(servicePausedProvider) &&
+        !ref.read(suspendProvider);
+    _invalidateLan();
+    final generation = _intent;
+    final action = ref.read(setupActionProvider.notifier);
+    final receipt = action.setDashboardLan(enable, confirm: confirm);
+    if (!enable || !confirm) return;
+    _cancelLan = () => action.cancelDashboardLanConfirmation(receipt);
+    final port = await receipt;
+    if (generation == _intent) _cancelLan = null;
+
+    bool current() =>
+        mounted &&
+        generation == _intent &&
+        _pageActive &&
+        widget.enabled &&
+        ref.read(appVisibleProvider) &&
+        ref.read(isStartProvider) &&
+        !ref.read(servicePausedProvider) &&
+        !ref.read(suspendProvider) &&
+        ref.read(patchClashConfigProvider).allowLan;
+
+    if (!mounted || !current()) return;
+    final l10n = context.appLocalizations;
+    if (port == null) {
+      dialogs.showBanner(
+        l10n.failedItem(l10n.allowLan, l10n.error),
+        level: BannerLevel.error,
+      );
+      return;
+    }
+
+    String? ip;
+    try {
+      ip = await getLocalIpAddress();
+    } catch (error) {
+      commonPrint.log(
+        'Dashboard LAN address: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+    }
+    if (!current()) return;
+    if (ip == null || ip.isEmpty) {
+      dialogs.showBanner(l10n.noNetwork, level: BannerLevel.error);
+      return;
+    }
+    final address = ip.contains(':') ? '[$ip]:$port' : '$ip:$port';
+    try {
+      await Clipboard.setData(ClipboardData(text: address));
+      if (current()) {
+        dialogs.showBanner(
+          '${l10n.copySuccess}\n$address',
+          level: BannerLevel.success,
+        );
+      }
+    } catch (error) {
+      commonPrint.log(
+        'Dashboard LAN clipboard: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+      if (current()) {
+        dialogs.showBanner(
+          '${l10n.clipboardWriteFailed}\n$address',
+          level: BannerLevel.error,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(appVisibleProvider, (_, active) {
+      if (!active) _invalidateLan();
+    });
+    ref.listen(coreHandlerProvider, (_, _) => _invalidateLan());
+    ref.listen(coreStatusProvider, (_, _) => _invalidateLan());
+    ref.listen(currentProfileIdProvider, (_, _) => _invalidateLan());
+    ref.listen(isStartProvider, (_, _) => _invalidateLan());
+    ref.listen(suspendProvider, (_, _) => _invalidateLan());
+    ref.listen(servicePausedProvider, (_, _) => _invalidateLan());
+    ref.listen(
+      patchClashConfigProvider.select(
+        (config) => (config.allowLan, config.mixedPort),
+      ),
+      (before, after) {
+        if (!after.$1 || before?.$2 != after.$2) _invalidateLan();
+      },
+    );
+    final members = widget.members;
+    final l10n = context.appLocalizations;
+    final config = ref.watch(
+      patchClashConfigProvider.select(
+        (config) => (mode: config.mode, lan: config.allowLan),
+      ),
+    );
+    final hasProfile = ref.watch(
+      currentProfileProvider.select((profile) => profile != null),
+    );
+    final canChangeMode = hasProfile && widget.enabled;
+    final vpn = ref.watch(
+      vpnSettingProvider.select((settings) => settings.enable),
+    );
+    final scale = DashboardDensityScope.scaleOf(context);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: 56 * scale),
+      child: Row(
+        spacing: 8,
+        children: [
+          if (members.contains(DashboardWidget.outboundMode))
+            Expanded(
+              child: ContextMenuRegion(
+                menuItems: canChangeMode
+                    ? [
+                        for (final mode in Mode.values)
+                          PopupMenuItem(
+                            label: mode.label,
+                            glyph: outboundModeGlyphOf(mode),
+                            checked: mode == config.mode,
+                            onPressed: () => changeOutboundMode(ref, mode),
+                          ),
+                      ]
+                    : null,
+                child: _Control(
+                  key: const ValueKey('dashboard-control-outboundMode'),
+                  label: hasProfile ? config.mode.label : Mode.direct.label,
+                  semanticLabel: hasProfile
+                      ? '${l10n.outboundMode}, ${config.mode.label}'
+                      : l10n.noProfileDirect,
+                  glyph: outboundModeGlyphOf(
+                    hasProfile ? config.mode : Mode.direct,
+                  ),
+                  onTap: !canChangeMode
+                      ? null
+                      : () {
+                          final mode = ref.read(patchClashConfigProvider).mode;
+                          changeOutboundMode(
+                            ref,
+                            Mode.values[(mode.index + 1) % Mode.values.length],
+                          );
+                        },
+                ),
+              ),
+            ),
+          if (members.contains(DashboardWidget.vpnButton))
+            Expanded(
+              child: _Control(
+                key: const ValueKey('dashboard-control-vpnButton'),
+                label: 'VPN',
+                glyph: AppGlyphs.vpn,
+                toggled: vpn,
+                onTap: widget.enabled
+                    ? () => ref
+                          .read(vpnSettingProvider.notifier)
+                          .update(
+                            (state) => state.copyWith(enable: !state.enable),
+                          )
+                    : null,
+              ),
+            ),
+          if (members.contains(DashboardWidget.intranetIp))
+            Expanded(
+              child: _Control(
+                key: const ValueKey('dashboard-control-intranetIp'),
+                label: l10n.allowLan,
+                glyph: AppGlyphs.devices,
+                toggled: config.lan,
+                onTap: widget.enabled ? _toggleLan : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Control extends StatelessWidget {
+  const _Control({
+    super.key,
+    required this.label,
+    this.semanticLabel,
+    required this.glyph,
+    this.toggled,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? semanticLabel;
+  final Glyph glyph;
+  final bool? toggled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final selected = toggled ?? false;
+    final foreground = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    final button = PressSurface(
+      fill: selected ? colors.primary : Colors.transparent,
+      shape: AppShape.full,
+      onPressed: onTap,
+      childFills: true,
+      minimum: BoxConstraints(
+        minHeight: 56 * DashboardDensityScope.scaleOf(context),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: ExcludeSemantics(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 2,
+          children: [
+            GlyphIcon(
+              glyph,
+              size: 18,
+              color: foreground,
+              fill: selected ? 1 : 0,
+            ),
+            Text(
+              label,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: foreground),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: semanticLabel ?? label,
+      toggled: toggled,
+      enabled: onTap != null,
+      onTap: onTap,
+      child: selected
+          ? button
+          : AeroSurface(
+              shape: AppShape.full,
+              color: DashboardColors.of(context).tone,
+              child: button,
+            ),
+    );
+  }
+}

@@ -98,9 +98,8 @@ class AboutView extends ConsumerWidget {
     final filledPrefixIcons = ListLeadingStyle.maybeOf(context)?.toneOf != null;
     final badgeRowHeight = filledPrefixIcons
         ? null
-        : MeasureScope.of(
-            context,
-          ).listTwoLineRowHeight(ListTextScope.of(context));
+        : MeasureScope.of(context)
+              .listTwoLineRowHeight(ListTextScope.of(context));
 
     Widget buildLeading(Glyph glyph) {
       if (filledPrefixIcons) return GlyphIcon(glyph);
@@ -251,7 +250,7 @@ class _AboutHero extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Text(
-            appName,
+            appDisplayName,
             style: AppTextStyle.title2.of(context, emphasized: true),
           ),
           const SizedBox(height: 10),

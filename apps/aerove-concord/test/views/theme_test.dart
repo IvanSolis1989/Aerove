@@ -313,25 +313,46 @@ void main() {
     });
   });
 
-  group('liquid glass', () {
-    testWidgets('is off until a tier is chosen, and switches back', (
+  group('surface material and wallpaper', () {
+    testWidgets('changes the material and wallpaper independently', (
       tester,
     ) async {
       await pumpThemeView(tester);
       final group = find.ancestor(
-        of: find.text('Liquid Glass').first,
+        of: find.text('Surface material'),
         matching: find.byType(PreviewChoiceGroup<LiquidGlassMode>),
       );
       Finder choice(String label) =>
           find.descendant(of: group, matching: find.text(label)).last;
 
       expect(readTheme().liquidGlass, LiquidGlassMode.none);
+      expect(readTheme().auroraEnabled, isFalse);
 
-      await tester.tap(choice('Standard'));
+      await tester.tap(choice('Soft frost'));
       await tester.pumpAndSettle();
       expect(readTheme().liquidGlass, LiquidGlassMode.standard);
 
-      await tester.tap(choice('None'));
+      await tester.tap(find.text('Living Aurora'));
+      await tester.pumpAndSettle();
+      expect(readTheme().auroraEnabled, isTrue);
+      expect(readTheme().liquidGlass, LiquidGlassMode.standard);
+
+      final seed = readTheme().auroraSeed;
+      await tester.tap(find.text('New wallpaper'));
+      await tester.pumpAndSettle();
+      expect(readTheme().auroraSeed, isNot(seed));
+
+      await tester.tap(choice('Clear shimmer'));
+      await tester.pumpAndSettle();
+      expect(readTheme().liquidGlass, LiquidGlassMode.ultra);
+      expect(readTheme().auroraEnabled, isTrue);
+
+      await tester.tap(find.text('Classic solid'));
+      await tester.pumpAndSettle();
+      expect(readTheme().liquidGlass, LiquidGlassMode.ultra);
+      expect(readTheme().auroraEnabled, isFalse);
+
+      await tester.tap(choice('Plain solid'));
       await tester.pumpAndSettle();
       expect(readTheme().liquidGlass, LiquidGlassMode.none);
     });

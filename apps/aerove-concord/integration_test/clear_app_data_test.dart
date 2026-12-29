@@ -38,10 +38,15 @@ void main() {
       '"direct":false,"up":40,"down":2}]}',
     );
     expect(await Service().listUsage(), ['1796556672021.json']);
+    final scriptJournal = File(
+      join(home.path, 'smart-config-kit-concord.json'),
+    );
+    await scriptJournal.writeAsString('{"scriptId":42,"complete":true}');
 
     await clearAppData();
 
     expect(await Service().listUsage(), isEmpty);
     expect(spool.existsSync(), isFalse);
+    expect(await scriptJournal.exists(), isFalse);
   });
 }

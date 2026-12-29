@@ -19,20 +19,28 @@ const _badgeInset = 12.0;
 /// The status card is never removed, so it wears its settings where another
 /// card wears its remove badge.
 class StatusSettingsBadge extends StatelessWidget {
-  const StatusSettingsBadge({super.key});
+  const StatusSettingsBadge({super.key, this.aeroveMobile = false});
+
+  final bool aeroveMobile;
 
   @override
   Widget build(BuildContext context) {
     return DashboardEditBadge(
       glyph: AppGlyphs.sliders,
       tooltip: context.appLocalizations.statusCardSettings,
-      onPressed: () => showStatusSettingsSheet(context),
+      onPressed: () =>
+          showStatusSettingsSheet(context, aeroveMobile: aeroveMobile),
     );
   }
 }
 
-Future<void> showStatusSettingsSheet(BuildContext context) =>
-    showDashboardEditorSheet(context, const StatusSettingsSheet());
+Future<void> showStatusSettingsSheet(
+  BuildContext context, {
+  bool aeroveMobile = false,
+}) => showDashboardEditorSheet(
+  context,
+  StatusSettingsSheet(aeroveMobile: aeroveMobile),
+);
 
 class MemorySettingsBadge extends StatelessWidget {
   const MemorySettingsBadge({super.key});
@@ -47,7 +55,9 @@ class MemorySettingsBadge extends StatelessWidget {
 }
 
 class StatusSettingsSheet extends ConsumerWidget {
-  const StatusSettingsSheet({super.key});
+  const StatusSettingsSheet({super.key, this.aeroveMobile = false});
+
+  final bool aeroveMobile;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -101,7 +111,11 @@ class StatusSettingsSheet extends ConsumerWidget {
                       .update(
                         (state) => state.copyWith(statusCardStyle: style),
                       ),
-                  child: StatusCard(style: style, preview: true),
+                  child: StatusCard(
+                    style: style,
+                    preview: true,
+                    aeroveMobile: aeroveMobile,
+                  ),
                 ),
             ],
           ),

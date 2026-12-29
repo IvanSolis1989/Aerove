@@ -8,20 +8,12 @@ body:
       value: |
         请先搜索 [AEROVE 已有问题](https://github.com/IvanSolis1989/Aerove/issues)。MiMo AI 会使用公开文字和仓库片段初步分析，维护者确认最终结论。
         不要贴订阅链接、节点密码、令牌或未脱敏备份；日志只需故障发生前后的相关片段。
-        Lite 目前在开发验证中，仅面向 Android 13 及以上；两版版本号、内核和更新入口独立。
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 产品版本 / Edition
-      options: [AEROVE 标准版, AEROVE Lite, 两版均可复现, 不确定]
-    validations:
-      required: true
   - type: input
     id: version
     attributes:
       label: 应用版本与来源 / Version and source
       description: 复制关于页完整版本（含构建号），注明正式版、预览版或自行构建；可附 Release 链接或源码 SHA
-      placeholder: "标准版 0.9.x+构建号，官方 GitHub Release；Lite 请填独立版本"
+      placeholder: "关于页版本+构建号，安装包来源或源码 SHA"
     validations:
       required: true
   - type: dropdown

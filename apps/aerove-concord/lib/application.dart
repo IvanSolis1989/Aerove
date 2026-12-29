@@ -12,6 +12,7 @@ import 'package:aerove_concord/plugins/app.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/ui.dart';
+import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
@@ -161,11 +162,13 @@ class ApplicationState extends ConsumerState<Application> {
             GlobalWidgetsLocalizations.delegate,
           ],
           builder: (context, child) {
-            return buildManagerStack(
-              isDesktop: system.isDesktop,
-              onConnectivityChanged: _handleConnectivityChanged,
-              terminateSignals: _terminateSignals,
-              child: child!,
+            return AeroApplicationSurface(
+              child: buildManagerStack(
+                isDesktop: system.isDesktop,
+                onConnectivityChanged: _handleConnectivityChanged,
+                terminateSignals: _terminateSignals,
+                child: child!,
+              ),
             );
           },
           title: appTitle(developerBuild: ref.watch(isDeveloperBuildProvider)),
@@ -177,11 +180,11 @@ class ApplicationState extends ConsumerState<Application> {
           textScale: textScale.enable ? textScale.scale : null,
           minTextScale: minTextScale,
           maxTextScale: maxTextScale,
-          liquidGlass: switch (themeProps.liquidGlass) {
-            LiquidGlassMode.none => null,
-            LiquidGlassMode.ultra => LiquidGlassQuality.ultra,
-            LiquidGlassMode.standard => LiquidGlassQuality.standard,
-          },
+          liquidGlass:
+              themeProps.liquidGlass == LiquidGlassMode.ultra &&
+                  !MediaQuery.highContrastOf(context)
+              ? LiquidGlassQuality.ultra
+              : null,
           emojiFont: (family: FontFamily.twEmoji.value, pattern: emojiPattern),
           stackedBanners: !ref.watch(isMobileViewProvider),
           bannerTopInset: ref.watch(overlayTopOffsetProvider),

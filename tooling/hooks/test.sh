@@ -8,7 +8,7 @@ tests=(*_test.sh)
 shopt -u nullglob
 
 if [[ ${#tests[@]} -eq 0 ]]; then
-  echo 'no hook tests found under tool/hooks/' >&2
+  echo 'no hook tests found under tooling/hooks/' >&2
   exit 1
 fi
 

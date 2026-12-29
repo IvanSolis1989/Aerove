@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/core/core.dart';
 import 'package:aerove_concord/database/database.dart' as db;
@@ -48,6 +49,7 @@ void main() {
   final old = DateTime.utc(2000);
   String url(String key) => 'http://127.0.0.1:${server.port}/$key';
   late String blocked;
+  int? bundledScriptId;
 
   setUpAll(() {
     loadAppLocalizations(const Locale('en'));
@@ -75,9 +77,13 @@ void main() {
     });
     setup = _Setup();
     mocks = coreMocks();
+    bundledScriptId = null;
     final profile = Profile.normal().copyWith(scriptId: 2);
     container = ProviderContainer(
       overrides: [
+        bundledConcordInstallationProvider.overrideWith(
+          (_) => BundledConcordInstallation(bundledScriptId),
+        ),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         profilesProvider.overrideWith(
           () => TestProfiles([profile, Profile.normal().copyWith(scriptId: 2)]),
@@ -165,6 +171,17 @@ void main() {
       expect(await first.content, 'first');
       expect(first.lastUpdateTime.isAfter(old), isTrue);
     }
+
+    test(
+      'auto refresh uses a custom URL on a previously bundled script',
+      () async {
+        bundledScriptId = b.id;
+        await batch();
+
+        expect(requests, ['a', 'u']);
+        expect(await file.readAsString(), 'stale');
+      },
+    );
 
     for (final entry in ['single', 'all', 'auto']) {
       test('F2169 $entry repairs a non-UTF-8 script', () async {

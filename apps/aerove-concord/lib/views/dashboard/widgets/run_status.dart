@@ -127,30 +127,31 @@ class _Cells extends ConsumerWidget {
         ),
         // With no profile there are no rules or proxies, so every mode goes
         // direct.
-        if (profile == null)
-          _Cell(label: appLocalizations.outboundMode, value: '—')
-        else
-          PopupAnchor(
-            placement: PopupPlacement.overAnchorStart,
-            bare: true,
-            targetBuilder: (open) => _Cell(
-              label: appLocalizations.outboundMode,
-              value: mode.label,
-              picks: true,
-              onPressed: open,
-            ),
-            popupBuilder: (_) => PopupMenu(
-              items: [
-                for (final item in Mode.values)
-                  PopupMenuItem(
-                    label: item.label,
-                    glyph: outboundModeGlyphOf(item),
-                    checked: item == mode,
-                    onPressed: () => changeOutboundMode(ref, item),
+        Flexible(
+          child: profile == null
+              ? _Cell(label: appLocalizations.outboundMode, value: '—')
+              : PopupAnchor(
+                  placement: PopupPlacement.overAnchorStart,
+                  bare: true,
+                  targetBuilder: (open) => _Cell(
+                    label: appLocalizations.outboundMode,
+                    value: mode.label,
+                    picks: true,
+                    onPressed: open,
                   ),
-              ],
-            ),
-          ),
+                  popupBuilder: (_) => PopupMenu(
+                    items: [
+                      for (final item in Mode.values)
+                        PopupMenuItem(
+                          label: item.label,
+                          glyph: outboundModeGlyphOf(item),
+                          checked: item == mode,
+                          onPressed: () => changeOutboundMode(ref, item),
+                        ),
+                    ],
+                  ),
+                ),
+        ),
       ],
     );
   }

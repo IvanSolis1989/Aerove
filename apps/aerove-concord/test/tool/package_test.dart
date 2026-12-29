@@ -209,6 +209,7 @@ hooks:
       'concord-v0.9.6-pre.1+2',
       'concord-v0.1.0-alpha.1+2026121501',
       'concord-v0.2.0-alpha.1+2026122701',
+      'concord-v0.2.0-alpha.2+2026122901',
     ]) {
       expect(checkReleaseTag(tag), tag);
     }

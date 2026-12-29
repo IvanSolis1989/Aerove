@@ -8,13 +8,6 @@ body:
       value: |
         MiMo AI 会使用公开文字和当前仓库片段给出初步建议。补充信息可直接评论；维护者可通过 `/ai-help` 请求深度分析。
         不要公开订阅地址、节点凭据、API 密钥或个人数据。
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 产品版本 / Edition
-      options: [AEROVE 标准版, AEROVE Lite, 两版, 尚未安装或不确定]
-    validations:
-      required: true
   - type: input
     id: environment
     attributes:

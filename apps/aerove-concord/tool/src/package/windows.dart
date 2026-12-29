@@ -54,6 +54,7 @@ Map<String, String> innoVariables(
     'APP_NAME': appName,
     'APP_VERSION': context.pubspecVersion,
     'DISPLAY_NAME': config['display_name'] as String,
+    'AUTOSTART_ID': config['autostart_id'] as String,
     'PUBLISHER_NAME': config['publisher'] as String,
     'PUBLISHER_URL': config['publisher_url'] as String,
     'INSTALL_DIR_NAME':

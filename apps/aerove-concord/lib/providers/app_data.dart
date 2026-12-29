@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/database/usage.dart';
@@ -34,5 +35,6 @@ Future<void> clearAppData() async {
     await File('$path-shm').safeDelete(recursive: true);
   }
   await Directory(await appPath.profilesPath).safeDelete(recursive: true);
+  await clearBundledConcordInstallation();
   await service?.clearUsage();
 }

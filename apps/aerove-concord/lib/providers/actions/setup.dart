@@ -27,9 +27,12 @@ class SetupAction extends _$SetupAction
   Future<void>? _initialRun;
   var _resumeOnRestart = false;
   var _pendingForceApply = false;
+  Completer<int?>? _dashboardLanPatch;
 
   @override
-  void build() {}
+  void build() {
+    ref.onDispose(() => _finishDashboardLanPatch(_dashboardLanPatch));
+  }
 
   Future<bool> fullSetup() async {
     ref.read(proxiesActionProvider.notifier).cancelDelayTests();
@@ -510,6 +513,33 @@ class SetupAction extends _$SetupAction
     debouncer.call(FunctionTag.updateConfig, updateConfig);
   }
 
+  /// The normal config listener sends this preference. A running dashboard
+  /// action may wait for the core's applied mixed port from that same patch.
+  Future<int?> setDashboardLan(bool enabled, {required bool confirm}) {
+    _finishDashboardLanPatch(_dashboardLanPatch);
+    final settings = ref.read(patchClashConfigProvider.notifier);
+    if (ref.read(patchClashConfigProvider).allowLan == enabled) {
+      return Future<int?>.value();
+    }
+    final receipt = enabled && confirm ? Completer<int?>() : null;
+    _dashboardLanPatch = receipt;
+    settings.update((state) => state.copyWith(allowLan: enabled));
+    return receipt?.future ?? Future<int?>.value();
+  }
+
+  void cancelDashboardLanConfirmation(Future<int?> receipt) {
+    final pending = _dashboardLanPatch;
+    if (identical(pending?.future, receipt)) {
+      _finishDashboardLanPatch(pending);
+    }
+  }
+
+  void _finishDashboardLanPatch(Completer<int?>? receipt, [int? port]) {
+    if (receipt == null || !identical(_dashboardLanPatch, receipt)) return;
+    _dashboardLanPatch = null;
+    receipt.complete(port);
+  }
+
   @protected
   void resetCoreTraffic() {
     _core.api.resetTraffic();
@@ -524,32 +554,64 @@ class SetupAction extends _$SetupAction
   }
 
   Future<SetupResult> _patchConfig() async {
-    final DesktopCoreSession? session;
-    switch (await _admit(null)) {
-      case Refused(:final result):
-        return result;
-      case Admitted(session: final admitted):
-        session = admitted;
-    }
-    final sync = ref.read(coreStateSyncProvider);
-    final token = sync.patchStarted();
-    final seq = await _core.updateConfig(
-      configPatchOf(
-        _applier.effectivePatchConfig(
-          ref.read(patchClashConfigProvider),
-          session,
+    final receipt = _dashboardLanPatch;
+    try {
+      final DesktopCoreSession? session;
+      switch (await _admit(null)) {
+        case Refused(:final result):
+          return result;
+        case Admitted(session: final admitted):
+          session = admitted;
+      }
+      final core = _core;
+      final revision = core.lifecycleRevision;
+      final sync = ref.read(coreStateSyncProvider);
+      final token = sync.patchStarted();
+      final config = _applier.effectivePatchConfig(
+        ref.read(patchClashConfigProvider),
+        session,
+      );
+      final seq = await core.updateConfig(
+        configPatchOf(
+          config,
+          authentication: ref
+              .read(networkSettingProvider)
+              .authentication
+              .credentials,
+          hostCredential: ref.read(hostCredentialProvider),
+          options: ref.read(coreOptionsProvider),
         ),
-        authentication: ref
-            .read(networkSettingProvider)
-            .authentication
-            .credentials,
-        hostCredential: ref.read(hostCredentialProvider),
-        options: ref.read(coreOptionsProvider),
-      ),
-      generation: session?.connectionGeneration,
-    );
-    sync.patched(token, seq);
-    return SetupResult.applied;
+        generation: session?.connectionGeneration,
+      );
+      sync.patched(token, seq);
+      if (receipt != null &&
+          identical(_dashboardLanPatch, receipt) &&
+          config.allowLan &&
+          ref.mounted &&
+          identical(_core, core) &&
+          core.lifecycleRevision == revision) {
+        try {
+          final state = await core.api.general();
+          if (!state.fellBack &&
+              state.seq >= seq &&
+              state.general.allowLan &&
+              state.general.mixedPort > 0 &&
+              ref.mounted &&
+              identical(_core, core) &&
+              core.lifecycleRevision == revision) {
+            _finishDashboardLanPatch(receipt, state.general.mixedPort);
+          }
+        } catch (error) {
+          commonPrint.log(
+            'LAN settings readback: ${compactError(error)}',
+            logLevel: coreFailureLogLevel(error),
+          );
+        }
+      }
+      return SetupResult.applied;
+    } finally {
+      _finishDashboardLanPatch(receipt);
+    }
   }
 
   @protected

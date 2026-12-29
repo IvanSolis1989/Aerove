@@ -15,13 +15,7 @@ repos:
         stages: [pre-commit]
       - id: flutter-analyze
         name: flutter analyze (pre-push)
-        entry: python tooling/workspace.py run aerove -- flutter analyze --no-fatal-infos
-        language: system
-        pass_filenames: false
-        stages: [pre-push]
-      - id: shared-flutter-analyze
-        name: shared Flutter client analyze (pre-push)
-        entry: python tooling/workspace.py run-package aerove_client -- flutter analyze --no-fatal-infos
+        entry: python tooling/workspace.py run aerove-concord -- flutter analyze --no-fatal-infos
         language: system
         pass_filenames: false
         stages: [pre-push]

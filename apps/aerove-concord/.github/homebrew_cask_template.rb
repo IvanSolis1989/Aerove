@@ -10,7 +10,7 @@ cask "aerove-concord" do
     url "https://github.com/IvanSolis1989/Aerove/releases/download/concord-v#{version}/AEROVE-Concord-#{version}-macos-#{arch}.dmg"
   end
 
-  name "AEROVE Concord"
+  name "AEROVE"
   desc "Multi-platform proxy client based on the Concord core"
   homepage "https://github.com/IvanSolis1989/Aerove"
 

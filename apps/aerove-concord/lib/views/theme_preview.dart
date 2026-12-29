@@ -1,14 +1,30 @@
 import 'dart:math' as math;
 
 import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/models/models.dart' show ThemeProps;
 import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/state.dart';
+import 'package:aerove_concord/ui/aurora_wallpaper.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import 'theme_summary.dart';
+
+Widget? auroraThemePreview(
+  BuildContext context,
+  ThemeProps theme,
+  Brightness brightness, {
+  bool? pureBlack,
+}) => theme.auroraEnabled && !MediaQuery.highContrastOf(context)
+    ? SeededAuroraWallpaper(
+        colors: [for (final color in theme.auroraColors) Color(color)],
+        seed: theme.auroraSeed,
+        brightness: brightness,
+        pureBlack: pureBlack ?? theme.pureBlack,
+      )
+    : null;
 
 class PreviewChoice<T> {
   const PreviewChoice({
@@ -179,11 +195,27 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
     final tabAnimation = ref.watch(
       appSettingProvider.select((state) => state.tabAnimation),
     );
-    final liquidGlass = ref.watch(
+    final appearance = ref.watch(
       themeSettingProvider.select(
-        (state) => state.liquidGlass != LiquidGlassMode.none,
+        (state) => (
+          material: state.liquidGlass,
+          aurora: state.auroraEnabled,
+          colors: state.auroraColors,
+          seed: state.auroraSeed,
+          pureBlack: state.pureBlack,
+        ),
       ),
     );
+    final contrast = MediaQuery.highContrastOf(context);
+    final material = contrast ? LiquidGlassMode.none : appearance.material;
+    final wallpaper = appearance.aurora && !contrast
+        ? SeededAuroraWallpaper(
+            colors: [for (final color in appearance.colors) Color(color)],
+            seed: appearance.seed,
+            brightness: brightness,
+            pureBlack: appearance.pureBlack,
+          )
+        : null;
     return ThemeSummary(
       colorScheme: colorScheme,
       floating: floatingBar,
@@ -201,12 +233,13 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
             builder: (_, colorScheme, _) => AnimatedSwitcher(
               duration: _duration,
               child: AnimatedBuilder(
-                key: ValueKey((floatingBar, liquidGlass)),
+                key: ValueKey((floatingBar, material, wallpaper != null)),
                 animation: _slideCurve,
                 builder: (_, _) => MiniScreen(
                   colorScheme: colorScheme,
                   floatingBar: floatingBar,
-                  liquidGlass: liquidGlass,
+                  material: material,
+                  wallpaper: wallpaper,
                   selected: _selected,
                   previous: _previous,
                   progress: _previous == null ? 1 : _slideCurve.value,
@@ -233,7 +266,8 @@ class MiniScreen extends StatelessWidget {
     super.key,
     required this.colorScheme,
     required this.floatingBar,
-    this.liquidGlass = false,
+    this.material = LiquidGlassMode.none,
+    this.wallpaper,
     this.selected = 0,
     this.previous,
     this.progress = 1,
@@ -246,9 +280,8 @@ class MiniScreen extends StatelessWidget {
   final ColorScheme colorScheme;
   final bool floatingBar;
 
-  /// Draws a floating bar as glass; a docked one stays a fill, as the app's
-  /// does.
-  final bool liquidGlass;
+  final LiquidGlassMode material;
+  final Widget? wallpaper;
 
   final int selected;
   final int? previous;
@@ -258,18 +291,23 @@ class MiniScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sketch = SizedBox.expand(
-      child: CustomPaint(
-        painter: _MiniScreenPainter(
-          colorScheme: colorScheme,
-          floatingBar: floatingBar,
-          liquidGlass: liquidGlass,
-          selected: selected,
-          previous: previous,
-          progress: progress,
-          tabAnimation: tabAnimation,
+    final sketch = Stack(
+      fit: StackFit.expand,
+      children: [
+        ?wallpaper,
+        CustomPaint(
+          painter: _MiniScreenPainter(
+            colorScheme: colorScheme,
+            floatingBar: floatingBar,
+            material: material,
+            hasWallpaper: wallpaper != null,
+            selected: selected,
+            previous: previous,
+            progress: progress,
+            tabAnimation: tabAnimation,
+          ),
         ),
-      ),
+      ],
     );
     final onSelect = this.onSelect;
     if (onSelect == null) {
@@ -369,7 +407,8 @@ class _MiniScreenPainter extends CustomPainter {
   const _MiniScreenPainter({
     required this.colorScheme,
     required this.floatingBar,
-    required this.liquidGlass,
+    required this.material,
+    required this.hasWallpaper,
     required this.selected,
     required this.previous,
     required this.progress,
@@ -378,13 +417,14 @@ class _MiniScreenPainter extends CustomPainter {
 
   final ColorScheme colorScheme;
   final bool floatingBar;
-  final bool liquidGlass;
+  final LiquidGlassMode material;
+  final bool hasWallpaper;
   final int selected;
   final int? previous;
   final double progress;
   final TabAnimation tabAnimation;
 
-  bool get _glass => floatingBar && liquidGlass;
+  bool get _glass => material != LiquidGlassMode.none;
 
   static _MiniPage _pageOf(int index) =>
       _MiniPage.values[index % _MiniPage.values.length];
@@ -423,8 +463,22 @@ class _MiniScreenPainter extends CustomPainter {
       blurRadius: unit,
       offset: Offset(0, unit * 0.3),
     );
-    if (_glass) {
+    if (_glass && material == LiquidGlassMode.ultra) {
       _paintGlassBar(canvas, geometry, shadow);
+    } else if (material == LiquidGlassMode.standard) {
+      final shape = floatingBar ? AppShape.full : AppShape.none;
+      final path = shape.getOuterPath(geometry.bar);
+      canvas
+        ..save()
+        ..clipPath(path);
+      _paintPages(
+        canvas,
+        geometry,
+        blur: MaskFilter.blur(BlurStyle.normal, unit * 0.55),
+      );
+      canvas
+        ..drawPath(path, Paint()..color = dock.withValues(alpha: 0.32))
+        ..restore();
     } else if (floatingBar) {
       _fill(canvas, geometry.bar, dock, AppShape.full, shadows: [shadow]);
     } else {
@@ -435,10 +489,12 @@ class _MiniScreenPainter extends CustomPainter {
 
   void _paintPages(Canvas canvas, _MiniGeometry geometry, {MaskFilter? blur}) {
     final size = geometry.size;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = SurfaceLevel.page.colorOf(colorScheme),
-    );
+    if (!hasWallpaper) {
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = SurfaceLevel.page.colorOf(colorScheme),
+      );
+    }
     canvas.save();
     canvas.clipRect(Offset.zero & size, doAntiAlias: false);
     final previous = this.previous;
@@ -479,7 +535,8 @@ class _MiniScreenPainter extends CustomPainter {
   void _paintGlassBar(Canvas canvas, _MiniGeometry geometry, BoxShadow shadow) {
     final bar = geometry.bar;
     final unit = geometry.unit;
-    final path = AppShape.full.getOuterPath(bar);
+    final shape = floatingBar ? AppShape.full : AppShape.none;
+    final path = shape.getOuterPath(bar);
     final style = LiquidGlassStyle.pill(colorScheme);
     canvas
       ..save()
@@ -489,11 +546,7 @@ class _MiniScreenPainter extends CustomPainter {
           ..addRect(bar.inflate(unit * 3))
           ..addPath(path, Offset.zero),
       );
-    AppShape.full.paintInterior(
-      canvas,
-      bar.shift(shadow.offset),
-      shadow.toPaint(),
-    );
+    shape.paintInterior(canvas, bar.shift(shadow.offset), shadow.toPaint());
     // Each shape blurs on its own in one pass, where a blurred layer would
     // cost an offscreen pass per sketch on every frame of the theme page.
     canvas
@@ -509,7 +562,7 @@ class _MiniScreenPainter extends CustomPainter {
     canvas
       ..drawPath(path, Paint()..color = style.tint)
       ..drawPath(
-        AppShape.full.getOuterPath(bar.deflate(rimWidth / 2)),
+        shape.getOuterPath(bar.deflate(rimWidth / 2)),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = rimWidth
@@ -558,6 +611,11 @@ class _MiniScreenPainter extends CustomPainter {
       geometry.unit,
       content,
       blur: blur,
+      paneOpacity: switch (material) {
+        LiquidGlassMode.none => 1,
+        LiquidGlassMode.standard => 0.48,
+        LiquidGlassMode.ultra => 0.25,
+      },
     ).paint(_pageOf(index));
     canvas.restore();
   }
@@ -616,7 +674,8 @@ class _MiniScreenPainter extends CustomPainter {
   bool shouldRepaint(_MiniScreenPainter oldDelegate) {
     return oldDelegate.colorScheme != colorScheme ||
         oldDelegate.floatingBar != floatingBar ||
-        oldDelegate.liquidGlass != liquidGlass ||
+        oldDelegate.material != material ||
+        oldDelegate.hasWallpaper != hasWallpaper ||
         oldDelegate.selected != selected ||
         oldDelegate.previous != previous ||
         oldDelegate.progress != progress ||
@@ -633,8 +692,11 @@ class _PageSketch {
     this.unit,
     this.content, {
     this.blur,
+    required double paneOpacity,
   }) : width = content.width / unit,
-       card = SurfaceLevel.card.colorOf(colorScheme),
+       card = SurfaceLevel.card
+           .colorOf(colorScheme)
+           .withValues(alpha: paneOpacity),
        inset = SurfaceLevel.inset.colorOf(colorScheme),
        text = colorScheme.onSurface.withValues(alpha: 0.72),
        line = colorScheme.onSurfaceVariant.withValues(alpha: 0.4),

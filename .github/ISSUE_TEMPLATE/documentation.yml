@@ -1,5 +1,5 @@
 name: 文档与教程 / Documentation
-description: 安装、使用、版本说明或双版本文档中的错误和歧义
+description: 安装、使用说明或开发文档中的错误和歧义
 title: "[文档] "
 labels: [documentation]
 body:
@@ -10,8 +10,8 @@ body:
     id: location
     attributes:
       label: 文档位置 / Location
-      description: 公开链接或仓库文件路径，加上章节；说明涉及标准版、Lite 还是两版
-      placeholder: "docs/aerove/network-defaults.md 的某一节"
+      description: 提供公开链接或仓库文件路径与章节
+      placeholder: "docs/README.md 的某一节"
     validations:
       required: true
   - type: textarea

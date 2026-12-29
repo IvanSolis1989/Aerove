@@ -1,4 +1,4 @@
-display_name: AEROVE Concord
+display_name: AEROVE
 
 icon: ./assets/images/icon.png
 
@@ -8,12 +8,12 @@ supported_mime_type:
   - x-scheme-handler/flclash
 
 keywords:
-  - AEROVE Concord
+  - AEROVE
   - Clash
   - Concord
   - Proxy
 
-generic_name: AEROVE Concord
+generic_name: AEROVE
 
 categories:
   - Network

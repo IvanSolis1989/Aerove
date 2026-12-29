@@ -532,6 +532,12 @@ _ThemeProps _$ThemePropsFromJson(Map<String, dynamic> json) => _ThemeProps(
         _readLiquidGlass(json, 'liquidGlass'),
       ) ??
       LiquidGlassMode.none,
+  auroraEnabled: json['auroraEnabled'] as bool? ?? false,
+  auroraColors: json['auroraColors'] == null
+      ? _defaultAuroraColors
+      : _auroraColorsFromJson(json['auroraColors']),
+  auroraSeed: (json['auroraSeed'] as num?)?.toInt() ?? 271828,
+  auroraRotationDay: (json['auroraRotationDay'] as num?)?.toInt() ?? 0,
   textScale: json['textScale'] == null
       ? const TextScale()
       : TextScale.fromJson(json['textScale'] as Map<String, dynamic>),
@@ -548,6 +554,10 @@ Map<String, dynamic> _$ThemePropsToJson(_ThemeProps instance) =>
       'sidebarBlur': instance.sidebarBlur,
       'filledPrefixIcons': instance.filledPrefixIcons,
       'liquidGlass': _$LiquidGlassModeEnumMap[instance.liquidGlass]!,
+      'auroraEnabled': instance.auroraEnabled,
+      'auroraColors': instance.auroraColors,
+      'auroraSeed': instance.auroraSeed,
+      'auroraRotationDay': instance.auroraRotationDay,
       'textScale': instance.textScale,
       'systemFontFamily': instance.fontFamily,
     };

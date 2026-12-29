@@ -1,6 +1,6 @@
 id=flclash_mitm_ca
-name=AEROVE Concord MITM CA
+name=AEROVE MITM CA
 version=1
 versionCode=1
-author=AEROVE Concord
-description=Adds AEROVE Concord's MITM certificate to the system's trusted CAs.
+author=AEROVE
+description=Adds AEROVE's MITM certificate to the system's trusted CAs.

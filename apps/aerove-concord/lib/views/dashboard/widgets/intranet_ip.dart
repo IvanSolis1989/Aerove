@@ -69,7 +69,9 @@ class IntranetIpCard extends ConsumerWidget {
     final address = localIp == null || localIp.isEmpty
         ? null
         : allowLan
-        ? '$localIp:$port'
+        ? localIp.contains(':')
+              ? '[$localIp]:$port'
+              : '$localIp:$port'
         : localIp;
     void change(bool value) => ref
         .read(patchClashConfigProvider.notifier)

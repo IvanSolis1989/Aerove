@@ -103,7 +103,6 @@ void main() {
     await pumpDashboard(tester, const Size(1220, 824));
 
     final current = rectOf(tester, StatusCard);
-    final upload = rectOf(tester, SpeedCard);
     final mode = rectOf(tester, OutboundModeBar);
     final systemProxy = tester.getRect(find.byType(NetworkTakeoverTile).first);
     final tun = tester.getRect(find.byType(NetworkTakeoverTile).last);
@@ -115,17 +114,18 @@ void main() {
     final groups = rectOf(tester, ProxyGroupsCard);
 
     expect(current.height, 208);
-    expect(current.width, closeTo(upload.width * 2 + 16, 0.01));
+    expect(current.width, closeTo(service.width * 4 + 48, 0.01));
+    expect(find.byType(SpeedCard), findsNothing);
     expect(mode.top, current.bottom + 16);
     expect(mode.height, 64);
-    expect(mode.width, closeTo(current.width, 0.01));
-    expect(systemProxy.left, closeTo(upload.left, 0.01));
-    expect(tun.right, closeTo(upload.right + 16 + upload.width, 0.01));
+    expect(mode.width, closeTo(service.width * 2 + 16, 0.01));
+    expect(systemProxy.left, closeTo(mode.right + 16, 0.01));
+    expect(tun.right, closeTo(current.right, 0.01));
     expect(intranet.top, mode.bottom + 16);
     expect(intranet.height, 176);
     expect(profile.top, intranet.top);
     expect(profile.left, closeTo(intranet.right + 16, 0.01));
-    expect(service.width, closeTo(upload.width, 0.01));
+    expect(service.width, closeTo(intranet.width, 0.01));
     expect(
       tester.widget<ServiceStatusCard>(find.byType(ServiceStatusCard)).columns,
       1,
@@ -180,20 +180,17 @@ void main() {
   ) async {
     await pumpDashboard(tester, const Size(1440, 900));
 
-    final upload = rectOf(tester, SpeedCard);
+    final current = rectOf(tester, StatusCard);
     final service = rectOf(tester, ServiceStatusCard);
     final memory = rectOf(tester, MemoryInfo);
-    expect(service.width, closeTo(upload.width, 0.01));
+    expect(service.width, closeTo((current.width - 48) / 4, 0.01));
     expect(
       tester.widget<ServiceStatusCard>(find.byType(ServiceStatusCard)).columns,
       2,
     );
     expect(memory.top, service.top);
     expect(memory.left, closeTo(service.right + 16, 0.01));
-    expect(
-      memory.right,
-      closeTo(rectOf(tester, SpeedCard).right + 16 + upload.width, 0.01),
-    );
+    expect(memory.right, closeTo(current.right, 0.01));
     expect(tester.takeException(), isNull);
 
     await teardown(tester);
@@ -244,7 +241,9 @@ void main() {
     expect(find.byType(ProxyGroupsCard), findsNothing);
     expect(stats.height, greaterThan(112));
     expect(stats.bottom, 660 - 24);
-    expect(stats.width, closeTo(current.width, 0.01));
+    expect(stats.width, closeTo(groups.width, 0.01));
+    expect(stats.left, closeTo(current.left, 0.01));
+    expect(groups.right, closeTo(current.right, 0.01));
     expect(groups.top, stats.top);
     expect(find.text('12 groups', findRichText: true), findsOneWidget);
     expect(scrollExtentOf(tester), 0);
@@ -289,7 +288,7 @@ void main() {
 
     final current = rectOf(tester, StatusCard);
     final memory = rectOf(tester, MemoryInfo);
-    expect(rectOf(tester, SpeedCard).width, 440);
+    expect(current.width, closeTo(440 * 4 + 48, 0.01));
     expect(current.left - 16, closeTo(2560 - 24 - memory.right, 0.01));
     expect(rectOf(tester, ConnectionsTableCard).bottom, 1440 - 24);
     expect(tester.takeException(), isNull);
@@ -361,20 +360,19 @@ void main() {
     );
 
     final current = rectOf(tester, StatusCard);
-    final upload = rectOf(tester, SpeedCard);
     final mode = rectOf(tester, OutboundModeBar);
     final tun = tester.getRect(find.byType(NetworkTakeoverTile).last);
     final intranet = rectOf(tester, IntranetIpCard);
     final service = rectOf(tester, ServiceStatusCard);
 
     expect(current.width, 800 - 16 - 24);
-    expect(current.width, closeTo(upload.width * 2 + gap, 0.01));
+    expect(find.byType(SpeedCard), findsNothing);
     expect(mode.width, current.width);
-    expect(tun.width, closeTo(upload.width, 0.01));
+    expect(tun.width, closeTo((current.width - gap) / 2, 0.01));
     expect(intranet.top, tun.bottom + gap);
     expect(service.top, intranet.top);
     expect(service.left, closeTo(intranet.right + gap, 0.01));
-    expect(service.width, closeTo(upload.width, 0.01));
+    expect(service.width, closeTo(tun.width, 0.01));
     expect(find.byType(MemoryInfo), findsNothing);
     expect(find.byType(OutboundModeCard), findsNothing);
     expect(tester.takeException(), isNull);
@@ -391,7 +389,7 @@ void main() {
     expect(groups.left, closeTo(profile.right + gap, 0.01));
     expect(stats.top, profile.bottom + gap);
     expect(stats.left, profile.left);
-    expect(stats.width, closeTo(upload.width, 0.01));
+    expect(stats.width, closeTo(tun.width, 0.01));
     expect(find.byType(ConnectionsTableCard), findsNothing);
     expect(find.byType(Scrollable), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -445,27 +443,45 @@ void main() {
     final card = rectOf(tester, StatusCard);
     expect(card.left, 16);
     expect(card.right, 400 - 16);
-    expect(find.byType(VpnCard), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('dashboard-control-vpnButton')),
+      findsOneWidget,
+    );
     expect(find.byType(NetworkTakeoverCard), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(ServiceStatusCard),
+        matching: find.byType(ConnectionStatsCard),
+      ),
+      findsOneWidget,
+    );
 
     await teardown(tester);
   });
 
-  testWidgets('a tablet or a landscape phone gets the same grid, the VPN '
-      'switch in place of the takeover', (tester) async {
-    for (final size in const [Size(1280, 800), Size(915, 412)]) {
-      await pumpDashboard(tester, size, platform: SupportPlatform.Android);
+  testWidgets(
+    'a tablet or landscape phone keeps three equal network controls',
+    (tester) async {
+      for (final size in const [Size(1280, 800), Size(915, 412)]) {
+        await pumpDashboard(tester, size, platform: SupportPlatform.Android);
 
-      final mode = rectOf(tester, OutboundModeBar);
-      final vpn = rectOf(tester, VpnTile);
-      expect(vpn.width, closeTo(mode.width, 0.01));
-      expect(vpn.height, mode.height);
-      expect(find.byType(NetworkTakeoverTile), findsNothing);
-      expect(find.byType(StatusCard), findsOneWidget);
-      expect(find.byType(NetworkSpeedCard), findsNothing);
-      expect(tester.takeException(), isNull);
-    }
+        Rect control(DashboardWidget card) => tester.getRect(
+          find.byKey(ValueKey('dashboard-control-${card.name}')),
+        );
+        final mode = control(DashboardWidget.outboundMode);
+        final vpn = control(DashboardWidget.vpnButton);
+        final lan = control(DashboardWidget.intranetIp);
+        expect(vpn.width, closeTo(mode.width, 0.01));
+        expect(lan.width, closeTo(mode.width, 0.01));
+        expect(vpn.top, mode.top);
+        expect(lan.top, mode.top);
+        expect(find.byType(NetworkTakeoverTile), findsNothing);
+        expect(find.byType(StatusCard), findsOneWidget);
+        expect(find.byType(NetworkSpeedCard), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
 
-    await teardown(tester);
-  });
+      await teardown(tester);
+    },
+  );
 }

@@ -172,7 +172,7 @@ void main() {
     expect(updates, [
       (
         id: appName,
-        displayName: appName,
+        displayName: appDisplayName,
         executable: executable,
         enabled: true,
       ),

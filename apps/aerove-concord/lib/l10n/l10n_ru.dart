@@ -424,10 +424,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sendFromPhonePermissionDenied =>
-      'Чтобы получить ссылку с телефона, AEROVE Concord нужно разрешение «Устройства поблизости» для доступа к локальной сети. Включите его в настройках приложения.';
+      'Чтобы получить ссылку с телефона, AEROVE нужно разрешение «Устройства поблизости» для доступа к локальной сети. Включите его в настройках приложения.';
 
   @override
-  String get sendFromPhonePageTitle => 'Отправить ссылку в AEROVE Concord';
+  String get sendFromPhonePageTitle => 'Отправить ссылку в AEROVE';
 
   @override
   String get sendFromPhonePageHint => 'Ссылка на подписку или ссылка на прокси';
@@ -444,7 +444,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get shareQrcodeTip =>
-      'Отсканируйте в AEROVE Concord на другом устройстве, чтобы импортировать этот профиль.';
+      'Отсканируйте в AEROVE на другом устройстве, чтобы импортировать этот профиль.';
 
   @override
   String get qrcodeTooLongTip =>
@@ -538,7 +538,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get desc =>
-      'AEROVE Concord: Многоплатформенный прокси-клиент на основе ядра Concord: простой и удобный, с открытым исходным кодом и без рекламы.';
+      'AEROVE — прокси-клиент с открытым исходным кодом без рекламы на базе ядра Concord.';
 
   @override
   String get startVpn => 'Запуск VPN…';
@@ -1100,6 +1100,38 @@ class AppLocalizationsRu extends AppLocalizations {
   String get liquidGlass => 'Жидкое стекло';
 
   @override
+  String get surfaceMaterial => 'Материал поверхностей';
+
+  @override
+  String get wallpaper => 'Фон';
+
+  @override
+  String get classicWallpaper => 'Классический цвет';
+
+  @override
+  String get liquidGlassModeNone => 'Однотонный';
+
+  @override
+  String get liquidGlassModeStandard => 'Мягкий матовый';
+
+  @override
+  String get liquidGlassModeUltra => 'Кристальный';
+
+  @override
+  String get auroraWallpaper => 'Живая аврора';
+
+  @override
+  String get auroraColors => 'Цвета фона';
+
+  @override
+  String auroraEditColor(int index) {
+    return 'Изменить цвет фона $index';
+  }
+
+  @override
+  String get auroraRegenerate => 'Новый фон';
+
+  @override
   String get keepAliveIntervalDesc => 'Интервал TCP keep-alive';
 
   @override
@@ -1378,7 +1410,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get disclaimerDesc =>
-      'Перед использованием AEROVE Concord («Программа») внимательно прочитайте это заявление и убедитесь, что понимаете его. Нажимая «Согласен», вы подтверждаете, что прочитали и поняли изложенное ниже. Если не хотите продолжать, нажмите «Выход».';
+      'Перед использованием AEROVE («Программа») внимательно прочитайте это заявление и убедитесь, что понимаете его. Нажимая «Согласен», вы подтверждаете, что прочитали и поняли изложенное ниже. Если не хотите продолжать, нажмите «Выход».';
 
   @override
   String get disclaimerSoftwareTitle => 'Характер программы';
@@ -2538,7 +2570,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get helperCorruptTip =>
-      'Служба Helper недоступна, поэтому TUN-режим включить нельзя. Переустановите AEROVE Concord.';
+      'Служба Helper недоступна, поэтому TUN-режим включить нельзя. Переустановите AEROVE.';
 
   @override
   String get helperInsecureDirTip =>
@@ -2553,12 +2585,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String coreBlockedByPolicyTip(Object code) {
-    return 'Windows отказалась запускать FlClashCore.exe (ошибка $code). Политики контроля приложений, такие как Smart App Control или AppLocker, блокируют неподписанные программы; разрешите AEROVE Concord в этой политике или отключите её и повторите попытку.';
+    return 'Windows отказалась запускать FlClashCore.exe (ошибка $code). Политики контроля приложений, такие как Smart App Control или AppLocker, блокируют неподписанные программы; разрешите AEROVE в этой политике или отключите её и повторите попытку.';
   }
 
   @override
   String get coreBlockedBySmartAppControlTip =>
-      'Smart App Control в Windows заблокировал неподписанный FlClashCore.exe. Откройте Безопасность Windows → Управление приложениями и браузером → Параметры Smart App Control, выберите «Выкл.» и снова запустите AEROVE Concord. Повторно включить Smart App Control без переустановки Windows нельзя.';
+      'Smart App Control в Windows заблокировал неподписанный FlClashCore.exe. Откройте Безопасность Windows → Управление приложениями и браузером → Параметры Smart App Control, выберите «Выкл.» и снова запустите AEROVE. Повторно включить Smart App Control без переустановки Windows нельзя.';
 
   @override
   String get hideFromList => 'Скрыть из списка';
@@ -3444,7 +3476,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get initFailedTip =>
-      'При запуске AEROVE Concord произошла ошибка, и работа не может быть продолжена. Скопируйте подробности, чтобы сообщить о проблеме. Если ошибка повторяется, очистка данных обычно позволяет снова запустить приложение.';
+      'При запуске AEROVE произошла ошибка, и работа не может быть продолжена. Скопируйте подробности, чтобы сообщить о проблеме. Если ошибка повторяется, очистка данных обычно позволяет снова запустить приложение.';
 
   @override
   String get errorDetails => 'Подробности ошибки';
@@ -4276,7 +4308,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmEnableTip =>
-      'AEROVE Concord сможет читать всё, что отправляется на расшифровываемые узлы, включая cookie и пароли. Включайте только для узлов, которые нужно перезаписывать.';
+      'AEROVE сможет читать всё, что отправляется на расшифровываемые узлы, включая cookie и пароли. Включайте только для узлов, которые нужно перезаписывать.';
 
   @override
   String get generateCertificate => 'Создать сертификат';
@@ -4286,7 +4318,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get regenerateCertificateTip =>
-      'Новый сертификат заменит текущий; AEROVE Concord по возможности удалит текущий из доверенных корневых сертификатов этого устройства. На каждое другое устройство, доверяющее текущему, нужно установить новый.';
+      'Новый сертификат заменит текущий; AEROVE по возможности удалит текущий из доверенных корневых сертификатов этого устройства. На каждое другое устройство, доверяющее текущему, нужно установить новый.';
 
   @override
   String get exportCertificate => 'Экспортировать сертификат';
@@ -4373,7 +4405,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmInstallSystemCaTip =>
-      'Обнаружен root: сертификат будет добавлен в доверенные сертификаты системы как модуль Magisk, KernelSU или APatch «AEROVE Concord MITM CA». После этого ему будут доверять все приложения устройства, а любой, у кого есть его закрытый ключ, сможет расшифровать HTTPS-трафик устройства. Чтобы отменить это, создайте сертификат заново или удалите модуль в root-менеджере и перезагрузите устройство. Если в root отказано, сертификат будет установлен как пользовательский.';
+      'Обнаружен root: сертификат будет добавлен в доверенные сертификаты системы как модуль Magisk, KernelSU или APatch «AEROVE MITM CA». После этого ему будут доверять все приложения устройства, а любой, у кого есть его закрытый ключ, сможет расшифровать HTTPS-трафик устройства. Чтобы отменить это, создайте сертификат заново или удалите модуль в root-менеджере и перезагрузите устройство. Если в root отказано, сертификат будет установлен как пользовательский.';
 
   @override
   String get mitmInstallUserCaTip =>
@@ -4399,7 +4431,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String mitmOldSystemCertificateLeftTip(Object name) {
-    return 'Старый сертификат $name всё ещё среди доверенных системных сертификатов. Разрешите AEROVE Concord доступ root в менеджере root и создайте сертификат заново или удалите там модуль «AEROVE Concord MITM CA» и перезагрузите устройство.';
+    return 'Старый сертификат $name всё ещё среди доверенных системных сертификатов. Разрешите AEROVE доступ root в менеджере root и создайте сертификат заново или удалите там модуль «AEROVE MITM CA» и перезагрузите устройство.';
   }
 
   @override
@@ -4425,14 +4457,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmRemoveSystemCertificateTip =>
-      'Сертификат добавлен в систему root-модулем «AEROVE Concord MITM CA». Разрешите AEROVE Concord доступ root в менеджере root и повторите попытку или удалите там модуль и перезагрузите устройство.';
+      'Сертификат добавлен в систему root-модулем «AEROVE MITM CA». Разрешите AEROVE доступ root в менеджере root и повторите попытку или удалите там модуль и перезагрузите устройство.';
 
   @override
   String get mitmDecryptHost => 'Расшифровывать этот хост';
 
   @override
   String mitmDecryptHostTip(Object host) {
-    return 'Добавить $host в список имён хостов? AEROVE Concord сможет читать всё, что на него отправляется, включая cookie и пароли.';
+    return 'Добавить $host в список имён хостов? AEROVE сможет читать всё, что на него отправляется, включая cookie и пароли.';
   }
 
   @override
@@ -4581,7 +4613,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmSkipDeviceRule =>
-      'Этому правилу нужны сведения об устройстве или сети, которые AEROVE Concord не может получить';
+      'Этому правилу нужны сведения об устройстве или сети, которые AEROVE не может получить';
 
   @override
   String get mitmSkipRequirement =>
@@ -4589,7 +4621,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmSkipManagedCa =>
-      'Сертификатом ЦС управляет AEROVE Concord; модуль не может его изменить';
+      'Сертификатом ЦС управляет AEROVE; модуль не может его изменить';
 
   @override
   String get mitmSkipProxies =>
@@ -4597,11 +4629,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmSkipAppOnly =>
-      'Это функция исходного приложения, которой нет в AEROVE Concord';
+      'Это функция исходного приложения, которой нет в AEROVE';
 
   @override
   String get mitmSkipReflect =>
-      'AEROVE Concord не может отправить пакеты обратно отправителю';
+      'AEROVE не может отправить пакеты обратно отправителю';
 
   @override
   String get mitmSkipSkipVerifyAll =>
@@ -4822,7 +4854,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get updateInstallPermissionDesc =>
-      'У AEROVE Concord ещё нет разрешения на установку приложений, поэтому Android заблокирует это обновление. Включите «Установка неизвестных приложений» для AEROVE Concord в настройках системы, затем вернитесь и установите обновление.';
+      'У AEROVE ещё нет разрешения на установку приложений, поэтому Android заблокирует это обновление. Включите «Установка неизвестных приложений» для AEROVE в настройках системы, затем вернитесь и установите обновление.';
 
   @override
   String get updateNotVerified =>
@@ -4830,7 +4862,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get updateRestartTip =>
-      'AEROVE Concord закроется для установки обновления и снова откроется после завершения.';
+      'AEROVE закроется для установки обновления и снова откроется после завершения.';
 
   @override
   String get updateDownloadFailed => 'Не удалось загрузить обновление.';
@@ -5109,11 +5141,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tailnetStartHint =>
-      'Tailscale подключится автоматически после запуска службы AEROVE Concord.';
+      'Tailscale подключится автоматически после запуска службы AEROVE.';
 
   @override
   String get tailnetSuspendedDesc =>
-      'Tailscale подключится автоматически, когда AEROVE Concord выйдет из режима приостановки.';
+      'Tailscale подключится автоматически, когда AEROVE выйдет из режима приостановки.';
 
   @override
   String get tailnetRetryHint =>
@@ -5416,7 +5448,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mitmNoCertificateTip =>
-      'Для расшифровки HTTPS нужен корневой сертификат, который AEROVE Concord создаёт на этом устройстве.';
+      'Для расшифровки HTTPS нужен корневой сертификат, который AEROVE создаёт на этом устройстве.';
 
   @override
   String get generate => 'Создать';

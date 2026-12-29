@@ -5,121 +5,160 @@ import 'dart:ui' as ui;
 import 'package:aerove_concord/common/constant.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _res = 'android/app/src/main/res';
+
+String _resource(String name) => File('$_res/$name.xml').readAsStringSync();
+
 String _androidAttribute(String source, String element, String attribute) {
-  final elementTag = RegExp('<$element\\b[^>]*>').firstMatch(source)!.group(0)!;
-  return RegExp('android:$attribute="([^"]+)"')
-      .firstMatch(elementTag)!
-      .group(1)!;
+  final tag = RegExp('<$element\\b[^>]*>').firstMatch(source)![0]!;
+  return RegExp('android:$attribute="([^"]+)"').firstMatch(tag)![1]!;
+}
+
+Future<ui.Image> _image(String path) async {
+  final codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('TV launcher icons meet density-specific minimum sizes', () async {
-    const expectedSizes = {
-      'mdpi': 80,
-      'hdpi': 120,
-      'xhdpi': 160,
-      'xxhdpi': 240,
-      'xxxhdpi': 320,
+  test('launcher artwork provides every phone and TV density', () async {
+    const sizes = {
+      'mdpi': 48,
+      'hdpi': 72,
+      'xhdpi': 96,
+      'xxhdpi': 144,
+      'xxxhdpi': 192,
     };
-
-    for (final MapEntry(key: density, value: size) in expectedSizes.entries) {
-      final file = File(
-        'android/app/src/main/res/'
-        'mipmap-television-$density/ic_launcher.webp',
-      );
-      expect(file.existsSync(), isTrue, reason: 'missing ${file.path}');
-
-      final codec = await ui.instantiateImageCodec(await file.readAsBytes());
-      final frame = await codec.getNextFrame();
-      expect(
-        (frame.image.width, frame.image.height),
-        (size, size),
-        reason: file.path,
-      );
-      frame.image.dispose();
-      codec.dispose();
+    for (final MapEntry(key: density, value: size) in sizes.entries) {
+      final paths = {
+        'mipmap-$density/ic_launcher': size,
+        'mipmap-$density/ic_launcher_round': size,
+        'mipmap-television-$density/ic_launcher': size * 5 ~/ 3,
+      };
+      for (final MapEntry(key: path, value: width) in paths.entries) {
+        final image = await _image('$_res/$path.png');
+        addTearDown(image.dispose);
+        expect((image.width, image.height), (width, width), reason: path);
+        final rgba = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        expect(rgba.getUint8(3), 0, reason: path);
+      }
     }
+    final banner = await _image('$_res/mipmap-xhdpi/ic_banner.png');
+    addTearDown(banner.dispose);
+    expect((banner.width, banner.height), (320, 180));
   });
 
-  test('TV adaptive launcher icon stays centered in the safe zone', () {
-    final adaptiveIcon = _resource('mipmap-television-anydpi-v26/ic_launcher');
-    expect(
-      _androidAttribute(adaptiveIcon, 'foreground', 'drawable'),
-      '@drawable/ic_launcher_foreground_tv',
-    );
-    expect(
-      _androidAttribute(adaptiveIcon, 'background', 'drawable'),
-      '@drawable/ic_launcher_plate',
-    );
+  test('all adaptive icons point to the inset AEROVE ribbon', () async {
+    for (final MapEntry(key: path, value: foreground) in {
+      'mipmap-anydpi-v26/ic_launcher': 'ic_launcher_foreground',
+      'mipmap-anydpi-v26/ic_launcher_round': 'ic_launcher_foreground',
+      'mipmap-television-anydpi-v26/ic_launcher': 'ic_launcher_foreground_tv',
+    }.entries) {
+      final adaptive = _resource(path);
+      expect(
+        _androidAttribute(adaptive, 'background', 'drawable'),
+        '@color/ic_launcher_background',
+      );
+      expect(
+        _androidAttribute(adaptive, 'foreground', 'drawable'),
+        '@drawable/$foreground',
+      );
+      expect(
+        _androidAttribute(adaptive, 'monochrome', 'drawable'),
+        '@drawable/ic_launcher_monochrome',
+      );
+      final vector = _resource('drawable/$foreground');
+      for (final edge in ['Left', 'Top', 'Right', 'Bottom']) {
+        expect(_androidAttribute(vector, 'inset', 'inset$edge'), '16.666667%');
+      }
+      expect(
+        _androidAttribute(vector, 'bitmap', 'src'),
+        '@drawable/aerove_ribbon',
+      );
+    }
 
-    final glyph = _insetGlyph('ic_launcher_foreground_tv', 108);
-    const safeZone = ui.Rect.fromLTWH(18, 18, 72, 72);
-
-    expect(glyph.bounds.left, greaterThanOrEqualTo(safeZone.left));
-    expect(glyph.bounds.top, greaterThanOrEqualTo(safeZone.top));
-    expect(glyph.bounds.right, lessThanOrEqualTo(safeZone.right));
-    expect(glyph.bounds.bottom, lessThanOrEqualTo(safeZone.bottom));
-    expect(glyph.bounds.center.dx, closeTo(safeZone.center.dx, 0.5));
-    expect(glyph.bounds.center.dy, closeTo(safeZone.center.dy, 0.5));
-    expect(glyph.bounds.height, closeTo(70.12, 0.5));
+    final image = await _image('$_res/drawable-nodpi/aerove_ribbon.png');
+    addTearDown(image.dispose);
+    expect((image.width, image.height), (1024, 1024));
+    final pixels = (await image.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    ))!;
+    var radiusSquared = 0.0;
+    for (var y = 0; y < image.height; y++) {
+      for (var x = 0; x < image.width; x++) {
+        if (pixels.getUint8((y * image.width + x) * 4 + 3) < 16) continue;
+        final dx = ((x + 0.5 - image.width / 2).abs() + 0.5) * 72 / image.width;
+        final dy =
+            ((y + 0.5 - image.height / 2).abs() + 0.5) * 72 / image.height;
+        radiusSquared = math.max(radiusSquared, dx * dx + dy * dy);
+      }
+    }
+    expect(math.sqrt(radiusSquared), inInclusiveRange(30.0, 33.0));
   });
 
-  test('phone adaptive launcher glyph stays centered at its size', () async {
-    final glyph = _insetGlyph('ic_launcher_foreground', 108);
-    expect(glyph.bounds.center.dx, closeTo(54, 0.5));
-    expect(glyph.bounds.center.dy, closeTo(54, 0.5));
-    expect(glyph.bounds.height, closeTo(45.69, 0.5));
-    expect(glyph.radius, lessThanOrEqualTo(33));
+  test('light and dark launches use the same full-window brand treatment', () {
     expect(
-      await _haloRadius('ic_launcher_foreground', 108),
-      lessThanOrEqualTo(33),
+      _resource('values/ic_launcher_background'),
+      contains('<color name="ic_launcher_background">#0E1115</color>'),
     );
-  });
-
-  test('the launcher art is the halo bitmap under the vector glyph', () {
-    for (final foreground in [
-      'ic_launcher_foreground',
-      'ic_launcher_foreground_tv',
+    expect(
+      _resource('values/colors'),
+      contains(
+        '<color name="launch_background">@color/ic_launcher_background</color>',
+      ),
+    );
+    final legacy = _resource('drawable/launch_background');
+    expect(legacy, contains('android:drawable="@color/launch_background"'));
+    expect(legacy, contains('android:gravity="center"'));
+    expect(legacy, contains('android:src="@drawable/aerove_ribbon"'));
+    for (final variant in [
+      'values',
+      'values-night',
+      'values-v27',
+      'values-night-v27',
     ]) {
-      expect(_inset(foreground).drawable, 'ic_launcher_art');
-    }
-    expect(_layers('ic_launcher_art'), [
-      'ic_launcher_halo',
-      'ic_launcher_glyph',
-    ]);
-    expect(
-      File('$_res/drawable-xxxhdpi/ic_launcher_halo.webp').existsSync(),
-      isTrue,
-    );
-    expect(_resource('drawable/ic_launcher_glyph'), startsWith('<vector'));
-  });
-
-  test('the splash screen draws only the vector glyph', () {
-    for (final styles in ['values-v27', 'values-night-v27']) {
-      final source = _resource('$styles/styles');
+      final launch = RegExp(r'<style name="LaunchTheme"[^>]*>[\s\S]*?</style>')
+          .firstMatch(_resource('$variant/styles'))![0]!;
       expect(
-        RegExp(r'name="android:windowSplashScreenAnimatedIcon"[^>]*>([^<]+)<')
-            .firstMatch(source)![1],
-        '@drawable/ic_splash',
-        reason: styles,
+        launch,
+        contains('>@drawable/launch_background</item>'),
+        reason: variant,
       );
+      for (final bar in ['statusBarColor', 'navigationBarColor']) {
+        expect(
+          launch,
+          contains('name="android:$bar">@color/launch_background</item>'),
+        );
+      }
+      for (final bar in ['Status', 'Navigation']) {
+        expect(launch, contains('android:windowLight${bar}Bar"'));
+        expect(
+          launch,
+          isNot(contains('android:windowLight${bar}Bar">true</item>')),
+        );
+      }
+      if (variant.endsWith('-v27')) {
+        expect(
+          launch,
+          contains(
+            'name="android:windowSplashScreenBackground" tools:targetApi="s">@color/launch_background</item>',
+          ),
+        );
+        expect(
+          launch,
+          contains(
+            'name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/ic_launcher_foreground</item>',
+          ),
+        );
+      }
     }
-    final splashGlyph = _inset('ic_splash').drawable;
-    expect(_resource('drawable/$splashGlyph'), startsWith('<vector'));
-    expect(_resource('drawable/$splashGlyph'), isNot(contains('stroke')));
-    expect(
-      _resource('drawable/ic_launcher_glyph'),
-      contains('android:strokeColor'),
-    );
-
-    // An unplated splash icon is 288 dp and must fit a centered 192 dp circle.
-    final glyph = _insetGlyph('ic_splash', 288);
-    expect(glyph.bounds.center.dx, closeTo(144, 0.5));
-    expect(glyph.bounds.center.dy, closeTo(144, 0.5));
-    expect(glyph.bounds.height, closeTo(45.69 / 108 * 288, 0.5));
-    expect(glyph.radius, lessThanOrEqualTo(96));
   });
 
   test('launcher shortcuts sit on the default primary color', () {
@@ -137,116 +176,4 @@ void main() {
       );
     }
   });
-}
-
-const _res = 'android/app/src/main/res';
-
-String _resource(String name) => File('$_res/$name.xml').readAsStringSync();
-
-({String drawable, double fraction}) _inset(String drawable) {
-  final source = _resource('drawable/$drawable');
-  final child = _androidAttribute(source, 'inset', 'drawable');
-  expect(child, startsWith('@drawable/'));
-  final inset = _androidAttribute(source, 'inset', 'inset');
-  expect(inset, endsWith('%'));
-  return (
-    drawable: child.substring('@drawable/'.length),
-    fraction: double.parse(inset.substring(0, inset.length - 1)) / 100,
-  );
-}
-
-List<String> _layers(String drawable) => [
-  for (final item in RegExp(
-    r'<item android:drawable="@drawable/(\w+)"',
-  ).allMatches(_resource('drawable/$drawable')))
-    item[1]!,
-];
-
-/// The glyph of the vector under [drawable]'s inset, in dp of a [canvas] dp
-/// square: its bounds and how far it reaches from the canvas center.
-({ui.Rect bounds, double radius}) _insetGlyph(String drawable, double canvas) {
-  final (drawable: child, :fraction) = _inset(drawable);
-  var vector = _resource('drawable/$child');
-  if (!vector.startsWith('<vector')) {
-    vector = _resource('drawable/${_layers(child).last}');
-  }
-  expect(_androidAttribute(vector, 'vector', 'viewportWidth'), '240');
-  expect(_androidAttribute(vector, 'vector', 'viewportHeight'), '240');
-  double group(String name) =>
-      double.parse(_androidAttribute(vector, 'group', name));
-  final scale = group('scaleX');
-  expect(group('scaleY'), scale);
-  final dpPerUnit = canvas * (1 - 2 * fraction) / 240;
-  final offset = canvas * fraction;
-  ui.Offset place(ui.Offset p) => ui.Offset(
-    offset + (p.dx * scale + group('translateX')) * dpPerUnit,
-    offset + (p.dy * scale + group('translateY')) * dpPerUnit,
-  );
-  ui.Rect? bounds;
-  var radius = 0.0;
-  for (final extent in _extents(vector)) {
-    final center = place(extent.center);
-    final r = extent.radius * scale * dpPerUnit;
-    final box = ui.Rect.fromCircle(center: center, radius: r);
-    bounds = bounds?.expandToInclude(box) ?? box;
-    radius = math.max(
-      radius,
-      (center - ui.Offset(canvas / 2, canvas / 2)).distance + r,
-    );
-  }
-  return (bounds: bounds!, radius: radius);
-}
-
-/// The points and half-circle arcs that bound [vector]'s paths.
-Iterable<({ui.Offset center, double radius})> _extents(String vector) sync* {
-  for (final data in RegExp(r'android:pathData="([^"]+)"').allMatches(vector)) {
-    var current = ui.Offset.zero;
-    for (final command in RegExp(
-      r'([A-Za-z])([^A-Za-z]*)',
-    ).allMatches(data[1]!)) {
-      expect('MLAZ'.split(''), contains(command[1]));
-      final numbers = [
-        for (final n in RegExp(r'-?[\d.]+').allMatches(command[2]!))
-          double.parse(n[0]!),
-      ];
-      if (command[1] == 'Z') continue;
-      final end = ui.Offset(
-        numbers[numbers.length - 2],
-        numbers[numbers.length - 1],
-      );
-      if (command[1] == 'A') {
-        expect(numbers[0], numbers[1]);
-        expect((end - current).distance, closeTo(2 * numbers[0], 0.05));
-        yield (center: (current + end) / 2, radius: numbers[0]);
-      } else {
-        yield (center: end, radius: 0);
-      }
-      current = end;
-    }
-  }
-}
-
-/// How far the halo under [drawable] reaches from the canvas center, in dp.
-Future<double> _haloRadius(String drawable, double canvas) async {
-  final (drawable: art, :fraction) = _inset(drawable);
-  final halo = _layers(art).first;
-  final codec = await ui.instantiateImageCodec(
-    await File('$_res/drawable-xxxhdpi/$halo.webp').readAsBytes(),
-  );
-  addTearDown(codec.dispose);
-  final image = (await codec.getNextFrame()).image;
-  addTearDown(image.dispose);
-  final pixels = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-  final size = canvas * (1 - 2 * fraction);
-  var maxRadiusSquared = 0.0;
-  for (var y = 0; y < image.height; y++) {
-    for (var x = 0; x < image.width; x++) {
-      if (pixels.getUint8((y * image.width + x) * 4 + 3) == 0) continue;
-      final dx = ((x + 0.5 - image.width / 2).abs() + 0.5) * size / image.width;
-      final dy =
-          ((y + 0.5 - image.height / 2).abs() + 0.5) * size / image.height;
-      maxRadiusSquared = math.max(maxRadiusSquared, dx * dx + dy * dy);
-    }
-  }
-  return math.sqrt(maxRadiusSquared);
 }

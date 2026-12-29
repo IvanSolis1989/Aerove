@@ -2,11 +2,12 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application
         android:icon="@mipmap/ic_launcher"
-        android:label="AEROVE Concord Debug"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="AEROVE Debug"
         tools:replace="android:label">
         <service
             android:name=".TileService"
-            android:label="AEROVE Concord Debug"
+            android:label="AEROVE Debug"
             tools:replace="android:label" />
     </application>
 </manifest>

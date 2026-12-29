@@ -9,6 +9,7 @@ import 'package:aerove_concord/views/access.dart';
 import 'package:aerove_concord/views/backup_and_restore.dart';
 import 'package:aerove_concord/views/config/general.dart';
 import 'package:aerove_concord/views/hotkey.dart';
+import 'package:aerove_concord/views/profiles/resources.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,11 +45,13 @@ class _ToolViewState extends ConsumerState<ToolsView> {
   }
 
   Widget _buildNavigationMenuItem(NavigationItem navigationItem) {
-    return ListItem.open(
-      leading: GlyphIcon(navigationItem.glyph),
-      title: Text(navigationItem.label.label),
-      builder: navigationItem.builder,
-      forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
+    return MergeSemantics(
+      child: ListItem.open(
+        leading: GlyphIcon(navigationItem.glyph),
+        title: Text(navigationItem.label.label),
+        builder: navigationItem.builder,
+        forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
+      ),
     );
   }
 
@@ -83,6 +86,13 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
         const _BackupItem(),
+        MergeSemantics(
+          child: ListItem.open(
+            leading: const GlyphIcon(AppGlyphs.resources),
+            title: Text(context.appLocalizations.profileResources),
+            widget: const ProfileResourcesView(),
+          ),
+        ),
         const _GeneralItem(),
       ],
     );
@@ -98,7 +108,10 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         .navigationItems;
     final items = [
       if (navigation.isNotEmpty)
-        generateSection(items: navigation.map(_buildNavigationMenuItem)),
+        generateSection(
+          title: context.appLocalizations.more,
+          items: navigation.map(_buildNavigationMenuItem),
+        ),
       _getCoreList(),
       const MitmSection(),
       _getSettingList(),
@@ -210,10 +223,12 @@ class _GeneralItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.settings),
-      title: Text(context.appLocalizations.general),
-      widget: const GeneralView(),
+    return MergeSemantics(
+      child: ListItem.open(
+        leading: const GlyphIcon(AppGlyphs.settings),
+        title: Text(context.appLocalizations.general),
+        widget: const GeneralView(),
+      ),
     );
   }
 }

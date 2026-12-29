@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,7 +18,7 @@ const macosStatusIconSources = {
 const trayBaseSize = 18;
 const trayScales = [1, 2, 3, 4];
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   final rsvgConvert = await _findExecutable('rsvg-convert');
   if (rsvgConvert == null) {
     stderr.writeln(
@@ -31,6 +32,7 @@ Future<void> main() async {
   final tempDir = await Directory.systemTemp.createTemp('status_icons_');
   final renderer = _Renderer(rsvgConvert, tempDir);
   try {
+    if (args.contains('--app-icons')) await _writeAppIcons(renderer);
     for (final name in statusIconNames) {
       final source = File('$sourceDir/$name.svg');
       if (!source.existsSync()) {
@@ -66,6 +68,50 @@ Future<void> main() async {
       await tempDir.delete(recursive: true);
     }
   }
+}
+
+Future<void> _writeAppIcons(_Renderer renderer) async {
+  const res = 'android/app/src/main/res';
+  const mac = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
+  const densities = {
+    'mdpi': 48,
+    'hdpi': 72,
+    'xhdpi': 96,
+    'xxhdpi': 144,
+    'xxxhdpi': 192,
+  };
+  final tile = File('assets/images/icon.png');
+  final framed = await renderer.wrapRaster(tile);
+  final round = await renderer.wrapRaster(
+    File('$sourceDir/aerove-icon-tile.png'),
+    round: true,
+  );
+  final ribbon = await renderer.wrapRaster(
+    File('$sourceDir/aerove-ribbon.png'),
+  );
+  final output = {
+    'site/icon.png': 180,
+    'android/app/src/main/ic_launcher-playstore.png': 512,
+    for (final size in [16, 32, 64, 128, 256, 512])
+      '$mac/app_icon_$size.png': size,
+    for (final MapEntry(key: density, :value) in densities.entries) ...{
+      '$res/mipmap-$density/ic_launcher.png': value,
+      '$res/mipmap-television-$density/ic_launcher.png': value * 5 ~/ 3,
+    },
+  };
+  for (final MapEntry(key: path, value: size) in output.entries) {
+    await File(path).writeAsBytes(await renderer.render(framed, size));
+  }
+  for (final MapEntry(key: density, value: size) in densities.entries) {
+    await File('$res/mipmap-$density/ic_launcher_round.png')
+        .writeAsBytes(await renderer.render(round, size));
+  }
+  await tile.copy('$mac/app_icon_1024.png');
+  await File('$res/drawable-nodpi/aerove_ribbon.png')
+      .writeAsBytes(await renderer.render(ribbon, 1024));
+  final icon = File('assets/images/icon.ico');
+  await _writeIco(renderer, framed, icon, sizes: icoSizes);
+  await icon.copy('windows/runner/resources/app_icon.ico');
 }
 
 Future<void> _writeTrayVariants(
@@ -114,6 +160,19 @@ class _Renderer {
   final String rsvgConvert;
   final Directory tempDir;
   int _sequence = 0;
+
+  Future<File> wrapRaster(File source, {bool round = false}) async {
+    final encoded = base64Encode(await source.readAsBytes());
+    final file = File('${tempDir.path}/${_sequence++}-raster.svg');
+    return file.writeAsString('''
+<svg xmlns="http://www.w3.org/2000/svg"
+    xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1 1">
+  <clipPath id="circle"><circle cx=".5" cy=".5" r=".5"/></clipPath>
+  <image ${round ? 'clip-path="url(#circle)"' : ''} width="1" height="1"
+      xlink:href="data:image/png;base64,$encoded"/>
+</svg>
+''');
+  }
 
   Future<Uint8List> render(File source, int size) async {
     final output = File('${tempDir.path}/${_sequence++}-$size.png');

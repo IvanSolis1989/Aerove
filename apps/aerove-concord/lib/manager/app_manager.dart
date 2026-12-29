@@ -269,7 +269,7 @@ class AppSidebarContainer extends ConsumerWidget {
     final viewMode = navigationState.viewMode;
     final currentIndex = navigationState.currentIndex;
     final backdropOpacity = ref.watch(windowBlurProvider);
-    final page = SurfaceLevel.page.colorOf(context.colorScheme);
+    final page = Theme.of(context).scaffoldBackgroundColor;
     final chrome = context.colorScheme.chromeSurface;
     void onSelected(int index) {
       _handleToPage(ref, navigationItems[index].label);

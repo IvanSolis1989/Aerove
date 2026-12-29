@@ -6,15 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        AEROVE 标准版与 Lite 的共同客户端功能需双向评估；平台专有能力请说明适用条件。
+        涉及特定设备或系统的功能请说明适用平台。
         MiMo AI 会使用公开文字和仓库片段初步评估，不承诺采纳、排期或自动修改代码。
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 涉及版本 / Edition
-      options: [两版共同功能, AEROVE 标准版, AEROVE Lite, 不确定]
-    validations:
-      required: true
   - type: dropdown
     id: platforms
     attributes:

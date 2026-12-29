@@ -36,24 +36,32 @@ Future<Map<String, dynamic>> composedByCore(
       inbounds: inbounds,
       system: system,
     ).withPatch(patch, hostEffects: hostEffects);
-    final recipeFile = File(join(dir.path, 'recipe.yaml'))
-      ..writeAsStringSync(json.encode({'compose': recipe.toJson()}));
-    final result = await Process.run(concordBinary!, [
-      '-t',
-      '-c',
-      recipeFile.path,
-      '--document',
-      if (android) '--android',
-    ]);
-    final report = json.decode(result.stdout as String) as Map;
-    if (report['error'] case final Object error) {
-      throw StateError('$error (${report['reason']} at ${report['path']})');
-    }
-    return json.decode(json.encode(loadYaml(report['document'] as String)))
-        as Map<String, dynamic>;
+    return await composedRecipeByCore(recipe, dir, android: android);
   } finally {
     await dir.delete(recursive: true);
   }
+}
+
+Future<Map<String, dynamic>> composedRecipeByCore(
+  Recipe recipe,
+  Directory directory, {
+  bool android = false,
+}) async {
+  final recipeFile = File(join(directory.path, 'recipe.yaml'));
+  await recipeFile.writeAsString(json.encode({'compose': recipe.toJson()}));
+  final result = await Process.run(concordBinary!, [
+    '-t',
+    '-c',
+    recipeFile.path,
+    '--document',
+    if (android) '--android',
+  ]);
+  final report = json.decode(result.stdout as String) as Map;
+  if (report['error'] case final Object error) {
+    throw StateError('$error (${report['reason']} at ${report['path']})');
+  }
+  return json.decode(json.encode(loadYaml(report['document'] as String)))
+      as Map<String, dynamic>;
 }
 
 Future<Map<String, dynamic>> composedWithPatch(

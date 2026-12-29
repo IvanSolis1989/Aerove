@@ -4,12 +4,12 @@ import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/pages/home.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/config/general.dart';
 import 'package:aerove_concord/views/navigation.dart';
 import 'package:aerove_concord/views/tools.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +25,232 @@ void main() {
   setUp(() {
     navigationPort = navigation;
     addTearDown(() => navigationPort = null);
+  });
+
+  testWidgets(
+    'floating dock responds to active vertical drag and tab changes',
+    (tester) async {
+      const size = Size(400, 800);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      const listKey = ValueKey('dock-vertical-content');
+      const horizontalKey = ValueKey('dock-horizontal-content');
+      final container = ProviderContainer(
+        overrides: [
+          navigationItemsStateProvider.overrideWithValue(
+            NavigationItemsState(
+              value: [
+                NavigationItem(
+                  glyph: AppGlyphs.dashboard,
+                  label: PageLabel.dashboard,
+                  builder: (_) => ListView(
+                    key: listKey,
+                    controller: scroll,
+                    children: [
+                      SizedBox(
+                        height: 120,
+                        child: ListView(
+                          key: horizontalKey,
+                          scrollDirection: Axis.horizontal,
+                          children: const [SizedBox(width: 900)],
+                        ),
+                      ),
+                      const SizedBox(height: 1500),
+                    ],
+                  ),
+                ),
+                NavigationItem(
+                  glyph: AppGlyphs.tools,
+                  label: PageLabel.tools,
+                  builder: (_) => const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      globalState.container = container;
+      container.read(viewSizeProvider.notifier).value = size;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TestApp(includeNavigatorKey: false, child: HomePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double width() =>
+          tester.getSize(find.byType(FloatingNavigationBar)).width;
+      final expanded = width();
+      await tester.drag(find.byKey(horizontalKey), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(width(), expanded);
+      scroll.jumpTo(50);
+      await tester.pumpAndSettle();
+      expect(width(), expanded);
+
+      await tester.drag(find.byKey(listKey), const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(width(), lessThan(expanded));
+      await tester.drag(find.byKey(listKey), const Offset(0, 100));
+      await tester.pumpAndSettle();
+      expect(width(), expanded);
+
+      await tester.drag(find.byKey(listKey), const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(width(), lessThan(expanded));
+      await tester.tap(_glyph(AppGlyphs.tools));
+      await tester.pumpAndSettle();
+      expect(container.read(currentPageLabelProvider), PageLabel.tools);
+      expect(width(), expanded);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('reduced motion jumps straight to the selected home tab', (
+    tester,
+  ) async {
+    const size = Size(400, 800);
+    const targetKey = ValueKey('reduced-motion-target');
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      overrides: [
+        navigationItemsStateProvider.overrideWithValue(
+          NavigationItemsState(
+            value: [
+              NavigationItem(
+                glyph: AppGlyphs.dashboard,
+                label: PageLabel.dashboard,
+                builder: (_) => const SizedBox.expand(),
+              ),
+              NavigationItem(
+                glyph: AppGlyphs.tools,
+                label: PageLabel.tools,
+                builder: (_) => const SizedBox.expand(key: targetKey),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    container.read(viewSizeProvider.notifier).value = size;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TestApp(
+          includeNavigatorKey: false,
+          child: MediaQuery(
+            data: MediaQueryData(size: size, disableAnimations: true),
+            child: HomePage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(_glyph(AppGlyphs.tools));
+    await tester.pump();
+
+    expect(container.read(currentPageLabelProvider), PageLabel.tools);
+    expect(tester.getTopLeft(find.byKey(targetKey)), Offset.zero);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fixed bar preserves body clearance when its material changes', (
+    tester,
+  ) async {
+    const size = Size(400, 800);
+    const bottom = 24.0;
+    const bodyKey = ValueKey('fixed-bar-body');
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: bottom);
+    addTearDown(tester.view.reset);
+    final material = ValueNotifier(LiquidGlassMode.none);
+    addTearDown(material.dispose);
+    double? inset;
+    final container = ProviderContainer(
+      overrides: [
+        navigationItemsStateProvider.overrideWithValue(
+          NavigationItemsState(
+            value: [
+              NavigationItem(
+                glyph: AppGlyphs.dashboard,
+                label: PageLabel.dashboard,
+                builder: (_) => Builder(
+                  builder: (context) {
+                    inset = context.bottomInset;
+                    return const SizedBox.expand(key: bodyKey);
+                  },
+                ),
+              ),
+              NavigationItem(
+                glyph: AppGlyphs.tools,
+                label: PageLabel.tools,
+                builder: (_) => const SizedBox.expand(),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    container.read(viewSizeProvider.notifier).value = size;
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(floatingNavigationBar: false));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          includeNavigatorKey: false,
+          child: ValueListenableBuilder<LiquidGlassMode>(
+            valueListenable: material,
+            builder: (_, mode, child) =>
+                AeroAppearance(material: mode, child: child!),
+            child: const HomePage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bar = find.byType(NavigationBar);
+    final bounds = tester.getRect(bar);
+    expect(bounds, const Rect.fromLTWH(0, 696, 400, 104));
+    expect(tester.getRect(find.byKey(bodyKey)).bottom, bounds.top);
+    expect(inset, 0);
+    for (final mode in [LiquidGlassMode.standard, LiquidGlassMode.ultra]) {
+      material.value = mode;
+      await tester.pumpAndSettle();
+      expect(bar, findsOneWidget);
+      expect(tester.getRect(bar), bounds);
+      expect(tester.getRect(find.byKey(bodyKey)).bottom, size.height);
+      expect(inset, bounds.height);
+      final surface = find.ancestor(
+        of: bar,
+        matching: find.byType(AeroSurface),
+      );
+      expect(surface, findsOneWidget);
+      expect(
+        find.descendant(of: surface, matching: find.byType(BackdropFilter)),
+        mode == LiquidGlassMode.standard ? findsOneWidget : findsNothing,
+      );
+    }
+    material.value = LiquidGlassMode.none;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(bar), bounds);
+    expect(tester.getRect(find.byKey(bodyKey)).bottom, bounds.top);
+    expect(inset, 0);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -224,8 +450,6 @@ void main() {
         '${animation.name} tab switch and retains user scrolling', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = const Size(1184, 2560);
       tester.view.devicePixelRatio = 3;
       tester.view.padding = const FakeViewPadding(top: 85.2, bottom: 60);
@@ -300,6 +524,6 @@ void main() {
 
       expect(position().pixels, savedOffset);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: const TargetPlatformVariant({TargetPlatform.android}));
   }
 }

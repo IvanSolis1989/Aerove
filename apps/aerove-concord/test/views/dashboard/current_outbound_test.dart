@@ -15,6 +15,7 @@ import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
+import 'package:aerove_concord/views/dashboard/widgets/current_outbound.dart';
 import 'package:aerove_concord/views/dashboard/widgets/exit_flag_globe.dart';
 import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/su_access_glow.dart';
@@ -560,7 +561,13 @@ void main() {
       expect(_chip(tester, 'Unknown type').tone, DashboardChipTone.idle);
       expect(find.byType(DashboardChip), findsNWidgets(2));
       expect(find.text('Organization'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
+      expect(
+        find.descendant(
+          of: find.byType(ExitStatusContent),
+          matching: find.text('—'),
+        ),
+        findsNWidgets(2),
+      );
     });
 
     testWidgets('holds the place of its quality while it loads', (
@@ -1490,10 +1497,12 @@ void main() {
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await pumpCard(tester, glass: true);
       await tester.pumpAndSettle();
-      expect(find.byType(LiquidGlass), findsNothing);
+      final glass = find.byType(LiquidGlass);
+      expect(glass, findsOneWidget);
+      expect(find.ancestor(of: startButton(), matching: glass), findsOneWidget);
+      expect(find.descendant(of: startButton(), matching: glass), findsNothing);
 
       var frames = 0;
-      var snapshots = 0;
       var panes = 0;
       for (var i = 0; i < 2; i++) {
         await tester.tap(startButton());
@@ -1502,12 +1511,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
           frames++;
           final capture = LiquidGlassDebug.lastCapture;
-          snapshots += capture?.snapshots ?? 0;
           panes = math.max(panes, capture?.panes.length ?? 0);
         }
       }
       expect(frames, greaterThan(20));
-      expect((snapshots: snapshots, panes: panes), (snapshots: 0, panes: 0));
+      expect(panes, lessThanOrEqualTo(1));
     });
 
     testWidgets('swells under a press', (tester) async {

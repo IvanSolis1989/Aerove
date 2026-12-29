@@ -9,6 +9,7 @@ import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import 'card.dart';
 
@@ -74,15 +75,19 @@ class _Figure extends StatelessWidget {
 }
 
 class _SpeedChart extends LineChart {
-  _SpeedChart(BuildContext context, TrafficDirection direction, this.traffics)
-    : super.monotone(
-        key: ValueKey(direction),
-        values: [for (final t in traffics.list) direction.of(t).toDouble()],
-        revision: traffics.revision,
-        capacity: traffics.maxLength,
-        minScale: _minSpeedScale,
-        color: direction.colorOf(context),
-      );
+  _SpeedChart(
+    BuildContext context,
+    TrafficDirection direction,
+    this.traffics, {
+    super.minScale = _minSpeedScale,
+    double opacity = 1,
+  }) : super.monotone(
+         key: ValueKey(direction),
+         values: [for (final t in traffics.list) direction.of(t).toDouble()],
+         revision: traffics.revision,
+         capacity: traffics.maxLength,
+         color: direction.colorOf(context).withValues(alpha: opacity),
+       );
 
   final FixedList<Traffic> traffics;
 
@@ -92,6 +97,134 @@ class _SpeedChart extends LineChart {
       return null;
     }
     return super.appendedSince(previous);
+  }
+}
+
+FixedList<Traffic> _statusSamples(BuildContext context, WidgetRef ref) {
+  final active =
+      ref.watch(appVisibleProvider) &&
+      TickerMode.valuesOf(context).enabled &&
+      PageActivityScope.isActiveOf(context) &&
+      (ModalRoute.isCurrentOf(context) ?? true);
+  return active ? ref.watch(trafficsProvider) : ref.read(trafficsProvider);
+}
+
+class StatusTrafficCurves extends ConsumerWidget {
+  const StatusTrafficCurves({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final samples = _statusSamples(context, ref);
+    if (samples.length == 0) return const SizedBox.shrink();
+    final scale = samples.list.fold<double>(
+      _minSpeedScale,
+      (peak, sample) => math.max(
+        peak,
+        math.max(sample.up.toDouble(), sample.down.toDouble()),
+      ),
+    );
+    final opacity = MediaQuery.highContrastOf(context) ? 0.12 : 0.34;
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final direction in TrafficDirection.values)
+              _SpeedChart(
+                context,
+                direction,
+                samples,
+                minScale: scale,
+                opacity: opacity,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class StatusTrafficReadings extends ConsumerWidget {
+  const StatusTrafficReadings({
+    super.key,
+    required this.labelHeight,
+    required this.valueHeight,
+    required this.lineGap,
+  });
+
+  final double labelHeight;
+  final double valueHeight;
+  final double lineGap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final latest = _statusSamples(context, ref).list.lastOrNull;
+    final style = AppTextStyle.custom(context, size: 10, leading: 10).toTabular;
+    final format = NumberFormat.decimalPattern(
+      Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+    )..maximumFractionDigits = 1;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      spacing: lineGap,
+      children: [
+        for (final direction in TrafficDirection.values)
+          _StatusRate(
+            direction: direction,
+            rate: latest == null ? null : direction.of(latest).traffic,
+            format: format,
+            style: style,
+            minHeight: direction == TrafficDirection.upload
+                ? labelHeight
+                : valueHeight,
+          ),
+      ],
+    );
+  }
+}
+
+class _StatusRate extends StatelessWidget {
+  const _StatusRate({
+    required this.direction,
+    required this.rate,
+    required this.format,
+    required this.style,
+    required this.minHeight,
+  });
+
+  final TrafficDirection direction;
+  final TrafficShow? rate;
+  final NumberFormat format;
+  final TextStyle style;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = this.rate;
+    final value = rate == null
+        ? '—'
+        : '${format.format(num.parse(rate.value))} ${_speedUnit(rate)}';
+    return Semantics(
+      label: direction.labelOf(context),
+      value: rate == null ? context.appLocalizations.noData : value,
+      excludeSemantics: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minHeight),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 3,
+          children: [
+            GlyphIcon(
+              direction.glyph,
+              size: MediaQuery.textScalerOf(context).scale(10),
+            ),
+            Flexible(
+              child: Text(value, textAlign: TextAlign.end, style: style),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -198,6 +331,20 @@ class NetworkSpeedCard extends ConsumerWidget {
     final traffics = ref.watch(trafficsProvider);
     final total = ref.watch(totalTrafficProvider);
     final latest = traffics.list.safeLast(const Traffic());
+    final tiles = Row(
+      spacing: 10,
+      children: [
+        for (final direction in TrafficDirection.values)
+          Expanded(
+            child: _SpeedTile(
+              direction: direction,
+              speed: direction.of(latest),
+              total: direction.of(total),
+              traffics: traffics,
+            ),
+          ),
+      ],
+    );
     return DashboardCard(
       semanticLabel: context.appLocalizations.networkSpeed,
       child: Column(
@@ -207,20 +354,7 @@ class NetworkSpeedCard extends ConsumerWidget {
             title: context.appLocalizations.networkSpeed,
           ),
           const SizedBox(height: 12),
-          Row(
-            spacing: 10,
-            children: [
-              for (final direction in TrafficDirection.values)
-                Expanded(
-                  child: _SpeedTile(
-                    direction: direction,
-                    speed: direction.of(latest),
-                    total: direction.of(total),
-                    traffics: traffics,
-                  ),
-                ),
-            ],
-          ),
+          tiles,
         ],
       ),
     );

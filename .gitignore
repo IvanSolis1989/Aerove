@@ -33,8 +33,6 @@ migrate_working_dir/
 .packages
 .pub-cache/
 .pub/
-/apps/aerove/build/
-/apps/aerove/dist/
 
 # Symbolication related
 app.*.symbols
@@ -53,38 +51,11 @@ app.*.map.json
 /docs/.drafts/
 
 
-# Android Studio will place build artifacts here
-/apps/aerove/android/app/debug
-/apps/aerove/android/app/profile
-/apps/aerove/android/app/release
-/apps/aerove/android/**/.cxx
-/apps/aerove/android/**/build
-/apps/aerove/android/common/**/.**/
-/apps/aerove/android/common/local.*
-# Left in place by builds from before the gomobile Core.
-/apps/aerove/android/core/**/includes/
-/apps/aerove/android/core/**/cmake-build-*/
-/apps/aerove/android/core/**/jniLibs/
-
-#FlClash
-/apps/aerove/libclash/
-/apps/aerove/android/app/src/main/jniLibs/
-/apps/aerove/services/helper/target
-/apps/aerove/macos/**/Package.resolved
-/apps/aerove/macos/build/
-/apps/aerove/env.json
-/apps/aerove/core_sha256.json
-/apps/aerove/core/.mihomo/
-/apps/aerove/core/.mihomo.previous/
-/apps/aerove/core/.mihomo-*/
-/apps/aerove/core/.mihomo*.lock
-/apps/aerove/plugins/rust_api/.claude/
 /issue-triage/
 devtools_options.yaml
 
 # FVM Version Cache
 .fvm/
 .fvmrc
-/apps/aerove/coverage/lcov.info
 
 /tooling/website/.output/

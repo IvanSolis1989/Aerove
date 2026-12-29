@@ -38,7 +38,10 @@ void main() {
 
   void seed(List<DashboardWidget> widgets) => container
       .read(appSettingProvider.notifier)
-      .update((state) => state.copyWith(dashboardWidgets: widgets));
+      .update(
+        (state) =>
+            state.copyWith(dashboardWidgets: widgets, trafficStatistics: false),
+      );
 
   // The cards sway for as long as they are edited, so nothing settles.
   Future<void> settle(WidgetTester tester) async {
@@ -108,20 +111,81 @@ void main() {
   ScrollPosition positionOf(WidgetTester tester) =>
       tester.state<ScrollableState>(find.byType(Scrollable).first).position;
 
+  void standStill(WidgetTester tester) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+
+  testWidgets('Android groups saved controls and restores the group together', (
+    tester,
+  ) async {
+    const initial = [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.vpnButton,
+      DashboardWidget.networkTakeover,
+      DashboardWidget.profiles,
+      DashboardWidget.networkSpeed,
+      DashboardWidget.intranetIp,
+      DashboardWidget.connectionStats,
+    ];
+    standStill(tester);
+    seed(initial);
+    await pumpDashboard(tester);
+
+    Finder control(DashboardWidget card) =>
+        find.byKey(ValueKey('dashboard-control-${card.name}'));
+    expect(control(DashboardWidget.vpnButton), findsOneWidget);
+    expect(control(DashboardWidget.intranetIp), findsOneWidget);
+    expect(find.byType(ConnectionStatsCard), findsOneWidget);
+    expect(control(DashboardWidget.outboundMode), findsNothing);
+    expect(find.byType(ServiceStatusCard), findsNothing);
+
+    await edit(tester);
+    expect(saved(), initial);
+    expect(find.byTooltip('Remove Network speed'), findsNothing);
+    expect(addRow('Network speed'), findsNothing);
+    await tester.tap(find.byTooltip('Remove Network'));
+    await settle(tester);
+    expect(saved(), [
+      DashboardWidget.currentOutbound,
+      DashboardWidget.networkTakeover,
+      DashboardWidget.profiles,
+      DashboardWidget.networkSpeed,
+      DashboardWidget.connectionStats,
+    ]);
+    expect(control(DashboardWidget.vpnButton), findsNothing);
+    expect(control(DashboardWidget.intranetIp), findsNothing);
+
+    await tester.ensureVisible(addRow('Network'));
+    await tester.tap(addRow('Network'));
+    await settle(tester);
+    expect(saved().skip(5), [
+      DashboardWidget.outboundMode,
+      DashboardWidget.vpnButton,
+      DashboardWidget.intranetIp,
+    ]);
+    expect(control(DashboardWidget.outboundMode), findsOneWidget);
+    expect(control(DashboardWidget.vpnButton), findsOneWidget);
+    expect(control(DashboardWidget.intranetIp), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await teardown(tester);
+  });
+
   testWidgets('edits the cards themselves, in order, above the ones to add', (
     tester,
   ) async {
     seed(const [
       DashboardWidget.currentOutbound,
       DashboardWidget.proxyGroups,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
     ]);
     await pumpEditor(tester);
 
     expect(find.byType(DashboardEditSway), findsWidgets);
     final current = top(tester, find.byType(StatusCard));
     final groups = top(tester, find.byType(ProxyGroupsCard));
-    final speed = top(tester, find.byType(NetworkSpeedCard));
+    final speed = top(tester, find.byType(UsageTodayCard));
     expect(current, lessThan(groups));
     expect(groups, lessThan(speed));
     expect(speed, lessThan(top(tester, find.text('Available to add'))));
@@ -138,21 +202,21 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
 
     final badge = find.ancestor(
-      of: find.byTooltip('Remove Network speed'),
+      of: find.byTooltip('Remove Traffic usage'),
       matching: find.byType(DashboardEditBadge),
     );
     expect(tester.getSize(badge), const Size.square(DashboardEditBadge.size));
     expect(
-      tester.getSize(find.byTooltip('Remove Network speed')),
+      tester.getSize(find.byTooltip('Remove Traffic usage')),
       const Size.square(DashboardEditBadge.size),
     );
     expect(
       tester
-          .getSemantics(find.bySemanticsLabel('Remove Network speed'))
+          .getSemantics(find.bySemanticsLabel('Remove Traffic usage'))
           .rect
           .size,
       const Size.square(DashboardEditBadge.size),
@@ -172,7 +236,7 @@ void main() {
     await tester.tapAt(tester.getRect(badge).bottomLeft + const Offset(3, -3));
     await tester.pump();
 
-    expect(saved(), isNot(contains(DashboardWidget.networkSpeed)));
+    expect(saved(), isNot(contains(DashboardWidget.usageToday)));
     expect(tester.takeException(), isNull);
     semantics.dispose();
 
@@ -202,11 +266,6 @@ void main() {
       discOf(tester, badge).center + const Offset(9, -9);
 
   // Without the sway, a card stands exactly where it is laid out.
-  void standStill(WidgetTester tester) {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-  }
 
   for (final (layout, platform, size) in const [
     ('a phone', SupportPlatform.Android, Size(412, 1400)),
@@ -329,28 +388,28 @@ void main() {
     tester,
   ) async {
     standStill(tester);
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
 
-    await tester.tap(find.byTooltip('Remove Network speed'));
+    await tester.tap(find.byTooltip('Remove Traffic usage'));
     await settle(tester);
 
     expect(tester.takeException(), isNull);
     expect(saved(), [DashboardWidget.currentOutbound]);
-    expect(find.byType(NetworkSpeedCard), findsNothing);
+    expect(find.byType(UsageTodayCard), findsNothing);
 
     await tester.tap(
       find.descendant(
-        of: addRow('Network speed'),
-        matching: find.text('Network speed'),
+        of: addRow('Traffic usage'),
+        matching: find.text('Traffic usage'),
       ),
     );
     await settle(tester);
 
     expect(tester.takeException(), isNull);
-    expect(saved(), contains(DashboardWidget.networkSpeed));
-    expect(find.byType(NetworkSpeedCard), findsOneWidget);
-    expect(addRow('Network speed'), findsNothing);
+    expect(saved(), contains(DashboardWidget.usageToday));
+    expect(find.byType(UsageTodayCard), findsOneWidget);
+    expect(addRow('Traffic usage'), findsNothing);
 
     await teardown(tester);
   });
@@ -392,7 +451,7 @@ void main() {
   testWidgets('a row just added closes before the row below can be tapped', (
     tester,
   ) async {
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
 
     await addTwiceQuickly(tester);
@@ -414,7 +473,7 @@ void main() {
   testWidgets('the row that is closing takes no second activation', (
     tester,
   ) async {
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
     final first = tester
         .widget<DashboardEditRow>(find.byType(DashboardEditRow).first)
@@ -433,7 +492,7 @@ void main() {
 
   testWidgets('leaving the edit while a row closes leaves the next edit '
       'tappable', (tester) async {
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
     final rows = find.byType(DashboardEditRow);
     final first = tester.widget<DashboardEditRow>(rows.at(0)).item;
@@ -456,17 +515,17 @@ void main() {
   testWidgets('leaving the edit while a card goes out takes the card with it', (
     tester,
   ) async {
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
 
-    await tester.tap(find.byTooltip('Remove Network speed'));
+    await tester.tap(find.byTooltip('Remove Traffic usage'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.byTooltip('Done'));
     await settle(tester);
 
     expect(saved(), const [DashboardWidget.currentOutbound]);
-    expect(find.byType(NetworkSpeedCard), findsNothing);
+    expect(find.byType(UsageTodayCard), findsNothing);
 
     await teardown(tester);
   });
@@ -477,7 +536,7 @@ void main() {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
     final first = tester
         .widget<DashboardEditRow>(find.byType(DashboardEditRow).first)
@@ -502,18 +561,18 @@ void main() {
   testWidgets('a screen reader removes a card from its badge and adds it from '
       'its row', (tester) async {
     final semantics = tester.ensureSemantics();
-    seed(const [DashboardWidget.currentOutbound, DashboardWidget.networkSpeed]);
+    seed(const [DashboardWidget.currentOutbound, DashboardWidget.usageToday]);
     await pumpEditor(tester);
 
-    tester.semantics.tap(find.semantics.byLabel('Remove Network speed'));
+    tester.semantics.tap(find.semantics.byLabel('Remove Traffic usage'));
     await settle(tester);
     expect(saved(), const [DashboardWidget.currentOutbound]);
 
-    tester.semantics.tap(find.semantics.byLabel('Add Network speed'));
+    tester.semantics.tap(find.semantics.byLabel('Add Traffic usage'));
     await settle(tester);
     expect(saved(), const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
     ]);
 
     await teardown(tester);
@@ -525,7 +584,7 @@ void main() {
   ) async {
     seed(const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.profiles,
     ]);
     await pumpEditor(tester);
@@ -534,7 +593,7 @@ void main() {
       (widget) => widget is Tooltip && widget.message.startsWith('Remove '),
     );
     expect(removeBadges, findsNWidgets(2));
-    expect(find.byTooltip('Remove Network speed'), findsOneWidget);
+    expect(find.byTooltip('Remove Traffic usage'), findsOneWidget);
     expect(find.byTooltip('Remove Profile'), findsOneWidget);
 
     await teardown(tester);
@@ -544,20 +603,20 @@ void main() {
       'and can come back', (tester) async {
     seed(const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.profiles,
     ]);
     await pumpEditor(tester);
     final profiles = top(tester, find.byType(ProfilesCard));
 
-    await tester.tap(find.byTooltip('Remove Network speed'));
+    await tester.tap(find.byTooltip('Remove Traffic usage'));
     await tester.pump();
 
     expect(saved(), const [
       DashboardWidget.currentOutbound,
       DashboardWidget.profiles,
     ]);
-    final speed = find.byType(NetworkSpeedCard);
+    final speed = find.byType(UsageTodayCard);
     await tester.pump(const Duration(milliseconds: 100));
     expect(opacityOf(tester, speed), inExclusiveRange(0, 1));
     expect(top(tester, find.byType(ProfilesCard)), closeTo(profiles, 4));
@@ -569,23 +628,23 @@ void main() {
 
     await settle(tester);
     expect(
-      top(tester, addRow('Network speed')),
+      top(tester, addRow('Traffic usage')),
       greaterThan(top(tester, find.text('Available to add'))),
     );
 
-    await tester.tap(addRow('Network speed'));
+    await tester.tap(addRow('Traffic usage'));
     await settle(tester);
 
     expect(saved(), const [
       DashboardWidget.currentOutbound,
       DashboardWidget.profiles,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
     ]);
     expect(
-      top(tester, find.byType(NetworkSpeedCard)),
+      top(tester, find.byType(UsageTodayCard)),
       greaterThan(top(tester, find.byType(ProfilesCard))),
     );
-    expect(addRow('Network speed'), findsNothing);
+    expect(addRow('Traffic usage'), findsNothing);
 
     await teardown(tester);
   });
@@ -596,12 +655,12 @@ void main() {
     seed(const [
       DashboardWidget.currentOutbound,
       DashboardWidget.networkTakeover,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.profiles,
     ]);
     await pumpEditor(tester);
 
-    await tester.tap(find.byTooltip('Remove Network speed'));
+    await tester.tap(find.byTooltip('Remove Traffic usage'));
     await tester.pump();
 
     expect(saved(), const [
@@ -616,34 +675,30 @@ void main() {
   testWidgets('an added card first opens its room in view, then comes in', (
     tester,
   ) async {
-    seed(const [
-      DashboardWidget.currentOutbound,
-      DashboardWidget.outboundMode,
-      DashboardWidget.profiles,
-      DashboardWidget.proxyGroups,
-      DashboardWidget.serviceStatus,
-    ]);
-    await pumpEditor(tester, size: const Size(412, 700));
+    const height = 400.0;
+    seed(const [DashboardWidget.currentOutbound]);
+    await pumpEditor(tester, size: const Size(412, height));
     final position = positionOf(tester);
-    position.jumpTo(position.maxScrollExtent - 330);
+    final addUsage = addRow('Traffic usage');
+    await tester.ensureVisible(addUsage);
     await tester.pump();
     final before = position.pixels;
-    final speed = find.byType(NetworkSpeedCard);
+    final usage = find.byType(UsageTodayCard);
 
-    await tester.tap(addRow('Network speed'));
+    await tester.tap(addUsage);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(opacityOf(tester, speed), 0);
-    expect(position.pixels, greaterThan(before));
+    expect(opacityOf(tester, usage), 0);
+    expect(position.pixels, lessThan(before));
 
     await settle(tester);
 
-    expect(opacityOf(tester, speed), 1);
-    final card = tester.getRect(find.byType(NetworkSpeedCard));
+    expect(opacityOf(tester, usage), 1);
+    final card = tester.getRect(usage);
     expect(card.top, greaterThan(0));
     // The card sways, which carries its corners a few pixels either way.
-    expect(card.bottom, lessThanOrEqualTo(700 - 16 + 4));
+    expect(card.bottom, lessThanOrEqualTo(height - 16 + 4));
     expect(tester.takeException(), isNull);
 
     await teardown(tester);
@@ -653,14 +708,14 @@ void main() {
       'state', (tester) async {
     seed(const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.memoryInfo,
     ]);
     await pumpEditor(tester);
     final memory = tester.state(find.byType(MemoryInfo));
     final card = find.byType(MemoryInfo);
     final rise =
-        top(tester, card) - top(tester, find.byType(NetworkSpeedCard)) - 10;
+        top(tester, card) - top(tester, find.byType(UsageTodayCard)) - 10;
 
     final gesture = await tester.startGesture(tester.getCenter(card));
     await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
@@ -676,7 +731,7 @@ void main() {
     expect(saved(), const [
       DashboardWidget.currentOutbound,
       DashboardWidget.memoryInfo,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
     ]);
     expect(tester.state(find.byType(MemoryInfo)), same(memory));
     expect(tester.takeException(), isNull);
@@ -688,11 +743,11 @@ void main() {
       'once it has hung over a place', (tester) async {
     seed(const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.memoryInfo,
     ]);
     await pumpEditor(tester);
-    final speed = find.byType(NetworkSpeedCard);
+    final speed = find.byType(UsageTodayCard);
     final card = find.byType(MemoryInfo);
     final before = top(tester, speed);
     final held = top(tester, card);
@@ -713,7 +768,7 @@ void main() {
     expect(saved(), const [
       DashboardWidget.currentOutbound,
       DashboardWidget.memoryInfo,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
     ]);
     expect(tester.takeException(), isNull);
 
@@ -728,7 +783,17 @@ void main() {
     ]);
     await pumpEditor(tester);
 
-    await tester.tap(find.byType(MemoryInfo));
+    final grip = find
+        .ancestor(
+          of: find.byType(MemoryInfo),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Listener && widget.behavior == HitTestBehavior.opaque,
+          ),
+        )
+        .first;
+    expect(grip.hitTestable(), findsOneWidget);
+    await tester.tap(grip);
     await settle(tester);
 
     expect(find.byType(MemoryDetailSheet), findsNothing);
@@ -757,7 +822,7 @@ void main() {
   ) async {
     seed(const [
       DashboardWidget.currentOutbound,
-      DashboardWidget.networkSpeed,
+      DashboardWidget.usageToday,
       DashboardWidget.memoryInfo,
       DashboardWidget.profiles,
       DashboardWidget.proxyGroups,
@@ -783,7 +848,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(DashboardEditSway), findsNothing);
-    expect(find.byTooltip('Remove Network speed'), findsNothing);
+    expect(find.byTooltip('Remove Traffic usage'), findsNothing);
     expect(find.byTooltip('Edit'), findsOneWidget);
     expect(position.pixels, offset);
     expect(
@@ -870,7 +935,10 @@ void main() {
     seed(const [DashboardWidget.currentOutbound, DashboardWidget.profiles]);
     await pumpDashboard(tester, size: const Size(915, 412));
 
-    expect(find.byType(OutboundModeBar), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('dashboard-control-outboundMode')),
+      findsOneWidget,
+    );
     await edit(tester);
 
     expect(find.byType(DashboardEditSway), findsNothing);

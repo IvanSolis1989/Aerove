@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -8,6 +10,7 @@ import 'package:aerove_concord/views/config/dns.dart';
 import 'package:aerove_concord/views/config/general.dart';
 import 'package:aerove_concord/views/config/mitm.dart';
 import 'package:aerove_concord/views/navigation.dart';
+import 'package:aerove_concord/views/profiles/resources.dart';
 import 'package:aerove_concord/views/theme.dart';
 import 'package:aerove_concord/views/views.dart';
 import 'package:flutter/widgets.dart';
@@ -69,10 +72,59 @@ void main() {
   final toolDestinations = <String, Type>{
     'Theme': ThemeView,
     'Backup and restore': BackupAndRestore,
+    'Profile resources': ProfileResourcesView,
     'General': GeneralView,
     'DNS': DnsView,
     'Options': MitmOptionsView,
   };
+
+  testWidgets('scrolled tools expose a single labeled route action', (
+    tester,
+  ) async {
+    const size = Size(400, 720);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      overrides: [
+        noMitmCertificate,
+        profilesProvider.overrideWith(TestProfiles.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    container.read(viewSizeProvider.notifier).value = size;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TestApp(locale: Locale('en'), child: ToolsView()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('General'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    final target = find.bySemanticsLabel('General');
+    expect(target, findsOneWidget);
+    final node = tester.getSemantics(target);
+    expect(
+      node,
+      isSemantics(
+        label: 'General',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(find.byType(GeneralView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final entry in toolDestinations.entries) {
     testWidgets('tools opens ${entry.key}', (tester) async {

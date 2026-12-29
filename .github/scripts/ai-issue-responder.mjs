@@ -45,8 +45,8 @@ export async function listComments(api, number) {
 export async function respond({ plan, api, root, sha, apiKey, baseUrl, requestModel = callModel, now = Date.now() }) {
   if (!plan || (plan.number && !Number.isSafeInteger(plan.number))) return { skipped: true, reason: 'Unsupported event' };
   const issue = plan.number ? await api(`/issues/${plan.number}`) : {
-    title: '[验收样例] AEROVE Lite 在 Android 12 上无法安装',
-    body: '这是部署验收用的虚构问题，不是真实用户报告。设备是 Android 12，下载了 Lite，提示无法安装。请解释最低系统要求和可以核实的替代方案。',
+    title: '[验收样例] AEROVE 在 Android 12 上无法安装',
+    body: '这是部署验收用的虚构问题，不是真实用户报告。设备是 Android 12，尝试安装 AEROVE 时提示无法安装。请解释最低系统要求和可以核实的替代方案。',
   };
   if (issue.pull_request || issue.state === 'closed' || issue.locked || optedOut(issue)) return { skipped: true, reason: 'Issue unavailable or opted out' };
   const comments = plan.number ? await listComments(api, plan.number) : [];

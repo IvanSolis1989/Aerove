@@ -15,7 +15,9 @@ import 'traffic_beat.dart';
 /// The counts of the three feeds, each opening its list, for the phone and
 /// for a desktop page too short for the table.
 class ConnectionStatsCard extends ConsumerStatefulWidget {
-  const ConnectionStatsCard({super.key});
+  const ConnectionStatsCard({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   ConsumerState<ConnectionStatsCard> createState() =>
@@ -87,16 +89,18 @@ class _ConnectionStatsCardState extends ConsumerState<ConnectionStatsCard>
       builder: (_) =>
           _Stat(feed: feed, shape: AppShape.all(radius), count: _Count(count)),
     );
+    final counts = Row(
+      children: [
+        stat(DashboardFeed.connections, _connections),
+        stat(DashboardFeed.requests, _requests),
+        stat(DashboardFeed.dns, _dns),
+      ],
+    );
+    if (widget.embedded) return counts;
     return DashboardCard(
       semanticLabel: appLocalizations.connectionStats,
       padding: const EdgeInsets.all(_inset),
-      child: Row(
-        children: [
-          stat(DashboardFeed.connections, _connections),
-          stat(DashboardFeed.requests, _requests),
-          stat(DashboardFeed.dns, _dns),
-        ],
-      ),
+      child: counts,
     );
   }
 }

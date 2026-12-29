@@ -68,8 +68,8 @@ gen-watch: ## Run build_runner in watch mode
 l10n: ## Regenerate lib/l10n from the ARB files
 	flutter gen-l10n
 
-icons: ## Regenerate the app icons, the running gradient and every tray icon
-	dart run tool/generate_app_icons.dart
+icons: ## Regenerate packaged app and tray icons from the AEROVE artwork
+	dart run tool/generate_status_icons.dart --app-icons
 
 status-icons: ## Regenerate the tray icons only
 	dart run tool/generate_status_icons.dart

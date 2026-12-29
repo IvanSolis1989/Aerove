@@ -18,6 +18,7 @@ import 'slot_sheet.dart';
 import 'status_settings.dart';
 import 'style.dart';
 import 'widget_registry.dart';
+import 'widgets/network_controls.dart';
 import 'widgets/widgets.dart';
 
 const _maxColumnWidth = 440.0;
@@ -90,8 +91,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final editing = _editing != null;
     final gap = cardSpacingOf(context, ref.watch(viewModeProvider));
     final appLocalizations = context.appLocalizations;
+    final background = Theme.of(context).scaffoldBackgroundColor;
     return Scaffold(
-      backgroundColor: DashboardColors.of(context).page,
+      backgroundColor: background == Colors.transparent
+          ? background
+          : DashboardColors.of(context).page,
       title: appLocalizations.dashboard,
       statusActions: [if (!editing) const LiveStatusButton()],
       confirmationAction: editing
@@ -192,10 +196,11 @@ class _FlowDashboard extends ConsumerWidget {
           top: padding.top,
           bottom: padding.bottom,
         ),
-        cardBuilder: (widget, {required editing}) => RepaintBoundary(
-          key: cardKeyOf(widget),
-          child: widget.gridCard(gap: gap),
-        ),
+        cardBuilder: (widget, {required editing, required members}) =>
+            RepaintBoundary(
+              key: cardKeyOf(widget),
+              child: widget.gridCard(gap: gap),
+            ),
         onDone: onDone,
       ),
     );
@@ -219,18 +224,10 @@ class _DesktopDashboard extends ConsumerWidget {
   final bool editing;
   final VoidCallback onDone;
 
-  /// Of the fixed cards only the status card changes in an edit, so stays lit.
   Widget _topRow(Widget Function(List<(int, Widget)> cards) row) => row([
-    (2, AbsorbPointer(absorbing: editing, child: const StatusCard())),
     (
-      2,
-      _Dimmed(
-        dimmed: editing,
-        child: row(const [
-          (1, SpeedCard(direction: TrafficDirection.upload)),
-          (1, SpeedCard(direction: TrafficDirection.download)),
-        ]),
-      ),
+      _gridColumns,
+      AbsorbPointer(absorbing: editing, child: const StatusCard()),
     ),
   ]);
 
@@ -279,7 +276,7 @@ class _DesktopDashboard extends ConsumerWidget {
       ),
       PositionedDirectional(
         top: statusTop - DashboardEditBadge.overhang,
-        start: badgeStart + column * 2 + gap,
+        start: badgeStart + column * _gridColumns + gap * (_gridColumns - 1),
         child: const StatusSettingsBadge(),
       ),
       for (final (index, slot) in slots.indexed) slotBadges(index, slot),
@@ -322,13 +319,20 @@ class _DesktopDashboard extends ConsumerWidget {
           dimmed: editing,
           child: SizedBox(height: height, child: child),
         );
-        final switches =
-            DashboardWidget.networkTakeover.platforms.contains(platform)
-            ? const [
+        final controls = platform == SupportPlatform.Android
+            ? DashboardNetworkControls(
+                enabled: !editing,
+                members: const {
+                  DashboardWidget.outboundMode,
+                  DashboardWidget.vpnButton,
+                  DashboardWidget.intranetIp,
+                },
+              )
+            : row(const [
+                (2, OutboundModeBar()),
                 (1, NetworkTakeoverTile(TakeoverSwitch.systemProxy)),
                 (1, NetworkTakeoverTile(TakeoverSwitch.tun)),
-              ]
-            : const [(2, VpnTile())];
+              ]);
         final summaries = row(const [
           (2, ConnectionStatsCard()),
           (2, ProxyGroupsSummaryCard()),
@@ -350,10 +354,7 @@ class _DesktopDashboard extends ConsumerWidget {
                     spacing: gap,
                     children: [
                       SizedBox(height: heights.top, child: _topRow(row)),
-                      fixed(
-                        heights.control,
-                        row([(2, const OutboundModeBar()), ...switches]),
-                      ),
+                      fixed(heights.control, controls),
                       SizedBox(
                         height: heights.middle,
                         child: AbsorbPointer(
@@ -487,6 +488,7 @@ class _MobileDashboard extends ConsumerWidget {
               sliver: SliverToBoxAdapter(
                 child: DashboardFlow(
                   platform: platform,
+                  fuseCards: platform == SupportPlatform.Android,
                   widgets: [
                     for (final widget in saved)
                       if (widget.platforms.contains(platform)) widget,
@@ -495,10 +497,12 @@ class _MobileDashboard extends ConsumerWidget {
                   gap: gap,
                   editing: editing,
                   revealPadding: EdgeInsets.only(top: top, bottom: bottom),
-                  cardBuilder: (widget, {required editing}) {
+                  cardBuilder: (widget, {required editing, required members}) {
                     final card = RepaintBoundary(
                       key: cardKeyOf(widget),
-                      child: widget.card,
+                      child: members == null
+                          ? widget.card
+                          : widget.groupedCard(members, editing: editing),
                     );
                     return editing ? card : _OnScreen(child: card);
                   },
