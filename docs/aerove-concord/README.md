@@ -16,9 +16,11 @@ Concord supplies the core and the app tree includes requests, usage, rule editin
 
 ## Verification and release
 
-AEROVE has no public release for this application. Build and signing evidence, genuine device rendering, end-to-end behavior and release acceptance apply to the exact candidate under review. See the [acceptance requirements](../shared/ACCEPTANCE.md) and [version policy](../development/VERSIONING.md).
+Version `0.2.0+2026122902` targets Android ARM64. Use the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) for the `AEROVE-Concord-0.2.0-android-arm64.apk` installer, SHA-256 checksums and release notes. Physical-device testing and the complete Android visual review, including the twelve-combination dashboard matrix, are still pending. See the [acceptance requirements](../shared/ACCEPTANCE.md) and [version policy](../development/VERSIONING.md).
 
-The internal build root is `apps/aerove-concord/`. The Dart package remains `aerove_concord`, the Android application ID is `dev.aerove.concord`, and the core bundle ID is `dev.aerove.concord.core`. The Android Java/Kotlin namespace `com.follow.clash` preserves JNI and ProGuard compatibility. The development version `0.2.0-alpha.2+2026122901` is defined in [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml).
+The Android application ID is `dev.aerove.concord`, which differs from earlier Mihomo- and Meow-based editions. Android installs AEROVE separately and each app has its own data. Save your profiles as local configuration files or retain the original subscription URLs, then manually import the profiles into AEROVE. Review imported settings and Concord compatibility before connecting.
+
+The internal build root is `apps/aerove-concord/`. The Dart package remains `aerove_concord`, the Android application ID is `dev.aerove.concord`, and the core bundle ID is `dev.aerove.concord.core`. The Android Java/Kotlin namespace `com.follow.clash` preserves JNI and ProGuard compatibility. The release version `0.2.0+2026122902` is defined in [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml). The earlier development candidate was `0.2.0-alpha.2+2026122901`.
 
 ## 简体中文
 
@@ -36,4 +38,6 @@ AEROVE 是基于 FlClash v0.9.7 客户端与 Rust Concord 内核的 Flutter 图�
 
 ### 验证与发行状态
 
-当前应用尚未公开发行。签名、真实设备渲染、端到端行为及发布验收均以同一候选包的证据为准。参见[验收边界](../shared/ACCEPTANCE.md)、[版本与发行规范](../development/VERSIONING.md)和[源码构建](../../apps/aerove-concord/README_zh_CN.md)。
+`0.2.0+2026122902` 仅发行 Android ARM64，`AEROVE-Concord-0.2.0-android-arm64.apk` 安装包、SHA-256 校验和及发行说明以[固定标签发行页](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0)为准。真机测试和完整的 Android 视觉验收仍待完成，包括仪表盘十二宫格。参见[验收边界](../shared/ACCEPTANCE.md)、[版本与发行规范](../development/VERSIONING.md)和[源码构建](../../apps/aerove-concord/README_zh_CN.md)。
+
+本版 Android 包名为 `dev.aerove.concord`，与此前使用 Mihomo 或 Meow 的版本不同。Android 会独立安装本版，旧版数据不会自动迁移。请保留原订阅地址或将配置保存为本地文件，再在 AEROVE 中手动导入。连接前核对导入后的设置和 Concord 兼容性。

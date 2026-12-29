@@ -95,6 +95,10 @@ void main() {
   });
 
   test('hands the build its tag only when it has one', () {
+    expect(package.buildDefines(env: 'stable', tag: 'concord-v0.2.0'), {
+      'APP_ENV': 'stable',
+      'RELEASE_TAG': 'concord-v0.2.0',
+    });
     expect(package.buildDefines(env: 'pre', tag: 'concord-v0.9.4-pre.2+1'), {
       'APP_ENV': 'pre',
       'RELEASE_TAG': 'concord-v0.9.4-pre.2+1',
@@ -210,6 +214,7 @@ hooks:
       'concord-v0.1.0-alpha.1+2026121501',
       'concord-v0.2.0-alpha.1+2026122701',
       'concord-v0.2.0-alpha.2+2026122901',
+      'concord-v0.2.0',
     ]) {
       expect(checkReleaseTag(tag), tag);
     }
@@ -220,6 +225,7 @@ hooks:
       'concord-v0.9.5-rs.1+2',
       '0.9.6',
       'concord-v0.9.6+1',
+      'concord-v0.2.0+2026122902',
       'concord-v0.9.6-beta',
     ]) {
       expect(() => checkReleaseTag(tag), throwsA(isA<PackageError>()));

@@ -4,6 +4,10 @@
 
 本目录是 AEROVE 应用构建根。Flutter 客户端基于 FlClash v0.9.7 并采用 AEROVE 自定义界面。根仓库固定 `concord` 内核和 `plugins/prism_ui` 子模块。参见[开源来源与鸣谢](../../docs/development/upstreams.md#开源来源与鸣谢)及[应用 GPL-3.0 许可证](LICENSE)。
 
+## Android ARM64 发行
+
+`0.2.0+2026122902` 见[固定标签发行页](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0)。旧版配置需手动导入，真机测试和完整的 Android 视觉验收仍待完成。参见[安装迁移与验证](../../docs/aerove-concord/README.md#验证与发行状态)。
+
 ## 从源码构建
 
 按[仓库验证工作流](../../.github/workflows/aerove-concord.yaml)固定工具链。各平台依赖见[应用打包参考](.github/workflows/build.yaml)。

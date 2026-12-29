@@ -5,7 +5,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:aerove_concord/common/app_update.dart';
 import 'package:aerove_concord/common/release_asset.dart';
+import 'package:aerove_concord/common/release_version.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/app_paths.dart';
 
 void main() {
   String? nameOn(Abi abi, {required bool replaceable}) {
@@ -73,7 +76,34 @@ void main() {
     );
   });
 
-  test('a test runner outside an app bundle has nothing to replace', () {
+  test('the first stable release has an arm64 APK and its checksum list', () {
+    const tag = 'concord-v0.2.0';
+    final release = ReleaseVersion.tryParse(tag)!;
+    final asset = selfUpdateAssetFor(Abi.androidArm64, replaceable: false)!;
+
+    expect(release.isPublished, isTrue);
+    expect(release.isPrerelease, isFalse);
+    expect(namesReleaseFiles(tag), isTrue);
+    expect(namesReleaseFiles('$tag+2026122902'), isFalse);
+    expect(
+      updateAssetName(tag, asset),
+      'AEROVE-Concord-0.2.0-android-arm64.apk',
+    );
+    expect(updateChecksumsName(tag), 'AEROVE-Concord-0.2.0-SHA256SUMS');
+    expect(
+      installedReleaseVersion('0.2.0', builtTag: tag).compareTo(release),
+      0,
+    );
+    expect(
+      installedReleaseVersion('0.2.0', builtTag: '$tag-alpha.2+2026122901'),
+      lessThan(release),
+    );
+  });
+
+  test('a test runner outside an app bundle has nothing to replace', () async {
+    final directory = await Directory.systemTemp.createTemp('app_update');
+    addTearDown(() => directory.delete(recursive: true));
+    await useAppPaths(directory);
     expect(selfUpdateAsset, isNull);
   });
 

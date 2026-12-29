@@ -4,6 +4,10 @@
 
 This directory is the application build root for AEROVE. It contains the FlClash v0.9.7-derived client with AEROVE's custom interface. The root repository pins the `concord` core and `plugins/prism_ui` submodules. See [sources and acknowledgements](../../docs/development/upstreams.md#开源来源与鸣谢) and the [GPL-3.0 application license](LICENSE).
 
+## Android ARM64 release
+
+See the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) for `0.2.0+2026122902` and the [installation, migration and verification details](../../docs/aerove-concord/README.md#verification-and-release). Physical-device testing and the complete Android visual review are still pending.
+
 ## Build from source
 
 Use the versions pinned by the [workspace validation workflow](../../.github/workflows/aerove-concord.yaml). The [application packaging reference](.github/workflows/build.yaml) also shows platform-specific setup.

@@ -138,18 +138,65 @@ jobs:
         working-directory: apps/aerove-concord
         run: flutter test --no-pub --reporter expanded
 
+  android_release_plan:
+    name: Determine the Android production version
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.tag_status.outputs.missing }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Match the authorized production version
+        id: version
+        run: |
+          version=$(sed -n 's/^version:[[:space:]]*//p' apps/aerove-concord/pubspec.yaml)
+          if [[ "$version" == '0.2.0+2026122902' ]]; then
+            echo 'tag=concord-v0.2.0' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check whether the production tag is unpublished
+        if: steps.version.outputs.tag != ''
+        id: tag_status
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: &check_production_tag |
+          status=0
+          git ls-remote --exit-code --tags --refs https://github.com/IvanSolis1989/Aerove.git "refs/tags/$RELEASE_TAG" > /dev/null || status=$?
+          case "$status" in
+            0)
+              if [[ "${PRODUCTION_RELEASE:-false}" == 'true' ]]; then
+                echo '::error::The Android production tag was published after release planning.'
+                exit 1
+              fi
+              echo 'The Android production tag already exists. Skipping its APK build.'
+              ;;
+            2) echo 'missing=true' >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::Could not establish whether the Android production tag exists.'; exit "$status" ;;
+          esac
+
   android:
+    needs: android_release_plan
+    if: >-
+      !cancelled() && (needs.android_release_plan.result == 'success' || needs.android_release_plan.result == 'skipped')
     name: AEROVE Android ${{ matrix.mode == 'apk' && 'ARM64 APK verification' || 'Rust/JNI unit tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ fromJSON(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/build-concord-android-') && '["apk"]' || '["unit","apk"]') }}
+        mode: >-
+          ${{ fromJSON(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/build-concord-android-')
+            && '["apk"]' || needs.android_release_plan.outputs.tag != '' && '["unit"]' || '["unit","apk"]') }}
     env:
       BUILD_APK: ${{ matrix.mode == 'apk' }}
       PRIVATE_TRANSPORT: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/build-concord-android-') }}
-    steps:
+    steps: &android_steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: ${{ env.PRIVATE_TRANSPORT == 'true' && 2 || 1 }}
@@ -311,8 +358,24 @@ jobs:
       - uses: ./.github/actions/maven-central-mirror
         if: env.BUILD_APK == 'true'
 
-      - name: Build the ARM64 candidate with a fresh Android debug key
+      - name: Prepare the ARM64 APK build
         if: env.BUILD_APK == 'true'
+        working-directory: apps/aerove-concord
+        run: |
+          set -euo pipefail
+
+          # The Flutter setup action changes its own mode on Linux. Verify its bytes before restoring the mode.
+          setup_script=.github/actions/flutter/setup.sh
+          test "$(git -C "$GITHUB_WORKSPACE" hash-object "$setup_script")" = "$(git rev-parse "HEAD:$setup_script")"
+          chmod 644 "$GITHUB_WORKSPACE/$setup_script"
+
+          # A non-split APK may retain other ABIs from native dependencies, even with one compile target.
+          gradle_home=${GRADLE_USER_HOME:-"$HOME/.gradle"}
+          mkdir -p "$gradle_home"
+          printf '\nforce-version-code-ignoring-abi=true\n' >> "$gradle_home/gradle.properties"
+
+      - name: Build the ARM64 candidate with a fresh Android debug key
+        if: env.BUILD_APK == 'true' && env.PRODUCTION_RELEASE != 'true'
         working-directory: apps/aerove-concord
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -325,18 +388,61 @@ jobs:
           rm -f "$HOME/.android/debug.keystore"
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=AEROVE Android Candidate'
-
-          # The Flutter setup action changes its own mode on Linux. Verify its bytes before restoring the mode.
-          setup_script=.github/actions/flutter/setup.sh
-          test "$(git -C "$GITHUB_WORKSPACE" hash-object "$setup_script")" = "$(git rev-parse "HEAD:$setup_script")"
-          chmod 644 "$GITHUB_WORKSPACE/$setup_script"
-
-          # Let Flutter resolve dependencies and recreate its Android plugin registrant in release mode.
-          # A non-split APK may retain other ABIs from native dependencies, even with one compile target.
-          gradle_home=${GRADLE_USER_HOME:-"$HOME/.gradle"}
-          mkdir -p "$gradle_home"
-          printf '\nforce-version-code-ignoring-abi=true\n' >> "$gradle_home/gradle.properties"
           flutter build apk --release --target-platform android-arm64 --split-per-abi
+
+      - name: Confirm the production tag is still unpublished before signing
+        if: env.PRODUCTION_RELEASE == 'true'
+        run: *check_production_tag
+
+      - name: Build the production-signed ARM64 APK
+        if: env.PRODUCTION_RELEASE == 'true'
+        working-directory: apps/aerove-concord
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          AEROVE_CONCORD_KEYSTORE_BASE64: ${{ secrets.AEROVE_CONCORD_KEYSTORE_BASE64 }}
+          AEROVE_CONCORD_STORE_PASSWORD: ${{ secrets.AEROVE_CONCORD_STORE_PASSWORD }}
+          AEROVE_CONCORD_KEY_ALIAS: ${{ secrets.AEROVE_CONCORD_KEY_ALIAS }}
+          AEROVE_CONCORD_KEY_PASSWORD: ${{ secrets.AEROVE_CONCORD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for variable in AEROVE_CONCORD_KEYSTORE_BASE64 AEROVE_CONCORD_STORE_PASSWORD AEROVE_CONCORD_KEY_ALIAS AEROVE_CONCORD_KEY_PASSWORD; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo '::error::The Android production signing environment is incomplete.'
+              exit 1
+            fi
+          done
+          if [[ ! "$ANDROID_PRODUCTION_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::The production signing certificate fingerprint is missing or invalid.'
+            exit 1
+          fi
+          signing_dir="$RUNNER_TEMP/aerove-production-signing"
+          mkdir -m 700 -- "$signing_dir"
+          export AEROVE_CONCORD_KEYSTORE="$signing_dir/release.p12"
+          trap 'rm -f -- "$AEROVE_CONCORD_KEYSTORE"; rmdir -- "$signing_dir"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          printf '%s' "$AEROVE_CONCORD_KEYSTORE_BASE64" | base64 --decode > "$AEROVE_CONCORD_KEYSTORE"
+          unset AEROVE_CONCORD_KEYSTORE_BASE64
+          test -s "$AEROVE_CONCORD_KEYSTORE"
+          test "$(stat -c '%a' "$AEROVE_CONCORD_KEYSTORE")" = 600
+          test ! -e android/app/aerove-concord-release.jks
+          if ! keytool -list -storetype PKCS12 -keystore "$AEROVE_CONCORD_KEYSTORE" \
+            -storepass:env AEROVE_CONCORD_STORE_PASSWORD > /dev/null 2>&1; then
+            echo '::error::JDK could not open the Android production PKCS12 keystore.'
+            exit 1
+          fi
+
+          GRADLE_OPTS="-Dorg.gradle.daemon=false" flutter build apk --release --target-platform android-arm64 --split-per-abi \
+            --dart-define=APP_ENV=stable --dart-define="RELEASE_TAG=$RELEASE_TAG"
+          test -s build/app/outputs/mapping/release/mapping.txt
+
+      - name: Remove any remaining production signing file
+        if: always() && env.PRODUCTION_RELEASE == 'true'
+        run: |
+          signing_dir="$RUNNER_TEMP/aerove-production-signing"
+          rm -f -- "$signing_dir/release.p12"
+          if [ -d "$signing_dir" ]; then rmdir -- "$signing_dir"; fi
 
       - name: Preserve the original APK before validation
         id: candidate_snapshot
@@ -454,7 +560,9 @@ jobs:
           version_status, pubspec = capture('pubspec-read', 'git', 'show', f'{source}:{app}/pubspec.yaml')
           versions = re.findall(rb'^version:[ \t]+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\+([1-9][0-9]*)[ \t\r]*$', pubspec, re.M)
           version_name, version_code = (part.decode('ascii') for part in versions[0]) if len(versions) == 1 else (None, None)
-          expected = ('dev.aerove.concord.dev', version_code, version_name)
+          production = os.environ.get('PRODUCTION_RELEASE') == 'true'
+          expected_id = 'dev.aerove.concord' if production else 'dev.aerove.concord.dev'
+          expected = (expected_id, version_code, version_name)
 
           badging_status, badging = capture('apk-badging', tools / 'aapt', 'dump', 'badging', apk)
           (bundle / 'apk-badging.txt').write_bytes(badging)
@@ -509,9 +617,15 @@ jobs:
           signer_digest_pattern = rb'(?:Signer #1|V2 Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})[ \t]*'
           signers = [match[1].decode('ascii').lower() for line in certificate_lines
                      if (match := re.fullmatch(signer_digest_pattern, line))]
-          key_status, certificate = capture('debug-certificate', 'keytool', '-exportcert',
-              '-keystore', Path.home() / '.android/debug.keystore', '-storepass', 'android', '-alias', 'androiddebugkey')
-          expected_signer = hashlib.sha256(certificate).hexdigest() if key_status == 0 and certificate else None
+          tool_codes = {'sourceVersion': version_status, 'aapt': badging_status, 'apksigner': signature_status}
+          if production:
+              certificate_pin = os.environ['ANDROID_PRODUCTION_CERT_SHA256']
+              expected_signer = certificate_pin if re.fullmatch(r'[0-9a-f]{64}', certificate_pin) else None
+          else:
+              key_status, certificate = capture('debug-certificate', 'keytool', '-exportcert',
+                  '-keystore', Path.home() / '.android/debug.keystore', '-storepass', 'android', '-alias', 'androiddebugkey')
+              expected_signer = hashlib.sha256(certificate).hexdigest() if key_status == 0 and certificate else None
+              tool_codes['keytool'] = key_status
 
           original_name = (bundle / 'original-output.txt').read_text(encoding='utf-8').strip()
           checks = {
@@ -521,16 +635,22 @@ jobs:
                   re.fullmatch(r'lib/arm64-v8a/[^/]+\.so', path) for path in library_paths),
               'requiredLibraries': zip_ok and not missing and len(library_paths) == len(set(library_paths)),
               'bundledSmartConfigKit': zip_ok and all(bundled_assets[asset]['verified'] for asset in asset_paths),
-              'debugSignature': signature_status == 0 and expected_signer is not None and signer_counts == [b'1']
-                                and len(certificate_lines) == 1 and signers == [expected_signer],
+              'productionSignature' if production else 'debugSignature':
+                  signature_status == 0 and expected_signer is not None and signer_counts == [b'1']
+                  and len(certificate_lines) == 1 and signers == [expected_signer],
           }
+          if production:
+              checks['authorizedStableVersion'] = (
+                  os.environ.get('RELEASE_TAG') == 'concord-v0.2.0' and
+                  (version_name, version_code) == ('0.2.0', '2026122902')
+              )
           report = {
               'checks': checks, 'applicationId': actual[0], 'versionCode': actual[1], 'versionName': actual[2],
               'expectedApplicationId': expected[0], 'expectedVersionCode': expected[1], 'expectedVersionName': expected[2],
-              'apkSignerSha256': signers, 'expectedDebugSignerSha256': expected_signer, 'aaptReportedAbis': aapt_abis,
+              'apkSignerSha256': signers, 'aaptReportedAbis': aapt_abis,
+              'expectedReleaseSignerSha256' if production else 'expectedDebugSignerSha256': expected_signer,
               'zipAbis': zip_abis, 'missingLibraries': missing, 'unexpectedElfMachine': wrong_machine,
-              'bundledAssets': bundled_assets,
-              'toolExitCodes': {'sourceVersion': version_status, 'aapt': badging_status, 'apksigner': signature_status, 'keytool': key_status},
+              'bundledAssets': bundled_assets, 'toolExitCodes': tool_codes,
           }
           (bundle / 'apk-verification.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
           safe_zip_abis = [name for name in zip_abis if re.fullmatch(r'[A-Za-z0-9_.-]+', name)]
@@ -643,3 +763,77 @@ jobs:
             cat "$RUNNER_TEMP/concord-source-evidence/unexpected-paths.txt"
           fi
           exit 1
+
+      - name: Assemble the verified Android production files
+        if: env.PRODUCTION_RELEASE == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+
+          env = os.environ
+          temporary = Path(env['RUNNER_TEMP'])
+          evidence = temporary / 'concord-candidate'
+          report = json.loads((evidence / 'apk-verification.json').read_text(encoding='utf-8'))
+          version = report['versionName']
+          version_code = int(report['versionCode'])
+          apk_name = f'AEROVE-Concord-{version}-android-arm64.apk'
+          checksums_name = f'AEROVE-Concord-{version}-SHA256SUMS'
+          output = temporary / 'aerove-production-artifact'
+          output.mkdir()
+          apk = output / apk_name
+          shutil.copyfile(evidence / 'AEROVE-Android-arm64-v8a.apk', apk)
+          with apk.open('rb') as stream:
+              apk_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
+          (output / checksums_name).write_text(f'{apk_sha256}  {apk_name}\n', encoding='ascii')
+          manifest = {
+              'product': 'AEROVE', 'channel': 'stable', 'tag': env['RELEASE_TAG'],
+              'source': env['CANDIDATE_SOURCE'], 'tree': env['CANDIDATE_TREE'],
+              'workflowCommit': env['GITHUB_SHA'], 'workflowRun': env['GITHUB_RUN_ID'],
+              'workflowAttempt': env['GITHUB_RUN_ATTEMPT'],
+              'submodules': {'concord': env['CANDIDATE_CORE'], 'prismUi': env['CANDIDATE_PRISM']},
+              'applicationId': report['applicationId'], 'versionName': version, 'versionCode': version_code,
+              'abi': 'arm64-v8a', 'buildMode': 'release', 'appEnv': 'stable', 'minified': True,
+              'apkFilename': apk_name, 'apkSha256': apk_sha256, 'signerSha256': report['apkSignerSha256'][0],
+              'originalBuildFilename': (evidence / 'original-output.txt').read_text(encoding='utf-8').strip(),
+              'checks': report['checks'], 'bundledAssets': report['bundledAssets'],
+          }
+          (output / 'BUILD_INFO.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+          PY
+
+      - name: Upload the verified production APK and receipt
+        if: env.PRODUCTION_RELEASE == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AEROVE-Android-ARM64-production-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aerove-production-artifact/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  android_production:
+    name: AEROVE Android ARM64 production artifact
+    needs: [android_release_plan, dart, android]
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.android_release_plan.outputs.tag == 'concord-v0.2.0' &&
+      needs.android_release_plan.outputs.build == 'true'
+    environment: android-production
+    concurrency:
+      group: aerove-android-production-${{ needs.android_release_plan.outputs.tag }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BUILD_APK: 'true'
+      PRIVATE_TRANSPORT: 'false'
+      PRODUCTION_RELEASE: 'true'
+      RELEASE_TAG: ${{ needs.android_release_plan.outputs.tag }}
+      ANDROID_PRODUCTION_CERT_SHA256: ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6
+    steps: *android_steps
