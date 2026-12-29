@@ -1,0 +1,194 @@
+import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/models/models.dart';
+import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/state.dart';
+import 'package:aerove_concord/views/dashboard/layout.dart';
+import 'package:aerove_concord/views/dashboard/widgets/current_outbound_toggle.dart';
+import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
+import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/line_chart.dart' show LineChart;
+
+import '../../helpers/core_mocks.dart';
+import '../../helpers/host_scaffold.dart';
+import '../../helpers/test_app.dart';
+import '../../helpers/test_profiles.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late ProviderContainer container;
+
+  setUp(() {
+    container = ProviderContainer(
+      overrides: [
+        profilesProvider.overrideWith(TestProfiles.new),
+        coreHandlerProvider.overrideWithValue(coreMocks().controller),
+        coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+      ],
+    );
+    globalState.container = container;
+  });
+
+  tearDown(() => container.dispose());
+
+  Future<void> pumpCard(
+    WidgetTester tester,
+    Widget card, {
+    required Size size,
+    Locale? locale,
+    double? textScale,
+  }) async {
+    container.read(viewSizeProvider.notifier).value = size;
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          locale: locale,
+          child: Builder(
+            builder: (context) {
+              final host = HostScaffold(body: ListView(children: [card]));
+              if (textScale == null) return host;
+              return MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(textScale)),
+                child: host,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> teardownCard(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  }
+
+  void addTraffic(Traffic traffic) =>
+      container.read(trafficsProvider.notifier).addTraffic(traffic);
+
+  Finder charts() => find.descendant(
+    of: find.bySubtype<LineChart>(),
+    matching: find.byType(CustomPaint),
+  );
+
+  testWidgets('status shows missing, first, and zero samples distinctly', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16),
+        child: StatusCard(aeroveMobile: true),
+      ),
+      size: const Size(360, 800),
+      locale: const Locale('fr'),
+      textScale: 1.15,
+    );
+    final rates = find.byType(StatusTrafficReadings);
+    Finder rateText(String value) =>
+        find.descendant(of: rates, matching: find.text(value));
+    expect(rateText('—'), findsNWidgets(2));
+    expect(find.bySubtype<LineChart>(), findsNothing);
+    final toggle = find.byType(OutboundStartToggle);
+    final toggleRect = tester.getRect(toggle);
+    const mb = 1 << 20;
+    addTraffic(const Traffic(up: 999 * mb + mb ~/ 2, down: 78 * mb + mb ~/ 2));
+    await tester.pump();
+    expect(find.bySubtype<LineChart>(), findsNWidgets(2));
+    final card = tester.getRect(find.byType(StatusCard));
+    expect(tester.getRect(toggle), toggleRect);
+    for (final reading in ['999,5 MB/s', '78,5 MB/s']) {
+      final finder = rateText(reading);
+      expect(finder, findsOneWidget);
+      final bounds = tester.getRect(finder);
+      expect(card.contains(bounds.topLeft), isTrue);
+      expect(card.contains(bounds.bottomRight), isTrue);
+      expect(bounds.height, lessThan(15));
+      expect(tester.widget<Text>(finder).style!.fontSize, 10);
+    }
+    final chartRect = tester.getRect(find.bySubtype<LineChart>().first);
+    expect(chartRect, card);
+    for (var index = 0; index < 2; index++) {
+      final chart = charts().at(index);
+      final paths = <Rect>[];
+      expect(
+        tester.renderObject(chart),
+        paints..everything((method, args) {
+          if (method == #drawPath) paths.add((args.first as Path).getBounds());
+          return true;
+        }),
+      );
+      expect(paths, hasLength(2));
+      expect(paths.first.bottom, closeTo(chartRect.height, 0.01));
+      expect(paths.last.top, lessThan(chartRect.height));
+    }
+    addTraffic(const Traffic());
+    await tester.pump();
+    expect(rateText('0 B/s'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+    await teardownCard(tester);
+  });
+
+  testWidgets(
+    'desktop status keeps its height and aligns speed to the footer',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTraffic(const Traffic(up: 512, down: 2048));
+      await pumpCard(
+        tester,
+        const SizedBox(
+          height: 208,
+          child: DashboardDensityScope(
+            density: DashboardDensity.standard,
+            scale: 1,
+            child: StatusCard(),
+          ),
+        ),
+        size: const Size(960, 900),
+        locale: const Locale('en'),
+      );
+      final ratings = find.byType(StatusTrafficReadings);
+      final upload = find.descendant(
+        of: ratings,
+        matching: find.text('512 B/s'),
+      );
+      final download = find.descendant(
+        of: ratings,
+        matching: find.text('2 KB/s'),
+      );
+      final context = tester.element(ratings);
+      final labels = context.appLocalizations;
+      final footer = find.text(labels.runTime);
+      final value = find
+          .descendant(of: find.byType(StatusCard), matching: find.text('—'))
+          .first;
+      expect(tester.getSize(find.byType(StatusCard)).height, 208);
+      expect(
+        tester.getCenter(upload).dy,
+        closeTo(tester.getCenter(footer).dy, 1),
+      );
+      expect(
+        tester.getCenter(download).dy,
+        closeTo(tester.getCenter(value).dy, 1),
+      );
+      expect(tester.getSemantics(upload).label, labels.upload);
+      expect(tester.getSemantics(upload).value, '512 B/s');
+      expect(tester.takeException(), isNull);
+      await teardownCard(tester);
+      semantics.dispose();
+    },
+  );
+}

@@ -5,18 +5,18 @@ import 'package:aerove_concord/common/file.dart';
 import 'package:aerove_concord/common/path.dart';
 import 'package:aerove_concord/common/print.dart';
 import 'package:aerove_concord/common/snowflake.dart';
-import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' show join;
 
+import 'database.dart';
+
 const _asset = 'assets/data/smart-config-kit-concord';
 const _label = 'Smart-Config-Kit · Concord Smart';
 const _updateUrl =
-    'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/'
-    'refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
+    'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
 final _officialUrls = {
   for (final url in [
     _updateUrl,

@@ -46,6 +46,33 @@ CookieBackdrop _cookieOf(DashboardDensity density, {required bool running}) {
   return CookieBackdrop(running: running, size: size, end: end, top: top);
 }
 
+Widget _startControl(
+  _Button button, {
+  required StatusCardStyle style,
+  required bool droplet,
+  required bool running,
+  required bool suspended,
+}) => Padding(
+  padding: EdgeInsetsDirectional.only(end: button.end),
+  child: SizedBox(
+    width: button.slot,
+    child: Center(
+      child: style == StatusCardStyle.classic || droplet
+          ? OutboundStartToggle(
+              size: button.size,
+              running: running,
+              suspended: suspended,
+              droplet: droplet,
+            )
+          : BloomStartToggle(
+              size: button.size,
+              running: running,
+              suspended: suspended,
+            ),
+    ),
+  ),
+);
+
 /// The card with the start button. Its [StatusCardStyle] sets how it looks;
 /// whether the exit address is looked up sets what it says.
 class StatusCard extends ConsumerWidget {
@@ -91,7 +118,6 @@ class StatusCard extends ConsumerWidget {
         ? _buttonOf(StatusCardStyle.classic, DashboardDensity.mobile)
         : _buttonOf(style, density);
     final radius = dashboardCardRadius(density);
-    final shape = AppShape.all(radius);
     final header = StatusCardHeader(running: running, suspended: suspended);
     final summary = Row(
       spacing: metrics.gap,
@@ -111,31 +137,12 @@ class StatusCard extends ConsumerWidget {
                   suspended: suspended,
                 ),
         ),
-        Padding(
-          padding: EdgeInsetsDirectional.only(end: button.end),
-          child: SizedBox(
-            width: button.slot,
-            child: Center(
-              child: switch (style) {
-                StatusCardStyle.classic => OutboundStartToggle(
-                  size: button.size,
-                  running: animate,
-                  suspended: suspended,
-                ),
-                StatusCardStyle.bloom when droplet => OutboundStartToggle(
-                  size: button.size,
-                  running: animate,
-                  suspended: suspended,
-                  droplet: true,
-                ),
-                StatusCardStyle.bloom => BloomStartToggle(
-                  size: button.size,
-                  running: animate,
-                  suspended: suspended,
-                ),
-              },
-            ),
-          ),
+        _startControl(
+          button,
+          style: style,
+          droplet: droplet,
+          running: animate,
+          suspended: suspended,
         ),
       ],
     );
@@ -200,7 +207,7 @@ class StatusCard extends ConsumerWidget {
     }
     return SuAccessGlow(
       granted: ref.watch(rootAccessProvider).value ?? false,
-      shape: shape,
+      shape: AppShape.all(radius),
       child: content,
     );
   }

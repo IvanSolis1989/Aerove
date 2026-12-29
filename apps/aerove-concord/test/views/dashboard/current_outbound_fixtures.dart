@@ -1,5 +1,16 @@
 part of 'current_outbound_test.dart';
 
+class _RecordingSetupAction extends SetupAction {
+  final requests = <bool>[];
+
+  @override
+  Future<bool> setRunning(bool running, {bool initialize = false}) {
+    requests.add(running);
+    ref.read(runTimeProvider.notifier).value = running ? 1 : null;
+    return Future.value(true);
+  }
+}
+
 const _ip = '203.0.113.9';
 
 const _profile = Profile(id: 1, autoUpdateDuration: Duration.zero);

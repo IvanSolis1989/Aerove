@@ -14,6 +14,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart' show Override;
 
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
+import '../helpers/test_profiles.dart';
 
 void main() {
   testWidgets('back layers are consumed from inner to outer', (tester) async {
@@ -321,14 +322,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         _phoneView(tester),
-        dashboardStateProvider.overrideWithValue(
-          const DashboardState(
-            dashboardWidgets: [
-              DashboardWidget.networkSpeed,
-              DashboardWidget.outboundMode,
-            ],
-          ),
-        ),
+        profilesProvider.overrideWith(TestProfiles.new),
       ],
     );
     addTearDown(container.dispose);
@@ -339,6 +333,19 @@ void main() {
     );
     addTearDown(appSettingSubscription.close);
     globalState.container = container;
+    container
+        .read(appSettingProvider.notifier)
+        .update(
+          (state) => state.copyWith(
+            dashboardWidgets: const [
+              DashboardWidget.currentOutbound,
+              DashboardWidget.outboundMode,
+              DashboardWidget.vpnButton,
+              DashboardWidget.networkTakeover,
+              DashboardWidget.profiles,
+            ],
+          ),
+        );
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -351,15 +358,20 @@ void main() {
     await tester.tap(find.byTooltip('Edit'));
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.byTooltip('Remove Network speed'));
+    await tester.tap(find.byTooltip('Remove Network'));
     await tester.pump();
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byTooltip('Done'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('dashboard-control-vpnButton')),
+      findsNothing,
+    );
     expect(container.read(appSettingProvider).dashboardWidgets, [
-      DashboardWidget.outboundMode,
+      DashboardWidget.currentOutbound,
       DashboardWidget.networkTakeover,
+      DashboardWidget.profiles,
     ]);
   });
 }

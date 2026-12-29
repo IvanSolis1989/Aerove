@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/database/bundled_concord_script.dart';
 import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/database/usage.dart';
 import 'package:aerove_concord/enum/enum.dart';

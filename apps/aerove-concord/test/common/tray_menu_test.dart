@@ -252,7 +252,7 @@ void main() {
       final l10n = currentAppLocalizations;
       expect(
         content.toolTip,
-        '${l10n.developerAppTitle(appName)}\n${l10n.developerNoSystemChanges}',
+        '${l10n.developerAppTitle(appDisplayName)}\n${l10n.developerNoSystemChanges}',
       );
       expect(
         content.image.pngs.first,
@@ -277,7 +277,7 @@ void main() {
     expect(host.shown, hasLength(1));
 
     final content = host.shown.single;
-    expect(content.toolTip, appName);
+    expect(content.toolTip, appDisplayName);
     expect(content.menu, isNotEmpty);
     expect(content.image.pngs, hasLength(Tray.variantScales.length));
     expect(content.image.pngs, everyElement(isNotEmpty));

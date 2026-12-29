@@ -317,7 +317,22 @@ class AuroraMotion {
         total = i + m;
       }
     }
-    // Turns the walk slowly about the centre so it arrives on heading h1.
+    _alignArrival(h0, h1, total, arrivalX, arrivalY);
+    _extra = total - _blockSteps;
+    _block = block;
+  }
+
+  /// Turns the walk slowly about the centre so it arrives on heading [h1].
+  void _alignArrival(
+    int h0,
+    int h1,
+    int total,
+    double arrivalX,
+    double arrivalY,
+  ) {
+    final xs = _xs;
+    final ys = _ys;
+    const length = _step;
     final ux1 = _ux[h1];
     final uy1 = _uy[h1];
     final c = arrivalX * ux1 + arrivalY * uy1;
@@ -348,8 +363,6 @@ class AuroraMotion {
     ys[total + 1] = 0.0;
     xs[total + 2] = length * ux1;
     ys[total + 2] = length * uy1;
-    _extra = total - _blockSteps;
-    _block = block;
   }
 
   /// Picks the next aim point; 43 candidates of three draws each.

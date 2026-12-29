@@ -1,6 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
-import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/common/surface_material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -63,7 +63,6 @@ class AeroSurface extends StatelessWidget {
         : ClipPath(clipper: clipper, clipBehavior: clipBehavior, child: child);
     final radius = switch (shape) {
       RoundedSuperellipseBorder(:final borderRadius) => borderRadius,
-      RoundedRectangleBorder(:final borderRadius) => borderRadius,
       CircleBorder() => AppRadius.full,
       _ => AppRadius.none,
     };

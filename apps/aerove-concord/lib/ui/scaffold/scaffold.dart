@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
-import 'package:aerove_concord/enum/enum.dart' show LiquidGlassMode;
+import 'package:aerove_concord/common/surface_material.dart';
 import 'package:aerove_concord/ui/appearance.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';

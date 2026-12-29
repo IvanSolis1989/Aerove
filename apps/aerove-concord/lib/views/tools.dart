@@ -88,7 +88,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _BackupItem(),
         MergeSemantics(
           child: ListItem.open(
-            leading: const GlyphIcon(AppGlyphs.resources),
+            leading: const GlyphIcon(AppGlyphs.layers),
             title: Text(context.appLocalizations.profileResources),
             widget: const ProfileResourcesView(),
           ),

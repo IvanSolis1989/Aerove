@@ -9,6 +9,8 @@ import 'package:flutter/widgets.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+export 'package:aerove_concord/common/surface_material.dart';
+
 enum SupportPlatform {
   Windows,
   MacOS,
@@ -1131,8 +1133,6 @@ enum RestoreStrategy { compatible, override }
 enum TabAnimation { slide, fade }
 
 enum UpdateChannel { stable, pre }
-
-enum LiquidGlassMode { none, standard, ultra }
 
 enum Language { yaml, javaScript, json, ini, xml, text }
 

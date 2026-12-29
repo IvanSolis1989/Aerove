@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/test_app.dart';
 import '../../helpers/test_profiles.dart';
+import 'editor_test_support.dart';
 
 import 'package:prism_ui/prism_ui.dart';
 
@@ -36,19 +37,13 @@ void main() {
   List<DashboardWidget> saved() =>
       container.read(appSettingProvider).dashboardWidgets;
 
+  // Test the traffic usage card without opening the usage store.
   void seed(List<DashboardWidget> widgets) => container
       .read(appSettingProvider.notifier)
       .update(
         (state) =>
             state.copyWith(dashboardWidgets: widgets, trafficStatistics: false),
       );
-
-  // The cards sway for as long as they are edited, so nothing settles.
-  Future<void> settle(WidgetTester tester) async {
-    for (var frame = 0; frame < 20; frame++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-  }
 
   Future<void> pumpDashboard(
     WidgetTester tester, {
@@ -110,67 +105,6 @@ void main() {
 
   ScrollPosition positionOf(WidgetTester tester) =>
       tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-
-  void standStill(WidgetTester tester) {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-  }
-
-  testWidgets('Android groups saved controls and restores the group together', (
-    tester,
-  ) async {
-    const initial = [
-      DashboardWidget.currentOutbound,
-      DashboardWidget.vpnButton,
-      DashboardWidget.networkTakeover,
-      DashboardWidget.profiles,
-      DashboardWidget.networkSpeed,
-      DashboardWidget.intranetIp,
-      DashboardWidget.connectionStats,
-    ];
-    standStill(tester);
-    seed(initial);
-    await pumpDashboard(tester);
-
-    Finder control(DashboardWidget card) =>
-        find.byKey(ValueKey('dashboard-control-${card.name}'));
-    expect(control(DashboardWidget.vpnButton), findsOneWidget);
-    expect(control(DashboardWidget.intranetIp), findsOneWidget);
-    expect(find.byType(ConnectionStatsCard), findsOneWidget);
-    expect(control(DashboardWidget.outboundMode), findsNothing);
-    expect(find.byType(ServiceStatusCard), findsNothing);
-
-    await edit(tester);
-    expect(saved(), initial);
-    expect(find.byTooltip('Remove Network speed'), findsNothing);
-    expect(addRow('Network speed'), findsNothing);
-    await tester.tap(find.byTooltip('Remove Network'));
-    await settle(tester);
-    expect(saved(), [
-      DashboardWidget.currentOutbound,
-      DashboardWidget.networkTakeover,
-      DashboardWidget.profiles,
-      DashboardWidget.networkSpeed,
-      DashboardWidget.connectionStats,
-    ]);
-    expect(control(DashboardWidget.vpnButton), findsNothing);
-    expect(control(DashboardWidget.intranetIp), findsNothing);
-
-    await tester.ensureVisible(addRow('Network'));
-    await tester.tap(addRow('Network'));
-    await settle(tester);
-    expect(saved().skip(5), [
-      DashboardWidget.outboundMode,
-      DashboardWidget.vpnButton,
-      DashboardWidget.intranetIp,
-    ]);
-    expect(control(DashboardWidget.outboundMode), findsOneWidget);
-    expect(control(DashboardWidget.vpnButton), findsOneWidget);
-    expect(control(DashboardWidget.intranetIp), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await teardown(tester);
-  });
 
   testWidgets('edits the cards themselves, in order, above the ones to add', (
     tester,
@@ -264,8 +198,6 @@ void main() {
   // On the disc, past both edges of the card it hangs from.
   Offset outside(WidgetTester tester, Finder badge) =>
       discOf(tester, badge).center + const Offset(9, -9);
-
-  // Without the sway, a card stands exactly where it is laid out.
 
   for (final (layout, platform, size) in const [
     ('a phone', SupportPlatform.Android, Size(412, 1400)),

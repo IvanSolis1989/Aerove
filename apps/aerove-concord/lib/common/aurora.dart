@@ -75,29 +75,9 @@ AuroraMesh generateAuroraMesh(
             [0.32, 0.46, 0.50, 0.38][index],
       ),
   ];
-  final tints = dark
-      ? <Color>[]
-      : [for (final color in palette) auroraTint(color, brightness)];
-  final corners = dark
-      ? <Color>[]
-      : [
-          _auroraTone(tints.first, 0.74),
-          _auroraTone(
-            tints.length > 1 ? tints[1] : tints.first,
-            tints.length == 1 ? 0.88 : 0.76,
-          ),
-          _auroraTone(tints.length > 2 ? tints[2] : tints.first, 0.78),
-          _auroraTone(tints.last, 0.84),
-        ];
-  final minimumSaturation = dark
-      ? 0.0
-      : math.min(
-          0.08,
-          corners
-                  .map((color) => HSVColor.fromColor(color).saturation)
-                  .reduce(math.min) *
-              0.8,
-        );
+  final (:corners, :minimumSaturation) = dark
+      ? (corners: const <Color>[], minimumSaturation: 0.0)
+      : _lightAuroraPalette(palette);
   final order = [0, 1, 2, 3];
   for (var i = order.length - 1; i > 0; i--) {
     final other = (next() * (i + 1)).floor();
@@ -156,6 +136,31 @@ AuroraMesh generateAuroraMesh(
     colors: List.unmodifiable(_auroraPositions.map(sample)),
     indices: _auroraIndices,
   );
+}
+
+({List<Color> corners, double minimumSaturation}) _lightAuroraPalette(
+  List<Color> palette,
+) {
+  final tints = [
+    for (final color in palette) auroraTint(color, Brightness.light),
+  ];
+  final corners = [
+    _auroraTone(tints.first, 0.74),
+    _auroraTone(
+      tints.length > 1 ? tints[1] : tints.first,
+      tints.length == 1 ? 0.88 : 0.76,
+    ),
+    _auroraTone(tints.length > 2 ? tints[2] : tints.first, 0.78),
+    _auroraTone(tints.last, 0.84),
+  ];
+  final minimumSaturation = math.min(
+    0.08,
+    corners
+            .map((color) => HSVColor.fromColor(color).saturation)
+            .reduce(math.min) *
+        0.8,
+  );
+  return (corners: corners, minimumSaturation: minimumSaturation);
 }
 
 List<Color> normalizeAuroraColors(List<Color> colors) {

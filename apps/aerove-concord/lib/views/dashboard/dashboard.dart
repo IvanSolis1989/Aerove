@@ -231,6 +231,21 @@ class _DesktopDashboard extends ConsumerWidget {
     ),
   ]);
 
+  Widget _detailsRow() => _Dimmed(
+    dimmed: editing,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: gap,
+      children: const [
+        Expanded(
+          flex: 3,
+          child: RepaintBoundary(child: ConnectionsTableCard()),
+        ),
+        Expanded(flex: 2, child: RepaintBoundary(child: ProxyGroupsCard())),
+      ],
+    ),
+  );
+
   List<Widget> _replaceBadges(
     BuildContext context, {
     required List<DashboardWidget> slots,
@@ -366,29 +381,7 @@ class _DesktopDashboard extends ConsumerWidget {
                         ),
                       ),
                       if (tablesFit)
-                        Expanded(
-                          child: _Dimmed(
-                            dimmed: editing,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: gap,
-                              children: const [
-                                Expanded(
-                                  flex: 3,
-                                  child: RepaintBoundary(
-                                    child: ConnectionsTableCard(),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: RepaintBoundary(
-                                    child: ProxyGroupsCard(),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
+                        Expanded(child: _detailsRow())
                       else if (fills)
                         Expanded(
                           child: _Dimmed(dimmed: editing, child: summaries),

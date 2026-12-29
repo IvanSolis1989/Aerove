@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -14,6 +15,29 @@ const _spelledOut = {
   'tool/hooks/commit_msg_test.sh',
 };
 const _allowFile = 'test/lint/mitm_fixture_hosts.txt';
+const _concordAsset = 'assets/data/smart-config-kit-concord.js';
+const _concordManifest = 'assets/data/smart-config-kit-concord.source.json';
+const _concordSource = 'lib/database/bundled_concord_script.dart';
+const _concordTest = 'test/common/bundled_concord_script_test.dart';
+const _concordSha256 =
+    '796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6';
+const _smartKit = 'IvanSolis1989/Smart-Config-Kit';
+const _concordRevision = 'c6a2254f7f9329c8afc94168130ebe52f5ceef31';
+const _concordSourcePath =
+    'Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
+const _concordUpdateUrl =
+    'https://raw.githubusercontent.com/$_smartKit/refs/heads/main/$_concordSourcePath';
+const _concordSourceUrls = {
+  _concordUpdateUrl,
+  'https://raw.githubusercontent.com/$_smartKit/$_concordRevision/$_concordSourcePath',
+  'https://github.com/$_smartKit/blob/$_concordRevision/$_concordSourcePath',
+};
+
+final _concordResourceUrl = RegExp(
+  '^https://raw\\.githubusercontent\\.com/$_smartKit/main/'
+  r'(?:docs/assets/group-icons/[a-z0-9-]+\.svg|rulesets/generated/fused/'
+  r'mihomo/scki-fused-[a-z0-9-]+\.(?:mrs|yaml))\?scki=v6\.0\.36$',
+);
 
 final _scoped = RegExp(r'(^|/)[^/]*(mitm|module)[^/]*$|/(mitm|modules?)/');
 
@@ -202,11 +226,25 @@ bool _isModuleLink(String url) {
   return !local && _moduleFile.hasMatch(path);
 }
 
-List<String> _linkProblems(String path, String source) => [
+bool _isConcordSourceLink(String path, String url, bool pinnedAsset) =>
+    switch (path) {
+      _concordAsset => pinnedAsset && _concordResourceUrl.hasMatch(url),
+      _concordManifest => _concordSourceUrls.contains(url),
+      _concordSource || _concordTest => url == _concordUpdateUrl,
+      _ => false,
+    };
+
+List<String> _linkProblems(
+  String path,
+  String source, {
+  bool pinnedConcordAsset = false,
+}) => [
   for (final (index, line) in source.split('\n').indexed)
     for (final match in _url.allMatches(line))
       if (match[1]!.replaceFirst(_punctuationAfterUrl, '') case final url
-          when _isModuleLink(url) && !_allowedLinks.any(url.startsWith))
+          when _isModuleLink(url) &&
+              !_allowedLinks.any(url.startsWith) &&
+              !_isConcordSourceLink(path, url, pinnedConcordAsset))
         '$path:${index + 1} — $url links a module or script: $_linkRule',
 ];
 
@@ -235,8 +273,9 @@ List<String> _hostProblems(String path, String source, _Allowed allowed) {
 List<String> _scanProblems(
   Iterable<String> paths,
   String? Function(String path) read,
-  _Allowed allowed,
-) {
+  _Allowed allowed, {
+  List<int> Function()? readConcordAsset,
+}) {
   final problems = <String>[];
   final held = <String>{};
   for (final path in paths) {
@@ -255,10 +294,18 @@ List<String> _scanProblems(
       problems.add('$path — fixtures carry no third-party notices.');
       continue;
     }
-    final source = read(path);
+    final bytes = path == _concordAsset ? readConcordAsset?.call() : null;
+    final source = bytes == null ? read(path) : utf8.decode(bytes);
     if (source == null) continue;
     problems.addAll(_markProblems(path, source));
-    problems.addAll(_linkProblems(path, source));
+    problems.addAll(
+      _linkProblems(
+        path,
+        source,
+        pinnedConcordAsset:
+            bytes != null && sha256.convert(bytes).toString() == _concordSha256,
+      ),
+    );
     final fixtureTree = path.startsWith('lib/') || path.startsWith('test/');
     if (!fixtureTree || path == _allowFile || !_scoped.hasMatch(path)) continue;
     held.add(path);
@@ -466,6 +513,51 @@ hostname = a.test, *.example.com, api.example.net, b.localhost
         expect(entry.hasMatch(line), isTrue, reason: line);
       }
     });
+
+    test('limits bundled Concord resource links to the original blob', () {
+      final bytes = File(_concordAsset).readAsBytesSync();
+      List<String> scan(List<int> raw) => _scanProblems(
+        [_concordAsset],
+        (_) => null,
+        const {},
+        readConcordAsset: () => raw,
+      );
+
+      expect(scan(bytes), isEmpty);
+      final changed = scan([
+        ...bytes,
+        ...utf8.encode('\n// ${_markers.first}'),
+      ]);
+      expect(
+        changed.any((problem) => problem.contains('group-icons/')),
+        isTrue,
+      );
+      expect(
+        changed.any((problem) => problem.contains(_markers.first)),
+        isTrue,
+      );
+      final unrelated =
+          'https://raw.githubusercontent.com/$_smartKit/main/elsewhere.js';
+      expect(
+        _linkProblems(_concordAsset, unrelated, pinnedConcordAsset: true),
+        hasLength(1),
+      );
+    });
+
+    test('allows exact Concord provenance links only in their owners', () {
+      for (final url in _concordSourceUrls) {
+        expect(_linkProblems(_concordManifest, url), isEmpty);
+        expect(_linkProblems('lib/other.dart', url), hasLength(1));
+      }
+      for (final path in [_concordSource, _concordTest]) {
+        expect(_linkProblems(path, _concordUpdateUrl), isEmpty);
+        expect(_linkProblems(path, '$_concordUpdateUrl?other=1'), hasLength(1));
+        expect(
+          _linkProblems(path, 'https://raw.githubusercontent.com/$_smartKit/'),
+          hasLength(1),
+        );
+      }
+    });
   });
 
   test('the tracked tree carries no published module', () {
@@ -473,6 +565,7 @@ hostname = a.test, *.example.com, api.example.net, b.localhost
       _trackedFiles(),
       _readText,
       _readAllowed(File(_allowFile).readAsStringSync()),
+      readConcordAsset: File(_concordAsset).readAsBytesSync,
     );
     expect(problems, isEmpty, reason: problems.join('\n'));
   });

@@ -45,17 +45,6 @@ import '../../helpers/host_scaffold.dart';
 
 part 'current_outbound_fixtures.dart';
 
-class _RecordingSetupAction extends SetupAction {
-  final requests = <bool>[];
-
-  @override
-  Future<bool> setRunning(bool running, {bool initialize = false}) {
-    requests.add(running);
-    ref.read(runTimeProvider.notifier).value = running ? 1 : null;
-    return Future.value(true);
-  }
-}
-
 class _HeldFlags extends CachingAssetBundle {
   var release = Completer<void>();
 

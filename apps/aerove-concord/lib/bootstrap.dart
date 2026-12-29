@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:aerove_concord/common/boot_record.dart';
-import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/common/launch.dart';
 import 'package:aerove_concord/common/tray.dart';
 import 'package:aerove_concord/common/window.dart';
+import 'package:aerove_concord/database/bundled_concord_script.dart';
 import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/database/migration.dart';
 import 'package:aerove_concord/enum/enum.dart';

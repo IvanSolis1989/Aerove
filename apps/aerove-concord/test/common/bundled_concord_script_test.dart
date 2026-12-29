@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:aerove_concord/common/bundled_concord_script.dart';
 import 'package:aerove_concord/common/path.dart';
 import 'package:aerove_concord/common/recipe.dart';
+import 'package:aerove_concord/database/bundled_concord_script.dart';
 import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -16,10 +16,9 @@ import 'package:path/path.dart' show join;
 import '../helpers/app_paths.dart';
 import '../helpers/core_compose.dart';
 
-const _rawRoot =
-    'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit';
-const _sourcePath =
-    'Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
+const _updateUrl =
+    'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
+final _shortUpdateUrl = _updateUrl.replaceFirst('/refs/heads/main/', '/main/');
 const _sourceDigest =
     '796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6';
 
@@ -49,7 +48,7 @@ void main() {
       final file = File(await bundled.path);
       final bytes = await file.readAsBytes();
       expect(bundled.label, 'Smart-Config-Kit · Concord Smart');
-      expect(bundled.url, '$_rawRoot/refs/heads/main/$_sourcePath');
+      expect(bundled.url, _updateUrl);
       expect(bytes.length, 191243);
       expect(sha256.convert(bytes).toString(), _sourceDigest);
       expect(installation.scriptId, bundled.id);
@@ -91,10 +90,7 @@ void main() {
   test(
     'offers Smart beside an older or edited script with the same URL',
     () async {
-      final original = Script.create(
-        label: 'My routing',
-        url: '$_rawRoot/main/$_sourcePath',
-      );
+      final original = Script.create(label: 'My routing', url: _shortUpdateUrl);
       await db.into(db.scripts).insert(original.toCompanion());
       final selected = Profile.normal().copyWith(scriptId: original.id);
       await db.into(db.profiles).insert(selected.toCompanion());
@@ -119,10 +115,7 @@ void main() {
   );
 
   test('reuses an existing byte-identical Smart import', () async {
-    final original = Script.create(
-      label: 'My routing',
-      url: '$_rawRoot/main/$_sourcePath',
-    );
+    final original = Script.create(label: 'My routing', url: _shortUpdateUrl);
     await db.into(db.scripts).insert(original.toCompanion());
     final data = await rootBundle.load(
       'assets/data/smart-config-kit-concord.js',

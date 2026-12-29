@@ -565,6 +565,11 @@ class SetupAction extends _$SetupAction
       }
       final core = _core;
       final revision = core.lifecycleRevision;
+      bool confirmsLan() =>
+          identical(_dashboardLanPatch, receipt) &&
+          ref.mounted &&
+          identical(_core, core) &&
+          core.lifecycleRevision == revision;
       final sync = ref.read(coreStateSyncProvider);
       final token = sync.patchStarted();
       final config = _applier.effectivePatchConfig(
@@ -584,21 +589,14 @@ class SetupAction extends _$SetupAction
         generation: session?.connectionGeneration,
       );
       sync.patched(token, seq);
-      if (receipt != null &&
-          identical(_dashboardLanPatch, receipt) &&
-          config.allowLan &&
-          ref.mounted &&
-          identical(_core, core) &&
-          core.lifecycleRevision == revision) {
+      if (receipt != null && config.allowLan && confirmsLan()) {
         try {
           final state = await core.api.general();
           if (!state.fellBack &&
               state.seq >= seq &&
               state.general.allowLan &&
               state.general.mixedPort > 0 &&
-              ref.mounted &&
-              identical(_core, core) &&
-              core.lifecycleRevision == revision) {
+              confirmsLan()) {
             _finishDashboardLanPatch(receipt, state.general.mixedPort);
           }
         } catch (error) {

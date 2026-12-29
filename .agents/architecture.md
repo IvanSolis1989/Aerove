@@ -1965,7 +1965,7 @@ the project ships; the hook refuses `stable` and a target missing from that list
 
 ## Profile Scripts
 
-The app installs the bundled Smart-Config-Kit Concord script into the scripts library through `lib/common/bundled_concord_script.dart` during bootstrap. Preserve existing choices and user edits. Only a linked, compatible profile should send it to the engine. Source bytes and the update URL are recorded in `assets/data/smart-config-kit-concord.source.json`.
+The app installs the bundled Smart-Config-Kit Concord script into the scripts library through `lib/database/bundled_concord_script.dart` during bootstrap. Preserve existing choices and user edits. Only a linked, compatible profile should send it to the engine. Source bytes and the update URL are recorded in `assets/data/smart-config-kit-concord.source.json`.
 
 A profile's script runs in the Core, as a step of its recipe: `main(config)` takes the source and returns the profile,
 and the patch goes over what it returns. The app keeps no JavaScript engine; a bound script whose file is gone still
