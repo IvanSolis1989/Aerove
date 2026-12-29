@@ -3,12 +3,10 @@ import 'dart:io';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/common/release_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yaml/yaml.dart';
 
+import '../../../tool/src/package/context.dart';
+import '../../../tool/src/package/linux.dart';
 import '../../../tool/src/package/tsnet_pin.dart';
-
-YamlMap _yaml(String path) =>
-    loadYaml(File(path).readAsStringSync()) as YamlMap;
 
 void main() {
   test('the app looks for the names the Helper is built with', () {
@@ -37,8 +35,9 @@ void main() {
     final hook = {
       for (final match
           in RegExp(r"^const (\w+) = '([^']*)';$", multiLine: true).allMatches(
-            File('plugins/setup/setup_hooks/lib/src/artifact_set.dart')
-                .readAsStringSync(),
+            File(
+              'plugins/setup/setup_hooks/lib/src/artifact_set.dart',
+            ).readAsStringSync(),
           ))
         match[1]!: match[2]!,
     };
@@ -49,6 +48,7 @@ void main() {
     test('the hook publishes the names the app starts', () {
       expect(hook['coreName'], coreFileName);
       expect(hook['helperName'], appHelperService);
+      expect(hook['previewHelperName'], 'AEROVEConcordPreviewHelperService');
       expect(manifest, coreManifestName);
     });
 
@@ -63,8 +63,6 @@ void main() {
           reason: path,
         );
       }
-      const exe = '$appHelperService.exe';
-      // Each fragment ends where the name does, so a longer name fails too.
       for (final MapEntry(key: path, value: fragments) in {
         'windows/CMakeLists.txt': [
           '\${CORE_ARTIFACTS_DIR}/$current\\"',
@@ -75,8 +73,8 @@ void main() {
           'set(core_manifest_file \\"\\\${core_set_dir}/$manifest\\")',
         ],
         'windows/packaging/exe/inno_setup.iss': [
-          '-Name FlClash,$coreFileName,$appHelperService -ErrorAction',
-          "ExpandConstant('{app}\\\\$exe')",
+          '-Name FlClash,$coreFileName,{{HELPER_NAME}} -ErrorAction',
+          "ExpandConstant('{app}\\\\{{HELPER_NAME}}.exe')",
         ],
       }.entries) {
         final script = File(path).readAsStringSync();
@@ -88,15 +86,16 @@ void main() {
 
     test('Xcode stages the set the hook publishes and copies what it '
         'staged', () {
-      final project = File('macos/Runner.xcodeproj/project.pbxproj')
-          .readAsStringSync();
+      final project = File(
+        'macos/Runner.xcodeproj/project.pbxproj',
+      ).readAsStringSync();
       String phase(String name) => RegExp(
         '/\\* $name \\*/ = \\{\\n(.*?)\\n\\t\\t\\};',
         dotAll: true,
       ).firstMatch(project)![1]!;
-      String field(String id, String key) =>
-          RegExp('\\t$id /\\* [^*]* \\*/ = \\{[^\\n]*?$key = ([^;\\s]+)')
-              .firstMatch(project)![1]!;
+      String field(String id, String key) => RegExp(
+        '\\t$id /\\* [^*]* \\*/ = \\{[^\\n]*?$key = ([^;\\s]+)',
+      ).firstMatch(project)![1]!;
 
       final copied = [
         for (final build in RegExp(
@@ -144,19 +143,32 @@ void main() {
   });
 
   test('uninstalling a Linux package removes the unit the app installs', () {
-    for (final format in ['deb', 'rpm']) {
-      final scripts =
-          (_yaml(
-                    'linux/packaging/$format/make_config.yaml',
-                  )['postuninstall_scripts']
-                  as YamlList)
-              .join('\n');
-      expect(
-        scripts,
-        contains('systemctl disable --now $helperUnitName '),
-        reason: format,
+    const previewUnit = 'aerove-concord-preview-helper.service';
+    for (final preview in [false, true]) {
+      final context = PackageContext(
+        root: Directory.current.path,
+        os: ReleaseOs.linux,
+        arch: ReleaseArch.amd64,
+        version: '0.2.1-pre.1',
+        channel: 'pre',
+        commit: 'fixture',
+        pubspecVersion: '0.2.1-pre.1+1',
+        description: 'test',
+        outputDirectory: 'unused',
+        desktopPreview: preview,
       );
-      expect(scripts, contains('rm -f $helperUnitPath\n'), reason: format);
+      final unit = preview ? previewUnit : helperUnitName;
+      final other = preview ? helperUnitName : previewUnit;
+      final deb = debFiles(
+        context,
+        context.makeConfig('deb'),
+      )['DEBIAN/postrm']!;
+      final rpm = rpmSpec(context, context.makeConfig('rpm'));
+      for (final script in [deb, rpm]) {
+        expect(script, contains('systemctl disable --now $unit '));
+        expect(script, contains('rm -f /etc/systemd/system/$unit'));
+        expect(script, isNot(contains(other)));
+      }
     }
   });
 }

@@ -353,10 +353,15 @@ ConfigPatch configPatchOf(
 }) {
   T? picked<T>(GeneralOverrideKey key, T value) =>
       config.generalOverrideKeys.contains(key) ? value : null;
+  final device = config.tun.device;
+  final previewDefaultDevice =
+      desktopPreviewBuild &&
+      system.isWindows &&
+      (device.isEmpty || device.toLowerCase() == appName.toLowerCase());
   return ConfigPatch(
     tun: TunPatchArg(
       enable: config.tun.enable,
-      device: config.tun.device,
+      device: previewDefaultDevice ? '$appName Preview' : device,
       autoRoute: true,
     ),
     allowLan: config.allowLan,

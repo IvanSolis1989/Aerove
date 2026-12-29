@@ -12,13 +12,13 @@ icon: ./assets/images/icon.png
 
 dependencies:
   - libsecret-1-0
+  - libgtk-3-0 | libgtk-3-0t64
 
 # The Helper unit is written on demand by the app, not at install time, so only
 # its teardown belongs here; the binary is already gone when postrm runs.
 postuninstall_scripts:
-  - 'case "${1:-}" in remove|purge) ;; *) exit 0 ;; esac'
-  - 'systemctl disable --now aerove-concord-helper.service >/dev/null 2>&1 || true'
-  - 'rm -f /etc/systemd/system/aerove-concord-helper.service'
+  - 'systemctl disable --now @HELPER_UNIT@ >/dev/null 2>&1 || true'
+  - 'rm -f /etc/systemd/system/@HELPER_UNIT@'
   - 'systemctl daemon-reload >/dev/null 2>&1 || true'
 
 supported_mime_type:

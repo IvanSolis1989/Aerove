@@ -5,6 +5,9 @@ import 'package:aerove_concord/common/release_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../tool/src/package/context.dart';
+import '../../tool/src/package/windows.dart';
+
 String _read(String path) => File(path).readAsStringSync();
 
 YamlMap _yaml(String path) => loadYaml(_read(path)) as YamlMap;
@@ -141,11 +144,62 @@ void main() {
       reason: 'does not share FlClash uninstall/install identity',
     );
     expect(installer['install_dir_name'], '{autopf64}\\$appName');
-    final inno = _read('windows/packaging/exe/inno_setup.iss');
+    final template = _read('windows/packaging/exe/inno_setup.iss');
+    PackageContext context({required bool preview}) => PackageContext(
+      root: Directory.current.path,
+      os: ReleaseOs.windows,
+      arch: ReleaseArch.arm64,
+      version: '0.2.1-pre.1.2026122903',
+      channel: 'pre',
+      commit: '0000000000000000000000000000000000000000',
+      pubspecVersion: '0.2.1-pre.1+2026122903',
+      description: 'AEROVE',
+      outputDirectory: 'dist',
+      desktopPreview: preview,
+    );
+    Map<String, String> variables(PackageContext windows) => innoVariables(
+      windows,
+      windows.makeConfig('exe'),
+      sourceDir: 'stage',
+      outputBaseName: 'out',
+    );
+
+    final baseline = context(preview: false);
+    final inno = renderInnoScript(template, variables(baseline));
     expect(inno, contains('{userappdata}\\dev.aerove\\$productDirectory'));
     expect(inno, contains('{localappdata}\\dev.aerove\\$productDirectory'));
-    expect(inno, contains("'{{AUTOSTART_ID}}'"));
+    expect(inno, contains("'$appName'"));
     expect(inno, contains('-Name FlClash,$coreFileName,$appHelperService'));
+    expect(windowsBuildEnvironment(baseline), {
+      'AEROVE_DESKTOP_PREVIEW': 'false',
+    });
+
+    final candidate = context(preview: true);
+    final candidateVars = variables(candidate);
+    final previewInno = renderInnoScript(template, candidateVars);
+    expect(candidateVars['APP_ID'], isNot(installer['app_id']));
+    expect(candidateVars['HELPER_NAME'], 'AEROVEConcordPreviewHelperService');
+    expect(candidateVars['OTHER_HELPER_NAME'], 'AEROVEConcordHelperService');
+    expect(candidateVars['AUTOSTART_ID'], 'AEROVE Concord Preview');
+    expect(
+      candidateVars['INSTALL_DIR_NAME'],
+      '{autopf64}\\AEROVE Concord Preview',
+    );
+    expect(candidateVars['PROTOCOL_SCHEMES'], "'aerove-concord-preview'");
+    expect(previewInno, contains('{userappdata}\\dev.aerove\\concord-preview'));
+    expect(
+      previewInno,
+      contains('{localappdata}\\dev.aerove\\concord-preview'),
+    );
+    expect(runner, contains('"ProductName", "concord-preview"'));
+    expect(windowsBuildEnvironment(candidate), {
+      'AEROVE_DESKTOP_PREVIEW': 'true',
+    });
+    expect(planExe(baseline).evidenceNames, isEmpty);
+    expect(
+      planExe(candidate).evidenceNames.single,
+      endsWith('-windows-arm64-setup.windows-setup.json'),
+    );
   });
 
   test('Linux uses its own application id and visible package names', () {

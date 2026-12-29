@@ -6,5 +6,16 @@ publisher_url: https://github.com/IvanSolis1989/Aerove
 display_name: AEROVE
 autostart_id: AEROVE Concord
 install_dir_name: '{autopf64}\AEROVE Concord'
+data_dir_name: concord
+helper_name: AEROVEConcordHelperService
+protocol_schemes: [clash, clashmeta, flclash]
 executable_name: FlClash.exe
 setup_icon_file: windows\runner\resources\app_icon.ico
+preview:
+  app_id: 6A662713-E59A-5029-8CB2-FB07F2F158B2
+  display_name: AEROVE Preview
+  autostart_id: AEROVE Concord Preview
+  install_dir_name: '{autopf64}\AEROVE Concord Preview'
+  data_dir_name: concord-preview
+  helper_name: AEROVEConcordPreviewHelperService
+  protocol_schemes: [aerove-concord-preview]

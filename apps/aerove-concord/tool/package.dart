@@ -55,6 +55,17 @@ ArgParser createPackageArgParser() {
     )
     ..addOption('out', defaultsTo: 'dist', help: 'Output directory.')
     ..addFlag(
+      'desktop-preview',
+      negatable: false,
+      help: 'Build a separately installable desktop preview with --env pre.',
+    )
+    ..addFlag(
+      'keep-successful-targets',
+      negatable: false,
+      help:
+          'Keep successful desktop candidate targets in an empty output directory.',
+    )
+    ..addFlag(
       'dry-run',
       negatable: false,
       help: 'Print every artifact name and step, build nothing.',
@@ -157,9 +168,15 @@ List<String> flutterBuildArguments(
 
 /// The app compares a prerelease by its tag, since its version name is only
 /// `X.Y.Z`; see installedReleaseVersion in lib/common/app_update.dart.
-Map<String, String> buildDefines({required String env, String? tag}) {
-  return {'APP_ENV': env, 'RELEASE_TAG': ?tag};
-}
+Map<String, String> buildDefines({
+  required String env,
+  String? tag,
+  bool desktopPreview = false,
+}) => {
+  'APP_ENV': env,
+  'RELEASE_TAG': ?tag,
+  if (desktopPreview) 'AEROVE_DESKTOP_PREVIEW': 'true',
+};
 
 List<Step> planBuild(
   PackageContext context, {
@@ -167,22 +184,35 @@ List<Step> planBuild(
   String? tag,
   required List<ReleaseArch> androidArches,
   required bool verbose,
+  bool perTargetTools = false,
 }) {
-  final defines = buildDefines(env: env, tag: tag);
+  final defines = buildDefines(
+    env: env,
+    tag: tag,
+    desktopPreview: context.desktopPreview,
+  );
   final steps = <Step>[
     Task('write env.json with ${jsonEncode(defines)}', () async {
       File(context.path('env.json')).writeAsStringSync(jsonEncode(defines));
     }),
+    ?prepareMacosPreview(context),
     Task('install the packaging tools ${context.os.name} is missing', () {
-      return ensurePackagingTools(context.os, context.arch);
+      return ensurePackagingTools(
+        context.os,
+        context.arch,
+        targets: perTargetTools ? const [] : null,
+      );
     }),
     Task('create ${context.outputDirectory}', () async {
       Directory(context.outputDirectory).createSync(recursive: true);
     }),
   ];
-  final environment = context.os == ReleaseOs.macos
-      ? macosBuildEnvironment(context.arch)
-      : const <String, String>{};
+  final environment = switch (context.os) {
+    ReleaseOs.macos => macosBuildEnvironment(context),
+    ReleaseOs.linux => linuxBuildEnvironment(context),
+    ReleaseOs.windows => windowsBuildEnvironment(context),
+    ReleaseOs.android => const <String, String>{},
+  };
   final hasUniversal = androidArches.contains(ReleaseArch.universal);
   final splitArches = androidArches
       .where((arch) => arch != ReleaseArch.universal)
@@ -232,6 +262,231 @@ TargetPlan planTarget(
   };
 }
 
+TargetPlan _planCandidateTarget(PackageContext context, String target) {
+  final package = planTarget(context, target, androidArches: const []);
+  return TargetPlan(
+    steps: [
+      Task('install $target packaging tools', () {
+        return ensurePackagingTools(
+          context.os,
+          context.arch,
+          targets: [target],
+        );
+      }),
+      ...package.steps,
+    ],
+    artifacts: package.artifacts,
+    evidenceNames: package.evidenceNames,
+  );
+}
+
+/// Packages independent desktop formats from one validated app build.
+Future<int> runCandidateTargets(
+  PackageContext context, {
+  required List<Step> build,
+  required List<String> targets,
+  required TargetPlan Function(PackageContext, String) plan,
+  required bool verbose,
+}) async {
+  final output = Directory(context.outputDirectory);
+  if (FileSystemEntity.typeSync(output.path, followLinks: false) ==
+          FileSystemEntityType.link ||
+      output.existsSync() && output.listSync(followLinks: false).isNotEmpty) {
+    throw PackageError(
+      '--keep-successful-targets requires an empty ${output.path}',
+    );
+  }
+  await _runBuild(context, build, verbose: verbose);
+  output.createSync(recursive: true);
+  final entries = <ManifestEntry>[];
+  var failed = false;
+  for (final target in targets) {
+    Directory? work;
+    try {
+      work = output.parent.createTempSync('.aerove-package-');
+      final targetContext = context.withOutputDirectory(work.path);
+      final entry = await _packageCandidateTarget(
+        targetContext,
+        target,
+        plan(targetContext, target),
+        output,
+        verbose: verbose,
+      );
+      entries.add(entry);
+    } catch (error, stack) {
+      failed = true;
+      stderr.writeln('package: ${context.os.name}/$target: $error');
+      if (verbose) stderr.writeln(stack);
+    } finally {
+      try {
+        work?.deleteSync(recursive: true);
+      } on FileSystemException catch (error) {
+        failed = true;
+        stderr.writeln('package: ${context.os.name}/$target cleanup: $error');
+      }
+    }
+  }
+  if (entries.isNotEmpty) _writePackagedArtifacts(output.path, entries);
+  return failed ? 1 : 0;
+}
+
+Future<ManifestEntry> _packageCandidateTarget(
+  PackageContext context,
+  String target,
+  TargetPlan plan,
+  Directory output, {
+  required bool verbose,
+}) async {
+  if (plan.artifacts.length != 1) {
+    throw PackageError('$target must produce exactly one desktop package');
+  }
+  final artifact = plan.artifacts.single;
+  final extension = target == 'appimage' ? 'AppImage' : target;
+  final name = context.assetName(context.arch, extension, form: artifact.form);
+  if (artifact.name != name || artifact.arch != context.arch) {
+    throw PackageError('$target selected ${artifact.name}; expected $name');
+  }
+  final names = [...plan.evidenceNames, name];
+  final prefix = '${p.basenameWithoutExtension(name)}.';
+  final evidencePattern = RegExp(r'^[A-Za-z0-9._-]+$');
+  if (names.toSet().length != names.length ||
+      plan.evidenceNames.any(
+        (evidence) =>
+            !evidence.startsWith(prefix) || !evidencePattern.hasMatch(evidence),
+      )) {
+    throw PackageError('$target declared invalid verification evidence');
+  }
+  await _runSteps(plan.steps, verbose: verbose);
+  final files = [
+    for (final name in names)
+      (File(context.outputPath(name)), p.join(output.path, name)),
+  ];
+  for (final (source, destination) in files) {
+    if (FileSystemEntity.typeSync(source.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        source.lengthSync() == 0) {
+      throw PackageError(
+        '${source.path} is missing, empty, or not a regular file',
+      );
+    }
+    if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw PackageError('$destination already exists');
+    }
+  }
+  final entry = await describeArtifact(context, artifact);
+  _moveCandidateFiles(files);
+  return entry;
+}
+
+void _moveCandidateFiles(List<(File, String)> files) {
+  final moved = <File>[];
+  try {
+    for (final (source, destination) in files) {
+      moved.add(source.renameSync(destination));
+    }
+  } on FileSystemException {
+    for (final file in moved) {
+      try {
+        file.deleteSync();
+      } on FileSystemException catch (error) {
+        stderr.writeln('package: failed to remove ${file.path}: $error');
+      }
+    }
+    rethrow;
+  }
+}
+
+Future<void> _runSteps(List<Step> steps, {required bool verbose}) async {
+  for (final step in steps) {
+    await step.run(verbose: verbose);
+  }
+}
+
+Future<void> _runBuild(
+  PackageContext context,
+  List<Step> steps, {
+  required bool verbose,
+}) async {
+  if (!context.desktopPreview) return _runSteps(steps, verbose: verbose);
+
+  final pubspec = File(context.path('pubspec.yaml'));
+  final original = pubspec.readAsBytesSync();
+  final source = utf8.decode(original);
+  final setup = RegExp(
+    r'^    setup:(\r?\n)',
+    multiLine: true,
+  ).allMatches(source);
+  if (setup.length != 1) {
+    throw const PackageError('expected one setup hook section in pubspec.yaml');
+  }
+  final header = setup.single;
+  final patched = source.replaceRange(
+    header.end,
+    header.end,
+    '      desktop_preview: true${header.group(1)}',
+  );
+  final document = loadYaml(patched) as Map;
+  final defines = (document['hooks'] as Map?)?['user_defines'] as Map?;
+  if ((defines?['setup'] as Map?)?['desktop_preview'] != true) {
+    throw const PackageError(
+      'desktop_preview must be a setup hook user define',
+    );
+  }
+
+  final buildInput = utf8.encode(patched);
+  pubspec.writeAsBytesSync(buildInput, flush: true);
+  var built = false;
+  try {
+    await _runSteps(steps, verbose: verbose);
+    built = true;
+  } finally {
+    try {
+      if (base64Encode(pubspec.readAsBytesSync()) != base64Encode(buildInput)) {
+        throw const PackageError('pubspec.yaml changed during the build');
+      }
+      pubspec.writeAsBytesSync(original, flush: true);
+    } catch (error) {
+      if (built) rethrow;
+      stderr.writeln('package: could not restore the build input: $error');
+    }
+  }
+}
+
+void _writePackagedArtifacts(String directory, List<ManifestEntry> entries) {
+  writeManifest(directory, entries);
+  for (final entry in entries) {
+    stdout.writeln('${entry.sha256}  ${entry.name}');
+  }
+}
+
+void _printPlan(
+  PackageContext context,
+  String? tag,
+  List<Step> steps,
+  List<PlannedArtifact> artifacts,
+) {
+  stdout
+    ..writeln(
+      'version ${context.version}, '
+      'channel ${context.channel}, commit ${context.commit}'
+      '${tag == null ? '' : ', tag $tag'}',
+    )
+    ..writeln()
+    ..writeln('Artifacts in ${context.outputDirectory}:');
+  for (final artifact in artifacts) {
+    stdout.writeln('  ${artifact.name}');
+  }
+  stdout
+    ..writeln('  ${releaseChecksumsName(context.version)}')
+    ..writeln('  $manifestName')
+    ..writeln()
+    ..writeln('Steps:');
+  for (final step in steps) {
+    stdout.writeln('  ${step.describe()}');
+  }
+}
+
 Future<int> _package(ArgResults results) async {
   final host = hostOs();
   if (host == null) {
@@ -260,6 +515,16 @@ Future<int> _package(ArgResults results) async {
   }
 
   final env = results['env'] as String;
+  final desktopPreview = results['desktop-preview'] as bool;
+  final keepSuccessful = results['keep-successful-targets'] as bool;
+  if (desktopPreview && (os == ReleaseOs.android || env != 'pre')) {
+    throw const PackageError('--desktop-preview requires desktop --env pre');
+  }
+  if (keepSuccessful && (os == ReleaseOs.android || env == 'stable')) {
+    throw const PackageError(
+      '--keep-successful-targets is for desktop candidates',
+    );
+  }
   final targets = (results['targets'] as List<String>).isEmpty
       ? defaultTargets[os]!
       : results['targets'] as List<String>;
@@ -290,60 +555,53 @@ Future<int> _package(ArgResults results) async {
     pubspecVersion: pubspecVersionOf(root),
     description: pubspecDescriptionOf(root),
     outputDirectory: p.absolute(results['out'] as String),
+    desktopPreview: desktopPreview,
   );
   final verbose = results['verbose'] as bool;
+  final build = planBuild(
+    context,
+    env: env,
+    tag: resolved.tag,
+    androidArches: androidArches,
+    verbose: verbose,
+    perTargetTools: keepSuccessful,
+  );
+  if (keepSuccessful && !dryRun) {
+    if (targets.toSet().length != targets.length ||
+        !defaultTargets[os]!.toSet().containsAll(targets)) {
+      throw PackageError('invalid or repeated ${os.name} targets: $targets');
+    }
+    return runCandidateTargets(
+      context,
+      build: build,
+      targets: targets,
+      plan: _planCandidateTarget,
+      verbose: verbose,
+    );
+  }
   final plans = [
     for (final target in targets)
-      planTarget(context, target, androidArches: androidArches),
+      if (keepSuccessful)
+        _planCandidateTarget(context, target)
+      else
+        planTarget(context, target, androidArches: androidArches),
   ];
-  final steps = [
-    ...planBuild(
-      context,
-      env: env,
-      tag: resolved.tag,
-      androidArches: androidArches,
-      verbose: verbose,
-    ),
-    for (final plan in plans) ...plan.steps,
-  ];
+  final steps = [for (final plan in plans) ...plan.steps];
   final artifacts = [for (final plan in plans) ...plan.artifacts];
-  final checksums = releaseChecksumsName(context.version);
 
   if (dryRun) {
-    stdout
-      ..writeln(
-        'version ${context.version}, '
-        'channel $env, commit ${context.commit}'
-        '${resolved.tag == null ? '' : ', tag ${resolved.tag}'}',
-      )
-      ..writeln()
-      ..writeln('Artifacts in ${context.outputDirectory}:');
-    for (final artifact in artifacts) {
-      stdout.writeln('  ${artifact.name}');
-    }
-    stdout
-      ..writeln('  $checksums')
-      ..writeln('  $manifestName')
-      ..writeln()
-      ..writeln('Steps:');
-    for (final step in steps) {
-      stdout.writeln('  ${step.describe()}');
-    }
+    _printPlan(context, resolved.tag, [...build, ...steps], artifacts);
     return 0;
   }
 
-  for (final step in steps) {
-    await step.run(verbose: verbose);
-  }
+  await _runBuild(context, build, verbose: verbose);
+  await _runSteps(steps, verbose: verbose);
   final entries = [
     for (final artifact in artifacts) await describeArtifact(context, artifact),
   ];
-  writeManifest(context.outputDirectory, entries);
+  _writePackagedArtifacts(context.outputDirectory, entries);
   final staging = Directory(context.stagingPath(''));
   if (staging.existsSync()) staging.deleteSync(recursive: true);
-  for (final entry in entries) {
-    stdout.writeln('${entry.sha256}  ${entry.name}');
-  }
   return 0;
 }
 

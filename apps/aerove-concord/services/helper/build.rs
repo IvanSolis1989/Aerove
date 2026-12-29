@@ -8,11 +8,24 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CORE_LIBRARY");
     println!("cargo:rerun-if-env-changed=CORE_SHA256");
     println!("cargo:rerun-if-env-changed=CORE_NAME");
+    println!("cargo:rerun-if-env-changed=AEROVE_DESKTOP_PREVIEW");
 
     println!("cargo:rerun-if-changed=names.txt");
     let names = std::fs::read_to_string("names.txt").expect("names.txt");
+    let preview = std::env::var("AEROVE_DESKTOP_PREVIEW").as_deref() == Ok("true");
     for line in names.lines() {
-        assert!(line.contains('='), "not NAME=value in names.txt: {line}");
-        println!("cargo:rustc-env={line}");
+        let (name, stable) = line.split_once('=').expect("NAME=value in names.txt");
+        let value = match (preview, name) {
+            (true, "HELPER_SERVICE_NAME") => "AEROVEConcordPreviewHelperService",
+            (true, "HELPER_PORT_KEY") => {
+                r"SYSTEM\CurrentControlSet\Services\AEROVEConcordPreviewHelperService\Runtime"
+            }
+            (true, "HELPER_UNIT_PATH") => {
+                "/etc/systemd/system/aerove-concord-preview-helper.service"
+            }
+            (true, "HELPER_SOCKET_PATH") => "/run/aerove-concord-preview/helper.sock",
+            _ => stable,
+        };
+        println!("cargo:rustc-env={name}={value}");
     }
 }

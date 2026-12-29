@@ -10,18 +10,47 @@ import '../helpers/app_paths.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory sandbox;
   late Directory root;
 
   setUpAll(() async {
-    root = Directory.systemTemp.createTempSync('path_test');
+    sandbox = Directory.systemTemp.createTempSync('path_test');
+    root = desktopPreviewBuild && system.isDesktop
+        ? (Directory(
+            join(
+              sandbox.path,
+              system.isWindows ? 'concord-preview' : desktopPreviewPackage,
+            ),
+          )..createSync())
+        : sandbox;
     await useAppPaths(root);
   });
 
   tearDownAll(() {
-    if (root.existsSync()) {
-      root.deleteSync(recursive: true);
+    if (sandbox.existsSync()) {
+      sandbox.deleteSync(recursive: true);
     }
   });
+
+  test(
+    'a desktop preview refuses an ordinary application support path',
+    () async {
+      final supportDirectory = AppPath.supportDirectory;
+      AppPath.supportDirectory = () async => sandbox;
+      try {
+        await expectLater(appPath.rebind(), throwsStateError);
+        expect(
+          File(join(sandbox.path, 'database.sqlite')).existsSync(),
+          isFalse,
+        );
+      } finally {
+        AppPath.supportDirectory = supportDirectory;
+        await appPath.rebind();
+      }
+      expect(await appPath.homeDirPath, root.path);
+    },
+    skip: !desktopPreviewBuild || !system.isDesktop,
+  );
 
   // The Core keeps a profile's provider files under `proxies` and `rules` of
   // the directory the recipe names, where ensureProviderDirs makes them.

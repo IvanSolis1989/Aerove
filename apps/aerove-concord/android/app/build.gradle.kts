@@ -25,7 +25,9 @@ val releaseKeyAlias =
 val releaseKeyPassword =
     System.getenv("AEROVE_CONCORD_KEY_PASSWORD")
         ?: localProperties.getProperty("aeroveConcordKeyPassword")
-val hasReleaseSigning = releaseStoreFile.exists() &&
+val candidateStoreFile = System.getenv("AEROVE_CONCORD_CANDIDATE_KEYSTORE")?.let(::file)
+require(candidateStoreFile == null || candidateStoreFile.isFile) { "The Android candidate keystore is missing" }
+val hasReleaseSigning = candidateStoreFile == null && releaseStoreFile.exists() &&
     releaseStorePassword != null &&
     releaseKeyAlias != null &&
     releaseKeyPassword != null
@@ -52,6 +54,9 @@ android {
     }
 
     signingConfigs {
+        if (candidateStoreFile != null) {
+            getByName("debug").storeFile = candidateStoreFile
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStoreFile

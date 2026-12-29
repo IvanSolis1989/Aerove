@@ -17,6 +17,7 @@ class PackageContext {
     required this.pubspecVersion,
     required this.description,
     required this.outputDirectory,
+    this.desktopPreview = false,
   });
 
   final String root;
@@ -30,6 +31,20 @@ class PackageContext {
   final String pubspecVersion;
   final String description;
   final String outputDirectory;
+  final bool desktopPreview;
+
+  PackageContext withOutputDirectory(String directory) => PackageContext(
+    root: root,
+    os: os,
+    arch: arch,
+    version: version,
+    channel: channel,
+    commit: commit,
+    pubspecVersion: pubspecVersion,
+    description: description,
+    outputDirectory: directory,
+    desktopPreview: desktopPreview,
+  );
 
   String get buildName => pubspecVersion.split('+').first;
 
@@ -88,10 +103,16 @@ class PlannedArtifact {
 }
 
 class TargetPlan {
-  const TargetPlan({required this.steps, required this.artifacts});
+  const TargetPlan({
+    required this.steps,
+    required this.artifacts,
+    this.evidenceNames = const [],
+  });
 
   final List<Step> steps;
   final List<PlannedArtifact> artifacts;
+  // Used for candidate verification and excluded from the release manifest.
+  final List<String> evidenceNames;
 }
 
 Object? _plainYaml(Object? node) {

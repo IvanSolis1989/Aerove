@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart';
 
 import 'app_localizations.dart';
+import 'constant.dart';
 import 'exception.dart';
 import 'file.dart';
 import 'linux_elevation.dart';
@@ -22,7 +23,9 @@ import 'system.dart';
 /// The name of the leaf the Core signs for a trust store to verify.
 const mitmCheckHost = 'mitm-check.flclash.invalid';
 
-const mitmCertificateFileName = 'AEROVE CA.crt';
+const mitmCertificateFileName = desktopPreviewBuild
+    ? 'AEROVE Preview CA.crt'
+    : 'AEROVE CA.crt';
 
 /// Named by the CA, so that a renewed one saved beside it is told apart.
 String mitmSavedFileName(MitmCertificate ca) => '${ca.subject}.crt';
@@ -367,6 +370,7 @@ class LinuxMitmTrustStore implements MitmTrustStore {
     this.writeTemp = _writeTempFile,
     this.readFile = _readFile,
     this.listDirectory = _listDirectory,
+    this.preview = desktopPreviewBuild,
   }) : elevate = elevate ?? linuxElevation.elevate;
 
   final String home;
@@ -376,8 +380,11 @@ class LinuxMitmTrustStore implements MitmTrustStore {
   final TempFileWriter writeTemp;
   final Future<String?> Function(String path) readFile;
   final Future<List<String>> Function(String path) listDirectory;
+  final bool preview;
 
   static const nickname = 'AEROVE Concord MITM CA';
+  static const previewNickname = 'AEROVE Concord Preview MITM CA';
+  String get _nickname => preview ? previewNickname : nickname;
 
   /// Where Go's crypto/x509 looks, which covers what most programs read.
   static const bundles = [
@@ -434,6 +441,38 @@ else
   echo "no supported trust store" >&2
   exit 3
 fi
+''';
+
+  static const previewAnchorScript = r'''
+set -e
+name=flclash-preview-mitm-ca.crt
+if [ -d /etc/pki/ca-trust/source/anchors ] && command -v update-ca-trust >/dev/null; then
+  anchor=/etc/pki/ca-trust/source/anchors/$name
+  set -- "$1" "$2" update-ca-trust extract
+elif [ -d /etc/ca-certificates/trust-source/anchors ] && command -v update-ca-trust >/dev/null; then
+  anchor=/etc/ca-certificates/trust-source/anchors/$name
+  set -- "$1" "$2" update-ca-trust extract
+elif [ -d /etc/pki/trust/anchors ] && command -v update-ca-certificates >/dev/null; then
+  anchor=/etc/pki/trust/anchors/$name
+  set -- "$1" "$2" update-ca-certificates
+elif [ -d /usr/local/share/ca-certificates ] && command -v update-ca-certificates >/dev/null; then
+  anchor=/usr/local/share/ca-certificates/$name
+  set -- "$1" "$2" update-ca-certificates
+else
+  echo "no supported trust store" >&2
+  exit 3
+fi
+if [ -L "$anchor" ] || { [ -e "$anchor" ] && ! cmp -s "$2" "$anchor"; }; then
+  echo "preview anchor belongs to a different certificate" >&2
+  exit 4
+fi
+case "$1" in
+  install) install -m 0644 "$2" "$anchor" ;;
+  remove) [ -e "$anchor" ] || exit 0; rm -f "$anchor" ;;
+  *) exit 2 ;;
+esac
+shift 2
+"$@"
 ''';
 
   static Future<String?> _readFile(String path) async {
@@ -537,17 +576,14 @@ fi
     String database,
     MitmCertificate ca,
   ) async {
-    final result = await run(certutil, [
-      '-d',
-      'sql:$database',
-      '-L',
-      '-n',
-      nickname,
-      '-a',
-    ]);
-    if (result.exitCode != 0) {
-      return false;
-    }
+    final result = await _listCertificate(certutil, database);
+    return result.exitCode == 0 && _matchesCertificate(result, ca);
+  }
+
+  Future<ProcessResult> _listCertificate(String certutil, String database) =>
+      run(certutil, ['-d', 'sql:$database', '-L', '-n', _nickname, '-a']);
+
+  bool _matchesCertificate(ProcessResult result, MitmCertificate ca) {
     final listed = '${result.stdout}'.replaceAll(RegExp(r'\s'), '');
     return listed.contains(base64.encode(mitmCertificateDer(ca)));
   }
@@ -560,10 +596,11 @@ fi
     }
     final flags = RegExp(r'^\s+([A-Za-z]*),[A-Za-z]*,[A-Za-z]*\s*$');
     for (final line in LineSplitter.split('${result.stdout}')) {
-      if (!line.startsWith(nickname)) {
+      if (!line.startsWith(_nickname)) {
         continue;
       }
-      if (flags.firstMatch(line.substring(nickname.length)) case final match?) {
+      if (flags.firstMatch(line.substring(_nickname.length))
+          case final match?) {
         return match.group(1)!.contains('C');
       }
     }
@@ -607,11 +644,27 @@ fi
   @override
   Future<MitmInstallOutcome> install(MitmCertificate ca) async {
     await _withTempFile(writeTemp, ca.pem, (path) async {
-      if (!await elevate(['/bin/sh', '-c', installScript, 'flclash', path])) {
-        throw MessageException(currentAppLocalizations.mitmSystemStoreFailed);
-      }
       final certutil = _findExecutable('certutil');
       final databases = await nssDatabases();
+      final ownedEntries = <String>{};
+      if (preview && certutil != null) {
+        for (final database in databases.keys) {
+          final existing = await _listCertificate(certutil, database);
+          if (existing.exitCode != 0) continue;
+          if (!_matchesCertificate(existing, ca)) {
+            throw StateError(
+              'The preview trust entry holds another certificate',
+            );
+          }
+          ownedEntries.add(database);
+        }
+      }
+      final anchorCommand = preview
+          ? ['/bin/sh', '-c', previewAnchorScript, 'flclash', 'install', path]
+          : ['/bin/sh', '-c', installScript, 'flclash', path];
+      if (!await elevate(anchorCommand)) {
+        throw MessageException(currentAppLocalizations.mitmSystemStoreFailed);
+      }
       if (certutil == null) {
         if (databases.isNotEmpty) {
           throw MessageException(
@@ -623,7 +676,20 @@ fi
         return;
       }
       for (final database in databases.keys) {
-        await run(certutil, ['-d', 'sql:$database', '-D', '-n', nickname]);
+        if (!preview) {
+          await run(certutil, ['-d', 'sql:$database', '-D', '-n', _nickname]);
+        } else if (ownedEntries.contains(database)) {
+          await _runChecked(run, certutil, [
+            '-d',
+            'sql:$database',
+            '-M',
+            '-t',
+            'C,,',
+            '-n',
+            _nickname,
+          ]);
+          continue;
+        }
         await _runChecked(run, certutil, [
           '-d',
           'sql:$database',
@@ -631,7 +697,7 @@ fi
           '-t',
           'C,,',
           '-n',
-          nickname,
+          _nickname,
           '-i',
           path,
         ]);
@@ -643,9 +709,22 @@ fi
   @override
   Future<MitmRemoveOutcome> remove(MitmCertificate ca) async {
     var removed = await _removeFromDatabases(ca);
-    if (await inSystemBundle(ca) &&
-        !await elevate(['/bin/sh', '-c', removeScript, 'flclash'])) {
-      removed = false;
+    if (await inSystemBundle(ca)) {
+      final removedAnchor = preview
+          ? await _withTempFile(
+              writeTemp,
+              ca.pem,
+              (path) => elevate([
+                '/bin/sh',
+                '-c',
+                previewAnchorScript,
+                'flclash',
+                'remove',
+                path,
+              ]),
+            )
+          : await elevate(['/bin/sh', '-c', removeScript, 'flclash']);
+      removed = removed && removedAnchor;
     }
     return removed ? MitmRemoveOutcome.removed : MitmRemoveOutcome.failed;
   }
@@ -662,7 +741,7 @@ fi
         continue;
       }
       // `certutil -D` also fails on an absent nickname, so the listing decides.
-      await run(certutil, ['-d', 'sql:$database', '-D', '-n', nickname]);
+      await run(certutil, ['-d', 'sql:$database', '-D', '-n', _nickname]);
       if (await _inDatabase(certutil, database, ca)) {
         removed = false;
       }

@@ -91,6 +91,15 @@ void main() {
     expect(plist.readAsStringSync(), contains('com.example.core'));
   });
 
+  test('a desktop preview gets its own core bundle and cache identity', () {
+    final preview = config.forDesktopPreview();
+    expect(config.coreBundleId, 'dev.aerove.concord.core');
+    expect(preview.coreBundleId, 'dev.aerove.concord.preview.core');
+    expect(preview.productName, '${config.productName} Preview');
+    expect(config.toFingerprintMap(), isNot(contains('desktop_preview')));
+    expect(preview.toFingerprintMap(), containsPair('desktop_preview', 'true'));
+  });
+
   group('DistManifest', () {
     String write(Object json) {
       final file = File(p.join(root.path, 'dist.json'))

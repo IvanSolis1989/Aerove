@@ -12,18 +12,20 @@ Future<bool> _hasCommand(String command) async {
   return result.exitCode == 0;
 }
 
-const _appImageToolReleases =
-    'https://github.com/AppImage/AppImageKit/releases/download/continuous';
-
 String appImageToolArch(ReleaseArch arch) {
   return arch == ReleaseArch.arm64 ? 'aarch64' : 'x86_64';
 }
 
 /// Installs the native packaging tools a host is missing; CI runners start
 /// without them.
-Future<void> ensurePackagingTools(ReleaseOs os, ReleaseArch arch) async {
+Future<void> ensurePackagingTools(
+  ReleaseOs os,
+  ReleaseArch arch, {
+  Iterable<String>? targets,
+}) async {
   switch (os) {
     case ReleaseOs.macos:
+      if (targets != null && !targets.contains('dmg')) return;
       if (await _hasCommand('appdmg')) return;
       await const Command('npm', [
         'install',
@@ -31,68 +33,44 @@ Future<void> ensurePackagingTools(ReleaseOs os, ReleaseArch arch) async {
         'appdmg',
       ]).run(verbose: true);
     case ReleaseOs.linux:
-      await _ensureLinuxTools(arch);
+      await _ensureLinuxTools(targets);
     case ReleaseOs.windows || ReleaseOs.android:
       return;
   }
 }
 
-const _linuxPackages = [
-  ['ninja-build', 'libgtk-3-dev'],
-  ['libsecret-1-dev'],
-  ['rpm', 'patchelf'],
-  ['libfuse2'],
+const _linuxBuildPackages = [
+  'clang',
+  'cmake',
+  'ninja-build',
+  'pkg-config',
+  'libgtk-3-dev',
+  'libx11-dev',
+  'libsecret-1-dev',
 ];
 
-/// Ubuntu 24.04 ships libfuse2 under its time64 name, which `dpkg -s libfuse2`
-/// cannot see.
-const _debianPackageAliases = <String, List<String>>{
-  'libfuse2': ['libfuse2t64'],
-};
-
 Future<bool> _isDebianPackageInstalled(String package) async {
-  for (final name in [package, ...?_debianPackageAliases[package]]) {
-    final result = await Process.run('dpkg', ['-s', name]);
-    if (result.exitCode == 0 &&
-        (result.stdout as String).contains('Status: install ok installed')) {
-      return true;
-    }
-  }
-  return false;
+  final result = await Process.run('dpkg', ['-s', package]);
+  return result.exitCode == 0 &&
+      (result.stdout as String).contains('Status: install ok installed');
 }
 
-Future<void> _ensureLinuxTools(ReleaseArch arch) async {
-  final missing = <List<String>>[];
-  for (final group in _linuxPackages) {
-    final absent = [
-      for (final package in group)
-        if (!await _isDebianPackageInstalled(package)) package,
-    ];
-    if (absent.isNotEmpty) missing.add(absent);
-  }
-  if (missing.isNotEmpty) {
-    await _sudo(['apt-get', 'update', '-y'], mayFail: true);
-    for (final group in missing) {
-      await _sudo(['apt-get', 'install', '-y', ...group], mayFail: true);
-      for (final package in group) {
-        if (!await _isDebianPackageInstalled(package)) {
-          throw PackageError('apt-get could not install $package');
-        }
-      }
-    }
-  }
-  if (await _hasCommand('appimagetool')) return;
-  const appimagetool = '/usr/local/bin/appimagetool';
-  await _sudo([
-    'wget',
-    '-O',
-    appimagetool,
-    '$_appImageToolReleases/appimagetool-${appImageToolArch(arch)}.AppImage',
-  ]);
-  await _sudo(['chmod', '+x', appimagetool]);
+Future<void> _ensureLinuxTools(Iterable<String>? targets) async {
+  final packages = [
+    if (targets == null || targets.isEmpty) ..._linuxBuildPackages,
+    if (targets == null || targets.contains('rpm')) ...['rpm', 'patchelf'],
+    if (targets == null || targets.contains('appimage')) 'curl',
+  ];
+  final missing = [
+    for (final package in packages)
+      if (!await _isDebianPackageInstalled(package)) package,
+  ];
+  if (missing.isEmpty) return;
+  await _sudo(['apt-get', 'update']);
+  await _sudo(['apt-get', 'install', '-y', ...missing]);
 }
 
-Future<void> _sudo(List<String> command, {bool mayFail = false}) async {
+Future<void> _sudo(List<String> command) async {
   final full = [
     'env',
     'DEBIAN_FRONTEND=noninteractive',
@@ -106,7 +84,7 @@ Future<void> _sudo(List<String> command, {bool mayFail = false}) async {
     process.stderr.transform(utf8.decoder).forEach(stderr.write),
   ]);
   final code = await process.exitCode;
-  if (code != 0 && !mayFail) {
+  if (code != 0) {
     throw PackageError('sudo ${command.join(' ')} exited with $code');
   }
 }

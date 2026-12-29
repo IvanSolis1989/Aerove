@@ -9,6 +9,11 @@ set(BINARY_NAME "aerove-concord")
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
 set(APPLICATION_ID "dev.aerove.concord")
 
+if("$ENV{AEROVE_DESKTOP_PREVIEW}" STREQUAL "true")
+  string(APPEND BINARY_NAME "-preview")
+  string(APPEND APPLICATION_ID ".preview")
+endif()
+
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)

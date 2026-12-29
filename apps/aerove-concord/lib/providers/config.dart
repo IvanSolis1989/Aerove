@@ -33,7 +33,7 @@ class VpnSetting extends _$VpnSetting with AutoDisposeNotifierMixin {
 class NetworkSetting extends _$NetworkSetting with AutoDisposeNotifierMixin {
   @override
   NetworkProps build() {
-    return const NetworkProps();
+    return defaultNetworkProps;
   }
 }
 

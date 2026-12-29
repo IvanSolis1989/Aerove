@@ -9,7 +9,7 @@ const _performanceWait = Duration(seconds: 3);
 const _lifecycleTimeout = Duration(seconds: 20);
 
 void _registerPerformanceProbe(
-  IntegrationTestWidgetsFlutterBinding binding,
+  _VisualPerformanceBinding binding,
   Map<String, Object?> report,
 ) {
   testWidgets('isolated Android scroll, settled and background timings', (
@@ -18,7 +18,11 @@ void _registerPerformanceProbe(
     expect(Platform.isAndroid, isTrue);
     final previousFramePolicy = binding.framePolicy;
     binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-    addTearDown(() => binding.framePolicy = previousFramePolicy);
+    binding.useFrameworkScheduling = true;
+    addTearDown(() {
+      binding.useFrameworkScheduling = false;
+      binding.framePolicy = previousFramePolicy;
+    });
     final android = _AndroidPerformanceLifecycle(binding);
     addTearDown(android.dispose);
 
@@ -132,7 +136,7 @@ void _registerPerformanceProbe(
       'warmup':
           'Two touch round trips, then wait for scroll activity to stop and allow two seconds to settle.',
       'measurement':
-          'Three touch round trips, then three seconds after settling, then a three-second Android paused window after a 500ms transition drain. No forced pump during the windows.',
+          'Three touch round trips, then three seconds after settling, then a three-second Android paused window after a 500ms transition drain. No forced pump or live-test frame loop during the windows. Framework and platform frame requests remain active.',
       'frameAssignment':
           'Android engine FrameTiming.rasterFinishWallTime within each half-open wall-clock interval; delayed batches included. Percentiles use nearest rank and are null without samples.',
       'dragDistanceDp': _performanceDragDistance,
@@ -149,6 +153,64 @@ void _registerPerformanceProbe(
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+}
+
+final class _VisualPerformanceBinding
+    extends IntegrationTestWidgetsFlutterBinding {
+  @override
+  TestPlatformDispatcher get platformDispatcher => _dispatcher;
+
+  late final _dispatcher = _PerformanceDispatcher(_skipLiveTestFrame);
+  bool useFrameworkScheduling = false;
+  bool _drawingFrame = false;
+  bool _frameworkRequest = false;
+
+  @override
+  void handleDrawFrame() {
+    _drawingFrame = true;
+    try {
+      super.handleDrawFrame();
+    } finally {
+      _drawingFrame = false;
+    }
+  }
+
+  @override
+  void scheduleFrame() => _withFrameworkRequest(super.scheduleFrame);
+
+  @override
+  void scheduleForcedFrame() =>
+      _withFrameworkRequest(super.scheduleForcedFrame);
+
+  void _withFrameworkRequest(VoidCallback request) {
+    final wasFrameworkRequest = _frameworkRequest;
+    _frameworkRequest = true;
+    try {
+      request();
+    } finally {
+      _frameworkRequest = wasFrameworkRequest;
+    }
+  }
+
+  // LiveTestWidgetsFlutterBinding calls the dispatcher again after the frame
+  // callbacks finish, bypassing SchedulerBinding.framesEnabled on Android.
+  bool _skipLiveTestFrame() =>
+      useFrameworkScheduling &&
+      _drawingFrame &&
+      !_frameworkRequest &&
+      schedulerPhase == SchedulerPhase.idle;
+}
+
+final class _PerformanceDispatcher extends TestPlatformDispatcher {
+  _PerformanceDispatcher(this._skipLiveTestFrame)
+    : super(platformDispatcher: ui.PlatformDispatcher.instance);
+
+  final bool Function() _skipLiveTestFrame;
+
+  @override
+  void scheduleFrame() {
+    if (!_skipLiveTestFrame()) super.scheduleFrame();
+  }
 }
 
 class _AndroidPerformanceLifecycle {

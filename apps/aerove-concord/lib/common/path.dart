@@ -46,10 +46,26 @@ class AppPath {
   }
 
   void _bind() {
-    _dataDir = ResolveOnce(supportDirectory);
+    _dataDir = ResolveOnce(() => _checkedStorageDirectory(supportDirectory));
     _downloadDir = ResolveOnce(downloadDirectory);
     _tempDir = ResolveOnce(temporaryDirectory);
-    cacheDirectory().then(cacheDir.complete);
+    cacheDir.complete(_checkedStorageDirectory(cacheDirectory));
+  }
+
+  Future<Directory> _checkedStorageDirectory(
+    Future<Directory> Function() directory,
+  ) async {
+    final resolved = await directory();
+    if (!desktopPreviewBuild || !system.isDesktop) return resolved;
+    final names = system.isWindows
+        ? const {'concord-preview'}
+        : {desktopPreviewPackage, if (system.isLinux) desktopPreviewExecutable};
+    final realPath = await resolved.resolveSymbolicLinks();
+    final leaf = basename(realPath);
+    if (!names.contains(system.isWindows ? leaf.toLowerCase() : leaf)) {
+      throw StateError('Unexpected desktop preview storage: ${resolved.path}');
+    }
+    return resolved;
   }
 
   factory AppPath() {
@@ -71,7 +87,7 @@ class AppPath {
   }
 
   String get helperPath {
-    return join(executableDirPath, '$appHelperService$executableExtension');
+    return join(executableDirPath, '$appHelperExecutable$executableExtension');
   }
 
   Future<String> get downloadDirPath async {

@@ -1,0 +1,87 @@
+name: Telegram release notification
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main, codex/restore-aerove-optics]
+    paths: ['.github/scripts/telegram-*', '.github/workflows/telegram-release.yml']
+  pull_request:
+    paths: ['.github/scripts/telegram-*', '.github/workflows/telegram-release.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview without Telegram, or send a published release with no prior delivery attempt
+        type: choice
+        options: [preview, send]
+        default: preview
+      tag:
+        description: Exact published stable release tag, for example concord-v0.2.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      source: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'release' && 'refs/heads/main' || github.ref }}
+      - name: Record the tested checkout
+        id: source
+        run: printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - run: node --test .github/scripts/telegram-release.test.mjs
+
+  preview:
+    needs: validate
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' && github.event.repository.default_branch == 'main' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - &checkout_trusted
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - name: Preview the published Release announcement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TRUSTED_SHA: ${{ needs.validate.outputs.source }}
+          NOTIFY_MODE: preview
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node .github/scripts/telegram-release.mjs
+
+  notify:
+    needs: validate
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' && github.event.repository.default_branch == 'main' &&
+      ((github.event_name == 'release' && github.event.action == 'published' &&
+        startsWith(github.event.release.tag_name, 'concord-v') && !github.event.release.draft && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'send'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    concurrency:
+      group: telegram-olympus-${{ github.event.release.tag_name || inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - *checkout_trusted
+      - name: Announce the published stable AEROVE Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RELEASE_TRUSTED_SHA: ${{ needs.validate.outputs.source }}
+          NOTIFY_MODE: ${{ inputs.mode }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node .github/scripts/telegram-release.mjs

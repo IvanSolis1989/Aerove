@@ -54,6 +54,7 @@ class RustBuilder {
       'CORE_SHA256': coreSha256,
       'CORE_NAME': '$coreName${target.executableExtension}',
       'CORE_LIBRARY': library,
+      'AEROVE_DESKTOP_PREVIEW': config.desktopPreview.toString(),
       ...trimmedPathEnvironment(
         checkoutDir: rootDir,
         toolchainDir: _helperPath,

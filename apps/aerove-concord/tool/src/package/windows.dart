@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:aerove_concord/common/release_asset.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
@@ -12,6 +13,10 @@ String windowsBundlePath(PackageContext context) {
   final flutterArch = context.arch == ReleaseArch.arm64 ? 'arm64' : 'x64';
   return context.path('build/windows/$flutterArch/runner/Release');
 }
+
+Map<String, String> windowsBuildEnvironment(PackageContext context) => {
+  'AEROVE_DESKTOP_PREVIEW': context.desktopPreview.toString(),
+};
 
 final _placeholder = RegExp(r'\{\{([A-Z_]+)\}\}');
 
@@ -48,21 +53,31 @@ Map<String, String> innoVariables(
   required String sourceDir,
   required String outputBaseName,
 }) {
-  final appName = config['app_name'] as String;
+  final preview = config['preview'] as Map<String, dynamic>;
+  final identity = context.desktopPreview ? {...config, ...preview} : config;
+  final otherIdentity = context.desktopPreview ? config : preview;
+  final appName = identity['app_name'] as String;
   return {
-    'APP_ID': config['app_id'] as String,
+    'APP_ID': identity['app_id'] as String,
     'APP_NAME': appName,
     'APP_VERSION': context.pubspecVersion,
-    'DISPLAY_NAME': config['display_name'] as String,
-    'AUTOSTART_ID': config['autostart_id'] as String,
-    'PUBLISHER_NAME': config['publisher'] as String,
-    'PUBLISHER_URL': config['publisher_url'] as String,
+    'DISPLAY_NAME': identity['display_name'] as String,
+    'AUTOSTART_ID': identity['autostart_id'] as String,
+    'APP_DATA_DIR': identity['data_dir_name'] as String,
+    'HELPER_NAME': identity['helper_name'] as String,
+    'OTHER_HELPER_NAME': otherIdentity['helper_name'] as String,
+    'PROTOCOL_SCHEMES': stringList(
+      identity['protocol_schemes'],
+    ).map((scheme) => "'$scheme'").join(', '),
+    'DESKTOP_PREVIEW': context.desktopPreview ? 'True' : 'False',
+    'PUBLISHER_NAME': identity['publisher'] as String,
+    'PUBLISHER_URL': identity['publisher_url'] as String,
     'INSTALL_DIR_NAME':
-        config['install_dir_name'] as String? ?? '{autopf64}\\$appName',
-    'EXECUTABLE_NAME': config['executable_name'] as String,
+        identity['install_dir_name'] as String? ?? '{autopf64}\\$appName',
+    'EXECUTABLE_NAME': identity['executable_name'] as String,
     'OUTPUT_BASE_FILENAME': outputBaseName,
     'SOURCE_DIR': sourceDir,
-    'SETUP_ICON_FILE': context.path(config['setup_icon_file'] as String),
+    'SETUP_ICON_FILE': context.path(identity['setup_icon_file'] as String),
     'CHINESE_SIMPLIFIED_MESSAGES': p.join(
       context.root,
       'windows',
@@ -78,8 +93,15 @@ TargetPlan planExe(PackageContext context) {
   final config = context.makeConfig('exe');
   final name = context.assetName(context.arch, 'exe', form: ReleaseForm.setup);
   final baseName = p.basenameWithoutExtension(name);
+  final evidenceName = '$baseName.windows-setup.json';
   final stage = context.outputPath('${baseName}_exe');
   final script = context.outputPath('$baseName.iss');
+  final variables = innoVariables(
+    context,
+    config,
+    sourceDir: p.basename(stage),
+    outputBaseName: baseName,
+  );
   final template = context.path(
     'windows/packaging/exe/${config['script_template']}',
   );
@@ -93,17 +115,40 @@ TargetPlan planExe(PackageContext context) {
           await _copyTree(windowsBundlePath(context), stage);
           final content = renderInnoScript(
             File(template).readAsStringSync(),
-            innoVariables(
-              context,
-              config,
-              sourceDir: p.basename(stage),
-              outputBaseName: baseName,
-            ),
+            variables,
           );
           File(script).writeAsBytesSync(utf8.encode('\uFEFF$content'));
         },
       ),
       Command(isccPath(), [script]),
+      if (context.desktopPreview)
+        Task('record the setup identity and its staged payload', () async {
+          final payload = <String, String>{};
+          for (final entity in Directory(stage).listSync(recursive: true)) {
+            if (entity is File) {
+              final path = p.relative(entity.path, from: stage);
+              payload[p.split(path).join('/')] = await _fileDigest(entity);
+            }
+          }
+          final evidence = {
+            'commit': context.commit,
+            'installerSha256': await _fileDigest(
+              File(context.outputPath(name)),
+            ),
+            'appId': variables['APP_ID'],
+            'appVersion': variables['APP_VERSION'],
+            'installDirectory': variables['INSTALL_DIR_NAME'],
+            'appDataDirectory': variables['APP_DATA_DIR'],
+            'helperName': variables['HELPER_NAME'],
+            'autostartId': variables['AUTOSTART_ID'],
+            'protocolSchemes': variables['PROTOCOL_SCHEMES'],
+            'architecture': variables['ARCH'],
+            'payloadSha256': payload,
+          };
+          File(context.outputPath(evidenceName)).writeAsStringSync(
+            '${const JsonEncoder.withIndent('  ').convert(evidence)}\n',
+          );
+        }),
       Task('remove $stage and $script', () async {
         Directory(stage).deleteSync(recursive: true);
         File(script).deleteSync();
@@ -112,8 +157,12 @@ TargetPlan planExe(PackageContext context) {
     artifacts: [
       PlannedArtifact(name: name, arch: context.arch, form: ReleaseForm.setup),
     ],
+    evidenceNames: [if (context.desktopPreview) evidenceName],
   );
 }
+
+Future<String> _fileDigest(File file) async =>
+    (await sha256.bind(file.openRead()).first).toString();
 
 TargetPlan planZip(PackageContext context) {
   final name = context.assetName(

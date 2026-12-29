@@ -12,12 +12,14 @@ class BuildConfig {
     required this.coreBundleId,
     required this.productName,
     required this.helperDir,
+    this.desktopPreview = false,
   });
 
   final String concordDir;
   final String coreBundleId;
   final String productName;
   final String helperDir;
+  final bool desktopPreview;
 
   static const _defaults = BuildConfig(
     concordDir: 'concord',
@@ -47,5 +49,14 @@ class BuildConfig {
     'core_bundle_id': coreBundleId,
     'product_name': productName,
     'helper_dir': helperDir,
+    if (desktopPreview) 'desktop_preview': 'true',
   };
+
+  BuildConfig forDesktopPreview() => BuildConfig(
+    concordDir: concordDir,
+    coreBundleId: 'dev.aerove.concord.preview.core',
+    productName: '$productName Preview',
+    helperDir: helperDir,
+    desktopPreview: true,
+  );
 }

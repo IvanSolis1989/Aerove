@@ -2,6 +2,8 @@
 AppId={{APP_ID}}
 AppVersion={{APP_VERSION}}
 AppName={{DISPLAY_NAME}}
+VersionInfoProductName={{DISPLAY_NAME}}
+VersionInfoProductTextVersion={{APP_VERSION}}
 AppPublisher={{PUBLISHER_NAME}}
 AppPublisherURL={{PUBLISHER_URL}}
 AppSupportURL={{PUBLISHER_URL}}
@@ -21,6 +23,7 @@ ArchitecturesInstallIn64BitMode={{ARCH}}
 [Code]
 const
   SYNCHRONIZE = $00100000;
+  IsDesktopPreview = {{DESKTOP_PREVIEW}};
 
 function OpenProcess(dwDesiredAccess: DWORD; bInheritHandle: BOOL; dwProcessId: DWORD): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
@@ -65,7 +68,7 @@ begin
   AppDir := AddBackslash(ExpandConstant('{app}'));
   StringChangeEx(AppDir, '''', '''''', True);
   Exec('powershell.exe',
-    '-NoProfile -NonInteractive -Command "Get-Process -Name FlClash,FlClashCore,AEROVEConcordHelperService -ErrorAction SilentlyContinue | ' +
+    '-NoProfile -NonInteractive -Command "Get-Process -Name FlClash,FlClashCore,{{HELPER_NAME}} -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + ''', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
@@ -75,7 +78,7 @@ var
   HelperPath: String;
   ResultCode: Integer;
 begin
-  HelperPath := ExpandConstant('{app}\\AEROVEConcordHelperService.exe');
+  HelperPath := ExpandConstant('{app}\\{{HELPER_NAME}}.exe');
   if FileExists(HelperPath) then
   begin
     Exec(HelperPath, 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -106,7 +109,7 @@ end;
 // protocolSchemes, both in lib/common.
 function ProtocolSchemes: TArrayOfString;
 begin
-  Result := ['clash', 'clashmeta', 'flclash'];
+  Result := [{{PROTOCOL_SCHEMES}}];
 end;
 
 // Formats match run_value and url_command in plugins/native; the app rewrites
@@ -158,6 +161,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  if FileExists(ExpandConstant('{app}\{{OTHER_HELPER_NAME}}.exe')) or
+     (IsDesktopPreview and FileExists(ExpandConstant('{app}\{{EXECUTABLE_NAME}}')) and
+      not FileExists(ExpandConstant('{app}\{{HELPER_NAME}}.exe'))) then
+  begin
+    Result := CustomMessage('OtherInstallation');
+    Exit;
+  end;
   WaitForUpdatingApp;
   UnregisterHelperService;
   KillProcesses;
@@ -185,8 +195,8 @@ end;
 // windows/runner/Runner.rc.
 procedure RemoveUserData;
 begin
-  DelTree(ExpandConstant('{userappdata}\dev.aerove\concord'), True, True, True);
-  DelTree(ExpandConstant('{localappdata}\dev.aerove\concord'), True, True, True);
+  DelTree(ExpandConstant('{userappdata}\dev.aerove\{{APP_DATA_DIR}}'), True, True, True);
+  DelTree(ExpandConstant('{localappdata}\dev.aerove\{{APP_DATA_DIR}}'), True, True, True);
   RemoveDir(ExpandConstant('{userappdata}\dev.aerove'));
   RemoveDir(ExpandConstant('{localappdata}\dev.aerove'));
 end;
@@ -209,6 +219,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
 english.RemoveUserData=Also delete your profiles and settings?
+english.OtherInstallation=Choose a folder that does not contain another AEROVE installation.
+chineseSimplified.OtherInstallation=请选择一个没有安装其他 AEROVE 版本的文件夹。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

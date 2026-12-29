@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:code_assets/code_assets.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -18,12 +19,14 @@ class BuildRequest {
     required this.rootDir,
     required this.target,
     this.harnessDir,
+    this.desktopPreview = false,
   });
 
   final String rootDir;
   final Target target;
 
   final String? harnessDir;
+  final bool desktopPreview;
 }
 
 class BuildReport {
@@ -52,7 +55,8 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
   final stopwatch = Stopwatch()..start();
   final target = request.target;
   final rootDir = request.rootDir;
-  final config = BuildConfig.load(rootDir: rootDir);
+  final loaded = BuildConfig.load(rootDir: rootDir);
+  final config = request.desktopPreview ? loaded.forDesktopPreview() : loaded;
   final cache = BuildCache(rootDir: rootDir);
   final harnessInputs = switch (request.harnessDir) {
     null => const <String>[],
@@ -85,7 +89,10 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
         cache: cache,
         harnessInputs: harnessInputs,
       ).build(target, coreSha256, dist.manifest.library);
-      files['$helperName$ext'] = helper.path;
+      final name = config.desktopPreview && target.os == OS.windows
+          ? previewHelperName
+          : helperName;
+      files['$name$ext'] = helper.path;
       inputs.addAll(helper.inputs);
     }
 

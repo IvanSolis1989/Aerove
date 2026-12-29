@@ -3,7 +3,43 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
+import 'linux_appimage_tools.dart';
 import 'steps.dart';
+import 'tools.dart' show appImageToolArch;
+
+Map<String, String> linuxBuildEnvironment(PackageContext context) => {
+  'AEROVE_DESKTOP_PREVIEW': context.desktopPreview.toString(),
+};
+
+String _binaryOf(PackageContext context) =>
+    '${context.linuxBinaryName}${context.desktopPreview ? '-preview' : ''}';
+
+String _applicationIdOf(PackageContext context) =>
+    '${context.linuxApplicationId}${context.desktopPreview ? '.preview' : ''}';
+
+String _displayNameOf(PackageContext context, Map<String, dynamic> config) =>
+    '${config['display_name']}${context.desktopPreview ? ' Preview' : ''}';
+
+String _packageNameOf(PackageContext context, Map<String, dynamic> config) {
+  final name = config['package_name'] ?? context.linuxBinaryName;
+  return '$name${context.desktopPreview ? '-preview' : ''}';
+}
+
+String _packageVersionOf(PackageContext context) =>
+    context.pubspecVersion.replaceFirst('-pre.', '~pre.');
+
+String? _mimeTypesOf(PackageContext context, Map<String, dynamic> config) =>
+    context.desktopPreview
+    ? 'x-scheme-handler/aerove-concord-preview;'
+    : _joined(stringList(config['supported_mime_type']));
+
+List<String> _uninstallScripts(
+  PackageContext context,
+  Map<String, dynamic> config,
+) => [
+  for (final script in stringList(config['postuninstall_scripts']))
+    script.replaceAll('@HELPER_UNIT@', '${_binaryOf(context)}-helper.service'),
+];
 
 String linuxBundlePath(PackageContext context) {
   final flutterArch = context.arch.name == 'arm64' ? 'arm64' : 'x64';
@@ -29,20 +65,17 @@ String? _joined(List<String> values) {
   return values.isEmpty ? null : '${values.join(';')};';
 }
 
-String? _plainJoined(List<String> values) {
-  return values.isEmpty ? null : values.join(';');
-}
-
 Map<String, String> debFiles(
   PackageContext context,
   Map<String, dynamic> config,
 ) {
-  final binary = context.linuxBinaryName;
+  final binary = _binaryOf(context);
+  final appId = _applicationIdOf(context);
   final maintainer = config['maintainer'] as Map<String, dynamic>;
   final control = <String, Object?>{
     'Maintainer': '${maintainer['name']} <${maintainer['email']}>',
-    'Package': config['package_name'],
-    'Version': context.pubspecVersion,
+    'Package': _packageNameOf(context, config),
+    'Version': _packageVersionOf(context),
     'Section': config['section'] ?? 'x11',
     'Priority': config['priority'] ?? 'optional',
     'Architecture': context.arch.name,
@@ -55,30 +88,32 @@ Map<String, String> debFiles(
     'DEBIAN/control':
         '${[for (final MapEntry(:key, :value) in control.entries)
           if (value != null && value != '') '$key: $value'].join('\n')}\n',
-    'usr/share/applications/${context.linuxApplicationId}.desktop':
-        _desktopEntry({
-          'Type': 'Application',
-          'Name': config['display_name'],
-          'GenericName': config['generic_name'],
-          'Icon': binary,
-          'Exec': '$binary %U',
-          'MimeType': _joined(stringList(config['supported_mime_type'])),
-          'Categories': _joined(stringList(config['categories'])),
-          'Keywords': _joined(stringList(config['keywords'])),
-          'StartupNotify': config['startup_notify'],
-          'StartupWMClass': context.linuxApplicationId,
-        }),
+    'usr/share/applications/$appId.desktop': _desktopEntry({
+      'Type': 'Application',
+      'Name': _displayNameOf(context, config),
+      'GenericName': config['generic_name'],
+      'Icon': binary,
+      'Exec': '$binary %U',
+      'MimeType': _mimeTypesOf(context, config),
+      'Categories': _joined(stringList(config['categories'])),
+      'Keywords': _joined(stringList(config['keywords'])),
+      'StartupNotify': config['startup_notify'],
+      'StartupWMClass': appId,
+    }),
     'DEBIAN/postinst': [
       '#!/usr/bin/env sh',
-      'ln -s /opt/$binary/$binary /usr/bin/$binary',
-      'chmod +x /usr/bin/$binary',
+      'set -e',
+      r'case "${1:-}" in configure) ;; *) exit 0 ;; esac',
+      'ln -sfn /opt/$binary/$binary /usr/bin/$binary',
       ...stringList(config['postinstall_scripts']),
       'exit 0',
     ].join('\n'),
     'DEBIAN/postrm': [
       '#!/usr/bin/env sh',
+      'set -e',
+      r'case "${1:-}" in remove|purge) ;; *) exit 0 ;; esac',
       'rm -f /usr/bin/$binary',
-      ...stringList(config['postuninstall_scripts']),
+      ..._uninstallScripts(context, config),
       'exit 0',
     ].join('\n'),
   };
@@ -86,7 +121,7 @@ Map<String, String> debFiles(
 
 TargetPlan planDeb(PackageContext context) {
   final config = context.makeConfig('deb');
-  final binary = context.linuxBinaryName;
+  final binary = _binaryOf(context);
   final stage = context.stagingPath('deb');
   final name = context.assetName(context.arch, 'deb');
   final icon = config['icon'] as String?;
@@ -108,8 +143,9 @@ TargetPlan planDeb(PackageContext context) {
           for (final size in ['128x128', '256x256']) {
             final dir = p.join(stage, 'usr/share/icons/hicolor/$size/apps');
             Directory(dir).createSync(recursive: true);
-            File(context.path(icon))
-                .copySync(p.join(dir, '$binary${p.extension(icon)}'));
+            File(
+              context.path(icon),
+            ).copySync(p.join(dir, '$binary${p.extension(icon)}'));
           }
         }
       }),
@@ -142,20 +178,17 @@ String rpmArch(PackageContext context) {
   return context.arch.name == 'arm64' ? 'aarch64' : 'x86_64';
 }
 
-// appimagetool takes ARCH only under its own names, and it reads AppRun, a
-// shell script, as armhf: an ARCH it rejects fails on arm64 as a mixed AppDir.
-String appImageArch(PackageContext context) {
-  return context.arch.name == 'arm64' ? 'arm_aarch64' : 'x86_64';
-}
+String appImageArch(PackageContext context) => appImageToolArch(context.arch);
 
 String rpmSpec(PackageContext context, Map<String, dynamic> config) {
-  final binary = context.linuxBinaryName;
+  final binary = _binaryOf(context);
+  final appId = _applicationIdOf(context);
   final packager = config['packager'] as String?;
   final email =
       (config['packagerEmail'] ?? config['packager_email']) as String?;
   final preamble = <String, Object?>{
-    'Name': config['package_name'] ?? binary,
-    'Version': context.pubspecVersion,
+    'Name': _packageNameOf(context, config),
+    'Version': _packageVersionOf(context),
     'Release': '${context.buildNumber}%{?dist}',
     'Summary': config['summary'] ?? context.description,
     'Group': config['group'],
@@ -174,7 +207,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
       'mkdir -p %{buildroot}%{_datadir}/pixmaps',
       'cp -r $binary/* %{buildroot}%{_datadir}/%{name}',
       'ln -s %{_datadir}/%{name}/$binary %{buildroot}%{_bindir}/%{name}',
-      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/${context.linuxApplicationId}.desktop',
+      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/$appId.desktop',
       'cp -r $binary.png %{buildroot}%{_datadir}/pixmaps/%{name}.png',
       'cp -r $binary*.xml %{buildroot}%{_datadir}/metainfo/%{name}.appdata.xml || :',
     ].join('\n'),
@@ -184,12 +217,12 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
     ].join('\n'),
     '%postun': [
       'update-mime-database %{_datadir}/mime &> /dev/null || :',
-      ...stringList(config['postuninstall_scripts']),
+      ..._uninstallScripts(context, config),
     ].join('\n'),
     '%files': [
       '%{_bindir}/%{name}',
       '%{_datadir}/%{name}',
-      '%{_datadir}/applications/${context.linuxApplicationId}.desktop',
+      '%{_datadir}/applications/$appId.desktop',
       '%{_datadir}/metainfo',
     ].join('\n'),
   };
@@ -201,8 +234,9 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
         if (value != null && value != '') '$key: $value',
     ].join('\n'),
     '\n\n',
-    [for (final MapEntry(:key, :value) in body.entries) '$key\n$value\n']
-        .join('\n'),
+    [
+      for (final MapEntry(:key, :value) in body.entries) '$key\n$value\n',
+    ].join('\n'),
     '\n\n',
     '%defattr(-,root,root)\n',
     '\n',
@@ -211,24 +245,24 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
 }
 
 String rpmDesktopEntry(PackageContext context, Map<String, dynamic> config) {
-  final name = (config['package_name'] ?? context.linuxBinaryName) as String;
+  final name = _packageNameOf(context, config);
   return _desktopEntry({
     'Type': 'Application',
-    'Name': config['display_name'],
+    'Name': _displayNameOf(context, config),
     'GenericName': config['generic_name'],
     'Icon': name,
     'Exec': '$name %U',
-    'MimeType': _joined(stringList(config['supported_mime_type'])),
+    'MimeType': _mimeTypesOf(context, config),
     'Categories': _joined(stringList(config['categories'])),
     'Keywords': _joined(stringList(config['keywords'])),
     'StartupNotify': config['startup_notify'],
-    'StartupWMClass': context.linuxApplicationId,
+    'StartupWMClass': _applicationIdOf(context),
   });
 }
 
 TargetPlan planRpm(PackageContext context) {
   final config = context.makeConfig('rpm');
-  final binary = context.linuxBinaryName;
+  final binary = _binaryOf(context);
   final stage = context.stagingPath('rpm');
   final top = p.join(stage, 'rpmbuild');
   final build = p.join(top, 'BUILD');
@@ -253,12 +287,14 @@ TargetPlan planRpm(PackageContext context) {
         }
         Directory(buildRoot).createSync(recursive: true);
         if (icon != null) {
-          File(context.path(icon))
-              .copySync(p.join(build, '$binary${p.extension(icon)}'));
+          File(
+            context.path(icon),
+          ).copySync(p.join(build, '$binary${p.extension(icon)}'));
         }
         File(spec).writeAsStringSync(rpmSpec(context, config));
-        File(p.join(build, '$binary.desktop'))
-            .writeAsStringSync(rpmDesktopEntry(context, config));
+        File(
+          p.join(build, '$binary.desktop'),
+        ).writeAsStringSync(rpmDesktopEntry(context, config));
       }),
       Command('cp', ['-r', '${linuxBundlePath(context)}/.', buildRoot]),
       normalizePermissions(buildRoot),
@@ -283,10 +319,9 @@ TargetPlan planRpm(PackageContext context) {
         environment: {'QA_RPATHS': '${0x0001 | 0x0010}'},
       ),
       Task('copy the rpm to ${context.outputPath(name)}', () async {
-        final rpms = Directory(p.join(top, 'RPMS', rpmArch(context)))
-            .listSync()
-            .whereType<File>()
-            .toList();
+        final rpms = Directory(
+          p.join(top, 'RPMS', rpmArch(context)),
+        ).listSync().whereType<File>().toList();
         if (rpms.length != 1) {
           throw PackageError('rpmbuild wrote ${rpms.length} rpms, expected 1');
         }
@@ -356,8 +391,8 @@ String appImageDesktopEntry(
   PackageContext context,
   Map<String, dynamic> config,
 ) {
-  final binary = context.linuxBinaryName;
-  return '${_desktopEntry({'Name': config['display_name'], 'GenericName': config['generic_name'] ?? 'A Flutter Application', 'Exec': 'LD_LIBRARY_PATH=usr/lib $binary %u', 'Icon': binary, 'Type': 'Application', 'StartupNotify': config['startup_notify'] == true ? 'true' : 'false', 'StartupWMClass': context.linuxApplicationId, 'MimeType': _joined(stringList(config['supported_mime_type'])), 'Categories': _plainJoined(stringList(config['categories'])), 'Keywords': _plainJoined(stringList(config['keywords']))})}\n\n';
+  final binary = _binaryOf(context);
+  return '${_desktopEntry({'Name': _displayNameOf(context, config), 'GenericName': config['generic_name'] ?? 'A Flutter Application', 'Exec': '$binary %U', 'Icon': binary, 'Type': 'Application', 'StartupNotify': config['startup_notify'] == true ? 'true' : 'false', 'StartupWMClass': _applicationIdOf(context), 'MimeType': _mimeTypesOf(context, config), 'Categories': _joined(stringList(config['categories'])), 'Keywords': _joined(stringList(config['keywords'])), 'X-AEROVE-Build-Version': context.pubspecVersion})}\n';
 }
 
 String appImageAppRun(String binary) {
@@ -375,7 +410,7 @@ TargetPlan planAppImage(PackageContext context) {
   if (stringList(config['include']).isNotEmpty) {
     throw const PackageError('appimage include is not supported');
   }
-  final binary = context.linuxBinaryName;
+  final binary = _binaryOf(context);
   final stage = context.stagingPath('appimage');
   final appDir = p.join(stage, '$binary.AppDir');
   final icon = config['icon'] as String;
@@ -385,12 +420,13 @@ TargetPlan planAppImage(PackageContext context) {
     steps: [
       Task('recreate $stage', () => recreateDirectory(stage)),
       Command('cp', ['-r', linuxBundlePath(context), appDir]),
-      normalizePermissions(appDir),
       Task('write the desktop entry, AppRun and icons into $appDir', () async {
-        File(p.join(appDir, '$binary.desktop'))
-            .writeAsStringSync(appImageDesktopEntry(context, config));
-        File(p.join(appDir, 'AppRun'))
-            .writeAsStringSync(appImageAppRun(binary));
+        File(
+          p.join(appDir, '${_applicationIdOf(context)}.desktop'),
+        ).writeAsStringSync(appImageDesktopEntry(context, config));
+        File(
+          p.join(appDir, 'AppRun'),
+        ).writeAsStringSync(appImageAppRun(binary));
         final iconFile = File(context.path(icon));
         iconFile.copySync(p.join(appDir, '$binary${p.extension(icon)}'));
         for (final size in ['128x128', '256x256']) {
@@ -398,6 +434,15 @@ TargetPlan planAppImage(PackageContext context) {
           Directory(dir).createSync(recursive: true);
           iconFile.copySync(p.join(dir, '$binary${p.extension(icon)}'));
         }
+      }),
+      Task('retain the upstream AppImage runtime license', () async {
+        final license = File(
+          p.join(appDir, 'usr/share/licenses/appimage-runtime/LICENSE'),
+        );
+        license.parent.createSync(recursive: true);
+        File(
+          context.path('linux/packaging/appimage/runtime-LICENSE'),
+        ).copySync(license.path);
       }),
       Command('chmod', ['+x', p.join(appDir, 'AppRun')]),
       Task('copy the libraries lib/*.so need beyond libflutter_linux_gtk.so '
@@ -423,10 +468,12 @@ TargetPlan planAppImage(PackageContext context) {
           }
         }
       }),
-      Command(
-        'appimagetool',
-        ['--no-appstream', appDir, context.outputPath(name)],
-        environment: {'ARCH': appImageArch(context)},
+      normalizePermissions(appDir),
+      ...pinnedAppImageSteps(
+        stage: stage,
+        appDir: appDir,
+        output: context.outputPath(name),
+        arch: appImageArch(context),
       ),
     ],
     artifacts: [PlannedArtifact(name: name, arch: context.arch)],

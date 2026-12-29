@@ -51,6 +51,18 @@
 - 现行[视觉矩阵工作流](../../.github/workflows/aerove-visual-matrix.yaml)参考本仓诊断提交 `d78c055bb4f6667a3c7c97d83085ebee60ae5474` 中的 `.github/workflows/lite-4763-render-diagnostic.yml` 与 `.github/diagnostics/lite_4763_render_diagnostic.py`。运行环境采用 [Android Emulator](https://developer.android.com/studio/run/emulator-commandline) 37.3.10 build 16970787、Google APIs API 33 x86_64 r17 系统镜像、Ubuntu 24.04 的 [Xvfb](https://packages.ubuntu.com/noble/xvfb) 和 [Mesa LLVMpipe](https://docs.mesa3d.org/drivers/llvmpipe.html)。固定归档及哈希按工作流读回。
 - Flutter 采用 [3.50.3 的 integration_test](https://github.com/flutter/flutter/blob/3.50.3/packages/integration_test/README.md)（BSD-3-Clause），复用其绑定和驱动，应用侧维护测试数据与产物核验。Android FlutterView 模拟器取帧用于视觉对照，真机行为、帧率和能耗需分别实测。
 
+### 桌面打包工具
+
+- [AppImage/appimagetool 1.9.1](https://github.com/AppImage/appimagetool/tree/8c8c91f762b412a19f4e8d2c4b35afb98f2d7c81)（[MIT](https://github.com/AppImage/appimagetool/blob/1.9.1/LICENSE)）只用于生成 AppImage。x86_64 与 AArch64 构建都使用[打包工具清单](../../apps/aerove-concord/tool/src/package/linux_appimage_tools.dart)固定的下载地址和 SHA-256。
+- [AppImage/type2-runtime 20251108](https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868)提供两种架构的启动运行时。成品在 `/usr/share/licenses/appimage-runtime/LICENSE` 保留[上游许可证和静态依赖声明](../../apps/aerove-concord/linux/packaging/appimage/runtime-LICENSE)，包含运行时的 MIT 许可和所用组件各自的许可。
+- [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4) 用于编译 Windows 安装程序，遵守 [Inno Setup 许可](https://jrsoftware.org/files/is/license.txt)。[llvm-mingw 20261104](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104) 提供 Windows ARM64 构建工具，保留[上游的工具链许可说明](https://github.com/mstorsjo/llvm-mingw/tree/20261104)。两者由[候选工作流](../../.github/workflows/aerove-platform-candidates.yml)核验下载摘要。
+
+- [node-appdmg 0.6.6](https://github.com/LinusU/node-appdmg/tree/bb0f693a74341fda7934b42fd0adcb37022f6e05)（[MIT](https://github.com/LinusU/node-appdmg/blob/v0.6.6/LICENSE)）用于制作 macOS 安装镜像。候选工作流校验 npm 归档的 SHA-512，在临时构建目录安装该工具。
+
+### Telegram 发行通知
+
+沿用本仓[历史发布工作流](https://github.com/IvanSolis1989/Aerove/tree/900b0c7450f2ef0d1055c63e9396275e3b17c79c/.github/scripts)的官方频道和发送回执，参考 [FlClash v0.9.7 的公告入口](https://github.com/concord-net/FlClash/blob/d488ab617865816df06690b39a98f5a14c9b7f46/tool/src/publish/telegram.dart)。[通知工作流](../../.github/workflows/telegram-release.yml)通过 [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) 发送版本号与正式发行页链接，保留网页预览。安装包和校验文件存放在 GitHub Release。
+
 ## 登记维护
 
 新增实际采用或参考的项目时，记录官方仓库、已证版本或 SHA、用途与采用方式、原许可证及证据。正式依赖、参考实现和纯研究分别说明，保持源文件、锁文件、子模块和声明内容可核对。源码构建及设备运行结果记录在对应的验收材料中。

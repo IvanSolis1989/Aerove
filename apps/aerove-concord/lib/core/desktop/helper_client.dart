@@ -142,7 +142,7 @@ final class HelperClient {
     final context = _pathContext;
     return context.join(
       context.dirname(Platform.resolvedExecutable),
-      Platform.isWindows ? '$appHelperService.exe' : appHelperService,
+      Platform.isWindows ? '$appHelperExecutable.exe' : appHelperExecutable,
     );
   }
 

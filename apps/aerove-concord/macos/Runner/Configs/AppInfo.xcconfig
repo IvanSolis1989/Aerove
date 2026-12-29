@@ -5,10 +5,15 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = AEROVE Concord
+AEROVE_MACOS_PRODUCT_NAME = AEROVE Concord
+PRODUCT_NAME = $(AEROVE_MACOS_PRODUCT_NAME)
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = dev.aerove.concord
+AEROVE_MACOS_BUNDLE_ID = dev.aerove.concord
+PRODUCT_BUNDLE_IDENTIFIER = $(AEROVE_MACOS_BUNDLE_ID)
+AEROVE_MACOS_DISPLAY_NAME = AEROVE
+AEROVE_MACOS_INFO_PLIST = Runner/Info.plist
+AEROVE_MACOS_MARKETING_VERSION = $(FLUTTER_BUILD_NAME)
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2023 com.follow. All rights reserved.

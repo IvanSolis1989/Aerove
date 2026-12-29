@@ -23,3 +23,11 @@ FlClash, Concord and Prism references identify dependency and source provenance.
 Build the exact source for a candidate and retain its commit, dependency pins, toolchain, artifact SHA-256, version, package identity and signer. Run the [acceptance checks](../shared/ACCEPTANCE.md) on the relevant package and target platforms.
 
 Promotion uses the original validated artifact and build identity. Verify the downloaded assets, checksums, signing, upgrade path, update channel and release notes against that artifact. Preview assets must stay outside stable updates. For `0.2.0+2026122902`, physical-device tests and the complete Android visual review remain pending under the authorization for this Android ARM64 release. Publish only when authorized. A documentation or workflow-only change can reuse unchanged application evidence where it still applies.
+
+## Telegram release announcements
+
+Publish the verified Android packages, checksums and build information first. Add verified desktop packages to the same release page as they become available. Keep the Android download links and checksums valid when adding desktop assets.
+
+The [notification workflow](../../.github/workflows/telegram-release.yml) must be present on the default branch. On publication of a stable `concord-v<version>` release, it sends the [official Telegram channel](https://t.me/IvanSolis89) one plain-text message with `AEROVE v<version>` on the first line and the GitHub Release URL on the second. Telegram controls the preview card. All downloads stay on GitHub. Adding desktop files to the published release does not send a second message. Branch builds, drafts and prereleases do not send announcements.
+
+Use the read-only preview with the exact release tag to inspect the announcement. If GitHub did not deliver a publication event, check the receipt before authorizing a manual send. In particular, [events created using the repository token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) generally do not start another workflow. If delivery is uncertain, check the channel for the existing message before any retry.

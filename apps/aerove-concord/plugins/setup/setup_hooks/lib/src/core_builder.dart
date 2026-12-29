@@ -101,6 +101,20 @@ final class CoreBuilder implements Builder {
     final target = Target(code.targetOS, code.targetArchitecture);
     // Fails here, before any build, for an architecture without a Core.
     target.triple;
+    final desktopPreview = input.userDefines['desktop_preview'];
+    if (desktopPreview != null && desktopPreview is! bool) {
+      throw BuildError(
+        message: 'The setup desktop_preview define must be a boolean',
+      );
+    }
+    final preview = desktopPreview == true;
+    final environmentPreview = Platform.environment['AEROVE_DESKTOP_PREVIEW'];
+    if (environmentPreview != null &&
+        environmentPreview != preview.toString()) {
+      throw BuildError(
+        message: 'AEROVE_DESKTOP_PREVIEW disagrees with setup desktop_preview',
+      );
+    }
 
     final rootDir = repositoryRoot(input);
     final concordDir = options.BuildConfig.load(rootDir: rootDir).concordDir;
@@ -113,6 +127,7 @@ final class CoreBuilder implements Builder {
       rootDir: rootDir,
       harnessDir: p.join(p.fromUri(input.packageRoot), 'setup_hooks'),
       target: target,
+      desktopPreview: preview,
     );
   }
 

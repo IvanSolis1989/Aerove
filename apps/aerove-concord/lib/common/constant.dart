@@ -16,6 +16,11 @@ const appDisplayName = 'AEROVE';
 /// The existing integration name used for WebDAV, autostart, TUN and User-Agent.
 const appName = 'AEROVE Concord';
 
+const desktopPreviewBuild = bool.fromEnvironment('AEROVE_DESKTOP_PREVIEW');
+const desktopPreviewPackage = 'dev.aerove.concord.preview';
+const desktopPreviewExecutable = 'aerove-concord-preview';
+const desktopAutostartId = desktopPreviewBuild ? '$appName Preview' : appName;
+
 /// Internal Core socket directory accepted by the Helper. Kept distinct from
 /// [appName] to preserve compatibility with the Concord Helper protocol.
 const _coreSocketDirectory = 'FlClash';
@@ -24,7 +29,12 @@ const _coreSocketDirectory = 'FlClash';
 /// something that needs root again.
 const suAccessGlowShown = false;
 
-const appHelperService = 'AEROVEConcordHelperService';
+const _stableHelperName = 'AEROVEConcordHelperService';
+const appHelperService = desktopPreviewBuild
+    ? 'AEROVEConcordPreviewHelperService'
+    : _stableHelperName;
+String get appHelperExecutable =>
+    system.isWindows ? appHelperService : _stableHelperName;
 const coreManifestName = 'manifest.json';
 const browserUa =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -35,10 +45,16 @@ const helperServiceKey =
     'SYSTEM\\CurrentControlSet\\Services\\$appHelperService';
 const helperPortKey = '$helperServiceKey\\Runtime';
 const helperPortValue = 'Port';
-const helperSocketPath = '/run/aerove-concord/helper.sock';
-const helperUnitName = 'aerove-concord-helper.service';
+const helperSocketPath = desktopPreviewBuild
+    ? '/run/aerove-concord-preview/helper.sock'
+    : '/run/aerove-concord/helper.sock';
+const helperUnitName = desktopPreviewBuild
+    ? 'aerove-concord-preview-helper.service'
+    : 'aerove-concord-helper.service';
 const helperUnitPath = '/etc/systemd/system/$helperUnitName';
-const linuxUrlHandlerDesktopId = 'aerove-concord-url-handler.desktop';
+const linuxUrlHandlerDesktopId = desktopPreviewBuild
+    ? 'aerove-concord-preview-url-handler.desktop'
+    : 'aerove-concord-url-handler.desktop';
 const helperProtocolVersionHeader = 'x-flclash-helper-protocol';
 final helperProtocolVersion = Platform.isWindows ? '10' : '7';
 const maxTextScale = 1.4;

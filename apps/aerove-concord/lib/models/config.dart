@@ -111,7 +111,7 @@ const defaultAppSettingProps = AppSettingProps();
 const defaultVpnProps = VpnProps();
 const defaultTailscale = Tailscale();
 const defaultAuthenticationProps = AuthenticationProps();
-const defaultNetworkProps = NetworkProps();
+const defaultNetworkProps = NetworkProps(systemProxy: !desktopPreviewBuild);
 const defaultProxiesStyleProps = ProxiesStyleProps();
 const defaultWindowProps = WindowProps();
 const defaultAccessControlProps = AccessControlProps();
@@ -520,8 +520,14 @@ abstract class NetworkProps with _$NetworkProps {
     @Default(defaultAuthenticationProps) AuthenticationProps authentication,
   }) = _NetworkProps;
 
-  factory NetworkProps.fromJson(Map<String, Object?>? json) =>
-      json == null ? const NetworkProps() : _$NetworkPropsFromJson(json);
+  factory NetworkProps.fromJson(Map<String, Object?>? json) {
+    if (json == null) return defaultNetworkProps;
+    final network = _$NetworkPropsFromJson(json);
+    if (desktopPreviewBuild && json['systemProxy'] == null) {
+      return network.copyWith(systemProxy: defaultNetworkProps.systemProxy);
+    }
+    return network;
+  }
 }
 
 /// Reads the styles named `standard`, `icon` and `none` before they became
@@ -713,12 +719,11 @@ String defaultTailscaleHostname(List<String> deviceNames) => deviceNames
     .firstWhere((label) => label.contains(RegExp('[a-z]')), orElse: () => '');
 
 // `SanitizeLabel` of tailscale's util/dnsname/dnsname.go.
-String _dnsLabel(String name) =>
-    String.fromCharCodes(name.codeUnits.take(63))
-        .replaceAll(RegExp(r'^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$'), '')
-        .replaceAll(RegExp('[ .@_]'), '-')
-        .replaceAll(RegExp('[^a-zA-Z0-9-]'), '')
-        .toLowerCase();
+String _dnsLabel(String name) => String.fromCharCodes(name.codeUnits.take(63))
+    .replaceAll(RegExp(r'^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$'), '')
+    .replaceAll(RegExp('[ .@_]'), '-')
+    .replaceAll(RegExp('[^a-zA-Z0-9-]'), '')
+    .toLowerCase();
 
 @freezed
 abstract class Config with _$Config {
@@ -759,7 +764,9 @@ abstract class Config with _$Config {
         appSettingProps: AppSettingProps(
           dashboardWidgets: platformDefaultDashboardWidgets,
         ),
-        networkProps: NetworkProps(bypassDomain: platformDefaultBypassDomain),
+        networkProps: defaultNetworkProps.copyWith(
+          bypassDomain: platformDefaultBypassDomain,
+        ),
       );
     }
     return Config.fromJson(json);

@@ -178,7 +178,7 @@ hooks:
       });
       expect(
         steps.map((step) => step.describe()),
-        contains('# check that the app and its Core are $slice'),
+        contains('# check that the app, Core and tsnet runtime are $slice'),
       );
     }
   });
@@ -201,7 +201,7 @@ hooks:
   test('passes appimagetool the architecture under its own name', () {
     expect(
       appImageArch(_context(ReleaseOs.linux, arch: ReleaseArch.arm64)),
-      'arm_aarch64',
+      'aarch64',
     );
     expect(appImageArch(_context(ReleaseOs.linux)), 'x86_64');
   });
@@ -388,7 +388,7 @@ hooks:
 
     expect(
       files['DEBIAN/postinst'],
-      contains('\nln -s /opt/$binary/$binary /usr/bin/$binary\n'),
+      contains('\nln -sfn /opt/$binary/$binary /usr/bin/$binary\n'),
     );
     final postrm = files['DEBIAN/postrm']!;
     expect(postrm, contains('\nrm -f /usr/bin/$binary\n'));

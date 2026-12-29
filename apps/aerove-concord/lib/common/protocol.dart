@@ -5,7 +5,15 @@ import 'package:native/native.dart' as native;
 import 'constant.dart';
 import 'print.dart';
 
-const protocolSchemes = ['clash', 'clashmeta', 'flclash'];
+const protocolSchemes = [
+  'clash',
+  'clashmeta',
+  'flclash',
+  if (desktopPreviewBuild) desktopPreviewExecutable,
+];
+
+List<String> _registrationSchemes(List<String> schemes) =>
+    desktopPreviewBuild ? const [desktopPreviewExecutable] : schemes;
 
 /// A user-level desktop entry that claims the schemes for the running binary,
 /// so an AppImage or a development build is reachable without a packaged
@@ -63,7 +71,7 @@ class Protocol {
   }
 
   Future<void> registerWindows(List<String> schemes) async {
-    for (final scheme in schemes) {
+    for (final scheme in _registrationSchemes(schemes)) {
       final registered = await native.registerUrlScheme(
         scheme: scheme,
         executable: Platform.resolvedExecutable,
@@ -82,7 +90,7 @@ class Protocol {
     }
     final dataHome = env['XDG_DATA_HOME'];
     final plan = LinuxProtocolRegistrationPlan(
-      schemes: schemes,
+      schemes: _registrationSchemes(schemes),
       executable: env['APPIMAGE'] ?? Platform.resolvedExecutable,
       applicationsDir:
           '${dataHome?.isNotEmpty == true ? dataHome : '$home/.local/share'}/applications',

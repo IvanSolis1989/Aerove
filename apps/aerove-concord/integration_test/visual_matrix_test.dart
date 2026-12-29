@@ -32,6 +32,7 @@ import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -128,7 +129,12 @@ const _traffic = [
 ];
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final performanceBinding = _enablePerformanceProbe
+      ? _VisualPerformanceBinding()
+      : null;
+  final binding =
+      performanceBinding ??
+      IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final frames = <String, Object?>{};
   final pageFrames = <String, Object?>{};
   final interactionFrames = <String, Object?>{};
@@ -308,8 +314,8 @@ void main() {
     });
   }
   _registerInteractionCaptures(binding, interactionFrames);
-  if (_enablePerformanceProbe) {
-    _registerPerformanceProbe(binding, performance);
+  if (performanceBinding != null) {
+    _registerPerformanceProbe(performanceBinding, performance);
   }
 }
 

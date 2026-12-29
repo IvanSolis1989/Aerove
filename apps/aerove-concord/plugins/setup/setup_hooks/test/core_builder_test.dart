@@ -101,6 +101,29 @@ void main() {
       expect(request.harnessDir, p.join(packageRoot.path, 'setup_hooks'));
       expect(request.target.os, OS.linux);
       expect(request.target.architecture, Architecture.x64);
+      expect(request.desktopPreview, isFalse);
+    });
+
+    test('requires a boolean opt-in to compile a desktop preview', () {
+      const builder = CoreBuilder();
+      final preview = builder.requestFor(
+        buildInput(
+          os: OS.windows,
+          architecture: Architecture.x64,
+          userDefines: {'desktop_preview': true},
+        ),
+      );
+      expect(preview?.desktopPreview, isTrue);
+      expect(
+        () => builder.requestFor(
+          buildInput(
+            os: OS.windows,
+            architecture: Architecture.x64,
+            userDefines: {'desktop_preview': 'true'},
+          ),
+        ),
+        throwsA(isA<BuildError>()),
+      );
     });
 
     test('builds whichever macOS slice Flutter asks for', () {
