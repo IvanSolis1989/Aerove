@@ -218,12 +218,12 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('Shift+Tab reveals the whole proxy below the pinned header', (
+  testWidgets('arrow up reveals the whole proxy below the pinned header', (
     tester,
   ) async {
     await pumpListLayout(tester, size: const Size(430, 560), proxyCount: 30);
     final target = find.byKey(const ValueKey('Selector.Proxy 2')).first;
-    final next = Focus.of(tester.element(find.text('Proxy 3')));
+    final next = Focus.of(tester.element(find.text('Proxy 4')));
     final targetFocus = Focus.of(tester.element(find.text('Proxy 2')));
     final position = Scrollable.of(tester.element(target)).position;
     final header = find.byKey(const ValueKey('Selector')).first;
@@ -238,10 +238,9 @@ void main() {
     next.requestFocus();
     await tester.pump();
     expect(next.hasPrimaryFocus, isTrue);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(target).dy, lessThan(headerBottom()));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(seconds: 1));
 
     expect(targetFocus.hasPrimaryFocus, isTrue);
     expect(tester.getTopLeft(target).dy, greaterThanOrEqualTo(headerBottom()));

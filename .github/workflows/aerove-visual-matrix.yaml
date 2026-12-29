@@ -172,8 +172,11 @@ jobs:
             -avd visual -port 5554 -accel on -no-window -gpu host -feature -Vulkan \
             -no-snapshot -noaudio -no-boot-anim > "$VISUAL_EVIDENCE_DIR/emulator.log" 2>&1 &
           owned_emulator=$!
+          redact_vm_service() {
+            sed -uE 's@(https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):[0-9]+/)[^ /]+@\1[redacted]@g'
+          }
           collect() {
-            timeout 20 adb -s "$CI_DEVICE" logcat -d > "$VISUAL_EVIDENCE_DIR/adb-logcat.txt" 2>&1 || true
+            timeout 20 adb -s "$CI_DEVICE" logcat -d 2>&1 | redact_vm_service > "$VISUAL_EVIDENCE_DIR/adb-logcat.txt" || true
             kill "$owned_emulator" 2>/dev/null || true
             wait "$owned_emulator" 2>/dev/null || true
           }
@@ -202,7 +205,8 @@ jobs:
           adb -s "$CI_DEVICE" logcat -c
           flutter drive --debug --enable-impeller --no-pub --timeout 360 -d "$CI_DEVICE" \
             --driver integration_test/visual_matrix_driver.dart \
-            --target integration_test/visual_matrix_test.dart 2>&1 | tee "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
+            --target integration_test/visual_matrix_test.dart 2>&1 |
+            redact_vm_service | tee "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
           SCRIPT
 
       - name: Verify renderer, captured frames and debug APK identity

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:aerove_concord/common/common.dart';
@@ -63,12 +64,43 @@ class _GroupListState extends ConsumerState<_GroupList> {
   void initState() {
     super.initState();
     _controller = sheetScrollController(context);
+    FocusManager.instance.addListener(_revealFocusedProxyCard);
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_revealFocusedProxyCard);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Flutter reveals the inner focus box. Use the card's outer bounds where
+  /// the pinned group header could otherwise cover its padding and focus ring.
+  void _revealFocusedProxyCard() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null || !focused.mounted) return;
+    Element? card;
+    focused.visitAncestorElements((element) {
+      if (element.widget is! ProxyCard) return true;
+      card = element;
+      return false;
+    });
+    final target = card;
+    if (target == null) return;
+    final position = Scrollable.maybeOf(target)?.position;
+    if (position == null ||
+        !_controller.positions.contains(position) ||
+        !position.hasContentDimensions) {
+      return;
+    }
+    final box = target.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    unawaited(
+      position.ensureVisible(
+        box,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ),
+    );
   }
 
   void _handleChange(String groupName) {
