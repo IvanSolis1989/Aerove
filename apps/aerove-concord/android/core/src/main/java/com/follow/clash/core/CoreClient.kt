@@ -41,15 +41,25 @@ private val timeouts =
         .apply { removeOnCancelPolicy = true }
 
 private class Pending(
-    val result: CompletableFuture<JsonElement?>,
     val onResult: ((Session, Long, JsonObject) -> Unit)? = null,
-)
+) {
+    val response = CompletableFuture<JsonElement?>()
+    val result = if (onResult == null) response else CompletableFuture<JsonElement?>()
+
+    fun fail(error: CoreCallException): Boolean {
+        if (!response.completeExceptionally(error)) return false
+        if (result !== response) result.completeExceptionally(error)
+        return true
+    }
+}
 
 private class Call(
     val id: Long,
     val session: Session?,
-    val result: CompletableFuture<JsonElement?>,
-)
+    val pending: Pending,
+) {
+    val result get() = pending.result
+}
 
 private class Watch(
     val callId: Long,
@@ -152,12 +162,12 @@ class CoreClient(
             timeouts.schedule(
                 {
                     val error = CoreCallException("timeout", "$method did not answer in $millis ms")
-                    if (call.result.completeExceptionally(error)) cancel(call)
+                    if (call.pending.fail(error)) cancel(call)
                 },
                 millis,
                 TimeUnit.MILLISECONDS,
             )
-        call.result.whenComplete { _, _ -> timeout.cancel(false) }
+        call.pending.response.whenComplete { _, _ -> timeout.cancel(false) }
     }
 
     private fun cancel(call: Call) {
@@ -195,27 +205,29 @@ class CoreClient(
                 live.watches[id] =
                     Watch(callId) { batch ->
                         val elements = if (batch is JsonArray) batch.toList() else listOf(batch)
-                        elements.forEach(onEvent)
-                        notify(live, "\$/credit", mapOf("sub" to id, "n" to 1))
+                        elements.forEach {
+                            if (closed.get()) return@Watch
+                            onEvent(it)
+                        }
+                        if (!closed.get()) notify(live, "\$/credit", mapOf("sub" to id, "n" to 1))
                     }
                 sub.set(id)
                 if (closed.get()) live.watches.remove(id)
             }
         call.result.whenComplete { _, error ->
             reportFailure(method, error)
-            if (error != null) {
-                // Closed first: an answer registering the watch now either sees it or has set sub before it is read.
-                lose()
+            if (error != null && closed.compareAndSet(false, true)) {
                 call.session?.let {
                     it.endings.remove(call.id)
                     it.watches.remove(sub.get())
                 }
+                onLost()
             }
         }
         expire(call, method, asyncTimeoutMillis)
         return AutoCloseable {
             if (closed.getAndSet(true)) return@AutoCloseable
-            call.result.complete(null)
+            if (call.pending.response.complete(null)) call.result.complete(null)
             val live = call.session ?: return@AutoCloseable
             live.endings.remove(call.id)
             live.watches.remove(sub.get())
@@ -242,28 +254,28 @@ class CoreClient(
         onResult: ((Session, Long, JsonObject) -> Unit)? = null,
     ): Call {
         val id = ids.incrementAndGet()
-        val future = CompletableFuture<JsonElement?>()
+        val pending = Pending(onResult)
         val live =
             try {
                 ensureReady()
             } catch (error: CoreCallException) {
-                future.completeExceptionally(error)
-                return Call(id, null, future)
+                pending.fail(error)
+                return Call(id, null, pending)
             }
         val frame = envelope(id, method, params)
         if (frame.size > live.maxMessage) {
             val reason = "$method is ${frame.size} bytes, more than the ${live.maxMessage} the core takes"
-            future.completeExceptionally(CoreCallException("payload_too_large", reason))
-            return Call(id, null, future)
+            pending.fail(CoreCallException("payload_too_large", reason))
+            return Call(id, null, pending)
         }
-        live.pending[id] = Pending(future, onResult)
+        live.pending[id] = pending
         onLost?.let { live.endings[id] = it }
-        future.whenComplete { _, _ -> live.pending.remove(id) }
+        pending.response.whenComplete { _, _ -> live.pending.remove(id) }
         if (live.ended.get() || !transport.send(live.handle, frame)) {
             lost(live)
-            return Call(id, null, future)
+            return Call(id, null, pending)
         }
-        return Call(id, live, future)
+        return Call(id, live, pending)
     }
 
     private fun notify(
@@ -316,8 +328,8 @@ class CoreClient(
             if (opened == 0L) throw CoreCallException(CoreCallException.NOT_RUNNING, "the core is not running")
             opening.handle = opened
             val id = ids.incrementAndGet()
-            val hello = CompletableFuture<JsonElement?>()
-            opening.pending[id] = Pending(hello)
+            val hello = Pending()
+            opening.pending[id] = hello
             val greeting =
                 mapOf(
                     "protocol" to mapOf("min" to PROTOCOL_VERSION, "max" to PROTOCOL_VERSION),
@@ -327,7 +339,7 @@ class CoreClient(
                 check(!opening.ended.get() && transport.send(opened, envelope(id, "core.hello", greeting))) {
                     "the core refused the session"
                 }
-                val greeted = hello.get(timeoutMillis, TimeUnit.MILLISECONDS) as? JsonObject
+                val greeted = hello.result.get(timeoutMillis, TimeUnit.MILLISECONDS) as? JsonObject
                 val limit = greeted?.getAsJsonObject("limits")?.get("maxMessage")
                 opening.maxMessage = checkNotNull(limit) { "the hello names no message limit" }.asLong
             } catch (error: Exception) {
@@ -351,7 +363,7 @@ class CoreClient(
         error: CoreCallException,
     ) {
         if (live.ended.compareAndSet(false, true)) transport.close(live.handle)
-        live.pending.values.toList().forEach { it.result.completeExceptionally(error) }
+        live.pending.values.toList().forEach { it.fail(error) }
         live.watches.clear()
         live.endings.keys.toList().forEach { live.endings.remove(it)?.invoke() }
     }
@@ -387,13 +399,16 @@ class CoreClient(
         val entry = live.pending[id] ?: return
         val error = message.getAsJsonObject("error")
         if (error != null) {
-            entry.result.completeExceptionally(failure(error))
+            entry.fail(failure(error))
             return
         }
-        val result = message.get("result")
+        val opened = message.get("result")
+        // Completion handlers can run on a competing thread. Install a watch on the winning frame.
+        if (!entry.response.complete(opened)) return
+        val onResult = entry.onResult ?: return
         try {
-            if (result != null && result.isJsonObject) entry.onResult?.invoke(live, id, result.asJsonObject)
-            entry.result.complete(result)
+            if (opened != null && opened.isJsonObject) onResult(live, id, opened.asJsonObject)
+            entry.result.complete(opened)
         } catch (error: Exception) {
             entry.result.completeExceptionally(CoreCallException(null, error.message.orEmpty(), error))
         }

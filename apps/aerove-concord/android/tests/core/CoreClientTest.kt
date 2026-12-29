@@ -396,7 +396,7 @@ class CoreClientTest {
     @Test
     fun `a watch whose answer lands as its time runs out hands no event to the consumer it reported lost`() {
         val core = FakeCore { _, _ -> null }
-        // The timeout logs its failure before the watch cleans up, while the open is still pending to its answer.
+        // Stop in the timeout handler to place the late answer before watch cleanup.
         val ending = CountDownLatch(1)
         val answered = CountDownLatch(1)
         val client =
@@ -405,15 +405,27 @@ class CoreClientTest {
                 answered.await()
             })
         val lost = CountDownLatch(1)
-        val seen = CopyOnWriteArrayList<Int>()
-        client.watch("traffic.watch", emptyMap(), { lost.countDown() }) { seen.add(1) }
-        assertTrue(ending.await(5, TimeUnit.SECONDS))
+        val seen = CopyOnWriteArrayList<String>()
+        val event = """{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}"""
+        client.watch(
+            "traffic.watch",
+            emptyMap(),
+            onLost = {
+                core.push(event)
+                lost.countDown()
+            },
+            onSnapshot = { seen.add("snapshot") },
+        ) { seen.add("event") }
 
-        core.push("""{"jsonrpc":"2.0","id":${core.idOf("traffic.watch")},$OPENED}""")
-        answered.countDown()
+        try {
+            assertTrue(ending.await(5, TimeUnit.SECONDS))
+            core.push("""{"jsonrpc":"2.0","id":${core.idOf("traffic.watch")},$OPENED}""")
+            core.push(event)
+        } finally {
+            answered.countDown()
+        }
+
         assertTrue(lost.await(5, TimeUnit.SECONDS))
-        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}""")
-
         assertTrue(seen.isEmpty())
     }
 
@@ -536,6 +548,38 @@ class CoreClientTest {
     }
 
     @Test
+    fun `closing in an event callback drops the rest of the batch and returns no credit`() {
+        val core = FakeCore { method, _ -> if (method == "traffic.watch") OPENED else RESULT }
+        val client = CoreClient(core)
+        val seen = mutableListOf<Int>()
+        lateinit var watch: AutoCloseable
+        watch = client.watch("traffic.watch", emptyMap()) {
+            seen.add(it.asJsonObject.get("up").asInt)
+            watch.close()
+        }
+
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{"up":1},{"up":2}]}}""")
+
+        assertEquals(listOf(1), seen)
+        assertEquals(listOf(core.idOf("traffic.watch")), core.cancelled())
+        assertFalse(core.methods().contains("\$/credit"))
+    }
+
+    @Test
+    fun `a snapshot callback failure reports loss without registering the watch`() {
+        val core = FakeCore { _, _ -> OPENED }
+        val seen = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        val client = CoreClient(core, log = { logs.add(it) })
+
+        client.watch("traffic.watch", emptyMap(), { seen.add("lost") }, { error("snapshot failed") }) { seen.add("event") }
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}""")
+
+        assertEquals(listOf("lost"), seen)
+        assertEquals(listOf("traffic.watch failed: snapshot failed"), logs)
+    }
+
+    @Test
     fun `a listener the Core refuses to start fails the start`() {
         val core =
             FakeCore { method, _ ->
@@ -554,13 +598,15 @@ class CoreClientTest {
 
     @Test
     fun `a traffic watch asks for changes only and starts from the snapshot`() {
-        val core =
-            FakeCore { method, _ ->
-                if (method == "traffic.watch") """"result":{"sub":7,"snapshot":{"up":5,"down":6}}""" else RESULT
-            }
+        val core = FakeCore { _, _ -> null }
         val seen = mutableListOf<Pair<Long, Long>>()
 
-        CoreClient(core).watchTraffic(onlyProxy = true, onLost = {}) { up, down -> seen.add(up to down) }
+        CoreClient(core).watchTraffic(onlyProxy = true, onLost = {}) { up, down ->
+            assertTrue(core.delivering.get())
+            seen.add(up to down)
+        }
+        val id = core.idOf("traffic.watch")
+        core.push("""{"jsonrpc":"2.0","id":$id,"result":{"sub":7,"snapshot":{"up":5,"down":6}}}""")
         core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{"up":0,"down":0}]}}""")
 
         assertEquals(listOf(5L to 6L, 0L to 0L), seen)
