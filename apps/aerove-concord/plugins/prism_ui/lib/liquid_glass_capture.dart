@@ -493,7 +493,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     markNeedsAddToScene();
   }
 
-  final _atlases = <({ui.Image image, List<_Band> bands})>[];
+  final _atlases = <_GlassAtlas>[];
   final _contrasts = <({ui.Image image, List<Object?> key})?>[];
   int _replayedPanes = 0;
   final _flatSnapshots = <_LiquidGlassOcclusionLayer, _FlatSnapshot>{};
@@ -884,7 +884,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
           switch (container) {
             case final _ColorFieldLayer field:
               scan.field = (field, transform);
-            case final _LiquidGlassOcclusionLayer cover when !nonOpaque:
+            case final _LiquidGlassOcclusionLayer cover
+                when !nonOpaque && _coverIsUnclipped(cover, transform, chain):
               scan.coverage.add(
                 _GlassCoverage(
                   cover,
@@ -924,6 +925,64 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       child = child.nextSibling;
     }
     chain.removeLast();
+  }
+
+  bool _coverIsUnclipped(
+    _LiquidGlassOcclusionLayer cover,
+    Matrix4 toHost,
+    List<ContainerLayer> ancestors,
+  ) {
+    var transform = Matrix4.identity();
+    Rect? paintedBounds;
+    for (final layer in ancestors.skip(1)) {
+      transform = _within(layer, transform);
+      switch (layer) {
+        case ClipRectLayer(:final clipRect?, :final clipBehavior)
+            when clipBehavior != Clip.none:
+          final matrix = transform.storage;
+          if (matrix[1] != 0 ||
+              matrix[4] != 0 ||
+              matrix[3] != 0 ||
+              matrix[7] != 0 ||
+              matrix[11] != 0 ||
+              matrix[15] != 1) {
+            return false;
+          }
+          final clip = MatrixUtils.transformRect(transform, clipRect);
+          final inner = clipBehavior == Clip.hardEdge
+              ? clip
+              : clip.deflate(1 / devicePixelRatio);
+          if (paintedBounds == null) {
+            var local = cover.path.getBounds();
+            if (cover.geometry case (
+              _,
+              _,
+              final rect,
+              final feather,
+            ) when feather > 0) {
+              local = local.expandToInclude(
+                Rect.fromLTWH(rect.left, rect.bottom, rect.width, feather),
+              );
+            }
+            paintedBounds = MatrixUtils.transformRect(toHost, local);
+          }
+          if (!paintedBounds.isFinite || !_encloses(inner, paintedBounds)) {
+            return false;
+          }
+        case ClipRRectLayer(:final clipBehavior) ||
+                ClipRSuperellipseLayer(:final clipBehavior) ||
+                ClipPathLayer(:final clipBehavior)
+            when clipBehavior != Clip.none:
+        case BackdropFilterLayer() ||
+            ImageFilterLayer() ||
+            ColorFilterLayer() ||
+            ShaderMaskLayer():
+          // Membership of a bounding rectangle cannot prove that this
+          // ancestor leaves all covered pixels intact.
+          return false;
+      }
+    }
+    return true;
   }
 
   List<_GlassCoverage> _groupCoverage(List<_GlassCoverage> coverage) {
@@ -1176,6 +1235,13 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     int level,
     List<_Behind> members,
   ) {
+    final previous = level < _atlases.length ? _atlases[level] : null;
+    final wallpaper = _sourceBlur.stable ? members.first.wallpaper : null;
+    if (wallpaper != null &&
+        previous != null &&
+        _reuseWallpaperAtlas(previous.wallpaper, wallpaper, members)) {
+      return (atlas: previous.image, taken: false, kept: 0);
+    }
     // Slots that blur alike lie together, under one layer that blurs them;
     // one that does not blur lies alone, so it is kept or drawn on its own.
     final classes = <Object, List<_Behind>>{};
@@ -1245,7 +1311,9 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       bands.fold(0.0, (width, band) => math.max(width, band.rect.width)),
       top,
     );
-    final previous = level < _atlases.length ? _atlases[level] : null;
+    final wallLayout = wallpaper == null
+        ? null
+        : _rememberWallpaperAtlas(wallpaper, members);
     final last = previous?.bands ?? const <_Band>[];
     if (previous != null &&
         previous.image.width == size.width &&
@@ -1256,6 +1324,11 @@ class _LiquidGlassHostLayer extends ContainerLayer {
               band.$2.rect == last[band.$1].rect &&
               listEquals(band.$2.drawn, last[band.$1].drawn),
         )) {
+      _atlases[level] = (
+        image: previous.image,
+        bands: bands,
+        wallpaper: wallLayout,
+      );
       return (atlas: previous.image, taken: false, kept: 0);
     }
     // Skia keeps what an image was drawn from for as long as the image lives,
@@ -1328,12 +1401,76 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     final image = picture.toImageSync(size.width.toInt(), size.height.toInt());
     picture.dispose();
     if (previous == null) {
-      _atlases.add((image: image, bands: bands));
+      _atlases.add((image: image, bands: bands, wallpaper: wallLayout));
     } else {
       previous.image.dispose();
-      _atlases[level] = (image: image, bands: bands);
+      _atlases[level] = (image: image, bands: bands, wallpaper: wallLayout);
     }
     return (atlas: image, taken: true, kept: kept);
+  }
+
+  // The layout is keyed only by what is recorded into this atlas. Tint,
+  // highlights and foreground are applied separately when each pane draws.
+  bool _reuseWallpaperAtlas(
+    _WallpaperAtlas? previous,
+    _Wallpaper wallpaper,
+    List<_Behind> members,
+  ) {
+    if (previous == null ||
+        !identical(previous.image, wallpaper.image) ||
+        previous.size != wallpaper.size ||
+        !listEquals(previous.matrix, wallpaper.toHost.storage) ||
+        previous.slots.length != members.length) {
+      return false;
+    }
+    for (var index = 0; index < members.length; index++) {
+      final member = members[index];
+      final slot = previous.slots[index];
+      if (member.wallpaper != wallpaper ||
+          member.flatContent ||
+          member.flatSnapshot != null ||
+          member.slot != slot.rect ||
+          member.texelsPerDp != slot.scale ||
+          member.texels != slot.texels ||
+          member.blurSigma != slot.sigma ||
+          !identical(member.sourceBlur, slot.sourceBlur)) {
+        return false;
+      }
+    }
+    for (var index = 0; index < members.length; index++) {
+      members[index].place = previous.slots[index].place;
+    }
+    return true;
+  }
+
+  _WallpaperAtlas? _rememberWallpaperAtlas(
+    _Wallpaper wallpaper,
+    List<_Behind> members,
+  ) {
+    if (members.any(
+      (member) =>
+          member.wallpaper != wallpaper ||
+          member.flatContent ||
+          member.flatSnapshot != null,
+    )) {
+      return null;
+    }
+    return (
+      image: wallpaper.image,
+      size: wallpaper.size,
+      matrix: List<double>.of(wallpaper.toHost.storage),
+      slots: [
+        for (final member in members)
+          (
+            rect: member.slot,
+            scale: member.texelsPerDp,
+            texels: member.texels,
+            sigma: member.blurSigma,
+            sourceBlur: member.sourceBlur,
+            place: member.place,
+          ),
+      ],
+    );
   }
 
   void _bandEntryKey(List<Object?> drawn, _Behind entry, Rect rect) {
@@ -1568,6 +1705,26 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     ];
   }
 }
+
+typedef _GlassAtlas = ({
+  ui.Image image,
+  List<_Band> bands,
+  _WallpaperAtlas? wallpaper,
+});
+typedef _WallpaperAtlas = ({
+  ui.Image image,
+  Size size,
+  List<double> matrix,
+  List<_WallpaperAtlasSlot> slots,
+});
+typedef _WallpaperAtlasSlot = ({
+  Rect rect,
+  double scale,
+  Size texels,
+  double sigma,
+  ui.Image? sourceBlur,
+  Rect place,
+});
 
 typedef _Placement = ({
   Rect slot,

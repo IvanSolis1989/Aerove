@@ -85,6 +85,7 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
   Listenable? _scroll;
   ValueListenable<bool>? _interaction;
   Duration _elapsed = Duration.zero;
+  double? _sampledPixels;
   bool _sampleScheduled = false;
   bool _onPage = false;
   late bool _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
@@ -138,6 +139,7 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
     if (_scroll == scroll) return;
     _scroll?.removeListener(_sampleAfterLayout);
     _scroll = scroll;
+    _sampledPixels = null;
     _scroll?.addListener(_sampleAfterLayout);
     _sampleAfterLayout();
   }
@@ -179,6 +181,20 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
     _elapsed = Duration.zero;
   }
 
+  double? get _pixels {
+    final scroll = _scroll;
+    final position = switch (scroll) {
+      ScrollController() when scroll.positions.length == 1 => scroll.position,
+      ScrollPosition() => scroll,
+      _ => null,
+    };
+    return position != null &&
+            position.hasPixels &&
+            position.axisDirection == AxisDirection.down
+        ? position.pixels
+        : null;
+  }
+
   void _sampleAfterLayout() {
     if (!_enabled || _fills.isEmpty || _sampleScheduled) return;
     _sampleScheduled = true;
@@ -186,6 +202,7 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
     scheduler.addPostFrameCallback((_) {
       _sampleScheduled = false;
       if (!mounted || !_enabled) return;
+      _sampledPixels = _pixels;
       for (final fill in _fills) {
         if (!fill.visible) {
           _visible.remove(fill);
@@ -204,8 +221,14 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
 
   void _advance(Duration elapsed) {
     _elapsed = elapsed;
+    final sampled = _sampledPixels;
+    final current = _pixels;
+    // A scroll can move a row out before layout and the next visibility sample.
+    final shift = sampled == null || current == null ? 0.0 : sampled - current;
     for (final fill in _visible) {
-      fill.advance(elapsed);
+      if (shift == 0 || fill.visibleAfterScroll(shift)) {
+        fill.advance(elapsed);
+      }
     }
   }
 
@@ -359,6 +382,7 @@ class _UsageFillRender extends RenderBox {
   Duration _startedAt = Duration.zero;
   Rect _cavity = Rect.zero;
   Path? _cavityOutline;
+  ({double start, double end})? _scrollWindow;
   final _fillPaint = Paint();
   final _rimPaint = Paint()
     ..style = PaintingStyle.stroke
@@ -371,12 +395,23 @@ class _UsageFillRender extends RenderBox {
     if (!attached || !hasSize || size.isEmpty) return false;
     final viewport = RenderAbstractViewport.maybeOf(this);
     if (viewport case final RenderBox viewportBox) {
-      return MatrixUtils.transformRect(
+      final bounds = MatrixUtils.transformRect(
         getTransformTo(viewportBox),
         paintBounds,
-      ).overlaps(Offset.zero & viewportBox.size);
+      );
+      _scrollWindow = (
+        start: -bounds.bottom,
+        end: viewportBox.size.height - bounds.top,
+      );
+      return bounds.overlaps(Offset.zero & viewportBox.size);
     }
+    _scrollWindow = null;
     return true;
+  }
+
+  bool visibleAfterScroll(double shift) {
+    final window = _scrollWindow;
+    return window == null || (shift > window.start && shift < window.end);
   }
 
   void resumeAt(Duration elapsed) {

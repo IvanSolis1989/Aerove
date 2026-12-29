@@ -81,6 +81,7 @@ class FloatingHeader extends StatelessWidget {
   });
 
   static const _alpha = 0.9;
+  static const _sheetAlpha = 0.985;
   static const _fadeSteps = 8;
   static const _fullBlurFraction = 0.35;
   static const _blurTailInsideBar = 12.0;
@@ -94,7 +95,8 @@ class FloatingHeader extends StatelessWidget {
 
   Gradient _scrimOf(double height) {
     final start = (height - overhang) * fadeStart / height;
-    final alpha = _alpha * backgroundColor.a;
+    final opacity = scrollProgress == null ? _alpha : _sheetAlpha;
+    final alpha = opacity * backgroundColor.a;
     final stops = <double>[0];
     final colors = <Color>[backgroundColor.withValues(alpha: alpha)];
     for (var i = 0; i <= _fadeSteps; i++) {

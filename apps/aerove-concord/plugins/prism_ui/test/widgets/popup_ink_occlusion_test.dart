@@ -11,7 +11,18 @@ void main() {
       () => ui.FragmentProgram.fromAsset('shaders/foreground_ink.frag'),
     ))!;
 
-    Widget scene({required bool showMenu}) => MediaQuery(
+    const menu = PopupMenuCard(
+      grow: 1,
+      origin: null,
+      shadows: [],
+      fill: Color(0xFFFFFFFF),
+      dim: Color(0x00000000),
+      glass: null,
+      bare: false,
+      child: SizedBox.expand(),
+    );
+
+    Widget scene({required bool showMenu, bool trim = false}) => MediaQuery(
       data: const MediaQueryData(),
       child: Directionality(
         textDirection: TextDirection.ltr,
@@ -26,21 +37,14 @@ void main() {
                 Positioned(left: 88, top: 74, child: _InkProbe(program)),
                 Positioned(left: 16, top: 74, child: _InkProbe(program)),
                 if (showMenu)
-                  const Positioned(
+                  Positioned(
                     left: 48,
                     top: 48,
                     width: 160,
                     height: 100,
-                    child: PopupMenuCard(
-                      grow: 1,
-                      origin: null,
-                      shadows: [],
-                      fill: Color(0xFFFFFFFF),
-                      dim: Color(0x00000000),
-                      glass: null,
-                      bare: false,
-                      child: SizedBox.expand(),
-                    ),
+                    child: trim
+                        ? const ClipRect(clipper: _TrimMenuClip(), child: menu)
+                        : menu,
                   ),
               ],
             ),
@@ -56,9 +60,22 @@ void main() {
     await tester.pumpWidget(scene(showMenu: true));
     expect(masks.map((mask) => mask.inkFrozen), [true, false]);
 
+    await tester.pumpWidget(scene(showMenu: true, trim: true));
+    expect(masks.map((mask) => mask.inkFrozen), [false, false]);
+
     await tester.pumpWidget(scene(showMenu: false));
     expect(masks.map((mask) => mask.inkFrozen), [false, false]);
   });
+}
+
+class _TrimMenuClip extends CustomClipper<Rect> {
+  const _TrimMenuClip();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, 32, size.height);
+
+  @override
+  bool shouldReclip(_TrimMenuClip oldClipper) => false;
 }
 
 class _InkProbe extends SingleChildRenderObjectWidget {
