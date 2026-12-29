@@ -19,6 +19,16 @@ void _registerPerformanceProbe(
     final previousFramePolicy = binding.framePolicy;
     binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
     addTearDown(() => binding.framePolicy = previousFramePolicy);
+    final android = _AndroidPerformanceLifecycle(binding);
+    addTearDown(android.dispose);
+
+    // The test binding clears lifecycle state between cases. A real Android
+    // round trip restores live state before mounting the measurement fixture.
+    await android.transition('SYNC_HOME', AppLifecycleState.paused);
+    await android.transition('SYNC_RESUME', AppLifecycleState.resumed);
+    android.checkpoint('SYNC_RESUMED');
+    android.beginMeasurement();
+
     final container = await _mountFixture(
       tester,
       defaultThemeProps.copyWith(
@@ -31,27 +41,13 @@ void _registerPerformanceProbe(
       scrollableProxies: true,
       enableAnimations: true,
     );
-    final paused = Completer<void>();
-    final resumed = Completer<void>();
-    final lifecycle = <Map<String, Object?>>[];
-    final listener = AppLifecycleListener(
-      onStateChange: (state) {
-        lifecycle.add({'state': state.name, 'unixMicros': _wallMicros()});
-        container.read(appVisibleProvider.notifier).shown = switch (state) {
-          AppLifecycleState.resumed || AppLifecycleState.inactive => true,
-          _ => false,
-        };
-        if (state == AppLifecycleState.paused && !paused.isCompleted) {
-          paused.complete();
-        }
-        if (state == AppLifecycleState.resumed &&
-            paused.isCompleted &&
-            !resumed.isCompleted) {
-          resumed.complete();
-        }
-      },
-    );
-    addTearDown(listener.dispose);
+    android.onStateChange = (state) {
+      container.read(appVisibleProvider.notifier).shown = switch (state) {
+        AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        _ => false,
+      };
+    };
+    addTearDown(() => android.onStateChange = null);
 
     final dock = tester.widget<NavigationDock>(find.byType(NavigationDock));
     final destinations = container
@@ -103,9 +99,7 @@ void _registerPerformanceProbe(
     );
 
     // The host sends HOME on this test's emulator and resumes the same Android activity.
-    debugPrintSynchronously('AEROVE_VISUAL_PERF_HOME');
-    await paused.future.timeout(_lifecycleTimeout);
-    expect(binding.lifecycleState, AppLifecycleState.paused);
+    await android.transition('HOME', AppLifecycleState.paused);
     expect(container.read(appVisibleProvider), isFalse);
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(binding.lifecycleState, AppLifecycleState.paused);
@@ -114,11 +108,10 @@ void _registerPerformanceProbe(
       () => Future<void>.delayed(_performanceWait),
     );
     expect(binding.lifecycleState, AppLifecycleState.paused);
-    debugPrintSynchronously('AEROVE_VISUAL_PERF_RESUME');
-    await resumed.future.timeout(_lifecycleTimeout);
+    await android.transition('RESUME', AppLifecycleState.resumed);
     expect(container.read(appVisibleProvider), isTrue);
     expect(container.read(coreStatusProvider), CoreStatus.disconnected);
-    debugPrintSynchronously('AEROVE_VISUAL_PERF_RESUMED');
+    android.checkpoint('RESUMED');
 
     // FrameTiming batches can arrive after their measurement windows ended.
     // Wait for delivery after the real lifecycle transition and sort by raster finish time.
@@ -144,7 +137,8 @@ void _registerPerformanceProbe(
           'Android engine FrameTiming.rasterFinishWallTime within each half-open wall-clock interval; delayed batches included. Percentiles use nearest rank and are null without samples.',
       'dragDistanceDp': _performanceDragDistance,
       'dragDurationUs': _performanceDragTime.inMicroseconds,
-      'lifecycle': lifecycle,
+      'androidPid': pid,
+      'lifecycle': android.events,
       'phases': windows,
     });
     expect(
@@ -155,6 +149,57 @@ void _registerPerformanceProbe(
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+}
+
+class _AndroidPerformanceLifecycle {
+  _AndroidPerformanceLifecycle(this._binding) {
+    _listener = AppLifecycleListener(
+      binding: _binding,
+      onStateChange: _observe,
+    );
+  }
+
+  final IntegrationTestWidgetsFlutterBinding _binding;
+  final events = <Map<String, Object?>>[];
+  late final AppLifecycleListener _listener;
+  ValueChanged<AppLifecycleState>? onStateChange;
+  Completer<void>? _arrival;
+  AppLifecycleState? _expected;
+  var _cycle = 'synchronization';
+
+  void beginMeasurement() => _cycle = 'measurement';
+
+  void checkpoint(String step) {
+    debugPrintSynchronously('AEROVE_VISUAL_PERF_$step $pid');
+  }
+
+  Future<void> transition(String step, AppLifecycleState expected) async {
+    final arrival = _arrival = Completer<void>();
+    _expected = expected;
+    checkpoint(step);
+    try {
+      await arrival.future.timeout(_lifecycleTimeout);
+      expect(_binding.lifecycleState, expected, reason: step);
+    } finally {
+      _arrival = null;
+      _expected = null;
+    }
+  }
+
+  void _observe(AppLifecycleState state) {
+    events.add({
+      'cycle': _cycle,
+      'state': state.name,
+      'unixMicros': _wallMicros(),
+    });
+    onStateChange?.call(state);
+    final arrival = _arrival;
+    if (state == _expected && arrival != null && !arrival.isCompleted) {
+      arrival.complete();
+    }
+  }
+
+  void dispose() => _listener.dispose();
 }
 
 Future<void> _dragRoundTrips(
@@ -235,17 +280,20 @@ Map<String, Object?> _describeWindow(
   _TimingWindow window,
   List<ui.FrameTiming> timings,
 ) {
-  final frames = [
-    for (final frame in timings)
-      if (frame.timestampInMicroseconds(ui.FramePhase.rasterFinishWallTime)
-          case final stamp when stamp >= window.start && stamp < window.end)
-        {
-          'frameNumber': frame.frameNumber,
-          'rasterFinishUnixUs': stamp,
-          'buildUs': frame.buildDuration.inMicroseconds,
-          'rasterUs': frame.rasterDuration.inMicroseconds,
-        },
-  ];
+  final frames =
+      [
+        for (final frame in timings)
+          if (frame.timestampInMicroseconds(ui.FramePhase.rasterFinishWallTime)
+              case final stamp when stamp >= window.start && stamp < window.end)
+            {
+              'frameNumber': frame.frameNumber,
+              'rasterFinishUnixUs': stamp,
+              'buildUs': frame.buildDuration.inMicroseconds,
+              'rasterUs': frame.rasterDuration.inMicroseconds,
+            },
+      ]..sort(
+        (a, b) => a['rasterFinishUnixUs']!.compareTo(b['rasterFinishUnixUs']!),
+      );
   Map<String, int?> percentiles(String key) {
     final ordered = [for (final frame in frames) frame[key]!]..sort();
     return {

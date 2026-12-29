@@ -97,7 +97,7 @@ def validate_interactions(evidence: Path) -> None:
     rows = (
         ('scroll-tools', 'Tools / scroll'),
         ('scroll-proxies', 'Proxies / scroll'),
-        ('press-dashboard-edit', 'Edit / held'),
+        ('press-dashboard-edit', 'Edit / mouse held'),
     )
     expected = {f'{row}-{mode}-aurora-dark' for row, _ in rows for mode, _ in columns}
     frames = json.loads((evidence / 'interaction-frames.json').read_text(encoding='utf-8'))
@@ -131,6 +131,8 @@ def validate_interactions(evidence: Path) -> None:
             image, checksum = read_frame(evidence, path, size, seen)
             checksums.append(checksum)
             if row.startswith('press-'):
+                if frame['captureInput'] != 'mouse held' or frame['touchPressedAndCancelled'] is not True:
+                    raise ValueError(f'Missing touch result or precise capture input: {name}')
                 if frame['offlineOutbound'] != dashboard[f'{mode}-aurora-dark']['offlineOutbound']:
                     raise ValueError(f'Pressed and dashboard captures used different outbound fixtures: {name}')
                 idle_name = f'idle-dashboard-edit-{mode}-aurora-dark'

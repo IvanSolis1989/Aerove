@@ -49,9 +49,13 @@ void _registerInteractionCaptures(
       ]) {
         final index = destinations.indexWhere((item) => item.label == label);
         expect(index, greaterThanOrEqualTo(0));
-        tester
-            .widget<NavigationDock>(find.byType(NavigationDock))
-            .onSelected(index);
+        final dock = find.byType(NavigationDock);
+        final destination = tester
+            .widget<NavigationDock>(dock)
+            .destinations[index];
+        final tab = _dockTab(dock, destination.label).hitTestable();
+        expect(tab, findsOneWidget);
+        await tester.tap(tab);
         await _drawFrames(tester);
         expect(container.read(shownPageLabelProvider), label);
         expect(
@@ -63,10 +67,20 @@ void _registerInteractionCaptures(
         final page = find.byType(view).hitTestable();
         expect(page, findsOneWidget);
         final row = label == PageLabel.tools
-            ? find.descendant(of: page, matching: find.byType(ListRow)).first
+            ? find.ancestor(
+                of: find.descendant(
+                  of: page,
+                  matching: find.text(currentAppLocalizations.resources),
+                ),
+                matching: find.byType(ListRow),
+              )
             : find.descendant(
                 of: page,
-                matching: find.byKey(const ValueKey('演示策略组.演示节点 A')),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is ProxyCard &&
+                      widget.key == const ValueKey('演示策略组.演示节点 A'),
+                ),
               );
         final name = 'scroll-${label.name}-$suffix';
         final scroll = await _alignRowWithToolbar(tester, page, row, material);
@@ -121,18 +135,43 @@ Future<Map<String, Object?>> _captureEditPress(
       )
       .hitTestable();
   expect(edit, findsOneWidget);
-  final pressSurface = find.descendant(
-    of: edit,
-    matching: find.byType(PressSurface),
-  );
+  final pressSurface = find
+      .descendant(of: edit, matching: find.byType(PressSurface))
+      .hitTestable();
+  expect(pressSurface, findsOneWidget);
   final states = tester.widget<PressSurface>(pressSurface).statesController!;
-  final box = tester.renderObject<RenderBox>(edit);
-  final restBounds = tester.getRect(edit);
+  final box = tester.renderObject<RenderBox>(pressSurface);
+  final restBounds = tester.getRect(pressSurface);
+  final hit = tester.hitTestOnBinding(restBounds.center);
+  expect(hit.path.map((entry) => entry.target), contains(box));
+  final tooltip = find.descendant(
+    of: pressSurface,
+    matching: find.byType(RawTooltip),
+  );
+  expect(tooltip, findsOneWidget);
+  expect(
+    tester.widget<RawTooltip>(tooltip).triggerMode,
+    TooltipTriggerMode.longPress,
+  );
+  final editLabel = currentAppLocalizations.edit;
   expect(states.value, isNot(contains(WidgetState.pressed)));
+  await _assertTouchPressedAndCancelled(
+    tester,
+    states,
+    box,
+    restBounds.center,
+    editLabel,
+  );
+  expect(container.read(shownPageLabelProvider), PageLabel.dashboard);
+  expect(edit, findsOneWidget);
   final dockLabel = _expectDockSelection(tester, 0);
   final idleName = name.replaceFirst('press-', 'idle-');
   final idleWindow = await _captureFrame(binding, tester, idleName, material);
-  final gesture = await tester.startGesture(restBounds.center);
+  // A sustained mouse press has no touch tooltip deadline on slow renderers.
+  final gesture = await tester.startGesture(
+    restBounds.center,
+    kind: ui.PointerDeviceKind.mouse,
+  );
   late final Map<String, int> captureWindow;
   late final double lift;
   late final int buttonPanes;
@@ -155,6 +194,8 @@ Future<Map<String, Object?>> _captureEditPress(
       );
     }
     captureWindow = await _captureFrame(binding, tester, name, material);
+    expect(states.value, contains(WidgetState.pressed));
+    expect(find.text(editLabel), findsNothing);
   } finally {
     await gesture.cancel();
   }
@@ -166,6 +207,8 @@ Future<Map<String, Object?>> _captureEditPress(
   return {
     'page': PageLabel.dashboard.name,
     'action': 'edit',
+    'captureInput': 'mouse held',
+    'touchPressedAndCancelled': true,
     'renderedDockLabel': dockLabel,
     'pointerCancelled': true,
     'buttonPanes': buttonPanes,
@@ -176,6 +219,43 @@ Future<Map<String, Object?>> _captureEditPress(
     'idleCaptureWindow': idleWindow,
     'captureWindow': captureWindow,
   };
+}
+
+Future<void> _assertTouchPressedAndCancelled(
+  WidgetTester tester,
+  WidgetStatesController states,
+  RenderBox box,
+  Offset center,
+  String editLabel,
+) async {
+  final pressed = Completer<void>();
+  void onState() {
+    if (states.value.contains(WidgetState.pressed) && !pressed.isCompleted) {
+      pressed.complete();
+    }
+  }
+
+  states.addListener(onState);
+  final touch = await tester.startGesture(center);
+  try {
+    // The state can reveal after a scroll-aware delay. Observe it without forcing
+    // raster frames that could let a long-press tooltip win the touch arena.
+    await pressed.future.timeout(kLongPressTimeout);
+    expect(states.value, contains(WidgetState.pressed));
+    expect(find.text(editLabel), findsNothing);
+  } finally {
+    await touch.cancel();
+    states.removeListener(onState);
+  }
+  expect(states.value, isNot(contains(WidgetState.pressed)));
+  for (var frame = 0; frame < 20; frame++) {
+    await tester.pump(const Duration(milliseconds: 40));
+    if (ElasticPress.liftOf(box) == 0 && !tester.binding.hasScheduledFrame) {
+      break;
+    }
+  }
+  expect(ElasticPress.liftOf(box), 0);
+  expect(find.text(editLabel), findsNothing);
 }
 
 Future<Map<String, Object?>> _alignRowWithToolbar(
@@ -251,17 +331,7 @@ String _expectDockSelection(WidgetTester tester, int index) {
   final navigation = tester.widget<NavigationDock>(dock);
   expect(navigation.selectedIndex, index);
   final label = navigation.destinations[index].label;
-  final target = find
-      .descendant(
-        of: dock,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics &&
-              widget.properties.selected == true &&
-              widget.properties.label == label,
-        ),
-      )
-      .hitTestable();
+  final target = _dockTab(dock, label, selected: true).hitTestable();
   expect(target, findsOneWidget);
   expect(
     find.descendant(
@@ -274,3 +344,14 @@ String _expectDockSelection(WidgetTester tester, int index) {
   );
   return label;
 }
+
+Finder _dockTab(Finder dock, String label, {bool? selected}) => find.descendant(
+  of: dock,
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.button == true &&
+        widget.properties.label == label &&
+        (selected == null || widget.properties.selected == selected),
+  ),
+);

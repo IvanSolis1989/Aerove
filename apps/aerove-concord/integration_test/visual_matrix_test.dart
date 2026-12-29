@@ -25,10 +25,12 @@ import 'package:aerove_concord/views/dashboard/widgets/current_outbound.dart';
 import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
 import 'package:aerove_concord/views/navigation.dart';
+import 'package:aerove_concord/views/proxies/card.dart' show ProxyCard;
 import 'package:aerove_concord/views/views.dart'
     show ProfilesView, ProxiesView, ToolsView;
 import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/foundation.dart' show debugPrintSynchronously;
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
