@@ -14,6 +14,8 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/shapes/shapes.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+export 'status_badge.dart' show DashboardChip, DashboardChipTone;
+
 EdgeInsets dashboardCardPadding(DashboardDensity density) => switch (density) {
   DashboardDensity.standard => LargeCardInsets.wide,
   DashboardDensity.compact => const EdgeInsets.symmetric(
@@ -347,72 +349,6 @@ class DashboardCappedRow extends StatelessWidget {
                     : null,
                 child: end,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-enum DashboardChipTone { idle, ok, warn, error }
-
-class DashboardChip extends StatelessWidget {
-  const DashboardChip({
-    super.key,
-    required this.label,
-    this.tone = DashboardChipTone.idle,
-    this.dot = false,
-    this.large = false,
-  });
-
-  final String label;
-  final DashboardChipTone tone;
-  final bool dot;
-  final bool large;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final colors = DashboardColors.of(context);
-    final (background, foreground) = switch (tone) {
-      DashboardChipTone.idle => (colors.tone, colorScheme.onSurfaceVariant),
-      DashboardChipTone.ok => (colors.okFill, colors.onOkFill),
-      DashboardChipTone.warn => (colors.warnFill, colors.onWarnFill),
-      DashboardChipTone.error => (
-        colorScheme.errorFill,
-        colorScheme.onErrorFill,
-      ),
-    };
-    return Container(
-      height: large ? 28 : 24,
-      padding: EdgeInsets.symmetric(horizontal: large ? 12 : 10),
-      decoration: ShapeDecoration(
-        color: LiquidGlassScope.surfaceColorOf(context, background),
-        shape: AppShape.full,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [
-          if (dot)
-            DecoratedBox(
-              decoration: ShapeDecoration(
-                color: foreground,
-                shape: AppShape.circle,
-              ),
-              child: const SizedBox.square(dimension: 6),
-            ),
-          Flexible(
-            child: GlassText(
-              label,
-              inkRole: GlassInkRole.small,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.caption1
-                  .of(context, emphasized: true)
-                  .toTabular
-                  .copyWith(color: foreground),
             ),
           ),
         ],

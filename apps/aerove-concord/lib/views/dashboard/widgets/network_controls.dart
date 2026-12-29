@@ -394,11 +394,31 @@ class _ControlState extends State<_Control> {
       ),
     );
     if (!glass) {
-      final fill = Color.lerp(
-        DashboardColors.of(context).tone,
-        colors.primary,
-        selection,
-      );
+      final resting = DashboardColors.of(context).tone;
+      if (selection > 0 && GlassControlFill.enabledOf(context)) {
+        return DecoratedBox(
+          decoration: ShapeDecoration(color: resting, shape: AppShape.full),
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: GlassControlFill(
+                  source: colors.primary,
+                  mark: ink,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: colors.primary.withValues(alpha: selection),
+                      shape: AppShape.full,
+                    ),
+                  ),
+                ),
+              ),
+              SolidDashboardInk(child: button),
+            ],
+          ),
+        );
+      }
+      final fill = Color.lerp(resting, colors.primary, selection);
       return DecoratedBox(
         decoration: ShapeDecoration(color: fill, shape: AppShape.full),
         child: selected ? SolidDashboardInk(child: button) : button,

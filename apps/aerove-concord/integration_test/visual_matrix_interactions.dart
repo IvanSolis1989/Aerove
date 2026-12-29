@@ -75,14 +75,7 @@ void _registerInteractionCaptures(
                 ),
                 matching: find.byType(ListRow),
               )
-            : find.descendant(
-                of: page,
-                matching: find.byWidgetPredicate(
-                  (widget) =>
-                      widget is ProxyCard &&
-                      widget.key == const ValueKey('演示策略组.演示节点 A'),
-                ),
-              );
+            : _proxyReferenceRow(page);
         final name = 'scroll-${label.name}-$suffix';
         final scroll = await _alignRowWithToolbar(tester, page, row, material);
         final dockLabel = _expectDockSelection(tester, index);
@@ -116,8 +109,53 @@ void _registerInteractionCaptures(
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
+
+    if (material == LiquidGlassMode.none) continue;
+    testWidgets('${material.name} light aurora scrolling Dock', (tester) async {
+      final container = await _mountFixture(
+        tester,
+        theme.copyWith(themeMode: ThemeMode.light),
+        demoProfiles: true,
+        scrollableProxies: true,
+      );
+      await binding.convertFlutterSurfaceToImage();
+      await _drawFrames(tester);
+      await _openAppearanceTab(tester, container, PageLabel.proxies);
+      final page = find.byType(ProxiesView).hitTestable();
+      expect(page, findsOneWidget);
+      expect(Theme.of(tester.element(page)).brightness, Brightness.light);
+      await _alignRowWithToolbar(
+        tester,
+        page,
+        _proxyReferenceRow(page),
+        material,
+      );
+
+      final index = tester
+          .widget<NavigationDock>(find.byType(NavigationDock))
+          .selectedIndex;
+      final suffix = '${material.name}-aurora-light';
+      appearanceFrames['dock-$suffix'] = await _captureScrolledDock(
+        binding,
+        tester,
+        page,
+        index,
+        material,
+        suffix,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
   }
 }
+
+Finder _proxyReferenceRow(Finder page) => find.descendant(
+  of: page,
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is ProxyCard && widget.key == const ValueKey('演示策略组.演示节点 A'),
+  ),
+);
 
 Future<Map<String, Object?>> _captureEditPress(
   IntegrationTestWidgetsFlutterBinding binding,

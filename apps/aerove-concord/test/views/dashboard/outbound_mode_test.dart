@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -132,6 +134,52 @@ void main() {
     expect(container.read(vpnSettingProvider).enable, !selected);
     expect(tester.widget<LiquidGlass>(pane).pressed, isFalse);
   });
+
+  testWidgets(
+    'the solid VPN selection uses local fill and stays selected to semantics',
+    (tester) async {
+      const key = ValueKey('dashboard-control-vpnButton');
+      final vpn = find.byKey(key);
+      final fill = find.descendant(
+        of: vpn,
+        matching: find.byType(GlassControlFill),
+      );
+      final semantics = tester.ensureSemantics();
+      await pump(
+        tester,
+        const LiquidGlassScope(
+          enabled: false,
+          foregroundEnabled: true,
+          child: DashboardNetworkControls(members: {DashboardWidget.vpnButton}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final supported = ui.ImageFilter.isShaderFilterSupported;
+      expect(container.read(vpnSettingProvider).enable, isTrue);
+      expect(fill, findsNWidgets(supported ? 1 : 0));
+      if (supported) {
+        final control = tester.widget<GlassControlFill>(fill);
+        expect(
+          control.mark,
+          Theme.of(tester.element(vpn)).colorScheme.onPrimary,
+        );
+      }
+      expect(
+        tester.getSemantics(vpn).flagsCollection.isToggled,
+        ui.Tristate.isTrue,
+      );
+
+      await tester.tap(vpn);
+      await tester.pumpAndSettle();
+      expect(container.read(vpnSettingProvider).enable, isFalse);
+      expect(fill, findsNothing);
+      expect(
+        tester.getSemantics(vpn).flagsCollection.isToggled,
+        ui.Tristate.isFalse,
+      );
+      semantics.dispose();
+    },
+  );
 
   testWidgets('the card shows every mode with its own glyph', (tester) async {
     await pump(tester, const OutboundModeCard());

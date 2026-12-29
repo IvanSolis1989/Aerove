@@ -213,7 +213,7 @@ jobs:
           bash integration_test/visual_matrix_lifecycle.sh "$CI_DEVICE" "$VISUAL_EVIDENCE_DIR" \
             > "$VISUAL_EVIDENCE_DIR/performance-lifecycle.txt" 2>&1 &
           lifecycle_helper=$!
-          flutter drive --debug --enable-impeller --no-pub --timeout 360 -d "$CI_DEVICE" \
+          flutter drive --debug --enable-impeller --no-pub --timeout 450 -d "$CI_DEVICE" \
             --dart-define=AEROVE_VISUAL_PERFORMANCE=true \
             --driver integration_test/visual_matrix_driver.dart \
             --target integration_test/visual_matrix_test.dart 2>&1 |
@@ -222,6 +222,8 @@ jobs:
           test -s "$VISUAL_EVIDENCE_DIR/frames.json"
           test -s "$VISUAL_EVIDENCE_DIR/page-frames.json"
           test -s "$VISUAL_EVIDENCE_DIR/interaction-frames.json"
+          test -s "$VISUAL_EVIDENCE_DIR/appearance-frames.json"
+          test "$(find "$VISUAL_EVIDENCE_DIR/appearance" -name '*.png' -type f | wc -l)" -eq 24
           test -s "$VISUAL_EVIDENCE_DIR/performance.json"
           grep -Fx native-lifecycle-completed "$VISUAL_EVIDENCE_DIR/performance-lifecycle.txt"
           wait "$lifecycle_helper"

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
@@ -10,10 +11,13 @@ import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/current_outbound_toggle.dart';
 import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
+import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/line_chart.dart' show LineChart;
+import 'package:prism_ui/foreground_ink.dart' show GlassInk;
+import 'package:prism_ui/line_chart.dart' show LineChart, LineChartPart;
+import 'package:prism_ui/liquid_glass.dart' show LiquidGlass;
 
 import '../../helpers/core_mocks.dart';
 import '../../helpers/host_scaffold.dart';
@@ -213,6 +217,83 @@ void main() {
     await tester.pump();
     expect(rateText('0 B/s'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+    await teardownCard(tester);
+  });
+
+  testWidgets('Aurora inks both curve strokes with every surface material', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    addTraffic(const Traffic(up: 512, down: 2048));
+    await tester.runAsync(GlassInk.prepare);
+    await pumpCard(
+      tester,
+      const SizedBox(
+        height: 260,
+        child: AeroApplicationSurface(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: StatusCard(aeroveMobile: true),
+          ),
+        ),
+      ),
+      size: const Size(400, 800),
+    );
+
+    final curves = find.byType(StatusTrafficCurves);
+    final charts = find.descendant(
+      of: curves,
+      matching: find.bySubtype<LineChart>(),
+    );
+    final ink = find.descendant(of: curves, matching: find.byType(GlassInk));
+    final inkedCharts = find.descendant(
+      of: ink,
+      matching: find.bySubtype<LineChart>(),
+    );
+    final settings = container.read(themeSettingProvider.notifier);
+    Future<void> show(LiquidGlassMode material, {required bool aurora}) async {
+      settings.update(
+        (theme) => theme.copyWith(liquidGlass: material, auroraEnabled: aurora),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectChartPaint({required bool inked}) {
+      expect(ink, inked ? findsOneWidget : findsNothing);
+      expect(
+        tester.widgetList<LineChart>(charts).map((chart) => chart.part),
+        inked
+            ? const [
+                LineChartPart.fill,
+                LineChartPart.fill,
+                LineChartPart.stroke,
+                LineChartPart.stroke,
+              ]
+            : const [LineChartPart.both, LineChartPart.both],
+      );
+      expect(inkedCharts, findsNWidgets(inked ? 2 : 0));
+    }
+
+    for (final material in LiquidGlassMode.values) {
+      await show(material, aurora: true);
+      expectChartPaint(inked: ImageFilter.isShaderFilterSupported);
+      if (material == LiquidGlassMode.none) {
+        expect(find.byType(LiquidGlass), findsNothing);
+      }
+    }
+
+    await show(LiquidGlassMode.ultra, aurora: false);
+    expectChartPaint(inked: false);
+    await show(LiquidGlassMode.ultra, aurora: true);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(
+          disableAnimations: true,
+          highContrast: true,
+        );
+    await tester.pumpAndSettle();
+    expectChartPaint(inked: false);
     await teardownCard(tester);
   });
 

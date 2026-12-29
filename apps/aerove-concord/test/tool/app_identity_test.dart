@@ -22,7 +22,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appDisplayName));
-    expect(pubspec['version'], '0.2.1-pre.2+2026123001');
+    expect(pubspec['version'], '0.2.1-pre.3+2026123002');
   });
 
   test('build config keeps the Concord Core product identity', () {
@@ -175,10 +175,10 @@ void main() {
       root: root.path,
       os: ReleaseOs.macos,
       arch: ReleaseArch.arm64,
-      version: '0.2.1-pre.2.2026123001',
+      version: '0.2.1-pre.3.2026123002',
       channel: 'pre',
       commit: '0000000000000000000000000000000000000000',
-      pubspecVersion: '0.2.1-pre.2+2026123001',
+      pubspecVersion: '0.2.1-pre.3+2026123002',
       description: appDisplayName,
       outputDirectory: 'dist',
       desktopPreview: preview,
@@ -259,10 +259,10 @@ void main() {
       root: Directory.current.path,
       os: ReleaseOs.windows,
       arch: ReleaseArch.arm64,
-      version: '0.2.1-pre.2.2026123001',
+      version: '0.2.1-pre.3.2026123002',
       channel: 'pre',
       commit: '0000000000000000000000000000000000000000',
-      pubspecVersion: '0.2.1-pre.2+2026123001',
+      pubspecVersion: '0.2.1-pre.3+2026123002',
       description: 'AEROVE',
       outputDirectory: 'dist',
       desktopPreview: preview,

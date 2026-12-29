@@ -134,7 +134,6 @@ class _TrafficCurvesState extends State<_TrafficCurves> {
     final ink = context.colorScheme.onSurface;
     final samplesBackdrop =
         ImageFilter.isShaderFilterSupported &&
-        LiquidGlassScope.of(context) &&
         GlassForeground.colorsInk(context, ink, icon: true);
     final samples = widget.samples;
     final directions = widget.directions;

@@ -189,7 +189,7 @@ void main() {
             of: find.byType(StatusTrafficCurves),
             matching: find.bySubtype<LineChart>(),
           );
-          final inkedCharts = aurora && material != LiquidGlassMode.none;
+          final inkedCharts = aurora;
           expect(charts, findsNWidgets(inkedCharts ? 4 : 2));
           if (aurora) {
             expect(

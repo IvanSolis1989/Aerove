@@ -34,7 +34,7 @@ Future<void> main() async {
         r'^idle-dashboard-edit-(none|standard|ultra)-aurora-dark$',
       ).hasMatch(name);
       final isAppearance = RegExp(
-        r'^appearance-((profiles-empty|theme-preview|theme-controls|classic-picker)-(light|dark)-(red|blue)|dock-(standard|ultra)-aurora-dark-(before|after))$',
+        r'^appearance-((profiles-empty|theme-preview|theme-controls|classic-picker)-(light|dark)-(red|blue)|dock-(standard|ultra)-aurora-(light|dark)-(before|after))$',
       ).hasMatch(name);
       if ((!isDashboard &&
               !isPage &&
