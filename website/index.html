@@ -42,8 +42,19 @@
     <section class="section wrap" id="download" aria-labelledby="download-title">
       <div class="section-heading"><h2 id="download-title">{{releaseStatus}}</h2></div>
       <div class="release-card">
-        <div><h3>{{releaseTitle}}</h3><p>{{releaseLead}}</p></div>
-        <a class="button secondary" href="{{repo}}/blob/main/docs/aerove-concord/README.md#verification-and-release">{{checkProgress}} <span aria-hidden="true">↗</span></a>
+        <div class="release-copy">
+          <h3>AEROVE {{releaseVersion}}</h3>
+          <p class="release-platform">{{releasePlatform}}</p>
+          <p>{{releaseMigration}}</p>
+          <p>{{releaseValidation}}</p>
+        </div>
+        <div class="release-actions">
+          <a class="button primary" href="{{releaseApkUrl}}">{{releaseApkLabel}} <span aria-hidden="true">↗</span></a>
+          <div class="release-links">
+            <a href="{{releaseChecksumsUrl}}">{{releaseChecksumsLabel}}</a>
+            <a href="{{releaseNotesUrl}}">{{releaseNotesLabel}}</a>
+          </div>
+        </div>
       </div>
     </section>
     <section class="section start-section" id="start" aria-labelledby="start-title"><div class="wrap"><div class="section-heading"><h2 id="start-title">{{startTitle}}</h2><p>{{startLead}}</p></div><ol class="steps"><li><h3>{{step1}}</h3><p>{{step1Text}}</p></li><li><h3>{{step2}}</h3><p>{{step2Text}}</p></li><li><h3>{{step3}}</h3><p>{{step3Text}}</p></li></ol></div></section>

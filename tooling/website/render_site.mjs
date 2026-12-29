@@ -11,7 +11,7 @@ const siteUrl = new URL(siteArg.replace(/\/*$/, '/')).href;
 const repo = `https://github.com/${repository}`;
 const sandbox = {};
 runInNewContext(readFileSync(join(out, 'assets/shared.js'), 'utf8'), sandbox);
-const { STRINGS, escapeHtml } = sandbox.AeroveSite;
+const { RELEASE, STRINGS, escapeHtml } = sandbox.AeroveSite;
 const template = readFileSync(join(out, 'index.html'), 'utf8');
 const pages = [{ lang: 'en', locale: 'en', ogLocale: 'en_US', path: '', up: '', otherUrl: 'zh/', otherLang: 'zh-CN' },
   { lang: 'zh', locale: 'zh-CN', ogLocale: 'zh_CN', path: 'zh/', up: '../', otherUrl: '../?lang=en', otherLang: 'en' }];
@@ -19,9 +19,10 @@ for (const page of pages) {
   const t = STRINGS[page.lang];
   const schema = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'AEROVE',
     description: t.description, url: siteUrl + page.path, inLanguage: page.locale,
-    applicationCategory: 'UtilitiesApplication', operatingSystem: 'Android, Windows, macOS, Linux',
+    applicationCategory: 'UtilitiesApplication', operatingSystem: 'Android', processorRequirements: 'ARM64',
+    softwareVersion: RELEASE.releaseVersion, downloadUrl: RELEASE.releaseApkUrl,
     image: siteUrl + 'icon.png', license: `${repo}/blob/main/LICENSE`, sameAs: [repo] };
-  const values = { ...t, ...page, repo, siteUrl, canonical: siteUrl + page.path,
+  const values = { ...t, ...RELEASE, ...page, repo, siteUrl, canonical: siteUrl + page.path,
     schema: JSON.stringify(schema).replace(/</g, '\\u003c') };
   let html = template.replace(/{{(\w+)}}/g, (_, key) => {
     if (!(key in values)) throw new Error(`Unknown template key: ${key}`);

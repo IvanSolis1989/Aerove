@@ -295,9 +295,26 @@ section {
 .release-card h3 {
   font-size:24px
 }
+.release-copy {
+  flex:1 1 32rem
+}
 .release-card p {
   margin-top:10px;
   color:var(--muted);
+  font-size:14px
+}
+.release-card .release-platform {
+  color:var(--ink);
+  font-weight:650
+}
+.release-actions {
+  display:grid;
+  gap:12px
+}
+.release-links {
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 16px;
   font-size:14px
 }
 .start-section {
