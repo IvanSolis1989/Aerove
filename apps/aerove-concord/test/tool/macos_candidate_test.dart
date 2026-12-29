@@ -25,10 +25,10 @@ void main() {
         root: root.path,
         os: ReleaseOs.macos,
         arch: arch,
-        version: '0.2.1-pre.1.2026122903',
+        version: '0.2.1-pre.2.2026123001',
         channel: 'pre',
         commit: 'candidate',
-        pubspecVersion: '0.2.1-pre.1+2026122903',
+        pubspecVersion: '0.2.1-pre.2+2026123001',
         description: 'AEROVE',
         outputDirectory: p.join(root.path, 'dist'),
         desktopPreview: preview,
@@ -88,7 +88,7 @@ void main() {
       final plans = planDmg(context(arch));
       expect(
         plans.artifacts.single.name,
-        'AEROVE-Concord-0.2.1-pre.1.2026122903-macos-${arch.name}.dmg',
+        'AEROVE-Concord-0.2.1-pre.2.2026123001-macos-${arch.name}.dmg',
       );
     }
   });

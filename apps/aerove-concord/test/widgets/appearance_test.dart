@@ -105,7 +105,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     const page = Key('appearance-page');
-    final baseTheme = ThemeData();
+    final baseTheme = ThemeData(brightness: Brightness.dark);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -192,6 +192,18 @@ void main() {
       Theme.of(pageElement).scaffoldBackgroundColor,
       baseTheme.scaffoldBackgroundColor,
     );
+
+    settings.update((value) => value.copyWith(pureBlack: true));
+    await tester.pumpAndSettle();
+    expect(Theme.of(pageElement).scaffoldBackgroundColor, Colors.black);
+    expect(LiquidGlassScope.foregroundOf(pageElement), isFalse);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SeededAuroraWallpaper>(aurora).pureBlack, isTrue);
+    expect(Theme.of(pageElement).colorScheme, same(baseTheme.colorScheme));
+    expect(LiquidGlassScope.foregroundOf(pageElement), isTrue);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

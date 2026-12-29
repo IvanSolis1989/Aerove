@@ -4,8 +4,11 @@ import 'dart:ui' show clampDouble, lerpDouble;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card.dart';
 import 'package:prism_ui/card_surface.dart';
+import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/hct/hct.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -725,15 +728,31 @@ class _StyledButtonState extends State<_StyledButton> {
         ? background ?? Colors.transparent
         : Color.alphaBlend(overlay, background ?? Colors.transparent);
     final source = _resolveFor((style) => style?.foregroundColor);
+    final shape = _resolve((style) => style?.shape)!;
+    final opticalFill =
+        widget.onPressed != null &&
+        layer?.fill == null &&
+        background?.a == 1 &&
+        source == colorScheme.onPrimary &&
+        GlassControlFill.enabledOf(context) &&
+        GlassForeground.isAccent(colorScheme, background!);
+    final opticalLabel =
+        widget.onPressed != null &&
+        layer == null &&
+        fill.a < 1 &&
+        source?.a == 1 &&
+        GlassControlFill.enabledOf(context) &&
+        GlassForeground.isAccent(colorScheme, source!);
     final themeAdaptsLabel = widget.themeStyle?.adaptLabelContrast;
     final adaptLabel =
         source != null &&
         source.a == 1 &&
         widget.onPressed != null &&
         layer == null &&
-        widget.defaults.adaptLabelContrast == true &&
-        !_hasOwnColors(widget.style) &&
-        (themeAdaptsLabel ?? !_hasOwnColors(widget.themeStyle));
+        (opticalLabel ||
+            widget.defaults.adaptLabelContrast == true &&
+                !_hasOwnColors(widget.style) &&
+                (themeAdaptsLabel ?? !_hasOwnColors(widget.themeStyle)));
     final foreground = !adaptLabel
         ? source
         : fill.a == 1
@@ -768,6 +787,58 @@ class _StyledButtonState extends State<_StyledButton> {
         child: content,
       );
     }
+    if (opticalFill) {
+      // The surface's state layer is below the optical fill and its label.
+      final tint = colorScheme.brightness == Brightness.light
+          ? Colors.black
+          : Colors.white;
+      final stateTint =
+          overlay ??
+          tint.withValues(
+            alpha: switch (_states.value) {
+              final states
+                  when protectLabelOnPress &&
+                      states.contains(WidgetState.pressed) =>
+                PressSurface.inkAlpha,
+              final states
+                  when look != PressLook.none &&
+                      states.contains(WidgetState.hovered) =>
+                0.04,
+              _ => 0,
+            },
+          );
+      content = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: GlassControlFill(
+              source: background,
+              mark: foreground!,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(shape: shape, color: background),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedContainer(
+                duration: context.motionDuration(
+                  PressSurface.lookMotion.duration,
+                ),
+                curve: PressSurface.lookMotion.curve,
+                decoration: ShapeDecoration(shape: shape, color: stateTint),
+              ),
+            ),
+          ),
+          LiquidGlassScope(
+            enabled: LiquidGlassScope.of(context),
+            foregroundEnabled: false,
+            quality: LiquidGlassScope.qualityOf(context),
+            child: content,
+          ),
+        ],
+      );
+    }
     if (layer != null) {
       content = layer.builder(context, _states.value, content);
     }
@@ -775,8 +846,8 @@ class _StyledButtonState extends State<_StyledButton> {
       content = Tooltip(message: tooltip, child: content);
     }
     return PressSurface(
-      fill: fill,
-      shape: _resolve((style) => style?.shape)!,
+      fill: opticalFill ? Colors.transparent : fill,
+      shape: shape,
       look: protectLabelOnPress ? PressLook.tintFill : look,
       side: _resolveFor((style) => style?.side) ?? BorderSide.none,
       ringColor: focusRingSide(colorScheme, fill: filled).color,

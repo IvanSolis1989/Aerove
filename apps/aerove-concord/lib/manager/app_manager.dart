@@ -155,11 +155,22 @@ class AppEnvManager extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final message = _bannerMessage(
-      developerBuild: ref.watch(isDeveloperBuildProvider),
-    );
+    final developerBuild = ref.watch(isDeveloperBuildProvider);
+    final message = _bannerMessage(developerBuild: developerBuild);
     if (message == null) {
       return child;
+    }
+    if (!developerBuild &&
+        MediaQuery.maybeHighContrastOf(context) != true &&
+        ref.watch(
+          themeSettingProvider.select((theme) => theme.auroraEnabled),
+        )) {
+      return Banner(
+        message: message,
+        location: BannerLocation.topEnd,
+        color: const Color(0xB3000000),
+        child: child,
+      );
     }
     return Banner(
       message: message,

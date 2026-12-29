@@ -14,12 +14,15 @@ import 'theme_color.dart';
 import 'theme_preview.dart';
 import 'theme_text_scale.dart';
 
-class ThemeView extends StatelessWidget {
+class ThemeView extends ConsumerWidget {
   const ThemeView({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
+    final auroraEnabled = ref.watch(
+      themeSettingProvider.select((state) => state.auroraEnabled),
+    );
     return BaseScaffold(
       title: appLocalizations.theme,
       body: ListView(
@@ -39,8 +42,10 @@ class ThemeView extends StatelessWidget {
           const SizedBox(height: infoSectionSpacing),
           const _PureBlackItem(),
           const SizedBox(height: infoSectionSpacing),
-          const ThemePrimaryColorItem(),
-          const SizedBox(height: infoSectionSpacing),
+          if (!auroraEnabled) ...const [
+            ThemePrimaryColorItem(),
+            SizedBox(height: infoSectionSpacing),
+          ],
           const _NavigationBarItem(),
           const SizedBox(height: infoSectionSpacing),
           const _TabAnimationItem(),
@@ -77,7 +82,13 @@ class _ThemeModeItem extends ConsumerWidget {
       wallpaper: auroraThemePreview(context, theme, Brightness.light),
     );
     final dark = MiniScreen(
-      colorScheme: ref.watch(genColorSchemeProvider(Brightness.dark)),
+      colorScheme: ref
+          .watch(genColorSchemeProvider(Brightness.dark))
+          .toPureBlack(
+            theme.auroraEnabled &&
+                theme.pureBlack &&
+                MediaQuery.highContrastOf(context),
+          ),
       floatingBar: floatingBar,
       material: material,
       wallpaper: auroraThemePreview(context, theme, Brightness.dark),
@@ -125,9 +136,15 @@ class _PureBlackItem extends ConsumerWidget {
     final material = ref.watch(themeMaterialProvider);
     Widget preview(bool pureBlack) => MiniScreenThumb(
       screen: MiniScreen(
-        colorScheme: ref.watch(
-          genColorSchemeProvider(Brightness.dark, pureBlack: pureBlack),
-        ),
+        colorScheme: ref
+            .watch(
+              genColorSchemeProvider(Brightness.dark, pureBlack: pureBlack),
+            )
+            .toPureBlack(
+              theme.auroraEnabled &&
+                  pureBlack &&
+                  MediaQuery.highContrastOf(context),
+            ),
         floatingBar: floatingBar,
         material: material,
         wallpaper: auroraThemePreview(

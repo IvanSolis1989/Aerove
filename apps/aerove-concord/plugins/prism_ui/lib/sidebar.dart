@@ -584,10 +584,14 @@ class _SelectionIndicatorState extends State<_SelectionIndicator>
         );
       },
       child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: widget.color,
-            shape: AppShape.full,
+        child: GlassInk(
+          source: widget.color,
+          role: GlassInkRole.icon,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: widget.color,
+              shape: AppShape.full,
+            ),
           ),
         ),
       ),

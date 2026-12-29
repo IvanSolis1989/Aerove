@@ -264,6 +264,7 @@ class _AboutHero extends StatelessWidget {
                 label: installedVersionLabel(globalState.packageInfo.version),
                 color: colorScheme.primary,
                 foregroundColor: colorScheme.onPrimary,
+                emphasized: true,
               ),
               _Pill(
                 label: 'GPL-3.0',
@@ -300,25 +301,35 @@ class _Pill extends StatelessWidget {
   final String label;
   final Color color;
   final Color foregroundColor;
+  final bool emphasized;
 
   const _Pill({
     required this.label,
     required this.color,
     required this.foregroundColor,
+    this.emphasized = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final aurora = GlassForeground.enabledOf(context);
+    final colors = context.colorScheme;
+    final fill = aurora
+        ? colors.onSurface.withValues(alpha: emphasized ? 0.14 : 0.08)
+        : color;
+    final style = AppTextStyle.caption1
+        .of(context, emphasized: true)
+        .copyWith(color: aurora ? colors.onSurface : foregroundColor);
     return DecoratedBox(
-      decoration: ShapeDecoration(color: color, shape: AppShape.full),
+      decoration: ShapeDecoration(color: fill, shape: AppShape.full),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Text(
-          label,
-          style: AppTextStyle.caption1
-              .of(context, emphasized: true)
-              .copyWith(color: foregroundColor),
-        ),
+        child: aurora
+            ? GlassInkBackground(
+                color: fill,
+                child: GlassText(label, style: style),
+              )
+            : Text(label, style: style),
       ),
     );
   }

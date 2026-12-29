@@ -43,6 +43,29 @@ ColorScheme genColorScheme(
   bool ignoreConfig = false,
   bool? pureBlack,
 }) {
+  final auroraEnabled = ref.watch(
+    themeSettingProvider.select((state) => state.auroraEnabled),
+  );
+  if (auroraEnabled) {
+    return _auroraColorSchemes.putIfAbsent(brightness, () {
+      // Keep opaque fallbacks neutral so only local wallpaper sampling adds hue.
+      final scheme = seededColorScheme(
+        seedColor: const Color(0xff808080),
+        brightness: brightness,
+        style: ColorStyle.monochrome,
+      );
+      return scheme.copyWith(
+        glyphFills: GlyphFills((tone) {
+          final (plate, ink) = scheme.glyphFills.of(tone);
+          final neutralPlate = HSLColor.fromColor(
+            plate,
+          ).withSaturation(0).toColor();
+          return (neutralPlate, ink);
+        }),
+      );
+    });
+  }
+
   final themeSetting = ref.watch(
     themeSettingProvider.select(
       (state) => (
@@ -52,11 +75,10 @@ ColorScheme genColorScheme(
       ),
     ),
   );
-  final dynamicColor = ref.watch(dynamicColorProvider);
   final Color seedColor;
   if (color == null &&
       (ignoreConfig == true || themeSetting.primaryColor == null)) {
-    seedColor = dynamicColor.seedOf(brightness);
+    seedColor = ref.watch(dynamicColorProvider).seedOf(brightness);
   } else {
     seedColor = color ?? Color(themeSetting.primaryColor!);
   }
@@ -67,6 +89,8 @@ ColorScheme genColorScheme(
     pureBlack ?? themeSetting.pureBlack,
   );
 }
+
+final _auroraColorSchemes = <Brightness, ColorScheme>{};
 
 const _maxCachedColorSchemes = 64;
 

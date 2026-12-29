@@ -35,10 +35,12 @@ void main() {
     );
     Iterable<LiquidGlass> panes() => tester.widgetList<LiquidGlass>(glass);
     expect(panes(), hasLength(2));
-    final base = panes().singleWhere((pane) => pane.contentBackdrop);
-    expect(base.style.haze, 1);
-    final selection = panes().singleWhere((pane) => !pane.contentBackdrop);
-    expect(selection.style.refraction, lessThan(0));
+    final base = panes().singleWhere((pane) => pane.style.refraction > 0);
+    final selection = panes().singleWhere((pane) => pane.style.refraction < 0);
+    expect(base.contentBackdrop && selection.contentBackdrop, isTrue);
+    expect(base.style.blur, greaterThan(0));
+    expect(base.style.haze, greaterThan(0));
+    expect(selection.style.blur, greaterThan(base.style.blur));
 
     final press = await tester.startGesture(
       tester.getCenter(find.text('First tab').first),
@@ -46,7 +48,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(panes(), hasLength(3));
     final liftedInk = panes().singleWhere(
-      (pane) => pane.contentBackdrop && pane.style.haze == 0,
+      (pane) => pane.contentBackdrop && pane.style.blur == 0,
     );
     expect(liftedInk.style.refraction, greaterThan(0));
     await press.cancel();

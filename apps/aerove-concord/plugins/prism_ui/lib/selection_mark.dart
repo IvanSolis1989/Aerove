@@ -1,10 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
-import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/list_leading_space.dart';
-import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/shape.dart';
 
@@ -18,7 +16,7 @@ class SelectionCheck extends StatelessWidget implements ListLeadingSpace {
 
   @override
   ListLeadingFit leadingFitIn(BuildContext context) =>
-      ListLeadingFit.ink(listLeadingGlyphInkInset * size / Glyph.size);
+      const ListLeadingFit.ink(listLeadingGlyphInkInset * size / Glyph.size);
 
   @override
   Widget build(BuildContext context) {
@@ -50,8 +48,7 @@ class SelectionBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final foreground = colorScheme.onSurface;
-    if (LiquidGlassScope.of(context) &&
-        GlassForeground.colorsInk(context, foreground, icon: true)) {
+    if (GlassControlFill.enabledOf(context)) {
       return GlassInk(
         source: foreground,
         role: GlassInkRole.icon,

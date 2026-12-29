@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/app.dart';
 import 'package:aerove_concord/providers/app.dart';
@@ -129,6 +131,31 @@ void main() {
     });
   }
 
+  testWidgets('enabled takeover and VPN badges sample the local aurora', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      const LiquidGlassScope(
+        enabled: false,
+        foregroundEnabled: true,
+        child: Column(children: [NetworkTakeoverCard(), VpnCard()]),
+      ),
+    );
+    final badges = find.byType(ShapeBadge);
+    final fills = find.descendant(
+      of: badges,
+      matching: find.byType(GlassControlFill),
+    );
+    final expected = ui.ImageFilter.isShaderFilterSupported ? 2 : 0;
+    expect(fills, findsNWidgets(expected));
+
+    await tester.tap(switchOf(_rowCases.first));
+    await tester.pumpAndSettle();
+    expect(container.read(networkSettingProvider).systemProxy, isFalse);
+    expect(fills, findsNWidgets(expected == 0 ? 0 : expected - 1));
+  });
+
   testWidgets('the saved TUN stays on and cycling it retries', (tester) async {
     container
         .read(patchClashConfigProvider.notifier)
@@ -151,81 +178,98 @@ void main() {
     expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
   });
 
-  testWidgets('on glass only the held takeover switch lifts its thumb', (
-    tester,
-  ) async {
-    await pumpCard(
-      tester,
-      const LiquidGlassScope(enabled: true, child: NetworkTakeoverCard()),
-    );
-    final tun = switchOf(_rowCases[1]);
-    final systemProxy = switchOf(_rowCases[0]);
-    final panes = find.byType(LiquidGlass);
-    ({Finder track, Finder thumb}) switchPanes(Finder toggle) {
-      final parts = find.descendant(of: toggle, matching: panes);
-      expect(parts, findsNWidgets(2));
-      expect(
-        tester.getSize(parts.first),
-        const Size(Switch.trackWidth, Switch.trackHeight),
+  for (final aurora in [false, true]) {
+    final name = aurora
+        ? 'on aurora glass only the held takeover switch lifts its thumb'
+        : 'on glass only the held takeover switch lifts its thumb';
+    testWidgets(name, (tester) async {
+      await pumpCard(
+        tester,
+        LiquidGlassScope(
+          enabled: true,
+          foregroundEnabled: aurora,
+          child: const NetworkTakeoverCard(),
+        ),
       );
-      return (track: parts.first, thumb: parts.last);
-    }
+      final tun = switchOf(_rowCases[1]);
+      final systemProxy = switchOf(_rowCases[0]);
+      final panes = find.byType(LiquidGlass);
+      ({Finder track, Finder thumb}) switchPanes(Finder toggle) {
+        final parts = find.descendant(of: toggle, matching: panes);
+        expect(parts, findsNWidgets(2));
+        expect(
+          tester.getSize(parts.first),
+          const Size(Switch.trackWidth, Switch.trackHeight),
+        );
+        return (track: parts.first, thumb: parts.last);
+      }
 
-    final backing = find.ancestor(of: tun, matching: panes);
-    final colors = Theme.of(tester.element(tun)).colorScheme;
-    final finish = LiquidGlassStyle.regular(colors).copyWith(blur: 0);
-    final restThumb = finish.copyWith(
-      tint: colors.surface.withValues(alpha: 0.08),
-    );
-    final offTrack = finish.copyWith(
-      tint: colors.onSurface.withValues(alpha: 0.06),
-    );
-    final onTrack = finish.copyWith(
-      tint: colors.primary.withValues(alpha: 0.18),
-    );
+      final backing = find.ancestor(of: tun, matching: panes);
+      final colors = Theme.of(tester.element(tun)).colorScheme;
+      final finish = LiquidGlassStyle.regular(colors).copyWith(blur: 0);
+      final restThumb = finish.copyWith(
+        tint: colors.surface.withValues(alpha: 0.08),
+      );
+      final offTrack = finish.copyWith(
+        tint: colors.onSurface.withValues(alpha: 0.06),
+      );
+      final samples = aurora && ui.ImageFilter.isShaderFilterSupported;
+      final onTrack = finish.copyWith(
+        tint: (samples ? colors.onSurface : colors.primary).withValues(
+          alpha: 0.18,
+        ),
+      );
+      Finder sampledTrack(Finder toggle) =>
+          find.descendant(of: toggle, matching: find.byType(GlassControlFill));
 
-    void expectRestingSwitch(Finder toggle, LiquidGlassStyle trackStyle) {
-      final (:track, :thumb) = switchPanes(toggle);
-      expect(tester.widget<LiquidGlass>(track).style, trackStyle);
-      expect(tester.widget<LiquidGlass>(track).pressed, isFalse);
-      expect(tester.widget<LiquidGlass>(thumb).style, restThumb);
-      expect(tester.getSize(thumb), const Size.square(24));
-    }
+      void expectRestingSwitch(Finder toggle, LiquidGlassStyle trackStyle) {
+        final (:track, :thumb) = switchPanes(toggle);
+        expect(tester.widget<LiquidGlass>(track).style, trackStyle);
+        expect(tester.widget<LiquidGlass>(track).pressed, isFalse);
+        expect(tester.widget<LiquidGlass>(thumb).style, restThumb);
+        expect(tester.getSize(thumb), const Size.square(24));
+        expect(
+          sampledTrack(toggle),
+          findsNWidgets(samples && trackStyle == onTrack ? 1 : 0),
+        );
+      }
 
-    expect(panes, findsNWidgets(5));
-    expect(backing, findsOneWidget);
-    expect(find.ancestor(of: systemProxy, matching: backing), findsOneWidget);
-    final backingStyle = tester.widget<LiquidGlass>(backing).style;
-    expectRestingSwitch(tun, offTrack);
-    expectRestingSwitch(systemProxy, onTrack);
+      expect(panes, findsNWidgets(5));
+      expect(backing, findsOneWidget);
+      expect(find.ancestor(of: systemProxy, matching: backing), findsOneWidget);
+      final backingStyle = tester.widget<LiquidGlass>(backing).style;
+      expectRestingSwitch(tun, offTrack);
+      expectRestingSwitch(systemProxy, onTrack);
 
-    final gesture = await tester.startGesture(tester.getCenter(tun));
-    await tester.pump(kPressTimeout);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(panes, findsNWidgets(5));
-    expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
-    final (:track, :thumb) = switchPanes(tun);
-    expect(tester.widget<LiquidGlass>(track).style, offTrack);
-    expect(tester.widget<LiquidGlass>(track).pressed, isTrue);
-    final lens = LiquidGlassStyle.lens(colors);
-    final raised = tester.widget<LiquidGlass>(thumb);
-    expect(raised.style.tint.a, 0);
-    expect(raised.style.refraction, lens.refraction);
-    expect(raised.style.dispersion, lens.dispersion);
-    expect(tester.getSize(thumb).height, greaterThan(Switch.trackHeight));
-    expectRestingSwitch(systemProxy, onTrack);
-    expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
-    await gesture.up();
-    await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(tun));
+      await tester.pump(kPressTimeout);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(panes, findsNWidgets(5));
+      expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
+      final (:track, :thumb) = switchPanes(tun);
+      expect(tester.widget<LiquidGlass>(track).style, offTrack);
+      expect(tester.widget<LiquidGlass>(track).pressed, isTrue);
+      expect(sampledTrack(tun), findsNothing);
+      final lens = LiquidGlassStyle.lens(colors);
+      final raised = tester.widget<LiquidGlass>(thumb);
+      expect(raised.style.tint.a, 0);
+      expect(raised.style.refraction, lens.refraction);
+      expect(raised.style.dispersion, lens.dispersion);
+      expect(tester.getSize(thumb).height, greaterThan(Switch.trackHeight));
+      expectRestingSwitch(systemProxy, onTrack);
+      expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-    expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
-    expect(tester.widget<DashboardSwitch>(tun).value, isTrue);
-    expect(container.read(networkSettingProvider).systemProxy, isTrue);
-    expect(panes, findsNWidgets(5));
-    expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
-    expectRestingSwitch(tun, onTrack);
-    expectRestingSwitch(systemProxy, onTrack);
-  });
+      expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
+      expect(tester.widget<DashboardSwitch>(tun).value, isTrue);
+      expect(container.read(networkSettingProvider).systemProxy, isTrue);
+      expect(panes, findsNWidgets(5));
+      expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
+      expectRestingSwitch(tun, onTrack);
+      expectRestingSwitch(systemProxy, onTrack);
+    });
+  }
 
   testWidgets('a row says what it is set to', (tester) async {
     await pumpCard(tester, const NetworkTakeoverCard());

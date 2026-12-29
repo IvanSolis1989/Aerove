@@ -95,8 +95,17 @@ class _AeroApplicationSurfaceState extends ConsumerState<AeroApplicationSurface>
         ),
       ),
     );
-    final theme = Theme.of(context);
+    final inheritedTheme = Theme.of(context);
     final contrast = MediaQuery.highContrastOf(context);
+    final theme =
+        contrast &&
+            settings.aurora &&
+            settings.pureBlack &&
+            inheritedTheme.brightness == Brightness.dark
+        ? inheritedTheme.copyWith(
+            colorScheme: inheritedTheme.colorScheme.toPureBlack(true),
+          )
+        : inheritedTheme;
     final aurora = settings.aurora && !contrast;
     final material = effectiveSurfaceMaterial(
       settings.material,

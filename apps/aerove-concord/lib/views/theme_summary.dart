@@ -23,7 +23,7 @@ class ThemeSummary extends ConsumerWidget {
     decoration: ShapeDecoration(shape: AppShape.circle, color: color),
   );
 
-  Widget _bar(ColorScheme colors) => Container(
+  Widget _bar(ColorScheme colors, {required bool aurora}) => Container(
     width: 26,
     height: 14,
     alignment: floating ? Alignment.center : Alignment.bottomCenter,
@@ -43,7 +43,14 @@ class ThemeSummary extends ConsumerWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _dot(3, colorScheme.primary),
+          if (aurora)
+            GlassInk(
+              source: colors.primary,
+              role: GlassInkRole.icon,
+              child: _dot(3, colors.primary),
+            )
+          else
+            _dot(3, colorScheme.primary),
           for (var i = 0; i < 3; i++) _dot(2, colors.outline),
         ],
       ),
@@ -126,12 +133,13 @@ class ThemeSummary extends ConsumerWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (!theme.auroraEnabled)
+                    capsule(
+                      _dot(16, colorScheme.primary),
+                      theme.colorStyle.label,
+                    ),
                   capsule(
-                    _dot(16, colorScheme.primary),
-                    theme.colorStyle.label,
-                  ),
-                  capsule(
-                    _bar(colors),
+                    _bar(colors, aurora: theme.auroraEnabled),
                     floating ? strings.floating : strings.docked,
                   ),
                   capsule(

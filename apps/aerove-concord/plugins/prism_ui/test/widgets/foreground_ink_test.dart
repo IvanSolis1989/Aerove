@@ -13,13 +13,19 @@ Widget _foreground(
   Widget child, {
   bool enabled = true,
   bool highContrast = false,
+  bool glass = false,
+  LiquidGlassQuality quality = LiquidGlassQuality.ultra,
+  ThemeData? theme,
 }) => HostApp(
+  theme: theme,
+  themeMode: ThemeMode.light,
   home: Builder(
     builder: (context) => MediaQuery(
       data: MediaQuery.of(context).copyWith(highContrast: highContrast),
       child: LiquidGlassScope(
-        enabled: false,
+        enabled: glass,
         foregroundEnabled: enabled,
+        quality: quality,
         child: Surface.transparent(child: Center(child: child)),
       ),
     ),
@@ -48,8 +54,13 @@ void main() {
       final colors = Theme.of(context).colorScheme;
 
       expect(GlassForeground.colorsInk(context, colors.onSurface), isTrue);
+      expect(GlassForeground.colorsInk(context, colors.primary), isTrue);
       expect(GlassForeground.colorsInk(context, colors.onPrimary), isFalse);
       expect(GlassForeground.colorsInk(context, colors.error), isFalse);
+      expect(
+        GlassForeground.colorsInk(context, const Color(0xFF00AA4F)),
+        isFalse,
+      );
       expect(
         GlassForeground.colorsInk(context, colors.onErrorContainer),
         isFalse,
@@ -196,6 +207,221 @@ void main() {
     expect(_contrast(right, cool), greaterThanOrEqualTo(4.5));
     expect(tester.takeException(), isNull);
   }, skip: !ui.ImageFilter.isShaderFilterSupported);
+
+  testWidgets('theme accents and control fills sample the local field', (
+    tester,
+  ) async {
+    const boundary = ValueKey('optical controls');
+    const warm = Color(0xFFEF9D79);
+    const cool = Color(0xFF9DBFF4);
+    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFFB80030));
+    final theme = ThemeData(colorScheme: scheme);
+    final content = RepaintBoundary(
+      key: boundary,
+      child: SizedBox(
+        width: 160,
+        height: 140,
+        child: LiquidGlassHost(
+          enabled: true,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const LiquidGlassColorField(
+                child: LiquidGlassColorSource(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: ColoredBox(color: warm)),
+                      Expanded(child: ColoredBox(color: cool)),
+                    ],
+                  ),
+                ),
+              ),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('HHHHHH')),
+                  FilledButton(
+                    onPressed: () {},
+                    style: const ButtonStyle(minimumSize: Size(140, 40)),
+                    child: const Text('Apply'),
+                  ),
+                  const Row(
+                    children: [
+                      Expanded(child: Center(child: SelectionCheck())),
+                      Expanded(child: Center(child: SelectionCheck())),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    Future<((Color, Color), (Color, Color), (Color, Color), (Color, Color))>
+    sample({
+      required bool enabled,
+      bool highContrast = false,
+      String? pressed,
+    }) async {
+      await tester.pumpWidget(
+        _foreground(
+          content,
+          enabled: enabled,
+          highContrast: highContrast,
+          theme: theme,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final held = pressed != null
+          ? await tester.startGesture(tester.getCenter(find.text(pressed)))
+          : null;
+      if (held != null) {
+        await tester.pumpAndSettle();
+      }
+      final origin = tester.getTopLeft(find.byKey(boundary));
+      final label = tester.getCenter(find.text('HHHHHH')) - origin;
+      final fill = tester.getCenter(find.byType(FilledButton)) - origin;
+      final checks = find.byType(SelectionCheck);
+      final leftCheck = tester.getTopLeft(checks.first) - origin;
+      final rightCheck = tester.getTopLeft(checks.last) - origin;
+      final result = await tester.runAsync(() async {
+        final frame = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(boundary),
+        );
+        final image = await frame.toImage();
+        try {
+          final data = (await image.toByteData())!;
+          Color pixel(double x, double y) {
+            final address = (y.floor() * image.width + x.floor()) * 4;
+            return Color.fromARGB(
+              255,
+              data.getUint8(address),
+              data.getUint8(address + 1),
+              data.getUint8(address + 2),
+            );
+          }
+
+          return (
+            (pixel(label.dx - 21, label.dy), pixel(label.dx + 21, label.dy)),
+            (pixel(fill.dx - 48, fill.dy), pixel(fill.dx + 48, fill.dy)),
+            (
+              pixel(label.dx - 21, label.dy - 12),
+              pixel(label.dx + 21, label.dy - 12),
+            ),
+            (
+              pixel(leftCheck.dx + 14, leftCheck.dy + 12),
+              pixel(rightCheck.dx + 14, rightCheck.dy + 12),
+            ),
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+      await held?.up();
+      return result!;
+    }
+
+    await tester.runAsync(GlassInk.prepare);
+    final ((leftLabel, rightLabel), (leftFill, rightFill), _, (left, right)) =
+        await sample(enabled: true);
+    expect(leftLabel, isNot(rightLabel));
+    expect(_contrast(leftLabel, warm), greaterThanOrEqualTo(4.5));
+    expect(_contrast(rightLabel, cool), greaterThanOrEqualTo(4.5));
+    expect(leftFill, isNot(rightFill));
+    expect(_contrast(scheme.onPrimary, leftFill), greaterThanOrEqualTo(4.5));
+    expect(_contrast(scheme.onPrimary, rightFill), greaterThanOrEqualTo(4.5));
+    expect(left, isNot(right));
+    expect(_contrast(left, warm), greaterThanOrEqualTo(3));
+    expect(_contrast(right, cool), greaterThanOrEqualTo(3));
+    final ((heldLeft, heldRight), _, (heldWarm, heldCool), _) = await sample(
+      enabled: true,
+      pressed: 'HHHHHH',
+    );
+    expect(heldLeft, isNot(heldRight));
+    expect(heldWarm, isNot(warm));
+    expect(heldCool, isNot(cool));
+    expect(_contrast(heldLeft, heldWarm), greaterThanOrEqualTo(4.5));
+    expect(_contrast(heldRight, heldCool), greaterThanOrEqualTo(4.5));
+    final (_, (heldLeftFill, heldRightFill), _, _) = await sample(
+      enabled: true,
+      pressed: 'Apply',
+    );
+    expect(heldLeftFill, isNot(leftFill));
+    expect(heldRightFill, isNot(rightFill));
+    expect(
+      _contrast(scheme.onPrimary, heldLeftFill),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrast(scheme.onPrimary, heldRightFill),
+      greaterThanOrEqualTo(4.5),
+    );
+    final classic = await sample(enabled: false);
+    final highContrast = await sample(enabled: true, highContrast: true);
+    expect(classic.$1.$1, classic.$1.$2);
+    expect(classic.$2, (scheme.primary, scheme.primary));
+    expect(classic.$4, (scheme.primary, scheme.primary));
+    expect(highContrast, classic);
+  }, skip: !ui.ImageFilter.isShaderFilterSupported);
+
+  testWidgets('selected controls retain their tap and semantics with optics', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      for (final (glass, quality) in [
+        (false, LiquidGlassQuality.ultra),
+        (true, LiquidGlassQuality.standard),
+        (true, LiquidGlassQuality.ultra),
+      ]) {
+        var checked = false;
+        var toggled = false;
+        var segment = 0;
+        await tester.pumpWidget(
+          _foreground(
+            Column(
+              children: [
+                Checkbox(value: true, onChanged: (value) => checked = !value!),
+                Switch(
+                  value: true,
+                  semanticLabel: 'Background',
+                  onChanged: (value) => toggled = !value,
+                ),
+                SizedBox(
+                  width: 200,
+                  child: SegmentedControl(
+                    segments: const [(0, 'One'), (1, 'Two')],
+                    value: 0,
+                    onChanged: (value) => segment = value,
+                  ),
+                ),
+              ],
+            ),
+            glass: glass,
+            quality: quality,
+          ),
+        );
+        final check = find.byType(Checkbox);
+        final toggle = find.bySemanticsLabel('Background');
+        final selectedCheck = tester.getSemantics(check);
+        expect(selectedCheck.flagsCollection.isChecked, ui.CheckedState.isTrue);
+        expect(
+          tester.getSemantics(toggle).flagsCollection.isToggled,
+          ui.Tristate.isTrue,
+        );
+        await tester.tap(check);
+        await tester.tap(toggle);
+        await tester.tap(find.text('Two'));
+        await tester.pumpAndSettle();
+        expect((checked, toggled, segment), (true, true, 1));
+        expect(tester.takeException(), isNull);
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
 
   testWidgets(
     'selectable ink retains the focused text and its selected range',

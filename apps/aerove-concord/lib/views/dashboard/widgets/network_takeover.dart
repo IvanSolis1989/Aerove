@@ -239,10 +239,12 @@ class VpnCard extends ConsumerWidget {
       vpnSettingProvider.select((state) => state.enable),
     );
     void change(bool value) => _setVpn(ref, value);
+    final ink = enabled ? colorScheme.onPrimary : colorScheme.onSurfaceVariant;
     return DashboardCard(
       semanticLabel: 'VPN',
-      padding: dashboardCardPadding(DashboardDensityScope.of(context))
-          .copyWith(top: 16, bottom: 16),
+      padding: dashboardCardPadding(
+        DashboardDensityScope.of(context),
+      ).copyWith(top: 16, bottom: 16),
       onTap: () => change(!enabled),
       child: Row(
         spacing: 14,
@@ -253,23 +255,18 @@ class VpnCard extends ConsumerWidget {
                 : MaterialShapes.circle,
             color: enabled ? colorScheme.primary : colors.tone,
             size: _iconSize,
-            child: GlyphIcon(
-              AppGlyphs.vpn,
-              size: 22,
-              color: enabled
-                  ? colorScheme.onPrimary
-                  : colorScheme.onSurfaceVariant,
-            ),
+            contrastMark: enabled ? ink : null,
+            child: GlyphIcon(AppGlyphs.vpn, size: 22, color: ink),
           ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                GlassText(
                   'VPN',
                   style: AppTextStyle.callout.of(context, emphasized: true),
                 ),
-                Text(
+                GlassText(
                   enabled
                       ? appLocalizations.enabled
                       : appLocalizations.disabled,

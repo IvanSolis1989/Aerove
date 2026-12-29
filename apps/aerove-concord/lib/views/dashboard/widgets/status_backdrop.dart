@@ -15,8 +15,7 @@ import 'current_outbound_toggle.dart';
 const _decorationGrowth = 0.12;
 const _decorationTurn = 2 * math.pi / 12;
 
-/// The classic style's twelve lobed shape behind the start button, which turns
-/// and takes the primary tint as the tunnel starts.
+/// The classic style's twelve lobed shape behind the start button.
 class CookieBackdrop extends StatelessWidget {
   const CookieBackdrop({
     super.key,
@@ -35,6 +34,15 @@ class CookieBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
+    final aurora = GlassForeground.enabledOf(context);
+    final ink = colorScheme.onSurfaceVariant;
+    final rest = aurora ? ink.withValues(alpha: 0.08) : colors.tone;
+    final active = aurora
+        ? ink.withValues(alpha: 0.16)
+        : Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: 0.1),
+            colors.card,
+          );
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -45,24 +53,26 @@ class CookieBackdrop extends StatelessWidget {
             tween: Tween(end: running ? 1 : 0),
             duration: context.motionDuration(outboundMorphDuration),
             curve: Curves.easeOutBack,
-            builder: (_, progress, _) => Transform.rotate(
-              angle: _decorationTurn * progress,
-              child: Transform.scale(
-                scale: 1 + _decorationGrowth * progress,
-                child: ShapeBadge(
-                  shape: MaterialShapes.cookie12Sided,
-                  color: Color.lerp(
-                    colors.tone,
-                    Color.alphaBlend(
-                      colorScheme.primary.withValues(alpha: 0.1),
-                      colors.card,
-                    ),
-                    progress.clamp(0, 1),
-                  )!,
-                  size: size,
+            builder: (_, progress, _) {
+              final badge = ShapeBadge(
+                shape: MaterialShapes.cookie12Sided,
+                color: Color.lerp(rest, active, progress.clamp(0, 1))!,
+                size: size,
+              );
+              return Transform.rotate(
+                angle: _decorationTurn * progress,
+                child: Transform.scale(
+                  scale: 1 + _decorationGrowth * progress,
+                  child: aurora
+                      ? GlassInk(
+                          source: ink,
+                          role: GlassInkRole.title,
+                          child: badge,
+                        )
+                      : badge,
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
@@ -132,18 +142,22 @@ class _GlowBackdropState extends State<GlowBackdrop>
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: _GlowPainter(
-          time: _controller,
-          color: colorScheme.primary,
-          strength: colorScheme.brightness == Brightness.dark ? 1.4 : 1,
-          centerFromEnd: widget.centerFromEnd,
-          rest:
-              widget.buttonSize * BloomStartToggle.closedShare + 2 * _restRing,
-          textDirection: Directionality.of(context),
-        ),
+    final aurora = GlassForeground.enabledOf(context);
+    final color = aurora ? colorScheme.onSurfaceVariant : colorScheme.primary;
+    final glow = CustomPaint(
+      painter: _GlowPainter(
+        time: _controller,
+        color: color,
+        strength: colorScheme.brightness == Brightness.dark ? 1.4 : 1,
+        centerFromEnd: widget.centerFromEnd,
+        rest: widget.buttonSize * BloomStartToggle.closedShare + 2 * _restRing,
+        textDirection: Directionality.of(context),
       ),
+    );
+    return RepaintBoundary(
+      child: aurora
+          ? GlassInk(source: color, role: GlassInkRole.title, child: glow)
+          : glow,
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:aerove_concord/common/aurora.dart';
 import 'package:aerove_concord/common/context.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart' show ThemeProps;
@@ -208,7 +210,6 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
       ThemeMode.dark => Brightness.dark,
       ThemeMode.system => MediaQuery.platformBrightnessOf(context),
     };
-    final colorScheme = ref.watch(genColorSchemeProvider(brightness));
     final floatingBar = ref.watch(
       appSettingProvider.select((state) => state.floatingNavigationBar),
     );
@@ -227,6 +228,9 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
       ),
     );
     final contrast = MediaQuery.highContrastOf(context);
+    final colorScheme = ref
+        .watch(genColorSchemeProvider(brightness))
+        .toPureBlack(appearance.aurora && contrast && appearance.pureBlack);
     final material = contrast ? LiquidGlassMode.none : appearance.material;
     final wallpaper = appearance.aurora && !contrast
         ? SeededAuroraWallpaper(
@@ -249,6 +253,7 @@ class _ThemeLivePreviewState extends ConsumerState<ThemeLivePreview>
             shadows: dockShadows(context.colorScheme),
           ),
           child: TweenAnimationBuilder<ColorScheme>(
+            key: ValueKey(appearance.aurora),
             tween: _ColorSchemeTween(end: colorScheme),
             duration: duration,
             builder: (_, colorScheme, _) => AnimatedSwitcher(
@@ -282,7 +287,7 @@ enum _MiniPage { dashboard, proxies, profiles, tools }
 ///
 /// With [previous], the page is caught [progress] of the way through a switch
 /// from it, drawn as [tabAnimation] moves the pages.
-class MiniScreen extends StatelessWidget {
+class MiniScreen extends ConsumerWidget {
   const MiniScreen({
     super.key,
     required this.colorScheme,
@@ -311,19 +316,27 @@ class MiniScreen extends StatelessWidget {
   final ValueChanged<int>? onSelect;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final contrast = MediaQuery.highContrastOf(context);
     final material = effectiveSurfaceMaterial(
       this.material,
       highContrast: contrast,
     );
     final wallpaper = contrast ? null : this.wallpaper;
+    final thumbnail = onSelect == null && wallpaper is SeededAuroraWallpaper
+        ? ref.watch(_thumbnailAuroraProvider(_thumbnailKey(wallpaper)))
+        : null;
     final glass = material != LiquidGlassMode.none;
     final auroraInk = wallpaper != null && onSelect != null;
+    final inksSketch = auroraInk && ui.ImageFilter.isShaderFilterSupported;
     final capturesBackdrop = glass || auroraInk;
     final backdrop = ColoredBox(
       color: SurfaceLevel.page.colorOf(colorScheme),
-      child: wallpaper,
+      child: thumbnail == null
+          ? wallpaper
+          : LiquidGlassColorSource(
+              child: CustomPaint(painter: _ThumbnailWallpaper(thumbnail)),
+            ),
     );
     return Theme(
       data: Theme.of(context).copyWith(colorScheme: colorScheme),
@@ -342,6 +355,19 @@ class MiniScreen extends StatelessWidget {
                 constraints.biggest,
                 floatingBar: floatingBar,
               );
+              Widget sketch(_MiniPaintLayer layer) => CustomPaint(
+                painter: _MiniScreenPainter(
+                  colorScheme: colorScheme,
+                  floatingBar: floatingBar,
+                  material: material,
+                  selected: selected,
+                  previous: previous,
+                  progress: progress,
+                  tabAnimation: tabAnimation,
+                  layer: layer,
+                  thumbnail: thumbnail,
+                ),
+              );
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -349,17 +375,15 @@ class MiniScreen extends StatelessWidget {
                     LiquidGlassColorField(child: backdrop)
                   else
                     backdrop,
-                  CustomPaint(
-                    painter: _MiniScreenPainter(
-                      colorScheme: colorScheme,
-                      floatingBar: floatingBar,
-                      material: material,
-                      selected: selected,
-                      previous: previous,
-                      progress: progress,
-                      tabAnimation: tabAnimation,
-                    ),
+                  sketch(
+                    inksSketch ? _MiniPaintLayer.surfaces : _MiniPaintLayer.all,
                   ),
+                  if (inksSketch)
+                    GlassInk(
+                      source: colorScheme.onSurface,
+                      role: GlassInkRole.icon,
+                      child: sketch(_MiniPaintLayer.foreground),
+                    ),
                   Positioned.fromRect(
                     rect: geometry.bar,
                     child: _MiniNavigation(
@@ -367,6 +391,22 @@ class MiniScreen extends StatelessWidget {
                       unit: geometry.unit,
                       selected: selected,
                       onSelect: onSelect,
+                      thumbnailInk: thumbnail == null
+                          ? null
+                          : [
+                              for (
+                                var index = 0;
+                                index < destinationCount;
+                                index++
+                              )
+                                thumbnail.inkAt(
+                                  geometry.destinationCenter(
+                                    index,
+                                    Directionality.of(context),
+                                  ),
+                                  constraints.biggest,
+                                ),
+                            ],
                     ),
                   ),
                 ],
@@ -385,12 +425,14 @@ class _MiniNavigation extends StatelessWidget {
     required this.unit,
     required this.selected,
     required this.onSelect,
+    this.thumbnailInk,
   });
 
   final bool floating;
   final double unit;
   final int selected;
   final ValueChanged<int>? onSelect;
+  final List<Color>? thumbnailInk;
 
   @override
   Widget build(BuildContext context) {
@@ -420,12 +462,24 @@ class _MiniNavigation extends StatelessWidget {
 
     Widget destination(int index) {
       final active = index == selected;
+      final sampledInk = thumbnailInk?[index];
+      final ink = sampledInk == null
+          ? (active ? scheme.primary : scheme.onSurfaceVariant)
+          : active
+          ? sampledInk
+          : Color.lerp(sampledInk, scheme.onSurfaceVariant, 0.35)!;
+      final indicator = sampledInk == null
+          ? indicatorColor
+          : Color.alphaBlend(
+              sampledInk.withValues(alpha: 0.16),
+              indicatorColor,
+            );
       Widget icon = Center(
         child: Padding(
           padding: EdgeInsets.all(unit * 0.18),
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: active ? indicatorColor : Colors.transparent,
+              color: active ? indicator : Colors.transparent,
               shape: AppShape.full,
             ),
             child: Center(
@@ -433,7 +487,7 @@ class _MiniNavigation extends StatelessWidget {
                 glyphs[index],
                 size: unit * 1.6,
                 fill: active ? 1 : 0,
-                color: active ? scheme.primary : scheme.onSurfaceVariant,
+                color: ink,
               ),
             ),
           ),
@@ -532,7 +586,20 @@ class _MiniGeometry {
   late final double margin;
   late final double pageBottom;
   late final Rect bar;
+
+  Offset destinationCenter(int index, TextDirection direction) {
+    const count = MiniScreen.destinationCount;
+    final visualIndex = direction == TextDirection.ltr
+        ? index
+        : count - 1 - index;
+    return Offset(
+      bar.left + bar.width * (visualIndex + 0.5) / count,
+      bar.center.dy,
+    );
+  }
 }
+
+enum _MiniPaintLayer { all, surfaces, foreground }
 
 class _MiniScreenPainter extends CustomPainter {
   const _MiniScreenPainter({
@@ -543,6 +610,8 @@ class _MiniScreenPainter extends CustomPainter {
     required this.previous,
     required this.progress,
     required this.tabAnimation,
+    required this.layer,
+    required this.thumbnail,
   });
 
   final ColorScheme colorScheme;
@@ -552,13 +621,11 @@ class _MiniScreenPainter extends CustomPainter {
   final int? previous;
   final double progress;
   final TabAnimation tabAnimation;
+  final _MiniPaintLayer layer;
+  final _ThumbnailAurora? thumbnail;
 
   static _MiniPage _pageOf(int index) =>
       _MiniPage.values[index % _MiniPage.values.length];
-
-  static void _fill(Canvas canvas, Rect rect, Color color, ShapeBorder shape) {
-    shape.paintInterior(canvas, rect, Paint()..color = color);
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -608,17 +675,24 @@ class _MiniScreenPainter extends CustomPainter {
       offset + size.width - margin,
       size.height - geometry.pageBottom,
     );
-    if (alpha < 255) {
-      canvas.saveLayer(null, Paint()..color = Color.fromARGB(alpha, 0, 0, 0));
+    if (alpha < 255 || layer == _MiniPaintLayer.foreground) {
+      // Selected marks cut through the foreground mask to the painted surface.
+      canvas.saveLayer(
+        content,
+        Paint()..color = Color.fromARGB(alpha, 0, 0, 0),
+      );
     } else {
       canvas.save();
     }
     canvas.clipRect(content, doAntiAlias: false);
+    final thumbnail = this.thumbnail;
     _PageSketch(
       canvas,
       colorScheme,
       geometry.unit,
       content,
+      inkAt: thumbnail == null ? null : (point) => thumbnail.inkAt(point, size),
+      layer: layer,
       paneOpacity: switch (material) {
         LiquidGlassMode.none => 1,
         LiquidGlassMode.standard => 0.48,
@@ -636,6 +710,8 @@ class _MiniScreenPainter extends CustomPainter {
         oldDelegate.selected != selected ||
         oldDelegate.previous != previous ||
         oldDelegate.progress != progress ||
-        oldDelegate.tabAnimation != tabAnimation;
+        oldDelegate.tabAnimation != tabAnimation ||
+        oldDelegate.layer != layer ||
+        oldDelegate.thumbnail != thumbnail;
   }
 }

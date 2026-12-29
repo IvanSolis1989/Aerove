@@ -30,6 +30,49 @@ Path _morphPath(double progress) => _startMorph.toPath(progress: progress);
 
 double _morphTurn(double progress) => progress * 2 * math.pi / 9;
 
+Widget _sampleStartFill({
+  required Color color,
+  required Color mark,
+  required CustomPainter painter,
+  double overhang = 0,
+}) => Positioned.fill(
+  left: -overhang,
+  top: -overhang,
+  right: -overhang,
+  bottom: -overhang,
+  child: GlassControlFill(
+    source: color,
+    mark: mark,
+    child: Padding(
+      padding: EdgeInsets.all(overhang),
+      child: CustomPaint(painter: painter),
+    ),
+  ),
+);
+
+Widget _sampleStartFace({
+  required Widget fill,
+  CustomPainter? shadow,
+  CustomPainter? overlay,
+  Widget? disc,
+  required Widget child,
+}) {
+  final content = Stack(
+    fit: StackFit.passthrough,
+    clipBehavior: Clip.none,
+    children: [
+      fill,
+      if (overlay != null)
+        Positioned.fill(child: CustomPaint(painter: overlay)),
+      ?disc,
+      child,
+    ],
+  );
+  return shadow == null
+      ? content
+      : CustomPaint(painter: shadow, child: content);
+}
+
 /// What the start buttons share: the tap, the name they announce, and the M3
 /// state layer, which each paints inside its shape: the card's decoration
 /// covers the button, so ink on the card would never show.
@@ -168,20 +211,20 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final size = widget.size;
     final material = AeroAppearance.materialOf(context);
     final glass = widget.droplet && material != LiquidGlassMode.none;
+    final sampleFill = !glass && GlassControlFill.enabledOf(context);
     final highlight =
         widget.droplet && !glass && !MediaQuery.highContrastOf(context);
     final fill = colorScheme.primary;
     final ink = glass ? colorScheme.onSurfaceVariant : colorScheme.onPrimary;
     final glyph = SizedBox.square(
-      dimension: size,
+      dimension: widget.size,
       child: Center(
         child: widget.suspended
             ? GlyphIcon(
                 AppGlyphs.wifiOff,
-                size: size * 0.34,
+                size: widget.size * 0.34,
                 color: ink,
                 fill: 1,
               )
@@ -193,7 +236,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
                 curve: Curves.easeOutBack,
                 builder: (_, progress, _) => GlyphIcon(
                   AppGlyphs.playPause(progress),
-                  size: size * 0.34,
+                  size: widget.size * 0.34,
                   color: ink,
                   fill: 1,
                 ),
@@ -217,6 +260,18 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
         final droplet = skin == null
             ? null
             : _DropletShape(_progress.value, skin.press, skin.drift);
+        if (sampleFill) {
+          return _sampleMorphFace(
+            fill: fill,
+            mark: ink,
+            pressTint: ink.withValues(alpha: overlay),
+            shadow: colorScheme.shadow.withValues(alpha: 0.14),
+            ring: ring,
+            droplet: droplet,
+            highlight: highlight,
+            child: child!,
+          );
+        }
         return CustomPaint(
           painter: _MorphPainter(
             progress: _progress.value,
@@ -274,16 +329,61 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
           : face(overlay, ring, pressed, visibleGlyph),
     );
   }
+
+  Widget _sampleMorphFace({
+    required Color fill,
+    required Color mark,
+    required Color pressTint,
+    required Color shadow,
+    required BorderSide? ring,
+    required _DropletShape? droplet,
+    required bool highlight,
+    required Widget child,
+  }) {
+    final progress = _progress.value;
+    final outline = droplet == null ? _morphPath(progress) : null;
+    _MorphPainter painter({
+      Color? fill,
+      Color? shadow,
+      BorderSide? ring,
+      bool light = false,
+    }) => _MorphPainter(
+      progress: progress,
+      outline: outline,
+      color: fill,
+      shadow: shadow ?? Colors.transparent,
+      ring: ring,
+      droplet: droplet,
+      highlight: light,
+    );
+    return _sampleStartFace(
+      shadow: painter(shadow: shadow),
+      fill: _sampleStartFill(
+        color: fill,
+        mark: mark,
+        painter: painter(fill: fill),
+      ),
+      overlay: pressTint.a > 0 || ring != null || highlight
+          ? painter(
+              fill: pressTint.a > 0 ? pressTint : null,
+              ring: ring,
+              light: highlight,
+            )
+          : null,
+      child: child,
+    );
+  }
 }
 
 class _MorphPainter extends CustomPainter {
   _MorphPainter({
     required this.progress,
-    required this.color,
-    required this.shadow,
-    required this.ring,
-    required this.droplet,
-    required this.highlight,
+    this.color,
+    this.shadow = Colors.transparent,
+    this.ring,
+    this.droplet,
+    this.outline,
+    this.highlight = false,
   }) : super(repaint: droplet?.drift);
 
   static const _shadowOffset = Offset(0, 6);
@@ -294,11 +394,12 @@ class _MorphPainter extends CustomPainter {
   final Color shadow;
   final BorderSide? ring;
   final _DropletShape? droplet;
+  final Path? outline;
   final bool highlight;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = droplet?.outline ?? _morphPath(progress);
+    final path = droplet?.outline ?? outline ?? _morphPath(progress);
     canvas
       ..save()
       ..translate(size.width / 2, size.height / 2)
@@ -325,9 +426,9 @@ class _MorphPainter extends CustomPainter {
     }
     if (color case final fill?) {
       canvas.drawPath(path, Paint()..color = fill);
-      if (highlight) {
-        canvas.drawPath(path, Paint()..shader = _solidDropletHighlight);
-      }
+    }
+    if (highlight) {
+      canvas.drawPath(path, Paint()..shader = _solidDropletHighlight);
     }
     if (ring case final ring?) {
       strokeUnitShape(canvas, path, size.width, ring);
@@ -421,6 +522,7 @@ class _BloomStartToggleState extends State<BloomStartToggle>
     final card = DashboardColors.of(context).card;
     final primary = colorScheme.primary;
     final ink = colorScheme.onPrimary;
+    final sampleFill = GlassControlFill.enabledOf(context);
     final size = widget.size;
     final glyph = widget.suspended ? AppGlyphs.wifiOff : AppGlyphs.power;
     return _StartPress(
@@ -430,46 +532,102 @@ class _BloomStartToggleState extends State<BloomStartToggle>
         animation: _controller,
         builder: (_, _) {
           final time = _controller.value;
+          final cookie = _layerAt(time);
           final disc = _layerAt(time, _discDelay);
-          return CustomPaint(
-            painter: _BloomPainter(
-              cookie: _layerAt(time),
-              disc: disc,
-              color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
-              discColor: card,
-              ring: ring,
-            ),
-            child: SizedBox.square(
-              dimension: size,
-              child: Center(
-                child: SolidDashboardInk(
-                  child: GlyphIcon(
-                    glyph,
-                    size: size * _glyphShare,
-                    color: Color.lerp(
-                      ink,
-                      primary,
-                      clampDouble(disc / _glyphOnDisc, 0, 1),
-                    ),
-                    fill: 1,
+          final mark = SizedBox.square(
+            dimension: size,
+            child: Center(
+              child: SolidDashboardInk(
+                child: GlyphIcon(
+                  glyph,
+                  size: size * _glyphShare,
+                  color: Color.lerp(
+                    ink,
+                    primary,
+                    clampDouble(disc / _glyphOnDisc, 0, 1),
                   ),
+                  fill: 1,
                 ),
               ),
             ),
           );
+          if (sampleFill) {
+            return _sampleBloomFace(
+              cookie: cookie,
+              disc: disc,
+              fill: primary,
+              discFill: card,
+              mark: ink,
+              pressTint: ink.withValues(alpha: overlay),
+              ring: ring,
+              child: mark,
+            );
+          }
+          return CustomPaint(
+            painter: _BloomPainter(
+              cookie: cookie,
+              disc: disc,
+              color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
+              discColor: card,
+              discShadow: true,
+              ring: ring,
+            ),
+            child: mark,
+          );
         },
       ),
+    );
+  }
+
+  Widget _sampleBloomFace({
+    required double cookie,
+    required double disc,
+    required Color fill,
+    required Color discFill,
+    required Color mark,
+    required Color pressTint,
+    required BorderSide? ring,
+    required Widget child,
+  }) {
+    final outline = _morphPath(cookie);
+    return _sampleStartFace(
+      fill: _sampleStartFill(
+        color: fill,
+        mark: mark,
+        overhang: widget.size * BloomStartToggle.overhang + 1,
+        painter: _BloomPainter(cookie: cookie, outline: outline, color: fill),
+      ),
+      overlay: disc > 0 || pressTint.a > 0 || ring != null
+          ? _BloomPainter(
+              cookie: cookie,
+              outline: outline,
+              disc: disc,
+              color: pressTint.a > 0 ? pressTint : null,
+              discShadow: true,
+              ring: ring,
+            )
+          : null,
+      disc: disc > 0
+          ? _sampleStartFill(
+              color: discFill,
+              mark: fill,
+              painter: _BloomPainter(disc: disc, discColor: discFill),
+            )
+          : null,
+      child: child,
     );
   }
 }
 
 class _BloomPainter extends CustomPainter {
   const _BloomPainter({
-    required this.cookie,
-    required this.disc,
-    required this.color,
-    required this.discColor,
-    required this.ring,
+    this.cookie = 0,
+    this.disc = 0,
+    this.color,
+    this.discColor,
+    this.discShadow = false,
+    this.ring,
+    this.outline,
   });
 
   static const cookieSize = 1.1;
@@ -481,32 +639,34 @@ class _BloomPainter extends CustomPainter {
 
   final double cookie;
   final double disc;
-  final Color color;
-  final Color discColor;
+  final Color? color;
+  final Color? discColor;
+  final bool discShadow;
   final BorderSide? ring;
+  final Path? outline;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final path = _morphPath(cookie);
-    final extent =
-        size.width *
-        lerpDouble(BloomStartToggle.closedShare, cookieSize, cookie)!;
-    canvas
-      ..save()
-      ..translate(center.dx, center.dy)
-      ..rotate(_morphTurn(cookie))
-      ..scale(extent)
-      ..translate(-0.5, -0.5)
-      ..drawPath(path, Paint()..color = color);
-    if (ring != null) {
-      strokeUnitShape(canvas, path, extent, ring!);
+    if (color != null || ring != null) {
+      final path = outline ?? _morphPath(cookie);
+      final extent =
+          size.width *
+          lerpDouble(BloomStartToggle.closedShare, cookieSize, cookie)!;
+      canvas
+        ..save()
+        ..translate(center.dx, center.dy)
+        ..rotate(_morphTurn(cookie))
+        ..scale(extent)
+        ..translate(-0.5, -0.5);
+      if (color case final fill?) canvas.drawPath(path, Paint()..color = fill);
+      if (ring case final side?) strokeUnitShape(canvas, path, extent, side);
+      canvas.restore();
     }
-    canvas.restore();
     if (disc > 0) {
       final radius = size.width * _discSize / 2 * disc;
-      canvas
-        ..drawCircle(
+      if (discShadow) {
+        canvas.drawCircle(
           center + _discShadowOffset * disc,
           radius,
           Paint()
@@ -515,8 +675,11 @@ class _BloomPainter extends CustomPainter {
               BlurStyle.normal,
               _discShadowSigma,
             ),
-        )
-        ..drawCircle(center, radius, Paint()..color = discColor);
+        );
+      }
+      if (discColor case final fill?) {
+        canvas.drawCircle(center, radius, Paint()..color = fill);
+      }
     }
   }
 
@@ -526,5 +689,6 @@ class _BloomPainter extends CustomPainter {
       oldDelegate.disc != disc ||
       oldDelegate.color != color ||
       oldDelegate.discColor != discColor ||
+      oldDelegate.discShadow != discShadow ||
       oldDelegate.ring != ring;
 }

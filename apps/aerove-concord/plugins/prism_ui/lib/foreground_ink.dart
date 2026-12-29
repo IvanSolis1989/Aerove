@@ -8,7 +8,9 @@ import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/theme_data.dart';
 
 enum GlassInkRole {
-  action(0),
+  action(1),
+  actionContrast(0),
+  controlFill(1),
   title(0.30),
   section(0.62),
   body(0.92),
@@ -71,7 +73,7 @@ class GlassText extends Text {
     final action = context
         .dependOnInheritedWidgetOfExactType<_GlassActionLabelScope>();
     if (action != null && _usesDefaultActionColor(context, this)) {
-      return action.paint(original);
+      return action.paint(context, original);
     }
     final resolved = DefaultTextStyle.of(context).style.merge(style);
     final color = GlassForeground.textSource(
@@ -199,7 +201,7 @@ class GlassActionLabel extends StatelessWidget {
         label is Text &&
         label.runtimeType == Text &&
         _usesDefaultActionColor(context, label)) {
-      label = _actionInk(label, source, background);
+      label = _actionInk(context, label, source, background);
     }
     return _GlassActionLabelScope(
       source: samplesBackdrop ? source : null,
@@ -233,17 +235,27 @@ bool _usesDefaultActionColor(BuildContext context, Text text) =>
     actionLabelInheritsColor(text) &&
     GlassForeground.textSource(
           context,
-          const TextStyle(color: Color(0xFF000000)),
+          TextStyle(color: Theme.of(context).colorScheme.onSurface),
           text: text.data,
           span: text.textSpan,
         ) !=
         null;
 
-Widget _actionInk(Widget child, Color source, Color background) =>
-    GlassInkBackground(
-      color: background,
-      child: GlassInk(source: source, role: GlassInkRole.action, child: child),
-    );
+Widget _actionInk(
+  BuildContext context,
+  Widget child,
+  Color source,
+  Color background,
+) => GlassInkBackground(
+  color: background,
+  child: GlassInk(
+    source: source,
+    role: GlassForeground.colorsInk(context, source)
+        ? GlassInkRole.action
+        : GlassInkRole.actionContrast,
+    child: child,
+  ),
+);
 
 class _GlassActionLabelScope extends InheritedWidget {
   const _GlassActionLabelScope({
@@ -255,9 +267,11 @@ class _GlassActionLabelScope extends InheritedWidget {
   final Color? source;
   final Color background;
 
-  Widget paint(Widget label) {
+  Widget paint(BuildContext context, Widget label) {
     final source = this.source;
-    return source == null ? label : _actionInk(label, source, background);
+    return source == null
+        ? label
+        : _actionInk(context, label, source, background);
   }
 
   @override
@@ -314,6 +328,35 @@ class GlassInkBackground extends InheritedWidget {
       color != oldWidget.color;
 }
 
+/// Samples the shared color field into a control silhouette. The fill is
+/// contrasted against any fixed label or mark painted over it.
+class GlassControlFill extends StatelessWidget {
+  const GlassControlFill({
+    super.key,
+    required this.source,
+    required this.mark,
+    required this.child,
+  });
+
+  final Color source;
+  final Color mark;
+  final Widget child;
+
+  static bool enabledOf(BuildContext context) =>
+      ui.ImageFilter.isShaderFilterSupported &&
+      GlassForeground.enabledOf(context);
+
+  @override
+  Widget build(BuildContext context) => GlassInkBackground(
+    color: mark,
+    child: GlassInk(
+      source: source,
+      role: GlassInkRole.controlFill,
+      child: child,
+    ),
+  );
+}
+
 class GlassInk extends StatelessWidget {
   const GlassInk({
     super.key,
@@ -332,14 +375,16 @@ class GlassInk extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canInk = role == GlassInkRole.action
-        ? LiquidGlassScope.foregroundOf(context) &&
-              MediaQuery.maybeHighContrastOf(context) != true
-        : GlassForeground.colorsInk(
-            context,
-            source,
-            icon: role == GlassInkRole.icon,
-          );
+    final canInk = switch (role) {
+      GlassInkRole.action ||
+      GlassInkRole.actionContrast ||
+      GlassInkRole.controlFill => GlassForeground.enabledOf(context),
+      _ => GlassForeground.colorsInk(
+        context,
+        source,
+        icon: role == GlassInkRole.icon,
+      ),
+    };
     if (!canInk || !ui.ImageFilter.isShaderFilterSupported) {
       return child;
     }
@@ -355,9 +400,11 @@ class GlassInk extends StatelessWidget {
           (role == GlassInkRole.icon
               ? GlassForeground.solidBackgroundOf(context, source)
               : null),
-      contrast: role == GlassInkRole.icon
-          ? 3.2
-          : GlassInkTextContrast.of(context),
+      contrast: switch (role) {
+        GlassInkRole.icon => 3.2,
+        GlassInkRole.controlFill => 4.8,
+        _ => GlassInkTextContrast.of(context),
+      },
       child: child,
     );
   }

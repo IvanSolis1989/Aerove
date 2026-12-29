@@ -25,6 +25,8 @@ import 'package:flutter/widgets.dart';
 import 'liquid_glass.dart';
 
 const double _barHeight = 62;
+const double _clearBackdropBlur = 3.2;
+const double _clearLensBlur = 4.6;
 const double _compactBarHeight = 56;
 const double _compactItemExtent = 56;
 const double _barPadding = 4;
@@ -1686,13 +1688,24 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       (height, label) => math.max(height, label.height),
     );
     final glass = LiquidGlassScope.of(context);
+    final pill = LiquidGlassStyle.pill(colorScheme);
+    final frosted =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard;
     final adaptive =
         LiquidGlassScope.foregroundOf(context) &&
         ImageFilter.isShaderFilterSupported;
     final bar = _DockSurface(
       glass: glass,
-      // Refract the broad shapes beneath the dock at their softened scale.
-      style: LiquidGlassStyle.pill(colorScheme).copyWith(haze: 1),
+      // Soften the clear sample just enough to suppress the page's glyphs.
+      style: pill.copyWith(
+        blur: frosted ? pill.hazeBlur : _clearBackdropBlur,
+        haze: frosted ? 0 : pill.haze,
+        rim: math.max(0.28, pill.rim),
+        rimWidth: 1.2,
+        rimTail: 0.17,
+        rimFocus: 1,
+        rimAdded: 0.38,
+      ),
       glow: _touchGlow,
       child: Surface(
         color: glass
@@ -1934,8 +1947,15 @@ class _GlassLens extends StatelessWidget {
       height: rect.height,
       child: IgnorePointer(
         child: LiquidGlass(
+          contentBackdrop: !frosted,
           style: LiquidGlassStyle.lens(colorScheme).copyWith(
             tint: frosted ? glassFillOf(colorScheme) : Colors.transparent,
+            blur: frosted ? 0 : _clearLensBlur,
+            rim: colorScheme.brightness == Brightness.dark ? 0.38 : 0.67,
+            rimWidth: 1.4,
+            rimTail: 0.16,
+            rimAdded: 0.30,
+            hairline: 0.42,
           ),
           shadows: [
             BoxShadow(

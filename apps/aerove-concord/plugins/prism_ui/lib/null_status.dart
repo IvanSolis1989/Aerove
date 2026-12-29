@@ -7,9 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/shapes/shapes.dart' as shapes;
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/fade_box.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/loading.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/sheet_navigator.dart';
@@ -288,7 +290,7 @@ class _NullStatusState extends State<NullStatus> {
                 SizedBox(height: compact ? 12 : 16),
                 _EnterItem(
                   delay: _staggerStep,
-                  child: Text(
+                  child: GlassText(
                     label,
                     textAlign: TextAlign.center,
                     style: AppTextStyle.headline
@@ -301,7 +303,7 @@ class _NullStatusState extends State<NullStatus> {
                 const SizedBox(height: 8),
                 _EnterItem(
                   delay: _staggerStep * 2,
-                  child: Text(
+                  child: GlassText(
                     description,
                     textAlign: TextAlign.center,
                     style: AppTextStyle.subheadline
@@ -447,19 +449,28 @@ class _EmptyIllustrationState extends State<EmptyIllustration>
   Widget build(BuildContext context) {
     final type = widget.type;
     final colorScheme = context.colorScheme;
-    return RepaintBoundary(
-      child: CustomPaint(
-        key: ValueKey(type),
-        painter: _IllustrationPainter(
-          shape: _shape,
-          glyph: type.glyph,
-          color: type.isError ? colorScheme.error : colorScheme.primary,
-          layout: _layout,
-          entrance: _entrance,
-          progress: _controller,
-        ),
-        child: SizedBox.square(dimension: widget.dimension),
+    final adapts = !type.isError && LiquidGlassScope.foregroundOf(context);
+    final color = switch ((type.isError, adapts)) {
+      (true, _) => colorScheme.error,
+      (false, true) => colorScheme.onSurface,
+      (false, false) => colorScheme.primary,
+    };
+    final art = CustomPaint(
+      key: ValueKey(type),
+      painter: _IllustrationPainter(
+        shape: _shape,
+        glyph: type.glyph,
+        color: color,
+        layout: _layout,
+        entrance: _entrance,
+        progress: _controller,
       ),
+      child: SizedBox.square(dimension: widget.dimension),
+    );
+    return RepaintBoundary(
+      child: adapts
+          ? GlassInk(source: color, role: GlassInkRole.icon, child: art)
+          : art,
     );
   }
 }

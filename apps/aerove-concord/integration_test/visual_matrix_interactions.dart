@@ -3,6 +3,7 @@ part of 'visual_matrix_test.dart';
 void _registerInteractionCaptures(
   IntegrationTestWidgetsFlutterBinding binding,
   Map<String, Object?> frames,
+  Map<String, Object?> appearanceFrames,
 ) {
   for (final material in LiquidGlassMode.values) {
     final theme = defaultThemeProps.copyWith(
@@ -101,6 +102,16 @@ void _registerInteractionCaptures(
           ..._checkOptics(tester.element(page), material, before, aurora: true),
           'captureWindow': captureWindow,
         };
+        if (label == PageLabel.proxies && material != LiquidGlassMode.none) {
+          appearanceFrames['dock-$suffix'] = await _captureScrolledDock(
+            binding,
+            tester,
+            page,
+            index,
+            material,
+            suffix,
+          );
+        }
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

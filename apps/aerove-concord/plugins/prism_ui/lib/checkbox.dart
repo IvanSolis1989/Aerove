@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
 
@@ -36,6 +37,8 @@ class Checkbox extends StatelessWidget {
     final idle = enabled
         ? colorScheme.onSurfaceVariant
         : colorScheme.onSurface.withValues(alpha: 0.38);
+    final opticalFill = enabled && GlassControlFill.enabledOf(context);
+    final mark = enabled ? colorScheme.onPrimary : colorScheme.surface;
     return Semantics(
       checked: value == true,
       mixed: value == null,
@@ -54,19 +57,39 @@ class Checkbox extends StatelessWidget {
                   tween: Tween(end: checked ? 1 : 0),
                   duration: context.motionDuration(_duration),
                   curve: Curves.easeOut,
-                  builder: (context, t, _) => CustomPaint(
-                    size: const Size.square(_box),
-                    painter: _CheckPainter(
-                      progress: t,
-                      shape: shape,
-                      active: active,
-                      idle: idle,
-                      mark: enabled
-                          ? colorScheme.onPrimary
-                          : colorScheme.surface,
-                      dash: value == null,
-                    ),
-                  ),
+                  builder: (context, t, _) {
+                    final check = CustomPaint(
+                      size: const Size.square(_box),
+                      painter: _CheckPainter(
+                        progress: t,
+                        shape: shape,
+                        active: opticalFill ? null : active,
+                        idle: idle,
+                        mark: mark,
+                        dash: value == null,
+                      ),
+                    );
+                    if (!opticalFill || t == 0) {
+                      return check;
+                    }
+                    return Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GlassControlFill(
+                            source: active,
+                            mark: mark,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                shape: shape,
+                                color: active.withValues(alpha: t),
+                              ),
+                            ),
+                          ),
+                        ),
+                        check,
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -89,7 +112,7 @@ class _CheckPainter extends CustomPainter {
 
   final double progress;
   final ShapeBorder shape;
-  final Color active;
+  final Color? active;
   final Color idle;
   final Color mark;
   final bool dash;
@@ -109,11 +132,13 @@ class _CheckPainter extends CustomPainter {
     if (progress == 0) {
       return;
     }
-    shape.paintInterior(
-      canvas,
-      rect,
-      Paint()..color = active.withValues(alpha: active.a * progress),
-    );
+    if (active case final fill?) {
+      shape.paintInterior(
+        canvas,
+        rect,
+        Paint()..color = fill.withValues(alpha: fill.a * progress),
+      );
+    }
     final s = size.width;
     final path = dash
         ? (Path()

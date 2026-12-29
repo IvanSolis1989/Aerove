@@ -12,10 +12,12 @@ Future<void> main() async {
   final pages = Directory('$path/supplementary');
   final interactions = Directory('$path/interactions');
   final controls = Directory('$path/interaction-controls');
+  final appearance = Directory('$path/appearance');
   await screenshots.create(recursive: true);
   await pages.create(recursive: true);
   await interactions.create(recursive: true);
   await controls.create(recursive: true);
+  await appearance.create(recursive: true);
   final names = <String>{};
   await integrationDriver(
     onScreenshot: (name, bytes, [_]) async {
@@ -31,7 +33,14 @@ Future<void> main() async {
       final isControl = RegExp(
         r'^idle-dashboard-edit-(none|standard|ultra)-aurora-dark$',
       ).hasMatch(name);
-      if ((!isDashboard && !isPage && !isInteraction && !isControl) ||
+      final isAppearance = RegExp(
+        r'^appearance-((profiles-empty|theme-preview|theme-controls|classic-picker)-(light|dark)-(red|blue)|dock-(standard|ultra)-aurora-dark-(before|after))$',
+      ).hasMatch(name);
+      if ((!isDashboard &&
+              !isPage &&
+              !isInteraction &&
+              !isControl &&
+              !isAppearance) ||
           !names.add(name)) {
         return false;
       }
@@ -41,6 +50,8 @@ Future<void> main() async {
           ? pages
           : isInteraction
           ? interactions
+          : isAppearance
+          ? appearance
           : controls;
       await File('${directory.path}/$name.png').writeAsBytes(bytes);
       return true;
@@ -54,6 +65,9 @@ Future<void> main() async {
       );
       await File('$path/interaction-frames.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert(data?['interactionFrames']),
+      );
+      await File('$path/appearance-frames.json').writeAsString(
+        const JsonEncoder.withIndent('  ').convert(data?['appearanceFrames']),
       );
       await File('$path/performance.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert(data?['performance']),

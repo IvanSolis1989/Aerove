@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -219,6 +220,7 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
     );
     final glass =
         LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final opticalTrack = enabled && GlassControlFill.enabledOf(context);
     final quality = LiquidGlassScope.qualityOf(context);
     final finish = LiquidGlassStyle.regular(colorScheme).copyWith(blur: 0);
     final thumb = glass
@@ -257,9 +259,10 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
                             ? 0.13
                             : 0.06,
                       ),
-                      colorScheme.primary.withValues(
-                        alpha: enabled ? 0.18 : 0.03,
-                      ),
+                      (opticalTrack
+                              ? colorScheme.onSurface
+                              : colorScheme.primary)
+                          .withValues(alpha: enabled ? 0.18 : 0.03),
                       on,
                     ),
                   ),
@@ -267,11 +270,29 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
                 )
               : DecoratedBox(
                   decoration: ShapeDecoration(
-                    color: trackColor,
+                    color: opticalTrack
+                        ? colorScheme.surfaceContainerHighest
+                        : trackColor,
                     shape: AppShape.full,
                   ),
                 ),
         ),
+        if (opticalTrack && on > 0)
+          Positioned.fromRect(
+            rect: track,
+            child: GlassControlFill(
+              source: colorScheme.primary,
+              mark: colorScheme.onPrimary,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: AppShape.full,
+                  color: colorScheme.primary.withValues(
+                    alpha: on * (glass ? 0.58 : 1),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned.fromRect(rect: _thumbIn(track, rtl), child: thumb),
         if (_focused)
           Positioned.fromRect(

@@ -9,14 +9,22 @@ abstract final class GlassForeground {
   static bool _sameRgb(Color a, Color b) =>
       a.r == b.r && a.g == b.g && a.b == b.b;
 
+  static bool enabledOf(BuildContext context) =>
+      LiquidGlassScope.foregroundOf(context) &&
+      MediaQuery.maybeHighContrastOf(context) != true;
+
+  static bool isAccent(ColorScheme scheme, Color color) =>
+      _sameRgb(color, scheme.primary) ||
+      _sameRgb(color, scheme.secondary) ||
+      _sameRgb(color, scheme.tertiary) ||
+      _sameRgb(color, scheme.inversePrimary);
+
   static bool colorsInk(
     BuildContext context,
     Color color, {
     bool icon = false,
   }) {
-    if (!LiquidGlassScope.foregroundOf(context) ||
-        MediaQuery.maybeHighContrastOf(context) == true ||
-        color.a < 0.70) {
+    if (!enabledOf(context) || color.a < 0.70) {
       return false;
     }
     final colors = Theme.of(context).colorScheme;
@@ -31,6 +39,7 @@ abstract final class GlassForeground {
     }
     return _sameRgb(color, colors.onSurface) ||
         _sameRgb(color, colors.onSurfaceVariant) ||
+        isAccent(colors, color) ||
         HSVColor.fromColor(color).saturation < 0.20;
   }
 

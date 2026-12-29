@@ -472,29 +472,41 @@ class ShapeBadge extends StatelessWidget {
     required this.shape,
     required this.color,
     required this.size,
+    this.contrastMark,
     this.child,
   });
 
   final RoundedPolygon shape;
   final Color color;
   final double size;
+  final Color? contrastMark;
   final Widget? child;
 
   @override
   Widget build(BuildContext context) {
     final content = child;
-    return CustomPaint(
-      painter: ShapePainter(path: shapePathOf(shape), color: color),
-      child: SizedBox.square(
-        dimension: size,
-        child: content == null
-            ? null
-            : Center(
-                child: color.a == 1
-                    ? SolidDashboardInk(child: content)
-                    : content,
-              ),
-      ),
+    final painter = ShapePainter(path: shapePathOf(shape), color: color);
+    final foreground = content == null
+        ? null
+        : Center(
+            child: color.a == 1 ? SolidDashboardInk(child: content) : content,
+          );
+    final mark = contrastMark;
+    return SizedBox.square(
+      dimension: size,
+      child: mark != null && GlassControlFill.enabledOf(context)
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                GlassControlFill(
+                  source: color,
+                  mark: mark,
+                  child: CustomPaint(painter: painter),
+                ),
+                ?foreground,
+              ],
+            )
+          : CustomPaint(painter: painter, child: foreground),
     );
   }
 }
@@ -651,6 +663,7 @@ class DashboardSwitchRow extends StatelessWidget {
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
     final glyphSize = iconSize * 0.5;
+    final ink = value ? colorScheme.onPrimary : colorScheme.onSurfaceVariant;
     return DashboardBlock(
       radius: radius,
       color: color,
@@ -663,43 +676,30 @@ class DashboardSwitchRow extends StatelessWidget {
           if (showIcon)
             AnimatedSwitcher(
               duration: context.motionDuration(commonDuration),
-              child: value
-                  ? ShapeBadge(
-                      key: const ValueKey(true),
-                      shape: MaterialShapes.cookie6Sided,
-                      color: colorScheme.primary,
-                      size: iconSize,
-                      child: GlyphIcon(
-                        glyph,
-                        size: glyphSize,
-                        color: colorScheme.onPrimary,
-                      ),
-                    )
-                  : ShapeBadge(
-                      key: const ValueKey(false),
-                      shape: MaterialShapes.circle,
-                      color: colors.card,
-                      size: iconSize,
-                      child: GlyphIcon(
-                        glyph,
-                        size: glyphSize,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+              child: ShapeBadge(
+                key: ValueKey(value),
+                shape: value
+                    ? MaterialShapes.cookie6Sided
+                    : MaterialShapes.circle,
+                color: value ? colorScheme.primary : colors.card,
+                size: iconSize,
+                contrastMark: value ? ink : null,
+                child: GlyphIcon(glyph, size: glyphSize, color: ink),
+              ),
             ),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                GlassText(
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: DashboardText.rowTitle(context),
                 ),
                 if (subtitle case final subtitle?)
-                  Text(
+                  GlassText(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

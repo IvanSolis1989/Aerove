@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:aerove_concord/common/app_localizations.dart';
@@ -26,6 +27,10 @@ import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
 import 'package:aerove_concord/views/navigation.dart';
 import 'package:aerove_concord/views/proxies/card.dart' show ProxyCard;
+import 'package:aerove_concord/views/theme.dart';
+import 'package:aerove_concord/views/theme_color.dart'
+    show ThemePrimaryColorItem;
+import 'package:aerove_concord/views/theme_preview.dart';
 import 'package:aerove_concord/views/views.dart'
     show ProfilesView, ProxiesView, ToolsView;
 import 'package:aerove_concord/widgets/appearance.dart';
@@ -44,6 +49,7 @@ import '../test/helpers/core_mocks.dart';
 import '../test/helpers/mitm_fakes.dart';
 import '../test/helpers/test_profiles.dart';
 
+part 'visual_matrix_appearance.dart';
 part 'visual_matrix_interactions.dart';
 part 'visual_matrix_performance.dart';
 
@@ -138,11 +144,13 @@ void main() {
   final frames = <String, Object?>{};
   final pageFrames = <String, Object?>{};
   final interactionFrames = <String, Object?>{};
+  final appearanceFrames = <String, Object?>{};
   final performance = <String, Object?>{};
   binding.reportData = {
     'dashboardFrames': frames,
     'pageFrames': pageFrames,
     'interactionFrames': interactionFrames,
+    'appearanceFrames': appearanceFrames,
     'performance': performance,
   };
   setUpAll(GlassInk.prepare);
@@ -313,7 +321,8 @@ void main() {
       await tester.pump();
     });
   }
-  _registerInteractionCaptures(binding, interactionFrames);
+  _registerInteractionCaptures(binding, interactionFrames, appearanceFrames);
+  _registerAppearanceCaptures(binding, appearanceFrames);
   if (performanceBinding != null) {
     _registerPerformanceProbe(performanceBinding, performance);
   }

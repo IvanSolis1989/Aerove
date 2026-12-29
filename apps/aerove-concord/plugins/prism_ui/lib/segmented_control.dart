@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/metrics.dart';
@@ -381,6 +382,18 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
                 labels: labels,
                 restingInk: restingInk,
                 glassInk: colorScheme.onSurface,
+                opticalLabels:
+                    _glass &&
+                    GlassControlFill.enabledOf(context) &&
+                    segments.every(
+                      (segment) =>
+                          GlassForeground.textSource(
+                            context,
+                            chosen,
+                            text: segment.$2,
+                          ) !=
+                          null,
+                    ),
                 shown: index >= 0,
               ),
             );
@@ -395,8 +408,25 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
     required List<TextPainter> labels,
     required Color restingInk,
     required Color glassInk,
+    required bool opticalLabels,
     required bool shown,
   }) {
+    final lensLabels = shown
+        ? _bent(
+            CustomPaint(
+              painter: _LensLabels(
+                () => _lens,
+                () => _glassLift,
+                (restingInk, glassInk),
+                _glass,
+                labels,
+                _segmentWidth,
+                _rtl,
+                _frame,
+              ),
+            ),
+          )
+        : null;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -436,23 +466,16 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
               );
             },
           ),
-        if (shown)
+        if (lensLabels != null)
           Positioned.fill(
             child: IgnorePointer(
-              child: _bent(
-                CustomPaint(
-                  painter: _LensLabels(
-                    () => _lens,
-                    () => _glassLift,
-                    (restingInk, glassInk),
-                    _glass,
-                    labels,
-                    _segmentWidth,
-                    _rtl,
-                    _frame,
-                  ),
-                ),
-              ),
+              child: opticalLabels
+                  ? GlassInk(
+                      source: glassInk,
+                      role: GlassInkRole.section,
+                      child: lensLabels,
+                    )
+                  : lensLabels,
             ),
           ),
       ],
@@ -667,6 +690,17 @@ class _Thumb extends StatelessWidget {
       return IgnorePointer(
         child: LiquidGlass(
           style: LiquidGlassStyle.tinted(colorScheme, colorScheme.primary),
+        ),
+      );
+    }
+    if (!glass && GlassControlFill.enabledOf(context)) {
+      return IgnorePointer(
+        child: GlassControlFill(
+          source: fill,
+          mark: colorScheme.onPrimary,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(shape: AppShape.full, color: fill),
+          ),
         ),
       );
     }
