@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/metrics.dart';
@@ -322,7 +323,7 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     _instant = MediaQuery.disableAnimationsOf(context);
-    _glass = LiquidGlassScope.of(context);
+    _glass = _segmentedGlassOf(context);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final segments = widget.segments;
@@ -332,8 +333,9 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
         .of(context)
         .toTabular
         .copyWith(color: colorScheme.onSurfaceVariant);
+    final restingInk = _glass ? colorScheme.onSurface : colorScheme.onPrimary;
     final chosen = regular.copyWith(
-      color: colorScheme.onPrimary,
+      color: restingInk,
       fontWeight: FontWeight.w500,
     );
 
@@ -377,7 +379,7 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
               child: _stack(
                 regular: regular,
                 labels: labels,
-                restingInk: colorScheme.onPrimary,
+                restingInk: restingInk,
                 glassInk: colorScheme.onSurface,
                 shown: index >= 0,
               ),
@@ -473,7 +475,7 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
         style: LiquidGlassStyle.lensContent(
           context.colorScheme,
         ).copyWith(refraction: 8, dispersion: 1.5, rimBlur: 1),
-        ground: _trackColor(context),
+        ground: context.raisedSurfaceLevel.colorOf(context.colorScheme),
         child: labels!,
       ),
       child: labels,
@@ -567,7 +569,7 @@ class _SegmentState extends State<_Segment>
             animation: _opacity,
             builder: (context, child) =>
                 Opacity(opacity: _opacity.value.clamp(0.0, 1.0), child: child),
-            child: Text(
+            child: GlassText(
               widget.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -630,8 +632,12 @@ class _LensLabels extends CustomPainter {
       oldDelegate.rtl != rtl;
 }
 
-Color _trackColor(BuildContext context) =>
-    context.raisedSurfaceLevel.colorOf(context.colorScheme);
+bool _segmentedGlassOf(BuildContext context) =>
+    LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+
+Color _trackColor(BuildContext context) => _segmentedGlassOf(context)
+    ? glassFillOf(context.colorScheme)
+    : context.raisedSurfaceLevel.colorOf(context.colorScheme);
 
 class _Track extends StatelessWidget {
   const _Track();
@@ -655,10 +661,19 @@ class _Thumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
+    final glass = _segmentedGlassOf(context);
+    final fill = glass ? glassChosenFillOf(colorScheme) : colorScheme.primary;
+    if (glass && glassLift == 0 && !GlassSurfaceScope.of(context)) {
+      return IgnorePointer(
+        child: LiquidGlass(
+          style: LiquidGlassStyle.tinted(colorScheme, colorScheme.primary),
+        ),
+      );
+    }
     return IgnorePointer(
       child: LensGlass(
         lift: glassLift,
-        fill: colorScheme.primary,
+        fill: fill,
         // The lens's parting of colors shows as blotches where the track's
         // edges bend around its corners.
         dispersion: 0,

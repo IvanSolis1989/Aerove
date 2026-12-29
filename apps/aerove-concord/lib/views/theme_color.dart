@@ -5,6 +5,7 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/state.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -249,59 +250,59 @@ class _ColorSwatches extends ConsumerWidget {
     final systemColor = ref
         .watch(dynamicColorProvider)
         .seedOf(Theme.of(context).brightness);
-    return Container(
-      // Lines the dots, not their selection rings, up with the rows' text.
-      padding: EdgeInsets.all(context.listInsets.leading - _ring),
-      decoration: ShapeDecoration(
-        color: level.colorOf(colorScheme),
-        shape: AppShape.xl,
-      ),
-      child: SurfaceScope(
-        level: level,
-        child: LayoutBuilder(
-          builder: (_, constraints) {
-            const cell = _ColorSwatch.size;
-            final width = constraints.maxWidth;
-            final columns = max(
-              1,
-              ((width + _minGap) / (cell + _minGap)).floor(),
-            );
-            final gap = columns > 1
-                ? ((width - columns * cell) / (columns - 1)).floorToDouble()
-                : 0.0;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final color in colors)
-                  _ColorSwatch(
-                    color: color == null ? null : Color(color),
-                    systemColor: systemColor,
-                    isSelected: color == selected,
-                    label: color == null
-                        ? appLocalizations.followSystem
-                        : Color(color).hex,
-                    onPressed: () => onSelect(color),
-                    menuItems: color == null
-                        ? null
-                        : [
-                            PopupMenuItem(
-                              glyph: AppGlyphs.edit,
-                              label: appLocalizations.edit,
-                              onPressed: () => onEdit(color),
-                            ),
-                            PopupMenuItem(
-                              danger: true,
-                              glyph: AppGlyphs.delete,
-                              label: appLocalizations.delete,
-                              onPressed: () => onDelete(color),
-                            ),
-                          ],
-                  ),
-                _AddColorButton(onPressed: onAdd),
-              ],
-            );
-          },
+    return AeroSurface(
+      shape: AppShape.xl,
+      color: level.colorOf(colorScheme),
+      child: Padding(
+        // Lines the dots, not their selection rings, up with the rows' text.
+        padding: EdgeInsets.all(context.listInsets.leading - _ring),
+        child: SurfaceScope(
+          level: level,
+          child: LayoutBuilder(
+            builder: (_, constraints) {
+              const cell = _ColorSwatch.size;
+              final width = constraints.maxWidth;
+              final columns = max(
+                1,
+                ((width + _minGap) / (cell + _minGap)).floor(),
+              );
+              final gap = columns > 1
+                  ? ((width - columns * cell) / (columns - 1)).floorToDouble()
+                  : 0.0;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final color in colors)
+                    _ColorSwatch(
+                      color: color == null ? null : Color(color),
+                      systemColor: systemColor,
+                      isSelected: color == selected,
+                      label: color == null
+                          ? appLocalizations.followSystem
+                          : Color(color).hex,
+                      onPressed: () => onSelect(color),
+                      menuItems: color == null
+                          ? null
+                          : [
+                              PopupMenuItem(
+                                glyph: AppGlyphs.edit,
+                                label: appLocalizations.edit,
+                                onPressed: () => onEdit(color),
+                              ),
+                              PopupMenuItem(
+                                danger: true,
+                                glyph: AppGlyphs.delete,
+                                label: appLocalizations.delete,
+                                onPressed: () => onDelete(color),
+                              ),
+                            ],
+                    ),
+                  _AddColorButton(onPressed: onAdd),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -559,6 +560,7 @@ class _CustomColorPreview extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final floatingBar = ref.watch(themeFloatingBarProvider);
     final material = ref.watch(themeMaterialProvider);
+    final theme = ref.watch(themeSettingProvider);
     final level = context.raisedSurfaceLevel;
     Widget screen(Brightness brightness) => ExcludeSemantics(
       child: SizedBox.fromSize(
@@ -574,29 +576,30 @@ class _CustomColorPreview extends ConsumerWidget {
                 ),
                 floatingBar: floatingBar,
                 material: material,
+                wallpaper: auroraThemePreview(context, theme, brightness),
               ),
             ),
           ),
         ),
       ),
     );
-    return Container(
-      padding: EdgeInsets.all(context.listInsets.leading),
-      decoration: ShapeDecoration(
-        color: level.colorOf(context.colorScheme),
-        shape: AppShape.xl,
-      ),
-      child: SurfaceScope(
-        level: level,
-        child: Row(
-          spacing: 12,
-          children: [
-            screen(Brightness.light),
-            screen(Brightness.dark),
-            Expanded(
-              child: HexColorField(color: color, onChanged: onChanged),
-            ),
-          ],
+    return AeroSurface(
+      shape: AppShape.xl,
+      color: level.colorOf(context.colorScheme),
+      child: Padding(
+        padding: EdgeInsets.all(context.listInsets.leading),
+        child: SurfaceScope(
+          level: level,
+          child: Row(
+            spacing: 12,
+            children: [
+              screen(Brightness.light),
+              screen(Brightness.dark),
+              Expanded(
+                child: HexColorField(color: color, onChanged: onChanged),
+              ),
+            ],
+          ),
         ),
       ),
     );

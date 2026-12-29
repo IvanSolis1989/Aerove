@@ -144,7 +144,7 @@ class RuleItem extends StatelessWidget {
                     if (rule.realTarget != null)
                       Flexible(
                         child: TooltipText(
-                          text: Text(
+                          text: GlassText(
                             rule.realTarget!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -205,7 +205,7 @@ class _RuleItemLabel extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        GlassText(
           rule.ruleAction.value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -214,7 +214,7 @@ class _RuleItemLabel extends StatelessWidget {
         if (content.isNotEmpty)
           Flexible(
             child: TooltipText(
-              text: Text(
+              text: GlassText(
                 content,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -245,7 +245,7 @@ class RuleStatusItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecorationListItem(
       title: TooltipText(
-        text: Text(
+        text: GlassText(
           rule.rawValue,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,

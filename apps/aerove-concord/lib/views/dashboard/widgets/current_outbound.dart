@@ -10,7 +10,9 @@ import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 
+import 'status_backdrop.dart';
 import 'current_outbound_exit.dart';
 import 'status_metrics.dart';
 
@@ -224,7 +226,7 @@ class _Cells extends StatelessWidget {
             value: organization != null
                 ? _CellText(organization)
                 : loading
-                ? SkeletonText(width: 96, style: _cellStyle(context))
+                ? DashboardSkeleton.text(width: 96, style: _cellStyle(context))
                 : const _Placeholder(),
           ),
         ),
@@ -245,7 +247,7 @@ class _Cell extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        GlassText(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -268,7 +270,7 @@ class _CellText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return GlassText(
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -282,7 +284,7 @@ class _Placeholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text('—', maxLines: 1, style: _cellStyle(context));
+    return GlassText('—', maxLines: 1, style: _cellStyle(context));
   }
 }
 

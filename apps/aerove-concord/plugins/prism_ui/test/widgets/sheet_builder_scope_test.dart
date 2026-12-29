@@ -43,6 +43,85 @@ Future<SheetType?> _typeSeenBy(
 }
 
 void main() {
+  testWidgets('a nested page shares the desktop form sheet glass', (
+    tester,
+  ) async {
+    late BuildContext opener;
+    late BuildContext page;
+    await tester.pumpWidget(
+      HostApp(
+        builder: (_, child) => LiquidGlassScope(
+          enabled: true,
+          quality: LiquidGlassQuality.standard,
+          child: ViewScope(
+            size: const Size(1400, 1000),
+            isMobile: false,
+            child: child!,
+          ),
+        ),
+        home: Builder(
+          builder: (context) {
+            opener = context;
+            return const Text('opener');
+          },
+        ),
+      ),
+    );
+    unawaited(
+      showFormSheet<void>(
+        context: opener,
+        builder: (_) => NestedPagedSheet(
+          builder: (context) {
+            page = context;
+            return const SizedBox(height: 160, child: Text('first'));
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(GlassSurfaceScope.of(tester.element(find.text('first'))), isTrue);
+    expect(find.byType(LiquidGlassBody), findsOneWidget);
+
+    unawaited(pushNestedPage<void>(page, const Text('next')));
+    await tester.pumpAndSettle();
+    expect(GlassSurfaceScope.of(tester.element(find.text('next'))), isTrue);
+    expect(find.byType(LiquidGlassBody), findsOneWidget);
+  });
+
+  testWidgets('a high contrast sheet keeps its solid surface', (tester) async {
+    late BuildContext opener;
+    await tester.pumpWidget(
+      HostApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(highContrast: true),
+          child: LiquidGlassScope(
+            enabled: true,
+            child: ViewScope(
+              size: const Size(400, 800),
+              isMobile: true,
+              child: child!,
+            ),
+          ),
+        ),
+        home: Builder(
+          builder: (context) {
+            opener = context;
+            return const Text('opener');
+          },
+        ),
+      ),
+    );
+    unawaited(
+      showFormSheet<void>(
+        context: opener,
+        builder: (_) => const SizedBox(height: 160, child: Text('form')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(GlassSurfaceScope.of(tester.element(find.text('form'))), isFalse);
+    expect(find.byType(LiquidGlassBody), findsNothing);
+  });
+
   final cases = <String, (_Open, {SheetType mobile, SheetType desktop})>{
     'showSheet': (
       (context, builder) => showSheet<void>(context: context, builder: builder),

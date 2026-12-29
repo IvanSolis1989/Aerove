@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_sparkle.dart';
 
 /// How a surface shows that it is held down.
@@ -41,6 +42,7 @@ class CardSurface extends SingleChildRenderObjectWidget {
     required this.selected,
     this.childFills = false,
     this.clipsChild = false,
+    this.glassStyle,
     this.onTap,
     this.onPointerDown,
     this.onPointerEnd,
@@ -77,6 +79,7 @@ class CardSurface extends SingleChildRenderObjectWidget {
   /// Lays the child out to fill the surface, for a background behind it.
   final bool childFills;
   final bool clipsChild;
+  final LiquidGlassStyle? glassStyle;
   final VoidCallback? onTap;
   final ValueChanged<PointerDownEvent>? onPointerDown;
   final ValueChanged<PointerEvent>? onPointerEnd;
@@ -106,6 +109,7 @@ class CardSurface extends SingleChildRenderObjectWidget {
           clipsChild: clipsChild,
           textDirection: Directionality.of(context),
         )
+        ..glassStyle = glassStyle
         ..onTap = onTap
         ..onPointerDown = onPointerDown
         ..onPointerEnd = onPointerEnd
@@ -136,6 +140,7 @@ class CardSurface extends SingleChildRenderObjectWidget {
       ..selected = selected
       ..childFills = childFills
       ..clipsChild = clipsChild
+      ..glassStyle = glassStyle
       ..textDirection = Directionality.of(context)
       ..onTap = onTap
       ..onPointerDown = onPointerDown
@@ -205,6 +210,23 @@ class RenderCardSurface extends RenderShiftedBox
   bool _validForMouseTracker = false;
   bool _tinting;
   final _clip = LayerHandle<ClipPathLayer>();
+  LiquidGlassPane? _glassPane;
+  LiquidGlassStyle? _glassStyle;
+
+  set glassStyle(LiquidGlassStyle? value) {
+    if (_glassStyle == value) {
+      return;
+    }
+    if ((_glassStyle == null) != (value == null)) {
+      markNeedsCompositingBitsUpdate();
+    }
+    _glassStyle = value;
+    if (value == null) {
+      _glassPane?.dispose();
+      _glassPane = null;
+    }
+    markNeedsPaint();
+  }
 
   OutlinedBorder _shape;
 
@@ -462,7 +484,7 @@ class RenderCardSurface extends RenderShiftedBox
   }
 
   @override
-  bool get alwaysNeedsCompositing => _tinting;
+  bool get alwaysNeedsCompositing => _tinting || _glassStyle != null;
 
   @override
   bool get validForMouseTracker => _validForMouseTracker;
@@ -488,6 +510,7 @@ class RenderCardSurface extends RenderShiftedBox
   @override
   void dispose() {
     _clip.layer = null;
+    _glassPane?.dispose();
     super.dispose();
   }
 
@@ -677,8 +700,24 @@ class RenderCardSurface extends RenderShiftedBox
   }
 
   void _paintSurface(PaintingContext context, Offset offset) {
-    final canvas = context.canvas;
     final rect = _visual.shift(offset);
+    if (_glassStyle case final style? when !rect.isEmpty) {
+      final glassShape = switch (_shape) {
+        RoundedSuperellipseBorder(:final borderRadius) => LiquidGlassCorners(
+          borderRadius.resolve(_textDirection),
+        ),
+        _ => LiquidGlassOutline(
+          _shape.getOuterPath(
+            Offset.zero & rect.size,
+            textDirection: _textDirection,
+          ),
+        ),
+      };
+      (_glassPane ??= LiquidGlassPane(
+        markNeedsPaint,
+      )).paint(context, rect, shape: glassShape, style: style);
+    }
+    final canvas = context.canvas;
     final progress = _transition.value;
     var fill = Color.lerp(_previousFill, _fill, progress)!;
     if (_hovered && _interactive && _hover.a > 0) {

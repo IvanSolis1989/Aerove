@@ -147,7 +147,7 @@ class RecordHeaderCell extends StatelessWidget {
         spacing: 2,
         children: [
           Flexible(
-            child: Text(
+            child: GlassText(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

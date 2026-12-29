@@ -82,6 +82,18 @@ class App extends AppIconSource {
     );
   }
 
+  Future<({int? memoryMiB, bool lowRamDevice, int mediaPerformanceClass})>
+  getAppearancePerformance() async {
+    final info = await methodChannel.invokeMapMethod<String, Object?>(
+      'getAppearancePerformance',
+    );
+    return (
+      memoryMiB: info?['memoryMiB'] as int?,
+      lowRamDevice: info?['lowRamDevice'] as bool? ?? false,
+      mediaPerformanceClass: info?['mediaPerformanceClass'] as int? ?? 0,
+    );
+  }
+
   /// The name the user gave the device, when there is one, then its model.
   Future<List<String>> getDeviceNames() async {
     try {

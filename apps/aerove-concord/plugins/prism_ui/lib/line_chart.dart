@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 
 part 'line_chart_motion.dart';
 
+enum LineChartPart { both, fill, stroke }
+
 class LineChart extends StatefulWidget {
   const LineChart({
     super.key,
@@ -15,6 +17,7 @@ class LineChart extends StatefulWidget {
     required this.minScale,
     required this.color,
     required this.baselineRatio,
+    this.part = LineChartPart.both,
   }) : _monotone = false,
        assert(capacity > 1),
        assert(minScale > 0);
@@ -26,6 +29,7 @@ class LineChart extends StatefulWidget {
     required this.capacity,
     required this.minScale,
     required this.color,
+    this.part = LineChartPart.both,
   }) : _monotone = true,
        baselineRatio = 1,
        assert(capacity > 1),
@@ -44,6 +48,9 @@ class LineChart extends StatefulWidget {
   final double minScale;
 
   final Color color;
+
+  /// Allows the foreground to sample the backdrop without tinting the fill.
+  final LineChartPart part;
 
   /// Where the zero line sits, as a share of the height from the top.
   final double baselineRatio;
@@ -88,6 +95,7 @@ class _LineChartState extends State<LineChart> {
           minScale: widget.minScale,
           color: widget.color,
           baselineRatio: widget.baselineRatio,
+          part: widget.part,
         ),
       ),
     );
@@ -174,6 +182,7 @@ class _LineChartPainter extends CustomPainter {
     required this.minScale,
     required this.color,
     required this.baselineRatio,
+    required this.part,
   }) : heights = monotone ? _normalized(heights, minScale) : heights,
        _stroke = chartStroke(color, _strokeWidth),
        _fill = Paint()..color = color.withValues(alpha: color.a * 0.14);
@@ -186,6 +195,7 @@ class _LineChartPainter extends CustomPainter {
   final Paint _fill;
   final double minScale;
   final double baselineRatio;
+  final LineChartPart part;
 
   static List<double> _normalized(List<double> heights, double minScale) {
     final top = heights.fold(minScale, math.max);
@@ -247,22 +257,27 @@ class _LineChartPainter extends CustomPainter {
     double left,
     double right,
   ) {
-    final area = Path.from(line)
-      ..lineTo(right, size.height)
-      ..lineTo(left, size.height)
-      ..close();
     canvas
       ..save()
-      ..clipRect(Offset.zero & size)
-      ..drawPath(area, _fill)
-      ..drawPath(line, _stroke)
-      ..restore();
+      ..clipRect(Offset.zero & size);
+    if (part != LineChartPart.stroke) {
+      final area = Path.from(line)
+        ..lineTo(right, size.height)
+        ..lineTo(left, size.height)
+        ..close();
+      canvas.drawPath(area, _fill);
+    }
+    if (part != LineChartPart.fill) {
+      canvas.drawPath(line, _stroke);
+    }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_LineChartPainter oldDelegate) {
     if (oldDelegate.monotone != monotone ||
         oldDelegate.capacity != capacity ||
+        oldDelegate.part != part ||
         (!monotone && oldDelegate.minScale != minScale) ||
         oldDelegate.color != color ||
         oldDelegate.baselineRatio != baselineRatio) {

@@ -1,0 +1,153 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart';
+
+import '../helpers/test_app.dart';
+
+const _wallpaper = Color(0xFF076A55);
+const _bodyInk = Color(0xFFE12339);
+
+Future<Color> _pixelAt(WidgetTester tester, int x, int y) async {
+  final size = tester.view.physicalSize;
+  final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+  final bytes = await tester.runAsync(() async {
+    final image = await layer.toImage(Offset.zero & size);
+    try {
+      return await image.toByteData();
+    } finally {
+      image.dispose();
+    }
+  });
+  final offset = (y * size.width.toInt() + x) * 4;
+  final [r, g, b, a] = bytes!.buffer.asUint8List(offset, 4);
+  return Color.fromARGB(a, r, g, b);
+}
+
+void _usePhoneView(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(400, 700);
+  tester.view.padding = const FakeViewPadding(top: 24);
+  addTearDown(tester.view.resetPadding);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+void main() {
+  testWidgets(
+    'a transparent toolbar keeps its safe area clear while scrolling',
+    (tester) async {
+      _usePhoneView(tester);
+      final loading = ValueNotifier(false);
+      addTearDown(loading.dispose);
+      await tester.pumpWidget(
+        TestApp(
+          homeBuilder: (child) => ViewScope(
+            size: const Size(400, 700),
+            isMobile: true,
+            child: ColoredBox(color: _wallpaper, child: child),
+          ),
+          child: PrismScaffold(
+            backgroundColor: Colors.transparent,
+            bar: ScaffoldBar(
+              backgroundColor: Colors.transparent,
+              isCompact: false,
+              listenable: loading,
+              loading: loading,
+              builder: (_) => const AppBar(
+                statusBackgroundColor: Colors.black,
+                title: Text('Page title'),
+              ),
+            ),
+            body: Builder(
+              builder: (context) => ListView(
+                padding: EdgeInsets.only(top: context.contentTopPadding),
+                children: const [
+                  SizedBox(height: 1000, child: ColoredBox(color: _bodyInk)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(await _pixelAt(tester, 350, 12), _wallpaper);
+      expect(tester.getTopLeft(find.text('Page title')).dy, greaterThan(24));
+      final overlay = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      );
+      expect(
+        tester
+            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(overlay)
+            .value
+            .statusBarIconBrightness,
+        Brightness.light,
+      );
+
+      await tester.drag(find.byType(ListView), const Offset(0, -150));
+      await tester.pumpAndSettle();
+      expect(await _pixelAt(tester, 350, 40), _wallpaper);
+      expect(await _pixelAt(tester, 350, 110), _bodyInk);
+    },
+  );
+
+  testWidgets(
+    'a transparent card page shows wallpaper and can be swiped back',
+    (tester) async {
+      _usePhoneView(tester);
+      final navigation = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        HostApp(
+          navigatorKey: navigation,
+          theme: ThemeData(scaffoldBackgroundColor: Colors.transparent),
+          builder: (_, child) => ColoredBox(color: _wallpaper, child: child),
+          home: const SizedBox.expand(child: ColoredBox(color: _bodyInk)),
+        ),
+      );
+      navigation.currentState!.push(
+        CardPageRoute<void>(
+          builder: (_) =>
+              const SizedBox.expand(child: Center(child: Text('New page'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await _pixelAt(tester, 350, 100), _wallpaper);
+      expect(find.text('New page'), findsOneWidget);
+
+      await tester.timedDragFrom(
+        const Offset(25, 250),
+        const Offset(340, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('New page'), findsNothing);
+      expect(await _pixelAt(tester, 350, 100), _bodyInk);
+    },
+  );
+
+  testWidgets('a transparent fade page keeps the previous page covered', (
+    tester,
+  ) async {
+    _usePhoneView(tester);
+    final navigation = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      HostApp(
+        navigatorKey: navigation,
+        theme: ThemeData(scaffoldBackgroundColor: Colors.transparent),
+        builder: (_, child) => ColoredBox(color: _wallpaper, child: child),
+        home: const SizedBox.expand(child: ColoredBox(color: _bodyInk)),
+      ),
+    );
+    navigation.currentState!.push(
+      FadePageRoute<void>(builder: (_) => const SizedBox.expand()),
+    );
+    await tester.pumpAndSettle();
+    expect(await _pixelAt(tester, 350, 100), _wallpaper);
+
+    navigation.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(await _pixelAt(tester, 350, 100), _bodyInk);
+  });
+}

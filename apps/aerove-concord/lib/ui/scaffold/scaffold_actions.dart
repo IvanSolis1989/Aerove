@@ -365,7 +365,7 @@ class _TitleMenuButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: compact ? 2 : 4,
         children: [
-          Flexible(child: Text(title)),
+          Flexible(child: GlassText(title)),
           GlyphIcon(
             Glyphs.chevronDown,
             size: compact ? 16 : 20,

@@ -2,7 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
 
@@ -139,7 +141,11 @@ class _SliderState extends State<Slider> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final shape = widget.shape ?? _GappedSliderShape(context);
+    final glass =
+        widget.shape == null &&
+        LiquidGlassScope.of(context) &&
+        !MediaQuery.highContrastOf(context);
+    final shape = widget.shape ?? _GappedSliderShape(context, glass: glass);
     final textDirection = Directionality.of(context);
     final towardEnd = textDirection == TextDirection.ltr ? 1 : -1;
     final step = 1 / (widget.divisions ?? 10);
@@ -192,24 +198,12 @@ class _SliderState extends State<Slider> with SingleTickerProviderStateMixin {
                 onTapUp: _enabled ? (_) => _end() : null,
                 onTapCancel: _enabled ? _end : null,
                 child: RepaintBoundary(
-                  child: CustomPaint(
-                    size: size,
-                    painter: _SliderPainter(
-                      shape: shape,
-                      value: _normalized,
-                      enabled: _enabled,
-                      divisions: widget.divisions,
-                      textDirection: textDirection,
-                      label: widget.divisions == null ? null : widget.label,
-                      labelStyle: AppTextStyle.subheadline
-                          .of(context, emphasized: true)
-                          .copyWith(
-                            color: context.colorScheme.onInverseSurface,
-                          ),
-                      labelColor: context.colorScheme.inverseSurface,
-                      textScaler: MediaQuery.textScalerOf(context),
-                      activation: _activation,
-                    ),
+                  child: _paintSlider(
+                    context,
+                    shape,
+                    size,
+                    textDirection,
+                    glass,
                   ),
                 ),
               );
@@ -217,6 +211,82 @@ class _SliderState extends State<Slider> with SingleTickerProviderStateMixin {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _paintSlider(
+    BuildContext context,
+    SliderShape shape,
+    Size size,
+    TextDirection textDirection,
+    bool glass,
+  ) {
+    final colors = context.colorScheme;
+    final painting = CustomPaint(
+      size: size,
+      painter: _SliderPainter(
+        shape: shape,
+        value: _normalized,
+        enabled: _enabled,
+        divisions: widget.divisions,
+        textDirection: textDirection,
+        label: widget.divisions == null ? null : widget.label,
+        labelStyle: AppTextStyle.subheadline
+            .of(context, emphasized: true)
+            .copyWith(
+              color: glass ? colors.onSurface : colors.onInverseSurface,
+            ),
+        labelColor: glass
+            ? SurfaceLevel.floatingOf(colors).colorOf(colors)
+            : colors.inverseSurface,
+        textScaler: MediaQuery.textScalerOf(context),
+        activation: _activation,
+      ),
+    );
+    if (!glass) {
+      return painting;
+    }
+    final inset = shape.thumbInset;
+    final position = textDirection == TextDirection.ltr
+        ? _normalized
+        : 1 - _normalized;
+    final x = inset + (size.width - inset * 2) * position;
+    final alpha = _enabled ? 1.0 : 0.4;
+    final knob = colors.brightness == Brightness.dark
+        ? colors.inverseSurface
+        : SurfaceLevel.card.colorOf(colors);
+    final thumb = GlassSurfaceScope.of(context)
+        ? DecoratedBox(
+            decoration: ShapeDecoration(
+              shape: AppShape.full,
+              color: knob.withValues(alpha: alpha),
+              shadows: [
+                BoxShadow(
+                  color: colors.shadow.withValues(alpha: 0.18 * alpha),
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+          )
+        : LiquidGlass(
+            style: LiquidGlassStyle.regular(
+              colors,
+            ).copyWith(blur: 0, tint: knob.withValues(alpha: 0.6 * alpha)),
+          );
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        painting,
+        Positioned.fromRect(
+          rect: Rect.fromCenter(
+            center: Offset(x, size.height / 2),
+            width: _GappedSliderShape.glassThumb.width,
+            height: _GappedSliderShape.glassThumb.height,
+          ),
+          child: thumb,
+        ),
+      ],
     );
   }
 }
@@ -318,9 +388,12 @@ class _SliderPainter extends CustomPainter {
 }
 
 class _GappedSliderShape extends SliderShape {
-  _GappedSliderShape(BuildContext context) : _colors = context.colorScheme;
+  _GappedSliderShape(BuildContext context, {required this.glass})
+    : _colors = context.colorScheme;
 
   final ColorScheme _colors;
+  final bool glass;
+  static const glassThumb = Size(12, 32);
 
   static const _trackHeight = 16.0;
   static const _thumbHeight = 44.0;
@@ -335,7 +408,7 @@ class _GappedSliderShape extends SliderShape {
   double get height => _thumbHeight;
 
   @override
-  double get thumbInset => _restWidth / 2;
+  double get thumbInset => (glass ? glassThumb.width : _restWidth) / 2;
 
   void _paintTrack(
     Canvas canvas,
@@ -374,18 +447,27 @@ class _GappedSliderShape extends SliderShape {
     final bottom = top + _trackHeight;
     final travel = size.width - thumbInset * 2;
     final x = thumbInset + travel * (ltr ? value : 1 - value);
-    final active = enabled
+    final active = glass
+        ? (enabled ? _colors.primary : _colors.onSurface).withValues(
+            alpha: enabled ? 0.5 : 0.2,
+          )
+        : enabled
         ? _colors.primary
         : _colors.onSurface.withValues(alpha: 0.38);
-    final inactive = enabled
+    final inactive = glass
+        ? glassFillOf(_colors).withValues(alpha: enabled ? 0.13 : 0.052)
+        : enabled
         ? _colors.secondaryContainer
         : _colors.onSurface.withValues(alpha: 0.12);
     final (leftColor, rightColor) = ltr
         ? (active, inactive)
         : (inactive, active);
-    final thumbWidth = _restWidth + (_activeWidth - _restWidth) * activation;
-    final leftEnd = x - thumbWidth / 2 - _gap;
-    final rightStart = x + thumbWidth / 2 + _gap;
+    final thumbWidth = glass
+        ? glassThumb.width
+        : _restWidth + (_activeWidth - _restWidth) * activation;
+    final gap = glass ? 3.0 : _gap;
+    final leftEnd = x - thumbWidth / 2 - gap;
+    final rightStart = x + thumbWidth / 2 + gap;
     _paintTrack(
       canvas,
       Rect.fromLTRB(0, top, leftEnd, bottom),
@@ -400,6 +482,9 @@ class _GappedSliderShape extends SliderShape {
       roundsLeft: false,
       roundsRight: true,
     );
+    if (glass) {
+      return;
+    }
     if (divisions != null && divisions > 0) {
       final activeTick = enabled ? _colors.onPrimary : _colors.onInverseSurface;
       final inactiveTick = enabled

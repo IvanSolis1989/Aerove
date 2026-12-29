@@ -94,7 +94,7 @@ class DetailRow extends StatelessWidget {
     required this.title,
     required String value,
     bool copyable = false,
-  }) : value = Text(value),
+  }) : value = GlassText(value),
        copyText = copyable ? value : null,
        leading = null,
        _stacked = false;
@@ -107,7 +107,7 @@ class DetailRow extends StatelessWidget {
     required String value,
     bool copyable = false,
     this.leading,
-  }) : value = Text(value, maxLines: 3, overflow: TextOverflow.ellipsis),
+  }) : value = GlassText(value, maxLines: 3, overflow: TextOverflow.ellipsis),
        copyText = copyable ? value : null,
        _stacked = true;
 
@@ -196,7 +196,7 @@ class DetailHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: recordLabelLineGap,
             children: [
-              Text(
+              GlassText(
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -268,14 +268,17 @@ class InsetWell extends StatelessWidget {
       dimension: size,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: SurfaceLevel.inset.colorOf(colorScheme),
+          color: LiquidGlassScope.surfaceColorOf(
+            context,
+            SurfaceLevel.inset.colorOf(colorScheme),
+          ),
           shape: AppShape.all(AppCorner.fit(size)),
         ),
         child: Padding(
           padding: padding,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
+            child: GlassText(
               label,
               maxLines: 1,
               style: style.copyWith(color: colorScheme.onSurfaceVariant),
@@ -420,7 +423,7 @@ class FigureCard extends StatelessWidget {
     final caption = context.listCaptionStyle.toTabular;
     final glyph = this.glyph;
     final dot = this.dot;
-    final labelText = Text(
+    final labelText = GlassText(
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -462,7 +465,7 @@ class FigureCard extends StatelessWidget {
                   Flexible(child: labelText),
                 ],
               ),
-            Text(
+            GlassText(
               figure,
               maxLines: 1,
               style: AppTextStyle.headline

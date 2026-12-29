@@ -92,7 +92,15 @@ class _RenderMutablePaintBox extends RenderBox {
 
 Future<Color> _behind(
   WidgetTester tester,
-  ({Rect pane, Rect slot, Rect place, double scale, int level, ui.Image atlas})
+  ({
+    Rect pane,
+    Rect slot,
+    Rect place,
+    double scale,
+    int level,
+    ui.Image atlas,
+    bool wallpaper,
+  })
   pane,
   Offset point,
 ) async {
@@ -334,7 +342,9 @@ void main() {
         ),
       );
 
-      final firstPane = LiquidGlassDebug.lastCapture!.panes.single;
+      final firstPane = LiquidGlassDebug.lastCapture!.panes.singleWhere(
+        (pane) => pane.pane.height == 56,
+      );
       expect(await _behind(tester, firstPane, firstPane.pane.center), red);
 
       footPaints = 0;
@@ -344,7 +354,9 @@ void main() {
       expect(footPaints, 0);
       final nextCapture = LiquidGlassDebug.lastCapture!;
       expect(nextCapture.snapshots, 1);
-      final nextPane = nextCapture.panes.single;
+      final nextPane = nextCapture.panes.singleWhere(
+        (pane) => pane.pane.height == 56,
+      );
       expect(await _behind(tester, nextPane, nextPane.pane.center), green);
     },
   );
@@ -365,7 +377,6 @@ void main() {
       await tester.pumpWidget(
         TestApp(
           child: FloatingHeaderBody(
-            backgroundColor: const Color(0xFFFFFFFF),
             header: _PaintProbe(
               onPaint: () => headerPaints++,
               child: SizedBox(

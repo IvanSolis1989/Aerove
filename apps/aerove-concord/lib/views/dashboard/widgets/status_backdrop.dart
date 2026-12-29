@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' show clampDouble, lerpDouble;
 
+import 'package:aerove_concord/common/surface_material.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -215,4 +217,37 @@ class _GlowPainter extends CustomPainter {
       oldDelegate.centerFromEnd != centerFromEnd ||
       oldDelegate.rest != rest ||
       oldDelegate.textDirection != textDirection;
+}
+
+/// Reserves the outbound status layout while the glass has no loading ink.
+class DashboardSkeleton extends StatelessWidget {
+  const DashboardSkeleton.text({super.key, required this.width, this.style})
+    : height = null;
+
+  const DashboardSkeleton.pill({
+    super.key,
+    required this.width,
+    required double this.height,
+  }) : style = null;
+
+  final double width;
+  final double? height;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = this.height;
+    if (AeroAppearance.materialOf(context) == LiquidGlassMode.none) {
+      return height == null
+          ? SkeletonText(width: width, style: style)
+          : SkeletonPill(width: width, height: height);
+    }
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: height == null ? Text(' ', style: style) : null,
+      ),
+    );
+  }
 }

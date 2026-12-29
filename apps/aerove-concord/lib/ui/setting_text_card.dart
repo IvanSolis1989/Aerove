@@ -21,7 +21,7 @@ class SettingTextCard extends StatelessWidget {
       fillsSelection: true,
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Text(
+        child: GlassText(
           text,
           style: AppTextStyle.subheadline
               .of(context)

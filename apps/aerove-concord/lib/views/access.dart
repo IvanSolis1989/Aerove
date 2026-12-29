@@ -592,7 +592,7 @@ class _AccessStatus extends ConsumerWidget {
             color: colorScheme.onSurfaceVariant,
           ),
           Expanded(
-            child: Text(
+            child: GlassText(
               description,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

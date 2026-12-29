@@ -164,7 +164,11 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
           child: SelectedDecorationListItem(
             isEditing: isEditing,
             title: TooltipText(
-              text: Text(ssid, maxLines: 2, overflow: TextOverflow.ellipsis),
+              text: GlassText(
+                ssid,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             isSelected: isSelected,
             onSelected: () {
@@ -231,7 +235,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
                   ),
                 ),
               ),
-              Text(
+              GlassText(
                 authorized
                     ? appLocalizations.authorized
                     : appLocalizations.tapToAuthorize,

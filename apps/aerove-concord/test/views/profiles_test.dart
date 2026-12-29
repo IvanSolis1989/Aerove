@@ -32,6 +32,38 @@ class _PendingDownload extends ProfilesAction {
 }
 
 void main() {
+  testWidgets('a subscription card includes the used percentage', (
+    tester,
+  ) async {
+    const profile = Profile(
+      id: 1,
+      type: ProfileType.url,
+      label: 'Metered',
+      autoUpdateDuration: Duration.zero,
+      subscriptionInfo: SubscriptionInfo(upload: 14, download: 26, total: 100),
+    );
+    await tester.pumpWidget(
+      TestApp(
+        wrapInProviderScope: true,
+        locale: const Locale('en'),
+        child: HostScaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: ProfileItem(
+                profile: profile,
+                groupValue: 1,
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Metered'), findsOneWidget);
+    expect(find.textContaining('40% used'), findsOneWidget);
+  });
+
   testWidgets(
     'ProfileItem defers context menu creation to menuBuilder until opened',
     (tester) async {
@@ -168,6 +200,8 @@ void main() {
       expect(download.started, [profile.id]);
       expect(clicks(), 1);
       download.pending.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
     });
 

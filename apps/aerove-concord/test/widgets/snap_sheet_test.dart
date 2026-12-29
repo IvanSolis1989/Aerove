@@ -1014,7 +1014,6 @@ void main() {
       await openSheet(
         tester,
         builder: (context, controller) => FloatingHeaderBody(
-          backgroundColor: const Color(0xFFFFFFFF),
           header: const Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1051,48 +1050,48 @@ void main() {
       var footerRepaints = 0;
       final prevRebuild = debugOnRebuildDirtyWidget;
       final prevPaint = debugOnProfilePaint;
-      debugOnRebuildDirtyWidget = (element, _) {
-        if (element.widget is ModalBarrier) {
-          barrierRebuilds++;
+      try {
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (element.widget is ModalBarrier) {
+            barrierRebuilds++;
+          }
+        };
+        debugOnProfilePaint = (renderObject) {
+          if (identical(renderObject, footerRender)) {
+            footerRepaints++;
+          }
+        };
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(SheetDragHandle)),
+        );
+        await gesture.moveBy(const Offset(0, 20));
+        await gesture.moveBy(const Offset(0, 10));
+        final firstTickNeedsLayout = viewportRender.debugNeedsLayout;
+        await tester.pump(const Duration(milliseconds: 16));
+        viewportRelayouts = 0;
+        barrierRebuilds = 0;
+        footerRepaints = 0;
+        for (var i = 0; i < 8; i++) {
+          await gesture.moveBy(const Offset(0, 15));
+          if (viewportRender.debugNeedsLayout) {
+            viewportRelayouts++;
+          }
+          await tester.pump(const Duration(milliseconds: 16));
         }
-      };
-      debugOnProfilePaint = (renderObject) {
-        if (identical(renderObject, footerRender)) {
-          footerRepaints++;
-        }
-      };
-      addTearDown(() {
+
+        expect(firstTickNeedsLayout, isTrue);
+        expect(sheetTop(tester), greaterThan(startTop + 100));
+        expect(viewportRelayouts, 0);
+        expect(barrierRebuilds, 0);
+        expect(footerRepaints, 0);
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await close(tester);
+      } finally {
         debugOnRebuildDirtyWidget = prevRebuild;
         debugOnProfilePaint = prevPaint;
-      });
-
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byType(SheetDragHandle)),
-      );
-      await gesture.moveBy(const Offset(0, 20));
-      await gesture.moveBy(const Offset(0, 10));
-      final firstTickNeedsLayout = viewportRender.debugNeedsLayout;
-      await tester.pump(const Duration(milliseconds: 16));
-      viewportRelayouts = 0;
-      barrierRebuilds = 0;
-      footerRepaints = 0;
-      for (var i = 0; i < 8; i++) {
-        await gesture.moveBy(const Offset(0, 15));
-        if (viewportRender.debugNeedsLayout) {
-          viewportRelayouts++;
-        }
-        await tester.pump(const Duration(milliseconds: 16));
       }
-
-      expect(firstTickNeedsLayout, isTrue);
-      expect(sheetTop(tester), greaterThan(startTop + 100));
-      expect(viewportRelayouts, 0);
-      expect(barrierRebuilds, 0);
-      expect(footerRepaints, 0);
-
-      await gesture.up();
-      await tester.pumpAndSettle();
-      await close(tester);
     },
   );
 }

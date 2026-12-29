@@ -2,7 +2,7 @@ name: Workspace layout
 
 on:
   push:
-    branches: [main, codex/aerove-single-concord]
+    branches: [main, codex/aerove-single-concord, codex/restore-aerove-optics]
   pull_request:
   workflow_dispatch:
 

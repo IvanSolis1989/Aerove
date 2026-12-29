@@ -14,6 +14,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/divider.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/motion.dart';
@@ -150,6 +151,9 @@ final _foldSpring = SpringDescription.withDurationAndBounce(
 // has the value at 1 a frame before the status completes.
 bool _isOpened(Animation<double> animation) => animation.value >= 1;
 
+bool _usesPopupGlass(BuildContext context) =>
+    LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+
 class AnchoredPopupRoute<T> extends PopupRoute<T> {
   AnchoredPopupRoute({
     required this.builder,
@@ -160,6 +164,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
     this.sourceColor = Colors.transparent,
     this.sourceImage,
     this.bareSource = false,
+    this.sourceHasGlass = true,
     this.modal = true,
     this.avoid,
   }) : super(requestFocus: modal ? null : false);
@@ -183,6 +188,9 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
 
   /// Whether the source control shows no surface of its own at rest.
   final bool bareSource;
+
+  /// Whether the control has its own pane rather than sharing its surface.
+  final bool sourceHasGlass;
 
   /// Off, focus stays on the page and touches outside pass through to it.
   final bool modal;
@@ -305,6 +313,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    final content = Builder(builder: builder);
     return SurfaceScope(
       level: SurfaceLevel.floatingOf(context.colorScheme),
       child: _PopupScope(
@@ -312,7 +321,9 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
         press: _press,
         surface: _surface,
         runPicked: _runPicked,
-        child: builder(context),
+        child: _usesPopupGlass(context)
+            ? GlassSurfaceScope(child: content)
+            : content,
       ),
     );
   }
@@ -340,8 +351,10 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
     Widget child,
   ) {
     final colorScheme = context.colorScheme;
-    final glass = LiquidGlassScope.of(context);
-    return Stack(
+    final glass = _usesPopupGlass(context);
+    final coarse =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard;
+    final popup = Stack(
       children: [
         Positioned.fill(child: _buildDismissLayer()),
         _PopupAnchorTracker(
@@ -368,12 +381,18 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
               shadows: menuShadows(colorScheme),
               glass: glass
                   ? (
-                      from: LiquidGlassStyle.regular(colorScheme),
+                      from: sourceHasGlass
+                          ? LiquidGlassStyle.regular(colorScheme)
+                          : const LiquidGlassStyle(
+                              tint: Colors.transparent,
+                              blur: 0,
+                              refraction: 0,
+                              bevel: 0,
+                              rim: 0,
+                            ),
                       to: LiquidGlassStyle.menu(colorScheme),
-                      rim: LiquidGlassRim.menu(colorScheme),
-                      coarse:
-                          LiquidGlassScope.qualityOf(context) ==
-                          LiquidGlassQuality.standard,
+                      rim: coarse ? null : LiquidGlassRim.menu(colorScheme),
+                      coarse: coarse,
                     )
                   : null,
               child: child,
@@ -389,6 +408,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
         ),
       ],
     );
+    return glass ? LiquidGlassBody(child: popup) : popup;
   }
 }
 
@@ -399,7 +419,7 @@ class _PopupUnfoldNotification extends Notification {
 typedef _PlatterGlass = ({
   LiquidGlassStyle from,
   LiquidGlassStyle to,
-  LiquidGlassRim rim,
+  LiquidGlassRim? rim,
   bool coarse,
 });
 
@@ -859,7 +879,7 @@ class _RenderPopupMorph extends RenderProxyBox {
             coarse: glass?.coarse ?? false,
           );
     final rim = merged
-        ? glass?.rim.scale(settled * math.min(1.0, depth / _rimDepth))
+        ? glass?.rim?.scale(settled * math.min(1.0, depth / _rimDepth))
         : null;
     final path = outline.shift(offset);
     if (glass != null) {
@@ -869,7 +889,7 @@ class _RenderPopupMorph extends RenderProxyBox {
         context,
         (merged ? platter : shape).shift(offset),
         shape: merged
-            ? LiquidGlassCorners.circular(radius, rim: rim)
+            ? LiquidGlassCorners.circular(radius)
             : LiquidGlassGoo(
                 outline.shift(-shape.topLeft),
                 [platter.shift(-shape.topLeft), droplet!.shift(-shape.topLeft)],
@@ -881,6 +901,7 @@ class _RenderPopupMorph extends RenderProxyBox {
           glass.to,
           settled,
         ).copyWith(blur: glass.to.blur),
+        rim: rim,
         hold: bounds
             .expandToInclude(_dropAnchor)
             .inflate(size.longestSide * _overshootPerLongestSide)
@@ -896,7 +917,7 @@ class _RenderPopupMorph extends RenderProxyBox {
       fill = _sourceColor.withValues(alpha: _sourceColor.a * (1 - settled));
     }
     context.canvas.drawPath(path, Paint()..color = fill);
-    rim?.paintLine(context.canvas, platter.shift(offset), radius);
+    _pane.paintRim(context, platter.shift(offset), radius, rim);
     if (image != null && droplet != null) {
       final under = math.min(1.0, settled / _glyphUnderAt);
       _paintSource(
@@ -1443,7 +1464,7 @@ class _PopupAnchorState extends State<PopupAnchor> {
     if (resolved != null && resolved.a > 0) {
       return resolved;
     }
-    if (LiquidGlassScope.of(context)) {
+    if (_usesPopupGlass(context)) {
       return Colors.transparent;
     }
     final colorScheme = context.colorScheme;
@@ -1563,6 +1584,7 @@ class _PopupAnchorState extends State<PopupAnchor> {
       sourceColor: widget.bare ? Colors.transparent : _sourceColor(),
       sourceImage: snapshot,
       bareSource: widget.bare,
+      sourceHasGlass: !GlassSurfaceScope.of(context),
     );
     sheetNavigatorOf(context).push(route);
     void reveal() {
@@ -1681,7 +1703,7 @@ class PopupValueText extends StatelessWidget {
             ?current,
           ],
         ),
-        child: Text(
+        child: GlassText(
           text,
           key: ValueKey(text),
           maxLines: 1,
@@ -2617,10 +2639,14 @@ class _PopupMenuState extends State<PopupMenu>
     final receding = depth > 0;
     final step = receding ? null : level.step;
     final colorScheme = context.colorScheme;
-    final glass = LiquidGlassScope.of(context)
+    final glass = _usesPopupGlass(context)
         ? LiquidGlassStyle.menu(colorScheme)
         : null;
-    final rim = glass == null ? null : LiquidGlassRim.menu(colorScheme);
+    final rim =
+        glass != null &&
+            LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra
+        ? LiquidGlassRim.menu(colorScheme)
+        : null;
     final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
     // A card behind a sub menu takes a tap as one outside that sub menu.
     return GestureDetector(
@@ -2912,6 +2938,7 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
       shadows: shadows,
       fill: fill,
       dim: dim,
+      tracksForeground: LiquidGlassScope.foregroundOf(context),
       glass: glass,
       rim: rim,
       bare: bare,
@@ -2926,6 +2953,7 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
       ..shadows = shadows
       ..fill = fill
       ..dim = dim
+      ..tracksForeground = LiquidGlassScope.foregroundOf(context)
       ..glass = glass
       ..rim = rim
       ..bare = bare;
@@ -2939,6 +2967,7 @@ class _RenderPopupMenuCard extends RenderProxyBox {
     required List<BoxShadow> shadows,
     required Color fill,
     required Color dim,
+    required bool tracksForeground,
     required LiquidGlassStyle? glass,
     required LiquidGlassRim? rim,
     required bool bare,
@@ -2947,11 +2976,13 @@ class _RenderPopupMenuCard extends RenderProxyBox {
        _shadows = shadows,
        _fill = fill,
        _dim = dim,
+       _tracksForeground = tracksForeground,
        _glass = glass,
        _rim = rim,
        _bare = bare;
 
   late final _pane = LiquidGlassPane(markNeedsPaint);
+  final _occlusion = LiquidGlassOcclusionPane();
   final _clip = LayerHandle<ClipPathLayer>();
 
   double _grow;
@@ -2986,7 +3017,20 @@ class _RenderPopupMenuCard extends RenderProxyBox {
     if (value == _fill) {
       return;
     }
+    if (_tracksForeground && (value.a == 1) != (_fill.a == 1)) {
+      markNeedsCompositingBitsUpdate();
+    }
     _fill = value;
+    markNeedsPaint();
+  }
+
+  bool _tracksForeground;
+  set tracksForeground(bool value) {
+    if (value == _tracksForeground) {
+      return;
+    }
+    _tracksForeground = value;
+    markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
@@ -3029,8 +3073,12 @@ class _RenderPopupMenuCard extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  // The wallpaper can color ink even when the menu has an opaque fill.
+  bool get _occludes =>
+      _glass != null ? !_bare : _tracksForeground && _fill.a == 1;
+
   @override
-  bool get alwaysNeedsCompositing => _glass != null;
+  bool get alwaysNeedsCompositing => _glass != null || _occludes;
 
   Rect get _rect {
     final bounds = Offset.zero & size;
@@ -3065,6 +3113,7 @@ class _RenderPopupMenuCard extends RenderProxyBox {
   @override
   void dispose() {
     _pane.dispose();
+    _occlusion.dispose();
     _clip.layer = null;
     super.dispose();
   }
@@ -3075,51 +3124,68 @@ class _RenderPopupMenuCard extends RenderProxyBox {
     final rect = _rect;
     if (child == null || rect.isEmpty) {
       _pane.clear();
+      _occlusion.clear();
       _clip.layer = null;
       return;
     }
     final radius = _radius;
-    final shape = AppShape.all(radius).getOuterPath(rect);
+    final border = AppShape.all(radius);
+    final shape = border.getOuterPath(rect);
     final glass = _glass;
-    if (glass == null) {
-      final canvas = context.canvas;
-      final surface = shape.shift(offset);
-      final corners = AppRadius.all(radius);
-      for (final shadow in _shadows) {
-        canvas.drawRSuperellipse(
-          corners.toRSuperellipse(rect.shift(offset + shadow.offset)),
-          shadow.toPaint(),
+    void paintCard(PaintingContext context, Offset offset) {
+      if (glass == null) {
+        _pane.clear();
+        final canvas = context.canvas;
+        final surface = shape.shift(offset);
+        final corners = AppRadius.all(radius);
+        for (final shadow in _shadows) {
+          canvas.drawRSuperellipse(
+            corners.toRSuperellipse(rect.shift(offset + shadow.offset)),
+            shadow.toPaint(),
+          );
+        }
+        canvas.drawPath(surface, Paint()..color = _fill);
+      } else if (_bare) {
+        _pane.clear();
+      } else {
+        _pane.paint(
+          context,
+          rect.shift(offset),
+          shape: LiquidGlassCorners.circular(
+            radius,
+            shadows: _shadows,
+            rim: _rim,
+          ),
+          style: glass,
+          hold: (Offset.zero & size).shift(offset),
         );
       }
-      canvas.drawPath(surface, Paint()..color = _fill);
-    } else if (_bare) {
-      _pane.clear();
-    } else {
-      _pane.paint(
-        context,
-        rect.shift(offset),
-        shape: LiquidGlassCorners.circular(
-          radius,
-          shadows: _shadows,
-          rim: _rim,
-        ),
-        style: glass,
-        hold: (Offset.zero & size).shift(offset),
+      _clip.layer = context.pushClipPath(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        shape,
+        (context, offset) {
+          context.paintChild(child, offset);
+          if (_dim.a > 0) {
+            context.canvas.drawPath(shape.shift(offset), Paint()..color = _dim);
+          }
+        },
+        oldLayer: _clip.layer,
       );
-      _rim?.paintLine(context.canvas, rect.shift(offset), radius);
     }
-    _clip.layer = context.pushClipPath(
-      needsCompositing,
-      offset,
-      Offset.zero & size,
-      shape,
-      (context, offset) {
-        context.paintChild(child, offset);
-        if (_dim.a > 0) {
-          context.canvas.drawPath(shape.shift(offset), Paint()..color = _dim);
-        }
-      },
-      oldLayer: _clip.layer,
-    );
+
+    if (!_occludes) {
+      _occlusion.clear();
+      paintCard(context, offset);
+    } else {
+      _occlusion.paint(
+        context,
+        offset,
+        rect: rect,
+        shape: border,
+        painter: paintCard,
+      );
+    }
   }
 }

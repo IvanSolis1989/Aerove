@@ -2,11 +2,13 @@
 
 [English](README.md) · [产品文档](../../docs/aerove-concord/README.md) · [开发维护](../../docs/development/README.md)
 
-本目录是 AEROVE 应用构建根。Flutter 客户端基于 FlClash v0.9.7 并采用 AEROVE 自定义界面。根仓库固定 `concord` 内核和 `plugins/prism_ui` 子模块。参见[开源来源与鸣谢](../../docs/development/upstreams.md#开源来源与鸣谢)及[应用 GPL-3.0 许可证](LICENSE)。
+本目录是 AEROVE 应用构建根。Flutter 客户端基于 FlClash v0.9.7 并采用 AEROVE 自定义界面。`concord` 内核使用固定子模块，`plugins/prism_ui` 源码由根仓库直接跟踪。参见[开源来源与鸣谢](../../docs/development/upstreams.md#开源来源与鸣谢)及[应用 GPL-3.0 许可证](LICENSE)。
 
 ## Android ARM64 发行
 
 `0.2.0+2026122902` 见[固定标签发行页](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0)。旧版配置需手动导入，真机测试和完整的 Android 视觉验收仍待完成。参见[安装迁移与验证](../../docs/aerove-concord/README.md#验证与发行状态)。
+
+光学效果与界面恢复分支使用开发候选 `0.2.1-pre.1+2026122903`，供分支验证。正式 Android ARM64 安装包仍以上述固定标签发行页为下载入口。
 
 ## 从源码构建
 
@@ -15,7 +17,7 @@
 从仓库根目录开始：
 
 ```sh
-git submodule update --init --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui
+git submodule update --init --recursive -- apps/aerove-concord/concord
 cd apps/aerove-concord
 flutter pub get
 flutter gen-l10n

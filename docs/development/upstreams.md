@@ -18,7 +18,9 @@
 
 ### Prism UI
 
-[chen08209/prism_ui](https://github.com/chen08209/prism_ui) `0.1.3`，固定提交 [`c661c8040033daac613f12e8bedae0f4d061e69f`](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f)。作为 `apps/aerove-concord/plugins/prism_ui` 子模块，引入 Flutter 组件及着色器。保留 [GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/c661c8040033daac613f12e8bedae0f4d061e69f/LICENSE)、原版权及 [NOTICE](https://github.com/chen08209/prism_ui/blob/c661c8040033daac613f12e8bedae0f4d061e69f/NOTICE)，其中列有 material_color_utilities 的 Apache-2.0、material_new_shapes / super_sliver_list / navigator_resizable 的 MIT、Flutter 的 BSD-3-Clause 等。
+- 上游为 [chen08209/prism_ui](https://github.com/chen08209/prism_ui) `0.1.3`，固定提交 [`c661c8040033daac613f12e8bedae0f4d061e69f`](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f)，原树 `6a675e7b20a3c94cef3f456fcc92a234e3b50186`。复用其 Flutter 组件、玻璃合成和着色器。
+- 根仓库提交 `a33480c991eea44fdced382ff3f028698bd9816d` 将源码直接纳入 [`apps/aerove-concord/plugins/prism_ui`](../../apps/aerove-concord/plugins/prism_ui)。初始导入树为 `0604662df3aafe14c936eccffc1255addbf4f6c9`，与原树相比仅精简 `lib/list_leading_space.dart` 的注释。后续界面适配记录在本仓库的提交中。
+- 保留原版权、[GPL-3.0 许可证](../../apps/aerove-concord/plugins/prism_ui/LICENSE)与 [NOTICE](../../apps/aerove-concord/plugins/prism_ui/NOTICE)。其中列有 material_color_utilities 的 Apache-2.0、material_new_shapes、super_sliver_list、navigator_resizable 的 MIT，以及 Flutter 的 BSD-3-Clause。
 
 ### Smart-Config-Kit
 
@@ -30,7 +32,18 @@
 
 ### AEROVE 自定义界面
 
-仪表盘、品牌、导航和外观沿用 AEROVE 在固定提交 `900b0c7450f2ef0d1055c63e9396275e3b17c79c` 的设计与实现依据，并按现有 Concord 客户端结构适配。借鉴库或移植文件的既有版权与许可证继续保留。该提交中的 `docs/development/upstreams.md` 用于追溯其原始来源登记。
+- 本轮恢复以历史发布标签 [`v0.13.0+2026102340`](https://github.com/IvanSolis1989/Aerove/releases/tag/v0.13.0%2B2026102340) 的提交 [`6beb1dc1d2597a9b55c9264440b2307975a159ee`](https://github.com/IvanSolis1989/Aerove/commit/6beb1dc1d2597a9b55c9264440b2307975a159ee) 为界面基线。在该树的 `packages/aerove_client/lib/` 中检索 `LiquidGlassCapture`、`GlassInk`、`AuroraAppSurface`、`NavigationDock`、`initial_theme.dart` 和 `views/dashboard/widgets/traffic.dart`。采用仪表盘、采样层次、逐像素前景取色、磨砂和清透、导航状态与首次外观推荐的已发布行为，适配当前 Concord 客户端和 Prism UI。保留移植文件适用的版权与 GPL-3.0 许可证。
+- 固定提交 `900b0c7450f2ef0d1055c63e9396275e3b17c79c` 是单版收敛时的在库实现来源。该提交中的 `docs/development/upstreams.md` 保留其原始登记。
+
+### 界面依赖与参考
+
+- [fluttercommunity/plus_plugins](https://github.com/fluttercommunity/plus_plugins) 的 [device_info_plus 13.3.0](https://pub.dev/packages/device_info_plus/versions/13.3.0)，BSD-3-Clause。该版本由旧版 `packages/aerove_client/pubspec.lock` 固定。当前仅参考旧首次外观推荐对 Android 低内存信号的处理，核对 `AndroidDeviceInfo.isLowRamDevice`。现行实现由 Android 宿主取得信号。
+- [eitanliu/emoji_regex](https://github.com/eitanliu/emoji_regex) 的 [emoji_regex 0.0.5](https://pub.dev/packages/emoji_regex/versions/0.0.5)，MIT。Prism UI 使用该包辨识完整 emoji 序列，使局部前景取色保留彩色 emoji 的原有绘制。版本由应用的 `pubspec.lock` 固定。
+
+### Android 模拟器渲染
+
+- 现行[视觉矩阵工作流](../../.github/workflows/aerove-visual-matrix.yaml)参考本仓诊断提交 `d78c055bb4f6667a3c7c97d83085ebee60ae5474` 中的 `.github/workflows/lite-4763-render-diagnostic.yml` 与 `.github/diagnostics/lite_4763_render_diagnostic.py`。运行环境采用 [Android Emulator](https://developer.android.com/studio/run/emulator-commandline) 37.3.10 build 16970787、Google APIs API 33 x86_64 r17 系统镜像、Ubuntu 24.04 的 [Xvfb](https://packages.ubuntu.com/noble/xvfb) 和 [Mesa LLVMpipe](https://docs.mesa3d.org/drivers/llvmpipe.html)。固定归档及哈希按工作流读回。
+- Flutter 采用 [3.50.3 的 integration_test](https://github.com/flutter/flutter/blob/3.50.3/packages/integration_test/README.md)（BSD-3-Clause），复用其绑定和驱动，应用侧维护测试数据与产物核验。Android FlutterView 模拟器取帧用于视觉对照，真机行为、帧率和能耗需分别实测。
 
 ## 登记维护
 

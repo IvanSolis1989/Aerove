@@ -196,7 +196,7 @@ class MitmModuleLinesView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final detail in parts.details)
-                  Text(
+                  GlassText(
                     detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

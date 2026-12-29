@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' show GlassText;
 
 const _gap = 4.0;
 
@@ -30,7 +31,7 @@ class RecordLabelLine extends StatelessWidget {
       leadsWithText: text.isNotEmpty,
       children: [
         if (text.isNotEmpty)
-          Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+          GlassText(text, maxLines: 1, overflow: TextOverflow.ellipsis),
         ...labels,
       ],
     );

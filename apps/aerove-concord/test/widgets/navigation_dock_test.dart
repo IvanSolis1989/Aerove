@@ -819,17 +819,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       final glass = find.byType(LiquidGlass);
-      expect(glass, findsOneWidget);
-
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.text('b')),
+      expect(glass, findsNWidgets(2));
+      final destination = find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == 'b',
       );
+      expect(destination, findsOneWidget);
+      final gesture = await tester.startGesture(tester.getCenter(destination));
       await tester.pumpAndSettle();
       expect(glass, findsNWidgets(lifted));
-
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(glass, findsOneWidget);
+      expect(glass, findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
   }
@@ -1088,7 +1088,7 @@ void main() {
       moreOrLessEquals(lenses.first.width, epsilon: 0.01),
     );
     final texts = tester.widgetList<Text>(
-      find.descendant(of: bar, matching: find.byType(Text)),
+      find.descendant(of: bar, matching: find.byType(GlassText)),
     );
     expect(texts.map((text) => text.style!.fontSize).toSet(), {10});
     expect(
@@ -1109,7 +1109,7 @@ void main() {
           .widgetList<Text>(
             find.descendant(
               of: find.byType(FloatingNavigationBar),
-              matching: find.byType(Text),
+              matching: find.byType(GlassText),
             ),
           )
           .toList();

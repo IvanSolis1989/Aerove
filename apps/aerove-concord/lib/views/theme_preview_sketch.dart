@@ -8,7 +8,6 @@ class _PageSketch {
     this.colorScheme,
     this.unit,
     this.content, {
-    this.blur,
     required double paneOpacity,
   }) : width = content.width / unit,
        card = SurfaceLevel.card
@@ -25,7 +24,6 @@ class _PageSketch {
   final ColorScheme colorScheme;
   final double unit;
   final Rect content;
-  final MaskFilter? blur;
   final double width;
   final Color card;
   final Color inset;
@@ -57,17 +55,11 @@ class _PageSketch {
       AppShape.all(AppCorner.fit(unit * extent));
 
   void _block(Rect rect, Color color, {double extent = 5}) {
-    _MiniScreenPainter._fill(canvas, rect, color, _shape(extent), blur: blur);
+    _MiniScreenPainter._fill(canvas, rect, color, _shape(extent));
   }
 
   void _pill(double x, double y, double w, double h, Color color) {
-    _MiniScreenPainter._fill(
-      canvas,
-      _rect(x, y, w, h),
-      color,
-      AppShape.full,
-      blur: blur,
-    );
+    _MiniScreenPainter._fill(canvas, _rect(x, y, w, h), color, AppShape.full);
   }
 
   void _dot(double x, double y, double radius, Color color) {
@@ -76,7 +68,6 @@ class _PageSketch {
       _rect(x - radius, y - radius, radius * 2, radius * 2),
       color,
       AppShape.circle,
-      blur: blur,
     );
   }
 
@@ -103,9 +94,7 @@ class _PageSketch {
       ..drawCircle(
         _rect(buttonX, buttonY, 0, 0).topLeft,
         unit * 4.6,
-        Paint()
-          ..color = colorScheme.primary.withValues(alpha: 0.1)
-          ..maskFilter = blur,
+        Paint()..color = colorScheme.primary.withValues(alpha: 0.1),
       )
       ..restore();
     _dot(buttonX, buttonY, 1.8, colorScheme.primary);
@@ -189,19 +178,13 @@ class _PageSketch {
     canvas
       ..save()
       ..clipPath(_shape(2.9).getOuterPath(tile))
-      ..drawPath(
-        area,
-        Paint()
-          ..color = color.withValues(alpha: color.a * 0.2)
-          ..maskFilter = blur,
-      )
+      ..drawPath(area, Paint()..color = color.withValues(alpha: color.a * 0.2))
       ..drawPath(
         path,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = unit * 0.15
-          ..color = color
-          ..maskFilter = blur,
+          ..color = color,
       )
       ..restore();
   }
@@ -254,9 +237,7 @@ class _PageSketch {
         if (i < rows - 1) {
           canvas.drawRect(
             _rect(2.6, row + rowHeight - 0.03, width - 3.4, 0.06),
-            Paint()
-              ..color = faint
-              ..maskFilter = blur,
+            Paint()..color = faint,
           );
         }
       }

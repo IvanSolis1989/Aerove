@@ -80,19 +80,21 @@ class DashboardCard extends StatelessWidget {
           : ShapeDecoration(shape: shape.copyWith(side: side)),
       child: AeroSurface(shape: shape, color: color, child: body),
     );
-    final shadowed = CustomPaint(
-      painter: _CardShadowPainter(
-        shape: shape,
-        shadows: DashboardShadows.e1(context),
-        opaque: solid && color.a == 1,
-        textDirection: Directionality.of(context),
-      ),
-      child: card,
-    );
+    final surface = solid
+        ? CustomPaint(
+            painter: _CardShadowPainter(
+              shape: shape,
+              shadows: DashboardShadows.e1(context),
+              opaque: color.a == 1,
+              textDirection: Directionality.of(context),
+            ),
+            child: card,
+          )
+        : card;
     if (onTap != null) {
-      return shadowed;
+      return surface;
     }
-    return Semantics(container: true, label: semanticLabel, child: shadowed);
+    return Semantics(container: true, label: semanticLabel, child: surface);
   }
 }
 
@@ -222,19 +224,16 @@ class DashboardCardHeader extends StatelessWidget {
     final end = [
       ...trailing,
       if (chevron)
-        GlyphIcon(
-          AppGlyphs.chevronForward,
-          size: 18,
-          color: colorScheme.onSurfaceVariant,
-        ),
+        GlyphIcon(AppGlyphs.chevronForward, size: 18, color: iconColor),
     ];
     Widget start = Row(
       mainAxisSize: scalesDown ? MainAxisSize.min : MainAxisSize.max,
       spacing: 8,
       children: [
         Flexible(
-          child: Text(
+          child: GlassText(
             title,
+            inkRole: GlassInkRole.section,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: style,
@@ -295,11 +294,11 @@ class DashboardFitText extends StatelessWidget {
           return FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
-            child: Text(text, maxLines: 1, style: style),
+            child: GlassText(text, maxLines: 1, style: style),
           );
         }
         return TooltipText(
-          text: Text(
+          text: GlassText(
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -388,7 +387,10 @@ class DashboardChip extends StatelessWidget {
     return Container(
       height: large ? 28 : 24,
       padding: EdgeInsets.symmetric(horizontal: large ? 12 : 10),
-      decoration: ShapeDecoration(color: background, shape: AppShape.full),
+      decoration: ShapeDecoration(
+        color: LiquidGlassScope.surfaceColorOf(context, background),
+        shape: AppShape.full,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
@@ -402,8 +404,9 @@ class DashboardChip extends StatelessWidget {
               child: const SizedBox.square(dimension: 6),
             ),
           Flexible(
-            child: Text(
+            child: GlassText(
               label,
+              inkRole: GlassInkRole.small,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.caption1
@@ -441,7 +444,10 @@ class DashboardBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final shape = AppShape.all(radius);
     final content = Padding(padding: padding, child: child);
-    final fill = color ?? DashboardColors.of(context).tone;
+    final fill = LiquidGlassScope.surfaceColorOf(
+      context,
+      color ?? DashboardColors.of(context).tone,
+    );
     final onTap = this.onTap;
     if (onTap == null) {
       return DecoratedBox(
@@ -476,12 +482,37 @@ class ShapeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final content = child;
     return CustomPaint(
       painter: ShapePainter(path: shapePathOf(shape), color: color),
       child: SizedBox.square(
         dimension: size,
-        child: child == null ? null : Center(child: child),
+        child: content == null
+            ? null
+            : Center(
+                child: color.a == 1
+                    ? SolidDashboardInk(child: content)
+                    : content,
+              ),
       ),
+    );
+  }
+}
+
+/// Opaque controls use the foreground chosen for their painted fill.
+class SolidDashboardInk extends StatelessWidget {
+  const SolidDashboardInk({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!LiquidGlassScope.foregroundOf(context)) return child;
+    return LiquidGlassScope(
+      enabled: LiquidGlassScope.of(context),
+      quality: LiquidGlassScope.qualityOf(context),
+      foregroundEnabled: false,
+      child: child,
     );
   }
 }

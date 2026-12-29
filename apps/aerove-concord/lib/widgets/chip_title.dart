@@ -81,7 +81,7 @@ class ChipTitle extends StatelessWidget {
     final style = this.style;
     final chip = this.chip;
     final expire = this.expire;
-    final text = Text(
+    final text = GlassText(
       title,
       style: style,
       strutStyle: StrutStyle.fromTextStyle(

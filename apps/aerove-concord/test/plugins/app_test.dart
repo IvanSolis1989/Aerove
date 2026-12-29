@@ -25,6 +25,27 @@ void main() {
     App().clearPackageIconCache();
   });
 
+  test(
+    'reads Android appearance capabilities from the native bridge',
+    () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            expect(call.method, 'getAppearancePerformance');
+            return {
+              'memoryMiB': 6144,
+              'lowRamDevice': false,
+              'mediaPerformanceClass': 33,
+            };
+          });
+
+      expect(await App().getAppearancePerformance(), (
+        memoryMiB: 6144,
+        lowRamDevice: false,
+        mediaPerformanceClass: 33,
+      ));
+    },
+  );
+
   test('requests every package icon from Android only once', () async {
     var iconCallCount = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

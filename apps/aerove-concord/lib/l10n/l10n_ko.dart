@@ -159,6 +159,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get noProfileDirect => '프로필 없음, 모든 트래픽 직접 연결';
 
   @override
+  String get dashboardNetworkControl => '네트워크 제어';
+
+  @override
+  String get dashboardNetworkOverview => '네트워크 개요';
+
+  @override
   String get serviceStatus => '서비스 상태';
 
   @override
@@ -1086,6 +1092,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => '맑은 광채';
+
+  @override
+  String get liquidGlassModeUltraFallback => '이 기기에서는 ‘은은한 젖빛’으로 표시됩니다.';
 
   @override
   String get auroraWallpaper => '생동하는 오로라';

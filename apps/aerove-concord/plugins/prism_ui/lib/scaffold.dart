@@ -16,6 +16,7 @@ import 'package:prism_ui/view_scope.dart';
 import 'button.dart';
 import 'common_button.dart';
 import 'inherited.dart';
+import 'liquid_glass.dart';
 import 'loading.dart';
 import 'popup.dart';
 import 'sheet.dart';
@@ -139,7 +140,10 @@ class PrismScaffold extends StatelessWidget {
             child: FloatingBarScope(
               inset: overlap,
               child: overlap > 0
-                  ? _FocusClearOfBar(inset: overlap, child: content)
+                  ? ClipRect(
+                      clipper: _ToolbarBodyClipper(overlap),
+                      child: _FocusClearOfBar(inset: overlap, child: content),
+                    )
                   : content,
             ),
           );
@@ -175,8 +179,6 @@ class PrismScaffold extends StatelessWidget {
       );
     }
     final sheetBody = FloatingHeaderBody(
-      backgroundColor:
-          backgroundColor ?? SurfaceLevel.page.colorOf(context.colorScheme),
       header: SheetToolBar(appBar: bar, dragHandle: surface.hasDragHandle),
       footer: foot == null || footHidden
           ? null
@@ -240,13 +242,20 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
       Size.fromHeight(isCompact ? sheetToolbarHeight : pageToolbarHeight);
 
   Widget _floating(BuildContext context, Widget bar) {
+    final content = _WindowControlsClearance(child: bar);
+    if (ScaffoldSurface.of(context).isModal) {
+      return content;
+    }
     final top = MediaQuery.paddingOf(context).top;
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
     return FloatingHeader(
       backgroundColor:
-          backgroundColor ?? SurfaceLevel.page.colorOf(context.colorScheme),
+          backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
       fadeStart: top / (top + pageToolbarHeight),
       overhang: _headerOverhang,
-      child: _WindowControlsClearance(child: bar),
+      glass: glass,
+      child: glass ? GlassSurfaceScope(child: content) : content,
     );
   }
 
@@ -276,6 +285,22 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
       ],
     );
   }
+}
+
+/// Keeps body ink and hit targets below the toolbar while the viewport
+/// retains its existing inset and sticky sliver geometry.
+class _ToolbarBodyClipper extends CustomClipper<Rect> {
+  const _ToolbarBodyClipper(this.inset);
+
+  final double inset;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, math.min(inset, size.height), size.width, size.height);
+
+  @override
+  bool shouldReclip(_ToolbarBodyClipper oldClipper) =>
+      inset != oldClipper.inset;
 }
 
 class AppBarClearance extends StatelessWidget {
@@ -556,7 +581,9 @@ class _ScaffoldFrame extends StatelessWidget {
       );
     }
     return Surface(
-      color: backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
+      color: GlassSurfaceScope.of(context)
+          ? Colors.transparent
+          : backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
       child: Stack(
         children: [
           Positioned(
@@ -601,6 +628,7 @@ class AppBar extends StatelessWidget {
     this.titleSpacing,
     this.toolbarHeight,
     this.titleTextStyle,
+    this.statusBackgroundColor,
     this.systemOverlayStyle,
     this.clipBehavior = Clip.hardEdge,
   });
@@ -615,14 +643,16 @@ class AppBar extends StatelessWidget {
   final double? toolbarHeight;
   final TextStyle? titleTextStyle;
 
-  /// The status bar over the bar; by default the one that reads on the
-  /// page's surface.
+  /// The base tone behind the status icons when the page overrides its fill.
+  final Color? statusBackgroundColor;
+
+  /// The status bar style over the bar. Its default follows the page's tone.
   final SystemUiOverlayStyle? systemOverlayStyle;
   final Clip clipBehavior;
 
   static SystemUiOverlayStyle _overlayStyleOn(Color color) {
-    final luminance = color.computeLuminance();
-    final style = (luminance + 0.05) * (luminance + 0.05) > 0.15
+    final luminance = color.computeLuminance() + 0.05;
+    final style = luminance / 0.05 >= 1.05 / luminance
         ? SystemUiOverlayStyle.dark
         : SystemUiOverlayStyle.light;
     return SystemUiOverlayStyle(
@@ -636,6 +666,8 @@ class AppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
+    final background =
+        statusBackgroundColor ?? Theme.of(context).scaffoldBackgroundColor;
     final compact = isCompactBar(context, ViewScope.isMobileOf(context));
     final leading = this.leading;
     Widget? title = this.title;
@@ -686,7 +718,9 @@ class AppBar extends StatelessWidget {
     return Semantics(
       container: true,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: systemOverlayStyle ?? _overlayStyleOn(colorScheme.surface),
+        value:
+            systemOverlayStyle ??
+            _overlayStyleOn(Color.alphaBlend(background, colorScheme.surface)),
         // The ink of a control in the bar, which would fall under the
         // header's fade on the page's own surface.
         child: Surface.transparent(

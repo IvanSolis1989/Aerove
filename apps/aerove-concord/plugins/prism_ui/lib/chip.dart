@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/button.dart';
 import 'package:prism_ui/card.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/measure.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
@@ -29,20 +31,23 @@ class Chip extends StatelessWidget {
     final colorScheme = context.colorScheme;
     final deletable = onDeleted != null;
     final filled = selected && !deletable;
+    final onPrimary = filled && !LiquidGlassScope.of(context);
     final trailing = deletable ? Glyphs.close : null;
     final content = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
         Flexible(
-          child: Text(
+          child: GlassText(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyle.subheadline
                 .of(context, emphasized: true)
                 .copyWith(
-                  color: filled ? colorScheme.onPrimary : colorScheme.onSurface,
+                  color: onPrimary
+                      ? colorScheme.onPrimary
+                      : colorScheme.onSurface,
                 ),
           ),
         ),
@@ -50,7 +55,7 @@ class Chip extends StatelessWidget {
           GlyphIcon(
             trailing,
             size: 16,
-            color: filled
+            color: onPrimary
                 ? colorScheme.onPrimary
                 : colorScheme.onSurfaceVariant,
           ),
@@ -92,6 +97,7 @@ class TonalChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fill = LiquidGlassScope.surfaceColorOf(context, color);
     final style = AppTextStyle.caption1
         .of(context, emphasized: true)
         .copyWith(color: foregroundColor);
@@ -99,7 +105,7 @@ class TonalChip extends StatelessWidget {
       padding: _padding,
       child: _CapCentered(
         fontSize: style.fontSize!,
-        child: Text(
+        child: GlassText(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -110,12 +116,12 @@ class TonalChip extends StatelessWidget {
     final onPressed = this.onPressed;
     if (onPressed == null) {
       return DecoratedBox(
-        decoration: ShapeDecoration(color: color, shape: AppShape.sm),
+        decoration: ShapeDecoration(color: fill, shape: AppShape.sm),
         child: content,
       );
     }
     return PressSurface(
-      fill: color,
+      fill: fill,
       shape: AppShape.sm,
       inkColor: foregroundColor,
       childFills: true,

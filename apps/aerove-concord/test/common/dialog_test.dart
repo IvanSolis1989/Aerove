@@ -51,7 +51,7 @@ String? _focusedButtonLabel() {
   if (button == null) return null;
   final label = find.descendant(
     of: find.byWidget(button),
-    matching: find.byType(Text),
+    matching: find.bySubtype<Text>(),
   );
   return (label.evaluate().single.widget as Text).data;
 }
@@ -194,7 +194,7 @@ void main() {
       expect(state.position.maxScrollExtent, 0);
     }
     expect(
-      tester.getSize(find.byType(SelectableText)).height,
+      tester.getSize(find.bySubtype<SelectableText>()).height,
       greaterThan(500),
     );
 
@@ -472,7 +472,6 @@ void main() {
     tester,
   ) async {
     await _pumpHost(tester);
-
     final agreed = requestDisclaimerConsent();
     await tester.pumpAndSettle();
     expect(_disclaimerAgreeButton(tester).onPressed, isNotNull);
@@ -553,7 +552,9 @@ void main() {
     final statement = _noServiceStatement(tester);
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is SelectableText && widget.data == statement,
+        (widget) =>
+            widget is SelectableText &&
+            (widget.data ?? widget.textSpan?.toPlainText()) == statement,
       ),
       findsOneWidget,
     );
@@ -566,7 +567,6 @@ void main() {
     );
     final field = find.byType(TextField);
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-
     await tester.showKeyboard(field);
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(

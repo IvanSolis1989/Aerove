@@ -231,10 +231,11 @@ void main() {
     expect(asked, unorderedEquals(shownIds));
     for (final target in ServiceTarget.values.take(2)) {
       expect(tile(target), findsOneWidget);
+      expect(find.text(target.label), findsOneWidget);
     }
     expect(tile(ServiceTarget.values[2]), findsNothing);
     expect(find.text('45 ms'), findsNWidgets(2));
-    expect(find.text(ServiceTarget.google.label), findsNothing);
+    expect(find.text(ServiceTarget.values[2].label), findsNothing);
   });
 
   testWidgets('a desktop card checks the first four services', (tester) async {
@@ -333,7 +334,7 @@ void main() {
     expect(
       tester
           .getTopLeft(
-            find.descendant(of: tile(first), matching: find.byType(Text)),
+            find.descendant(of: tile(first), matching: find.text(first.label)),
           )
           .dy,
       greaterThan(cell(first).center.dy),
@@ -676,32 +677,20 @@ void main() {
     await tester.tap(find.byType(ServiceStatusCard));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ServiceStatusSheet), findsOneWidget);
+    final sheet = find.byType(ServiceStatusSheet);
+    Finder sheetText(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(sheet, findsOneWidget);
     expect(asked, unorderedEquals(shownIds));
     expect(find.text('Not checked'), findsWidgets);
+    expect(sheetText(ServiceTarget.github.label), findsOneWidget);
+    expect(sheetText('30 ms'), findsNWidgets(shownIds.length));
     expect(
-      find.descendant(
-        of: find.byType(ServiceStatusSheet),
-        matching: find.text(ServiceTarget.github.label),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(ServiceStatusSheet),
-        matching: find.text('30 ms'),
-      ),
+      sheetText(DateTime.fromMillisecondsSinceEpoch(1700000000000).showTime),
       findsNWidgets(shownIds.length),
     );
-    expect(
-      find.text(DateTime.fromMillisecondsSinceEpoch(1700000000000).showTime),
-      findsNothing,
-    );
     final list = tester.widget<SliverPrismList>(
-      find.descendant(
-        of: find.byType(ServiceStatusSheet),
-        matching: find.byType(SliverPrismList),
-      ),
+      find.descendant(of: sheet, matching: find.byType(SliverPrismList)),
     );
     expect(list.itemCount, ServiceTarget.values.length);
     for (final tooltip in ['Check all', 'Manage services']) {
@@ -1110,11 +1099,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked, unorderedEquals(shownIds));
 
-    containerOf(tester)
-        .read(appSettingProvider.notifier)
-        .value = const AppSettingProps(
-      disabledServices: ['google'],
-    );
+    containerOf(tester).read(appSettingProvider.notifier).value =
+        const AppSettingProps(disabledServices: ['google']);
     await tester.pumpAndSettle();
 
     expect(tile(ServiceTarget.google), findsNothing);

@@ -26,9 +26,21 @@ class DashboardColors {
     return DashboardColors._(
       page: SurfaceLevel.page.colorOf(colorScheme),
       card: card,
-      tone: SurfaceLevel.block.colorOf(colorScheme),
-      tone2: SurfaceLevel.inset.colorOf(colorScheme),
-      track: colorScheme.surfaceContainerHighest,
+      tone: LiquidGlassScope.surfaceColorOf(
+        context,
+        SurfaceLevel.block.colorOf(colorScheme),
+        opacity: 0.08,
+      ),
+      tone2: LiquidGlassScope.surfaceColorOf(
+        context,
+        SurfaceLevel.inset.colorOf(colorScheme),
+        opacity: 0.12,
+      ),
+      track: LiquidGlassScope.surfaceColorOf(
+        context,
+        colorScheme.surfaceContainerHighest,
+        opacity: 0.16,
+      ),
       thumb: colorScheme.outline,
       series2: Color.alphaBlend(
         colorScheme.primary.withValues(alpha: 0.45),

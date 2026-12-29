@@ -7,6 +7,8 @@ import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/dashboard.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
+import 'package:aerove_concord/views/dashboard/widgets/current_outbound_toggle.dart';
+import 'package:aerove_concord/views/dashboard/widgets/service_status_badge.dart';
 import 'package:aerove_concord/views/dashboard/widgets/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -443,11 +445,25 @@ void main() {
     final card = rectOf(tester, StatusCard);
     expect(card.left, 16);
     expect(card.right, 400 - 16);
+    expect(find.text('Network controls'), findsOneWidget);
+    expect(find.text('Network overview'), findsOneWidget);
+    final start = tester.widget<OutboundStartToggle>(
+      find.byType(OutboundStartToggle),
+    );
+    expect(start.size, 88);
+    expect(start.droplet, isTrue);
     expect(
       find.byKey(const ValueKey('dashboard-control-vpnButton')),
       findsOneWidget,
     );
     expect(find.byType(NetworkTakeoverCard), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(ServiceStatusCard),
+        matching: find.byType(ServiceBadge),
+      ),
+      findsNWidgets(4),
+    );
     expect(
       find.descendant(
         of: find.byType(ServiceStatusCard),

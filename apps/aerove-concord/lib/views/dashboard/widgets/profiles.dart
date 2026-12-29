@@ -97,7 +97,7 @@ class ProfilesCard extends ConsumerWidget {
     final Widget? end = switch ((endText, expiry)) {
       (final text?, final expiry?) => Tooltip(
         message: _expiryText(context, expiry),
-        child: Text(
+        child: GlassText(
           text,
           maxLines: 1,
           style: _daysLeft(expiry) <= _soonDays
@@ -105,7 +105,7 @@ class ProfilesCard extends ConsumerWidget {
               : label,
         ),
       ),
-      (final text?, null) => Text(text, maxLines: 1, style: label),
+      (final text?, null) => GlassText(text, maxLines: 1, style: label),
       _ => null,
     };
     final sync = profile != null && profile.type == ProfileType.url
@@ -189,7 +189,7 @@ class ProfilesCard extends ConsumerWidget {
                   spacing: _rowGap,
                   children: [
                     Expanded(
-                      child: Text(
+                      child: GlassText(
                         (fits ? updated : time) ?? '',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -274,12 +274,12 @@ class _ConfigStatsState extends ConsumerState<_ConfigStats>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: alignment,
       children: [
-        Text(
+        GlassText(
           value == null ? '—' : dashboardCount(value),
           maxLines: 1,
           style: figure,
         ),
-        Text(name, maxLines: 1, style: label),
+        GlassText(name, maxLines: 1, style: label),
       ],
     );
     return LayoutBuilder(
@@ -363,7 +363,7 @@ class _UsageMeter extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               spacing: _rowGap,
               children: [
-                Text.rich(
+                GlassText.rich(
                   TextSpan(
                     children: [
                       TextSpan(text: usage.share.percentText, style: percent),
@@ -372,7 +372,7 @@ class _UsageMeter extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: Text(
+                  child: GlassText(
                     traffic,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -42,6 +42,7 @@ class LensGlass extends StatelessWidget {
       return body ?? const SizedBox.shrink();
     }
     return LiquidGlass(
+      contentBackdrop: true,
       style: LiquidGlassStyle.lens(
         context.colorScheme,
       ).copyWith(dispersion: dispersion).scale(amount),
@@ -81,6 +82,7 @@ class LensContent extends StatelessWidget {
   final Widget child;
 
   static bool bendsIn(BuildContext context) =>
+      LiquidGlassScope.of(context) &&
       LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
 
   /// [color] for something drawn in a [LensContent], lit here where there is
@@ -102,7 +104,7 @@ class LensContent extends StatelessWidget {
     final amount = LensGlass.seen(lift);
     final bends = ultra && amount > 0;
     return _LensLight(
-      light: ultra ? 1 : style.brightness,
+      light: LiquidGlassScope.of(context) && !ultra ? style.brightness : 1,
       child: ClipPath(
         clipper: _LensClip(rect, textDirection),
         clipBehavior: bends ? Clip.antiAliasWithSaveLayer : Clip.antiAlias,
@@ -118,6 +120,7 @@ class LensContent extends StatelessWidget {
                 width: rect.width,
                 height: rect.height,
                 child: LiquidGlass(
+                  contentBackdrop: true,
                   style: style.copyWith(ground: ground).scale(amount),
                 ),
               ),

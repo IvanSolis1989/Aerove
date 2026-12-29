@@ -47,7 +47,7 @@ class FilterRegexText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return GlassText(
       regex,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,

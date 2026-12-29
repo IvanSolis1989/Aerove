@@ -159,6 +159,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get noProfileDirect => 'プロファイル未使用、すべて直接接続';
 
   @override
+  String get dashboardNetworkControl => 'ネットワーク制御';
+
+  @override
+  String get dashboardNetworkOverview => 'ネットワーク概要';
+
+  @override
   String get serviceStatus => 'サービスの状態';
 
   @override
@@ -1086,6 +1092,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => '澄んだきらめき';
+
+  @override
+  String get liquidGlassModeUltraFallback => 'この端末では「ふんわり磨りガラス」で表示されます。';
 
   @override
   String get auroraWallpaper => 'ゆらめくオーロラ';

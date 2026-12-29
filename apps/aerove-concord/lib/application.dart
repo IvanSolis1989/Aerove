@@ -161,16 +161,13 @@ class ApplicationState extends ConsumerState<Application> {
             AppUiLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
           ],
-          builder: (context, child) {
-            return AeroApplicationSurface(
-              child: buildManagerStack(
-                isDesktop: system.isDesktop,
-                onConnectivityChanged: _handleConnectivityChanged,
-                terminateSignals: _terminateSignals,
-                child: child!,
-              ),
-            );
-          },
+          builder: (_, child) => buildManagerStack(
+            isDesktop: system.isDesktop,
+            onConnectivityChanged: _handleConnectivityChanged,
+            terminateSignals: _terminateSignals,
+            child: child!,
+          ),
+          surfaceBuilder: (child) => AeroApplicationSurface(child: child),
           title: appTitle(developerBuild: ref.watch(isDeveloperBuildProvider)),
           locale: getLocaleForString(locale),
           supportedLocales: AppLocalizations.supportedLocales,
@@ -180,11 +177,6 @@ class ApplicationState extends ConsumerState<Application> {
           textScale: textScale.enable ? textScale.scale : null,
           minTextScale: minTextScale,
           maxTextScale: maxTextScale,
-          liquidGlass:
-              themeProps.liquidGlass == LiquidGlassMode.ultra &&
-                  !MediaQuery.highContrastOf(context)
-              ? LiquidGlassQuality.ultra
-              : null,
           emojiFont: (family: FontFamily.twEmoji.value, pattern: emojiPattern),
           stackedBanners: !ref.watch(isMobileViewProvider),
           bannerTopInset: ref.watch(overlayTopOffsetProvider),

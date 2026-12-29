@@ -9,6 +9,7 @@ import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/profiles/custom/custom.dart';
 import 'package:aerove_concord/views/profiles/extend/extend.dart';
+import 'package:aerove_concord/widgets/subscription_usage_fill.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -358,9 +359,11 @@ class ProfileItem extends ConsumerWidget {
 
   String _subtitle(BuildContext context) {
     final info = _subscriptionInfo;
-    if (info != null && info.usage != null) {
+    final percent = SubscriptionUsageFill.percentageOf(context, info);
+    if (info != null && percent != null) {
       final used = info.upload + info.download;
-      return '${used.traffic.show} / ${info.total.traffic.show}';
+      final traffic = '${used.traffic.show} / ${info.total.traffic.show}';
+      return '$traffic · $percent ${context.appLocalizations.usedShort}';
     }
     final appLocalizations = context.appLocalizations;
     return switch (profile.type) {
@@ -538,30 +541,33 @@ class ProfileItem extends ConsumerWidget {
         onPressed: () {
           onChanged(profile.id);
         },
-        child: ListItem(
-          key: Key(profile.id.toString()),
-          minTileHeight: _profileItemHeight,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              if (profile.type == ProfileType.custom)
-                _GroupsCountChip(profileId: profile.id)
-              else
-                _buildTrailing(context, isUpdating: isUpdating),
-              if (isSelected) const SelectionBadge(size: 24),
-            ],
-          ),
-          title: ChipTitle(
-            title: profile.realLabel,
-            expire: subscriptionInfo?.expireDate,
-            style: AppTextStyle.headline.of(context),
-          ),
-          subtitle: Text(
-            _subtitle(context),
-            style: AppTextStyle.footnote.of(context).toLighter,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+        child: SubscriptionUsageFill(
+          info: subscriptionInfo,
+          child: ListItem(
+            key: Key(profile.id.toString()),
+            minTileHeight: _profileItemHeight,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (profile.type == ProfileType.custom)
+                  _GroupsCountChip(profileId: profile.id)
+                else
+                  _buildTrailing(context, isUpdating: isUpdating),
+                if (isSelected) const SelectionBadge(size: 24),
+              ],
+            ),
+            title: ChipTitle(
+              title: profile.realLabel,
+              expire: subscriptionInfo?.expireDate,
+              style: AppTextStyle.headline.of(context),
+            ),
+            subtitle: GlassText(
+              _subtitle(context),
+              style: AppTextStyle.footnote.of(context).toLighter,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
       ),

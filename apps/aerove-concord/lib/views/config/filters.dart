@@ -123,7 +123,11 @@ class _FilterItem extends StatelessWidget {
         start: context.listInsets.leading,
       ),
       title: TooltipText(
-        text: Text(filter.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        text: GlassText(
+          filter.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       subtitle: FilterRegexText(filter.regex),
       trailing: Checkbox(

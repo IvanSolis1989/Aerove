@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/tooltip.dart';
 
 /// [text], with a tooltip of its whole string once it is cut short.
@@ -124,7 +125,7 @@ class TooltipLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TooltipText(
-      text: Text(
+      text: GlassText(
         text,
         maxLines: maxLines,
         overflow: TextOverflow.ellipsis,
@@ -241,7 +242,7 @@ class EmojiText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(
+    return GlassText.rich(
       _spanOf(text, style, EmojiFont.of(context)),
       style: style,
       maxLines: maxLines,

@@ -160,6 +160,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get noProfileDirect => 'Sans profil, tout le trafic passe en direct';
 
   @override
+  String get dashboardNetworkControl => 'Contrôles réseau';
+
+  @override
+  String get dashboardNetworkOverview => 'Vue d’ensemble du réseau';
+
+  @override
   String get serviceStatus => 'État des services';
 
   @override
@@ -782,7 +788,8 @@ class AppLocalizationsFr extends AppLocalizations {
       locale: localeName,
       other:
           'Fermer les $count connexions actives ? Les applications qui les utilisent se reconnectent d\'elles-mêmes, mais les téléchargements et appels en cours peuvent être coupés.',
-      one: 'Fermer la connexion active ? L\'application qui l\'utilise se reconnecte d\'elle-même, mais un téléchargement ou un appel en cours peut être coupé.',
+      one:
+          'Fermer la connexion active ? L\'application qui l\'utilise se reconnecte d\'elle-même, mais un téléchargement ou un appel en cours peut être coupé.',
     );
     return '$_temp0';
   }
@@ -1127,6 +1134,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => 'Éclat limpide';
+
+  @override
+  String get liquidGlassModeUltraFallback =>
+      'S’affiche en Givre doux sur cet appareil.';
 
   @override
   String get auroraWallpaper => 'Aurore animée';
@@ -5475,7 +5486,8 @@ class AppLocalizationsFr extends AppLocalizations {
       locale: localeName,
       other:
           '$count entrées de cet abonnement ont été ignorées. Vous pouvez l’approuver dans ses réglages.',
-      one: '1 entrée de cet abonnement a été ignorée. Vous pouvez l’approuver dans ses réglages.',
+      one:
+          '1 entrée de cet abonnement a été ignorée. Vous pouvez l’approuver dans ses réglages.',
     );
     return '$_temp0';
   }

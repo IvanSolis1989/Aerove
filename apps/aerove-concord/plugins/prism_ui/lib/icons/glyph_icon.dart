@@ -1,4 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/icons/glyph.dart';
 import 'package:prism_ui/icons/glyph_painter.dart';
 import 'package:prism_ui/list_leading_space.dart';
@@ -27,15 +29,20 @@ class GlyphIcon extends StatelessWidget implements ListLeadingSpace {
     final color = this.color ?? iconTheme.color!;
     final opacity = iconTheme.opacity ?? 1;
     final side = size ?? iconTheme.size ?? Glyph.size;
-    final icon = SizedBox.square(
-      dimension: side,
-      child: Center(
-        child: CustomPaint(
-          size: Size.square(side),
-          painter: GlyphPainter(
-            glyph: glyph,
-            fill: fill ?? iconTheme.fill ?? 0,
-            color: color.withValues(alpha: color.a * opacity),
+    final resolved = GlassForeground.iconColorOf(context, color, opacity);
+    final icon = GlassInk(
+      source: resolved,
+      role: GlassInkRole.icon,
+      child: SizedBox.square(
+        dimension: side,
+        child: Center(
+          child: CustomPaint(
+            size: Size.square(side),
+            painter: GlyphPainter(
+              glyph: glyph,
+              fill: fill ?? iconTheme.fill ?? 0,
+              color: resolved,
+            ),
           ),
         ),
       ),

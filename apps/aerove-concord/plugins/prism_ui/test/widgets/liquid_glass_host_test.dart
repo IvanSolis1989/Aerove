@@ -14,13 +14,13 @@ const _red = Color(0xFFFF0000);
 const _green = Color(0xFF00FF00);
 const _blue = Color(0xFF0000FF);
 const _clear = LiquidGlassStyle(tint: Colors.transparent, blur: 0);
-
 typedef _Pane = ({
   Rect pane,
   Rect slot,
   Rect place,
   double scale,
   int level,
+  bool wallpaper,
   ui.Image atlas,
 });
 

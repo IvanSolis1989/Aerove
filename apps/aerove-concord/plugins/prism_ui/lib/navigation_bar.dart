@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -27,29 +29,46 @@ class NavigationBar extends StatelessWidget {
 
   static const _height = 80.0;
 
+  static double _contentHeightOf(BuildContext context) {
+    const caption = AppTextStyle.caption1;
+    final scale =
+        MediaQuery.textScalerOf(context).scale(caption.size) / caption.size;
+    return scale <= 1 ? _height : _height + caption.leading * (scale - 1);
+  }
+
+  /// The bar and its system navigation clearance, when drawn over a page.
+  static double insetOf(BuildContext context) =>
+      _contentHeightOf(context) + MediaQuery.paddingOf(context).bottom;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    return Surface(
-      color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
-      child: SafeArea(
-        child: SizedBox(
-          height: _height,
-          child: Row(
-            children: [
-              for (final (index, destination) in destinations.indexed)
-                Expanded(
-                  child: _Destination(
-                    destination: destination,
-                    selected: index == selectedIndex,
-                    onTap: () => onDestinationSelected(index),
-                  ),
+    final color = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
+    final bar = SafeArea(
+      top: false,
+      child: SizedBox(
+        height: _contentHeightOf(context),
+        child: Row(
+          children: [
+            for (final (index, destination) in destinations.indexed)
+              Expanded(
+                child: _Destination(
+                  destination: destination,
+                  selected: index == selectedIndex,
+                  onTap: () => onDestinationSelected(index),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
+    return LiquidGlassScope.of(context)
+        ? LiquidGlass(
+            borderRadius: BorderRadius.zero,
+            style: LiquidGlassStyle.tinted(colorScheme, color),
+            child: bar,
+          )
+        : Surface(color: color, child: bar);
   }
 }
 
@@ -65,12 +84,19 @@ class _Destination extends StatelessWidget {
   final VoidCallback onTap;
 
   static const _indicator = Size(64, 32);
-  static const _motion = Duration(milliseconds: 500);
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final floating = SurfaceLevel.floatingOf(colorScheme);
+    final indicator = floating.next.colorOf(colorScheme);
+    final icon = IconTheme.merge(
+      data: IconThemeData(
+        size: 24,
+        color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+      ),
+      child: destination.icon,
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -83,40 +109,20 @@ class _Destination extends StatelessWidget {
           children: [
             SizedBox.fromSize(
               size: _indicator,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(end: selected ? 1 : 0),
-                    duration: context.motionDuration(_motion),
-                    curve: Curves.easeInOutCubicEmphasized,
-                    builder: (context, t, _) => Opacity(
-                      opacity: t.clamp(0.0, 1.0),
-                      child: Transform.scale(
-                        scaleX: t,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: floating.next.colorOf(colorScheme),
-                            shape: AppShape.full,
-                          ),
-                          child: const SizedBox.expand(),
-                        ),
+              child: selected
+                  ? DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: indicator,
+                        shape: AppShape.full,
                       ),
-                    ),
-                  ),
-                  IconTheme.merge(
-                    data: IconThemeData(
-                      size: 24,
-                      color: selected
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    child: destination.icon,
-                  ),
-                ],
-              ),
+                      child: GlassInkBackground(
+                        color: indicator,
+                        child: Center(child: icon),
+                      ),
+                    )
+                  : Center(child: icon),
             ),
-            Text(
+            GlassText(
               destination.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

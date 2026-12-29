@@ -82,7 +82,7 @@ class AuroraSettings extends ConsumerWidget {
                 .read(themeSettingProvider.notifier)
                 .update((theme) => shuffleAuroraWallpaper(theme)),
             icon: const GlyphIcon(AppGlyphs.shuffle),
-            label: Text(strings.auroraRegenerate),
+            label: GlassText(strings.auroraRegenerate),
           ),
         ],
       ),

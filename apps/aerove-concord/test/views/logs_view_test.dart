@@ -81,7 +81,10 @@ void main() {
 
     expect(hintFinder(), findsOneWidget);
     final label = tester.widget<Text>(
-      find.descendant(of: find.byKey(hintKey), matching: find.byType(Text)),
+      find.descendant(
+        of: find.byKey(hintKey),
+        matching: find.bySubtype<Text>(),
+      ),
     );
     expect(seedLogs().map((log) => log.dateTime), contains(label.data));
 
@@ -249,7 +252,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(LogItem),
-          matching: find.byType(SelectableText),
+          matching: find.byType(EditableText),
         ),
         findsNothing,
       );
@@ -259,7 +262,7 @@ void main() {
 
       final message = find.descendant(
         of: find.byType(Navigator),
-        matching: find.widgetWithText(SelectableText, 'log 199'),
+        matching: find.widgetWithText(GlassSelectableText, 'log 199'),
       );
       expect(message, findsOneWidget);
       expect(find.text('2024-01-01 12:00:199'), findsWidgets);
@@ -280,7 +283,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(LogItem),
-          matching: find.byType(SelectableText),
+          matching: find.byType(EditableText),
         ),
         findsNothing,
       );
@@ -288,7 +291,7 @@ void main() {
       await tester.tap(find.text('log 199'));
       await tester.pumpAndSettle();
 
-      final message = find.widgetWithText(SelectableText, 'log 199');
+      final message = find.widgetWithText(GlassSelectableText, 'log 199');
       expect(message, findsOneWidget);
       expect(tester.getRect(message).left, greaterThan(wide.width / 2));
       expect(

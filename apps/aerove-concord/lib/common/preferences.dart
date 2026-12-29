@@ -18,6 +18,17 @@ class Preferences {
 
   Future<bool> get isInit async => await _store.value != null;
 
+  Future<bool> get isFirstInstall async {
+    final preferences = await _store.value;
+    // Decoders also return null for damaged data. Check presence, even if a
+    // previous install left just a version marker or an unreadable value.
+    return preferences != null &&
+        !preferences.containsKey(configKey) &&
+        !preferences.containsKey(clashConfigKey) &&
+        !preferences.containsKey('version') &&
+        !preferences.containsKey('upgradeVersion');
+  }
+
   Preferences._internal();
 
   static Future<SharedPreferences?> _open() async {

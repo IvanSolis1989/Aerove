@@ -7,9 +7,7 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/manager/app_manager.dart';
 import 'package:aerove_concord/models/common.dart';
 import 'package:aerove_concord/providers/providers.dart';
-import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
-import 'package:aerove_concord/widgets/home_navigation.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -141,31 +139,29 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
         .read(currentPageLabelProvider.notifier)
         .toPage(navigationItems[index].label);
 
-    final material = AeroAppearance.materialOf(context);
-    final overlayFixed = material != LiquidGlassMode.none;
+    final overlayFixed = LiquidGlassScope.of(context);
     final fixedBar = AnimatedVisibility.bottomNavigation(
       key: _fixedBarKey,
       visible: showBar && !floating,
-      child: _NavigationPadding(
-        child: HomeFixedNavigationBar(
-          overlay: overlayFixed,
-          child: NavigationBar(
-            destinations: [
-              for (final (index, item) in navigationItems.indexed)
-                NavigationDestination(
-                  icon: AnimatedGlyph(
-                    glyph: item.glyph,
-                    filled: index == state.currentIndex,
-                  ),
-                  label: item.label.label,
-                ),
-            ],
-            selectedIndex: state.currentIndex,
-            onDestinationSelected: selectDestination,
-          ),
-        ),
+      child: NavigationBar(
+        destinations: [
+          for (final (index, item) in navigationItems.indexed)
+            NavigationDestination(
+              icon: GlyphIcon(
+                item.glyph,
+                fill: index == state.currentIndex ? 1 : 0,
+              ),
+              label: item.label.label,
+            ),
+        ],
+        selectedIndex: state.currentIndex,
+        onDestinationSelected: selectDestination,
       ),
     );
+    final dockDestinations = [
+      for (final item in navigationItems)
+        NavigationDockDestination(glyph: item.glyph, label: item.label.label),
+    ];
 
     return Surface(
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -181,7 +177,7 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
                       inset: showBar && floating
                           ? NavigationDock.insetOf(context)
                           : showBar && overlayFixed
-                          ? HomeFixedNavigationBar.insetOf(context)
+                          ? NavigationBar.insetOf(context)
                           : 0,
                       child: NotificationListener<ScrollNotification>(
                         onNotification: showBar && floating
@@ -202,26 +198,13 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
                   child: AnimatedVisibility.bottomNavigation(
                     visible: showBar && floating,
                     child: BarItemPresence.held(
-                      child: _NavigationPadding(
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _dockCollapsed,
-                          builder: (context, collapsed, child) =>
-                              HomeDockViewport(
-                                collapsed: collapsed,
-                                count: navigationItems.length,
-                                child: child!,
-                              ),
-                          child: NavigationDock(
-                            destinations: [
-                              for (final item in navigationItems)
-                                NavigationDockDestination(
-                                  glyph: item.glyph,
-                                  label: item.label.label,
-                                ),
-                            ],
-                            selectedIndex: state.currentIndex,
-                            onSelected: selectDestination,
-                          ),
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _dockCollapsed,
+                        builder: (context, collapsed, child) => NavigationDock(
+                          collapsed: collapsed,
+                          destinations: dockDestinations,
+                          selectedIndex: state.currentIndex,
+                          onSelected: selectDestination,
                         ),
                       ),
                     ),
@@ -255,26 +238,6 @@ class _BodyPadding extends StatelessWidget {
     return MediaQuery.removePadding(
       removeTop: false,
       removeBottom: hasBottomBar,
-      removeLeft: hasBottomBar,
-      removeRight: hasBottomBar,
-      context: context,
-      child: child,
-    );
-  }
-}
-
-class _NavigationPadding extends StatelessWidget {
-  const _NavigationPadding({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return MediaQuery.removePadding(
-      removeTop: true,
-      removeBottom: false,
-      removeLeft: true,
-      removeRight: true,
       context: context,
       child: child,
     );
@@ -681,10 +644,7 @@ class _FadeTabPageState extends State<_FadeTabPage> {
         painter: _painter,
         mode: SnapshotMode.permissive,
         autoresize: true,
-        child: LiquidGlassHost(
-          enabled: LiquidGlassScope.of(context),
-          child: widget.child,
-        ),
+        child: widget.child,
       ),
     );
   }

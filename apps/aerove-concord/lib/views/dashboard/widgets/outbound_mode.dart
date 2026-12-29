@@ -7,6 +7,7 @@ import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 
@@ -30,7 +31,7 @@ class _NoProfileNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Align(
       alignment: AlignmentDirectional.centerStart,
-      child: Text(
+      child: GlassText(
         context.appLocalizations.noProfileDirect,
         maxLines: maxLines,
         overflow: TextOverflow.ellipsis,
@@ -100,7 +101,7 @@ class OutboundModeCard extends ConsumerWidget {
                               size: 18,
                               color: foreground,
                             ),
-                            Text(
+                            GlassText(
                               item.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -155,7 +156,7 @@ class OutboundModeBar extends ConsumerWidget {
             ),
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: constraints.maxWidth / 4),
-              child: Text(
+              child: GlassText(
                 appLocalizations.outbound,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -192,7 +193,7 @@ class OutboundModeBar extends ConsumerWidget {
                                     color: foreground,
                                   ),
                                   Flexible(
-                                    child: Text(
+                                    child: GlassText(
                                       item.label,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,

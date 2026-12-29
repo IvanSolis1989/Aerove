@@ -160,6 +160,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noProfileDirect => 'No profile, all traffic goes direct';
 
   @override
+  String get dashboardNetworkControl => 'Network controls';
+
+  @override
+  String get dashboardNetworkOverview => 'Network overview';
+
+  @override
   String get serviceStatus => 'Service status';
 
   @override
@@ -1116,6 +1122,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => 'Clear shimmer';
+
+  @override
+  String get liquidGlassModeUltraFallback =>
+      'Displays as Soft frost on this device.';
 
   @override
   String get auroraWallpaper => 'Living Aurora';
@@ -5418,7 +5428,8 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other:
           '$count inbounds of this subscription were ignored. You can trust the subscription in its settings.',
-      one: '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
+      one:
+          '1 inbound of this subscription was ignored. You can trust the subscription in its settings.',
     );
     return '$_temp0';
   }

@@ -30,7 +30,7 @@ class IpQualityText extends ConsumerWidget {
     return Tooltip(
       preferBelow: false,
       message: shownIp,
-      child: Text(
+      child: GlassText(
         shownIp,
         style: style,
         maxLines: 1,

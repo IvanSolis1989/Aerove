@@ -114,7 +114,7 @@ class DisclaimerView extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(bottom: 20),
-                    child: Text(
+                    child: GlassText(
                       appLocalizations.disclaimer,
                       style: AppTextStyle.title2.of(context, emphasized: true),
                     ),
@@ -150,11 +150,9 @@ class _DisclaimerIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: context.raisedSurfaceLevel.colorOf(colorScheme),
-        shape: AppShape.xl,
-      ),
+    return Card(
+      shape: AppShape.xl,
+      inert: true,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Row(
@@ -163,7 +161,7 @@ class _DisclaimerIntro extends StatelessWidget {
             GlyphIcon(AppGlyphs.gavel, size: 28, color: colorScheme.primary),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(
+              child: GlassText(
                 text,
                 style: AppTextStyle.subheadline
                     .of(context)
@@ -202,13 +200,16 @@ class _DisclaimerTerm extends StatelessWidget {
             children: [
               DecoratedBox(
                 decoration: ShapeDecoration(
-                  color: context.raisedSurfaceLevel.colorOf(colorScheme),
+                  color: LiquidGlassScope.surfaceColorOf(
+                    context,
+                    context.raisedSurfaceLevel.colorOf(colorScheme),
+                  ),
                   shape: AppShape.full,
                 ),
                 child: SizedBox.square(
                   dimension: _badgeSize,
                   child: Center(
-                    child: Text(
+                    child: GlassText(
                       '$index',
                       style: AppTextStyle.caption1
                           .of(context, emphasized: true)
@@ -219,7 +220,10 @@ class _DisclaimerTerm extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(title, style: AppTextStyle.headline.of(context)),
+                child: GlassText(
+                  title,
+                  style: AppTextStyle.headline.of(context),
+                ),
               ),
             ],
           ),
@@ -248,7 +252,7 @@ class _TermParagraphs extends StatelessWidget {
         for (final (index, paragraph) in paragraphs.indexed)
           Padding(
             padding: EdgeInsets.only(top: index == 0 ? 0 : 10),
-            child: Text(paragraph, style: style),
+            child: GlassText(paragraph, style: style),
           ),
       ],
     );
@@ -346,7 +350,10 @@ class _ConsentBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: SurfaceLevel.page.colorOf(context.colorScheme),
+        color: LiquidGlassScope.surfaceColorOf(
+          context,
+          SurfaceLevel.page.colorOf(context.colorScheme),
+        ),
       ),
       child: SafeArea(
         top: false,
@@ -404,13 +411,16 @@ class _RestateDialogState extends State<_RestateDialog> {
   Widget _buildStatement(String statement) {
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
+        color: LiquidGlassScope.surfaceColorOf(
+          context,
+          context.raisedSurfaceLevel.colorOf(context.colorScheme),
+        ),
         shape: AppShape.lg,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: SelectableText(
-          statement,
+        child: GlassSelectableText(
+          TextSpan(text: statement),
           style: AppTextStyle.subheadline.of(context).copyWith(height: 1.6),
         ),
       ),
@@ -446,7 +456,7 @@ class _RestateDialogState extends State<_RestateDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          GlassText(
             tip,
             style: AppTextStyle.subheadline
                 .of(context)

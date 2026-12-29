@@ -80,7 +80,7 @@ class _RunTime extends ConsumerWidget {
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: AlignmentDirectional.centerStart,
-        child: Text(
+        child: GlassText(
           getTimeText(runTime),
           maxLines: 1,
           style: DashboardText.figure(
@@ -189,7 +189,7 @@ class _Cell extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 2,
           children: [
-            Text(
+            GlassText(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

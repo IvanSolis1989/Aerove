@@ -91,6 +91,7 @@ class _DecorationListItemState extends State<DecorationListItem> {
       states: _states,
       endIndent: insets.leading,
       child: Card(
+        grouped: !proxyDecorator,
         shape: AppShape.of(listItemRadiusOf(position)),
         isError: widget.invalid,
         isSelected: widget.isSelected,
@@ -111,7 +112,9 @@ class _DecorationListItemState extends State<DecorationListItem> {
                       ? insets.leading
                       : insets.trailing,
                 ),
-            title: _ListRowSeparatorStart(child: widget.title),
+            title: _ListRowSeparatorStart(
+              child: ListRow.glassTextOf(context, widget.title),
+            ),
             subtitle: widget.subtitle,
             minVerticalPadding:
                 widget.minVerticalPadding ??
@@ -127,7 +130,12 @@ class _DecorationListItemState extends State<DecorationListItem> {
             horizontalTitleGap: widget.horizontalTitleGap,
             trailing: sortable == null
                 ? widget.trailing
-                : SortableTrailing(item: sortable, child: widget.trailing),
+                : SortableTrailing(
+                    item: sortable,
+                    child: widget.trailing == null
+                        ? null
+                        : ListRow.glassTextOf(context, widget.trailing!),
+                  ),
           ),
         ),
       ),

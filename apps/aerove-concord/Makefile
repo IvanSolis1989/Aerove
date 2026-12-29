@@ -40,10 +40,10 @@ help: ## List every target and variable
 
 ##@ Environment
 
-setup: submodules pub-get ## Fetch submodules and Dart packages
+setup: submodules pub-get ## Fetch the Concord core and Dart packages
 
-submodules: ## Update git submodules (Concord core, prism_ui)
-	git submodule update --init --recursive
+submodules: ## Update the pinned Concord core
+	git submodule update --init --recursive -- concord
 
 pub-get: ## flutter pub get
 	flutter pub get

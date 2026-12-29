@@ -148,31 +148,36 @@ class _UsageBarsState extends State<UsageBars>
   Widget build(BuildContext context) {
     final peakLabel = widget.peakLabel;
     final labelHeight = peakLabel == null ? 0.0 : widget.peakLabelHeight;
-    final colors = DashboardColors.of(context);
     return SizedBox(
       height: labelHeight + widget.height,
       child: WidthBuilder(
         builder: (context, width) {
           _commit(width, reduceMotion: context.disableAnimations);
           final onSelect = widget.onSelect;
+          final palette = usageChartColorsOf(context);
+          final ink = palette.ink;
+          final plot = RepaintBoundary(
+            child: CustomPaint(
+              painter: _BarsPainter(
+                motion: _motion,
+                revision: _motion.revision,
+                time: _time,
+                selected: widget.selected,
+                proxy: palette.proxy,
+                direct: palette.direct,
+                track: palette.track,
+              ),
+            ),
+          );
           final bars = SizedBox(
             height: widget.height,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                RepaintBoundary(
-                  child: CustomPaint(
-                    painter: _BarsPainter(
-                      motion: _motion,
-                      revision: _motion.revision,
-                      time: _time,
-                      selected: widget.selected,
-                      proxy: context.colorScheme.primary,
-                      direct: colors.series2,
-                      track: colors.track,
-                    ),
-                  ),
-                ),
+                if (ink == null)
+                  plot
+                else
+                  GlassInk(source: ink, role: GlassInkRole.icon, child: plot),
                 if (onSelect != null) _targets(context, onSelect),
               ],
             ),
@@ -189,9 +194,13 @@ class _UsageBarsState extends State<UsageBars>
                   context,
                   ListenableBuilder(
                     listenable: _time,
-                    builder: (context, _) => Text(
-                      dashboardTraffic(
-                        math.max(0.0, _motion.scaleAt(_time.value)).round(),
+                    builder: (context, _) => GlassInk(
+                      source: context.colorScheme.onSurfaceVariant,
+                      role: GlassInkRole.small,
+                      child: Text(
+                        dashboardTraffic(
+                          math.max(0.0, _motion.scaleAt(_time.value)).round(),
+                        ),
                       ),
                     ),
                   ),

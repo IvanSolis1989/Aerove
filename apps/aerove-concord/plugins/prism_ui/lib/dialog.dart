@@ -8,6 +8,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/input.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/motion.dart';
@@ -29,6 +30,9 @@ const double _pressGrowth = 4;
 const double _pressPull = 3;
 const double _pressedFillShare = 0.4;
 const double _pressedDarkDefaultShare = 0.5;
+
+bool _usesAlertGlass(BuildContext context) =>
+    LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
 
 // UIAlertController on iOS 27 grows in from 1.2 times its size and only fades
 // out, both on one critically damped spring that settles in 0.404 s.
@@ -258,7 +262,7 @@ class _AlertGlass extends SingleChildRenderObjectWidget {
   });
 
   final LiquidGlassStyle style;
-  final LiquidGlassRim rim;
+  final LiquidGlassRim? rim;
   final List<BoxShadow> shadows;
 
   @override
@@ -282,6 +286,7 @@ class _RenderAlertGlass extends RenderProxyBox {
   _RenderAlertGlass(this._style, this._rim, this._shadows);
 
   late final _pane = LiquidGlassPane(markNeedsPaint);
+  final _occlusion = LiquidGlassOcclusionPane();
 
   LiquidGlassStyle _style;
   set style(LiquidGlassStyle value) {
@@ -292,8 +297,8 @@ class _RenderAlertGlass extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  LiquidGlassRim _rim;
-  set rim(LiquidGlassRim value) {
+  LiquidGlassRim? _rim;
+  set rim(LiquidGlassRim? value) {
     if (value == _rim) {
       return;
     }
@@ -316,6 +321,7 @@ class _RenderAlertGlass extends RenderProxyBox {
   @override
   void dispose() {
     _pane.dispose();
+    _occlusion.dispose();
     super.dispose();
   }
 
@@ -323,24 +329,34 @@ class _RenderAlertGlass extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     if (_surfaceIn(this) == null) {
       _pane.clear();
-    } else {
-      final rect = _surfaceRectIn(this).shift(offset);
-      // One capture serves the entry's scale and a press.
-      _pane.paint(
-        context,
-        rect,
-        shape: LiquidGlassCorners.circular(
-          AppCorner.alert,
-          shadows: _shadows,
-          rim: _rim,
-        ),
-        style: _style,
-        hold: rect.inflate(_pressGrowth + _pressPull),
-        steadyFrost: true,
-      );
-      _rim.paintLine(context.canvas, rect, AppCorner.alert);
+      _occlusion.clear();
+      super.paint(context, offset);
+      return;
     }
-    super.paint(context, offset);
+    final rect = _surfaceRectIn(this);
+    _occlusion.paint(
+      context,
+      offset,
+      rect: rect,
+      shape: AppShape.all(AppCorner.alert),
+      painter: (context, offset) {
+        final paneRect = rect.shift(offset);
+        // One capture serves the entry's scale and a press.
+        _pane.paint(
+          context,
+          paneRect,
+          shape: LiquidGlassCorners.circular(
+            AppCorner.alert,
+            shadows: _shadows,
+            rim: _rim,
+          ),
+          style: _style,
+          hold: paneRect.inflate(_pressGrowth + _pressPull),
+          steadyFrost: true,
+        );
+        super.paint(context, offset);
+      },
+    );
   }
 }
 
@@ -412,7 +428,7 @@ class AlertDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = this.actions ?? const <Widget>[];
     final contentInset = hasFields ? _actionInset : _textInset;
-    final glass = LiquidGlassScope.of(context);
+    final glass = _usesAlertGlass(context);
     final colorScheme = context.colorScheme;
     final fill = glass ? glassFillOf(colorScheme) : null;
     final dialog = _AlertFrame(
@@ -512,11 +528,17 @@ class AlertDialog extends StatelessWidget {
       maxPull: _pressPull,
       panelOf: _surfaceRectIn,
       child: glass
-          ? _AlertGlass(
-              style: LiquidGlassStyle.alert(colorScheme),
-              rim: LiquidGlassRim.alert(colorScheme),
-              shadows: menuShadows(colorScheme),
-              child: dialog,
+          ? LiquidGlassBody(
+              child: _AlertGlass(
+                style: LiquidGlassStyle.alert(colorScheme),
+                rim:
+                    LiquidGlassScope.qualityOf(context) ==
+                        LiquidGlassQuality.ultra
+                    ? LiquidGlassRim.alert(colorScheme)
+                    : null,
+                shadows: menuShadows(colorScheme),
+                child: GlassSurfaceScope(child: dialog),
+              ),
             )
           : dialog,
     );
@@ -526,15 +548,15 @@ class AlertDialog extends StatelessWidget {
     final trailing = this.trailing;
     if (!hasFields) {
       return trailing == null
-          ? Text(title)
+          ? GlassText(title)
           : Row(
               children: [
-                Expanded(child: Text(title)),
+                Expanded(child: GlassText(title)),
                 trailing,
               ],
             );
     }
-    final text = Text(title, textAlign: TextAlign.center);
+    final text = GlassText(title, textAlign: TextAlign.center);
     if (trailing == null) {
       return SizedBox(width: double.infinity, child: text);
     }
@@ -708,13 +730,24 @@ class _AlertAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final fill = this.fill ?? context.raisedSurfaceLevel.colorOf(colorScheme);
-    final foreground = isDefault
+    final glass = _usesAlertGlass(context);
+    final fill =
+        this.fill ??
+        (glass
+            ? glassFillOf(colorScheme)
+            : context.raisedSurfaceLevel.colorOf(colorScheme));
+    final foreground = isDefault && glass
+        ? colorScheme.primary
+        : isDefault
         ? colorScheme.onPrimary
         : destructive
         ? colorScheme.destructive
         : colorScheme.onSurface;
-    final background = isDefault ? colorScheme.primary : fill;
+    final background = !isDefault
+        ? fill
+        : glass
+        ? glassChosenFillOf(colorScheme)
+        : colorScheme.primary;
     final pressedShare = switch ((isDefault, colorScheme.brightness)) {
       (true, Brightness.dark) => _pressedDarkDefaultShare,
       (false, Brightness.dark) => 1.0,
@@ -751,7 +784,7 @@ class _AlertAction extends StatelessWidget {
           ringStandsOff: isDefault,
         ),
       ),
-      child: child,
+      child: glass ? glassFlatLabel(context, child) : child,
     );
   }
 }

@@ -174,6 +174,12 @@ class _NavigationBarItem extends ConsumerWidget {
     final floatingBar = ref.watch(themeFloatingBarProvider);
     final material = ref.watch(themeMaterialProvider);
     final colorScheme = context.colorScheme;
+    final theme = ref.watch(themeSettingProvider);
+    final wallpaper = auroraThemePreview(
+      context,
+      theme,
+      colorScheme.brightness,
+    );
     return PreviewChoiceGroup<bool>(
       info: Info(
         label: appLocalizations.navigationBarStyle,
@@ -189,6 +195,7 @@ class _NavigationBarItem extends ConsumerWidget {
               colorScheme: colorScheme,
               floatingBar: true,
               material: material,
+              wallpaper: wallpaper,
             ),
           ),
         ),
@@ -200,6 +207,7 @@ class _NavigationBarItem extends ConsumerWidget {
               colorScheme: colorScheme,
               floatingBar: false,
               material: material,
+              wallpaper: wallpaper,
             ),
           ),
         ),
@@ -225,11 +233,18 @@ class _TabAnimationItem extends ConsumerWidget {
     final floatingBar = ref.watch(themeFloatingBarProvider);
     final material = ref.watch(themeMaterialProvider);
     final colorScheme = context.colorScheme;
+    final theme = ref.watch(themeSettingProvider);
+    final wallpaper = auroraThemePreview(
+      context,
+      theme,
+      colorScheme.brightness,
+    );
     Widget switching(TabAnimation tabAnimation) => MiniScreenThumb(
       screen: MiniScreen(
         colorScheme: colorScheme,
         floatingBar: floatingBar,
         material: material,
+        wallpaper: wallpaper,
         selected: 1,
         previous: 0,
         progress: 0.55,
@@ -266,15 +281,25 @@ class _LiquidGlassItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final mode = ref.watch(
-      themeSettingProvider.select((state) => state.liquidGlass),
-    );
+    final theme = ref.watch(themeSettingProvider);
     final colorScheme = context.colorScheme;
+    final wallpaper = auroraThemePreview(
+      context,
+      theme,
+      colorScheme.brightness,
+    );
+    final clearPreviewFallsBack =
+        effectiveSurfaceMaterial(
+          LiquidGlassMode.ultra,
+          highContrast: MediaQuery.highContrastOf(context),
+        ) ==
+        LiquidGlassMode.standard;
     Widget preview(LiquidGlassMode material) => MiniScreenThumb(
       screen: MiniScreen(
         colorScheme: colorScheme,
         floatingBar: true,
         material: material,
+        wallpaper: wallpaper,
         selected: 1,
       ),
     );
@@ -283,7 +308,7 @@ class _LiquidGlassItem extends ConsumerWidget {
         label: appLocalizations.surfaceMaterial,
         glyph: AppGlyphs.liquidGlass,
       ),
-      value: mode,
+      value: theme.liquidGlass,
       choices: [
         PreviewChoice(
           value: LiquidGlassMode.none,
@@ -298,6 +323,9 @@ class _LiquidGlassItem extends ConsumerWidget {
         PreviewChoice(
           value: LiquidGlassMode.ultra,
           label: appLocalizations.liquidGlassModeUltra,
+          subtitle: clearPreviewFallsBack
+              ? appLocalizations.liquidGlassModeUltraFallback
+              : null,
           pictogram: preview(LiquidGlassMode.ultra),
         ),
       ],
@@ -437,14 +465,14 @@ class _FontFamilyItem extends ConsumerWidget {
       child: Row(
         spacing: 12,
         children: [
-          Text(
+          GlassText(
             'Aa',
             style: AppTextStyle.headline
                 .of(context)
                 .copyWith(fontFamily: fontFamily),
           ),
           Expanded(
-            child: Text(
+            child: GlassText(
               fontFamily ?? appLocalizations.defaultText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -463,15 +491,8 @@ class _FontFamilyItem extends ConsumerWidget {
         ],
       ),
     );
-    final cardColor = context.raisedSurfaceLevel.colorOf(colorScheme);
-    Widget card(VoidCallback onTap) => PressSurface(
-      fill: cardColor,
-      shape: AppShape.lg,
-      childFills: true,
-      clipsChild: true,
-      onPressed: onTap,
-      child: preview,
-    );
+    Widget card(VoidCallback onTap) =>
+        Card(shape: AppShape.lg, onPressed: onTap, child: preview);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

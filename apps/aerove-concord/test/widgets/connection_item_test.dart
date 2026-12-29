@@ -114,8 +114,6 @@ void main() {
       tester.view.physicalSize = Size(width, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       await tester.pumpWidget(
         TestApp(
           wrapInProviderScope: true,
@@ -160,7 +158,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 5));
-    });
+    }, variant: TargetPlatformVariant({platform}));
   }
 
   testWidgets('a failed connection says so in red in its head, and leads its '

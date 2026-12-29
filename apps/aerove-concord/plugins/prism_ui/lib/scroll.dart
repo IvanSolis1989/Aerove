@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -441,8 +443,12 @@ class FloatingScrollbar extends StatefulWidget {
   State<FloatingScrollbar> createState() => _FloatingScrollbarState();
 }
 
-class _FloatingScrollbarState extends State<FloatingScrollbar> {
-  var _hintVisible = false;
+class _FloatingScrollbarState extends State<FloatingScrollbar>
+    with SingleTickerProviderStateMixin {
+  late final _hintFade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+  )..addStatusListener(_handleHintFade);
   var _hintMounted = false;
   double? _scrubRate;
   var _pillHeight = 0.0;
@@ -468,6 +474,7 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _hintFade.dispose();
     widget.controller.removeListener(_syncPosition);
     super.dispose();
   }
@@ -481,29 +488,26 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
   void _handleScrub(double? rate) {
     _hideTimer?.cancel();
     if (rate != null) {
-      final appearing = !_hintMounted;
       setState(() {
         _scrubRate = rate;
-        _hintVisible = !appearing;
         _hintMounted = true;
       });
-      if (appearing) {
-        // Mounts transparent so AnimatedOpacity has a value to fade from.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _hintMounted) {
-            setState(() => _hintVisible = true);
-          }
-        });
-      }
+      _hintFade.forward();
       return;
     }
     setState(() => _scrubRate = null);
     // Lingers so letting go and grabbing again does not blink the hint.
     _hideTimer = Timer(const Duration(milliseconds: 500), () {
       if (mounted) {
-        setState(() => _hintVisible = false);
+        _hintFade.reverse();
       }
     });
+  }
+
+  void _handleHintFade(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _hintMounted) {
+      setState(() => _hintMounted = false);
+    }
   }
 
   double _thumbCenter(
@@ -543,6 +547,8 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = context.bottomInset;
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
     final behavior = ScrollConfiguration.of(context);
     final barPadding = behavior is BaseScrollBehavior
         ? behavior.scrollbarPadding
@@ -595,30 +601,7 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
                 top: top,
                 child: FractionalTranslation(
                   translation: const Offset(0, -0.5),
-                  child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: _hintVisible ? 1 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      onEnd: () {
-                        if (!_hintVisible) {
-                          setState(() => _hintMounted = false);
-                        }
-                      },
-                      child: label == null
-                          ? const SizedBox.shrink()
-                          : _MeasureSize(
-                              onChanged: (size) {
-                                if (mounted && size.height != _pillHeight) {
-                                  setState(() => _pillHeight = size.height);
-                                }
-                              },
-                              child: _ScrollbarHintPill(
-                                label: label,
-                                scrubRate: _scrubRate,
-                              ),
-                            ),
-                    ),
-                  ),
+                  child: IgnorePointer(child: _hint(label, glass: glass)),
                 ),
               ),
           ],
@@ -626,13 +609,41 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
       },
     );
   }
+
+  Widget _hint(String? label, {required bool glass}) {
+    final content = label == null
+        ? const SizedBox.shrink()
+        : _MeasureSize(
+            onChanged: (size) {
+              if (mounted && size.height != _pillHeight) {
+                setState(() => _pillHeight = size.height);
+              }
+            },
+            child: _ScrollbarHintPill(
+              label: label,
+              scrubRate: _scrubRate,
+              glass: glass,
+            ),
+          );
+    return glass
+        ? LiquidGlassFade(opacity: _hintFade, child: content)
+        : FadeTransition(opacity: _hintFade, child: content);
+  }
 }
 
 class _ScrollbarHintPill extends StatelessWidget {
   final String label;
   final double? scrubRate;
 
-  const _ScrollbarHintPill({required this.label, required this.scrubRate});
+  final bool glass;
+
+  const _ScrollbarHintPill({
+    required this.label,
+    required this.scrubRate,
+    required this.glass,
+  });
+
+  static const _key = ValueKey('scrollbarHintPill');
 
   @override
   Widget build(BuildContext context) {
@@ -641,37 +652,42 @@ class _ScrollbarHintPill extends StatelessWidget {
         .of(context, emphasized: true)
         .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     final rate = scrubRate;
-    return DecoratedBox(
-      key: const ValueKey('scrollbarHintPill'),
-      decoration: ShapeDecoration(
-        color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
-        shape: AppShape.full,
-        shadows: [
-          BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: 0.12),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlassText(label, style: style.copyWith(color: colorScheme.onSurface)),
+          if (rate != null && rate < 1) ...[
+            const SizedBox(width: 6),
+            GlassText(
+              '$rate×',
+              key: const ValueKey('scrollbarScrubRate'),
+              style: style.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+          ],
         ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: style.copyWith(color: colorScheme.onSurface)),
-            if (rate != null && rate < 1) ...[
-              const SizedBox(width: 6),
-              Text(
-                '$rate×',
-                key: const ValueKey('scrollbarScrubRate'),
-                style: style.copyWith(color: colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
+    final shadows = glassMenuShadows(colorScheme);
+    return glass
+        ? LiquidGlass(
+            key: _key,
+            style: LiquidGlassStyle.menu(colorScheme),
+            clipper: const ShapeBorderClipper(shape: AppShape.full),
+            shadows: shadows,
+            rim: LiquidGlassRim.menu(colorScheme),
+            child: GlassSurfaceScope(child: content),
+          )
+        : DecoratedBox(
+            key: _key,
+            decoration: ShapeDecoration(
+              color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+              shape: AppShape.full,
+              shadows: shadows,
+            ),
+            child: content,
+          );
   }
 }
 

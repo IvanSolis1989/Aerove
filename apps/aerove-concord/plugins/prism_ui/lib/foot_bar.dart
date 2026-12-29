@@ -22,6 +22,9 @@ class FloatingFootBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final level = SurfaceLevel.floatingOf(colorScheme);
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final onGlass = GlassSurfaceScope.of(context);
     final content = SurfaceScope(
       level: level,
       child: ConstrainedBox(
@@ -53,14 +56,17 @@ class FloatingFootBar extends StatelessWidget {
                   _margin,
                   _margin + context.bottomInset,
                 ),
-                child: LiquidGlassScope.of(context)
+                child: glass && !onGlass
                     ? LiquidGlass(
                         style: LiquidGlassStyle.pill(colorScheme),
-                        child: content,
+                        shadows: dockShadows(colorScheme),
+                        child: GlassSurfaceScope(child: content),
                       )
                     : DecoratedBox(
                         decoration: ShapeDecoration(
-                          color: level.colorOf(colorScheme),
+                          color: onGlass
+                              ? glassRaisedFillOf(context)
+                              : level.colorOf(colorScheme),
                           shape: AppShape.full,
                           shadows: dockShadows(colorScheme),
                         ),

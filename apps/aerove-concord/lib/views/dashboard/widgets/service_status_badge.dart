@@ -6,6 +6,7 @@ import 'package:aerove_concord/providers/routed_probe.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 String _statusLabel(BuildContext context, ServiceProbeStatus status) {
   final localizations = context.appLocalizations;
@@ -24,21 +25,38 @@ String _statusLabel(BuildContext context, ServiceProbeStatus status) {
   };
 }
 
-Color _statusColor(BuildContext context, ServiceProbeStatus status) {
+typedef _StatusColors = ({Color color, Color fill, Color ink});
+
+_StatusColors _statusColors(BuildContext context, ServiceProbeStatus status) {
   final colorScheme = context.colorScheme;
   return switch (status) {
-    ServiceProbeStatus.available => colorScheme.success,
+    ServiceProbeStatus.available => (
+      color: colorScheme.success,
+      fill: colorScheme.successContainer,
+      ink: colorScheme.onSuccessContainer,
+    ),
     ServiceProbeStatus.restricted ||
     ServiceProbeStatus.disallowedIsp ||
     ServiceProbeStatus.blocked ||
     ServiceProbeStatus.unsupportedRegion ||
     ServiceProbeStatus.originalsOnly ||
-    ServiceProbeStatus.comingSoon => colorScheme.warning,
+    ServiceProbeStatus.comingSoon => (
+      color: colorScheme.warning,
+      fill: colorScheme.warningContainer,
+      ink: colorScheme.onWarningContainer,
+    ),
     ServiceProbeStatus.unavailable ||
     ServiceProbeStatus.timeout ||
-    ServiceProbeStatus.failed => colorScheme.error,
+    ServiceProbeStatus.failed => (
+      color: colorScheme.error,
+      fill: colorScheme.errorContainer,
+      ink: colorScheme.onErrorContainer,
+    ),
   };
 }
+
+Color _statusColor(BuildContext context, ServiceProbeStatus status) =>
+    _statusColors(context, status).color;
 
 (String, Color) _statusOf(
   BuildContext context,
@@ -80,6 +98,27 @@ class ServiceStatusEntry {
     final check? => check.status != ServiceProbeStatus.available,
     null => phase == ProbePhase.failed,
   };
+
+  ({String label, Color fill, Color ink}) pillOf(BuildContext context) {
+    final status =
+        check?.status ??
+        (phase == ProbePhase.failed ? ServiceProbeStatus.failed : null);
+    if (status != null) {
+      final colors = _statusColors(context, status);
+      return (
+        label: _statusLabel(context, status),
+        fill: colors.fill,
+        ink: colors.ink,
+      );
+    }
+    final scheme = context.colorScheme;
+    final (label, _) = _statusOf(context, check, phase);
+    return (
+      label: label,
+      fill: context.raisedSurfaceLevel.colorOf(scheme),
+      ink: scheme.onSurfaceVariant,
+    );
+  }
 
   (String, Color) statusOf(BuildContext context) => switch (check) {
     ServiceCheck(status: ServiceProbeStatus.available, :final delay) => (
@@ -129,10 +168,19 @@ class ServiceBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
+    final foreground =
+        ink ??
+        (enabled
+            ? colorScheme.onSurfaceVariant
+            : colorScheme.onSurfaceVariant.opacity38);
     return CustomPaint(
       size: Size.square(size),
       painter: _BadgePainter(
-        color: color ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+        color: LiquidGlassScope.surfaceColorOf(
+          context,
+          color ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+          opacity: 0.08,
+        ),
         radius: radius ?? AppCorner.fit(size),
         dot: dot,
         dotRadius: max(size / 10, 4),
@@ -141,17 +189,15 @@ class ServiceBadge extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child: Center(
-          child: SvgPicture.asset(
-            'assets/images/services/${target.icon}.svg',
-            width: size * _glyphShare,
-            height: size * _glyphShare,
-            excludeFromSemantics: true,
-            theme: SvgTheme(
-              currentColor:
-                  ink ??
-                  (enabled
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.onSurfaceVariant.opacity38),
+          child: GlassInk(
+            source: foreground,
+            role: GlassInkRole.icon,
+            child: SvgPicture.asset(
+              'assets/images/services/${target.icon}.svg',
+              width: size * _glyphShare,
+              height: size * _glyphShare,
+              excludeFromSemantics: true,
+              theme: SvgTheme(currentColor: foreground),
             ),
           ),
         ),

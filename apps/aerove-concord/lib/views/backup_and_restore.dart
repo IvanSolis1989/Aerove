@@ -174,7 +174,7 @@ class _BackupAndRestoreState extends ConsumerState<BackupAndRestore>
                 ListItem(
                   leading: const GlyphIcon(AppGlyphs.account),
                   title: TooltipText(
-                    text: Text(
+                    text: GlassText(
                       dav.user,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -185,7 +185,7 @@ class _BackupAndRestoreState extends ConsumerState<BackupAndRestore>
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text(appLocalizations.connectivity),
+                        GlassText(appLocalizations.connectivity),
                         _DavConnectionIndicator(connection: _davConnection),
                       ],
                     ),

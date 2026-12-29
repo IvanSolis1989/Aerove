@@ -14,11 +14,13 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:prism_ui/prism_ui.dart';
 import 'package:vector_graphics/vector_graphics_compat.dart'
     show RenderingStrategy;
 
 import 'card.dart';
 import 'exit_flag_globe.dart';
+import 'status_backdrop.dart';
 
 const _ipChipGap = 4.0;
 
@@ -109,13 +111,13 @@ class OutboundExitRow extends StatelessWidget {
             ),
           )
         : failed
-        ? Text(
+        ? GlassText(
             appLocalizations.serviceFailed,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: style.copyWith(color: colorScheme.error),
           )
-        : SkeletonText(width: 140, style: style);
+        : DashboardSkeleton.text(width: 140, style: style);
     return Row(
       spacing: 12,
       children: [
@@ -144,7 +146,7 @@ class OutboundExitRow extends StatelessWidget {
                   height: _chipHeight(large),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text(
+                    child: GlassText(
                       appLocalizations.tapIconToRetry,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -215,7 +217,7 @@ class _IpChips extends StatelessWidget {
             ],
             null when loading => [
               for (var i = 0; i < 2; i++)
-                SkeletonPill(width: 48, height: height),
+                DashboardSkeleton.pill(width: 48, height: height),
             ],
             null => [
               DashboardChip(
@@ -500,7 +502,7 @@ class _CountryBadgeState extends State<_CountryBadge>
                   if (flag is UnknownFlag)
                     _MarkShadow(child: unknown)
                   else if (skeleton)
-                    SkeletonPill(width: size, height: size)
+                    DashboardSkeleton.pill(width: size, height: size)
                   else
                     SizedBox.square(
                       dimension: size,
@@ -576,7 +578,7 @@ class _CircleFlag extends StatelessWidget {
       renderingStrategy: RenderingStrategy.raster,
       semanticsLabel: code.toUpperCase(),
       placeholderBuilder: (_) => placeholder
-          ? SkeletonPill(width: size, height: size)
+          ? DashboardSkeleton.pill(width: size, height: size)
           : SizedBox.square(dimension: size),
       imageBuilder: (_, flag) {
         onReady();

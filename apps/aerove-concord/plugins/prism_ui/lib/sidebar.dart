@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/divider.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/shape.dart';
@@ -117,6 +119,24 @@ class _NavigationSidebarState extends State<NavigationSidebar>
   @override
   Widget build(BuildContext context) {
     final safePadding = MediaQuery.paddingOf(context);
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final pane = SafeArea(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: widget.expanded ? 1.0 : 0.0),
+        duration: _expandDuration,
+        curve: Easing.standard,
+        builder: (context, progress, _) => _SidebarPane(
+          progress: progress,
+          windowControls: widget.windowControls,
+          expanded: widget.expanded,
+          destinations: widget.destinations,
+          selectedIndex: widget.selectedIndex,
+          onSelected: widget.onSelected,
+          onToggle: _handleToggle,
+        ),
+      ),
+    );
     return OverlayPortal.overlayChildLayoutBuilder(
       controller: _overlayController,
       overlayChildBuilder: (context, info) {
@@ -145,22 +165,13 @@ class _NavigationSidebarState extends State<NavigationSidebar>
           ),
         );
       },
-      child: SafeArea(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: widget.expanded ? 1.0 : 0.0),
-          duration: _expandDuration,
-          curve: Easing.standard,
-          builder: (context, progress, _) => _SidebarPane(
-            progress: progress,
-            windowControls: widget.windowControls,
-            expanded: widget.expanded,
-            destinations: widget.destinations,
-            selectedIndex: widget.selectedIndex,
-            onSelected: widget.onSelected,
-            onToggle: _handleToggle,
-          ),
-        ),
-      ),
+      child: glass && !GlassSurfaceScope.of(context)
+          ? LiquidGlass(
+              style: LiquidGlassStyle.regular(context.colorScheme),
+              clipper: const ShapeBorderClipper(shape: AppShape.none),
+              child: GlassSurfaceScope(child: pane),
+            )
+          : pane,
     );
   }
 }
@@ -184,6 +195,12 @@ class _SidebarOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLtr = Directionality.of(context) == TextDirection.ltr;
     final colorScheme = context.colorScheme;
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final content = AnimatedBuilder(
+      animation: progress,
+      builder: (_, _) => builder(progress.value),
+    );
     return Stack(
       children: [
         Positioned.fill(
@@ -213,16 +230,21 @@ class _SidebarOverlay extends StatelessWidget {
               child: FocusScope(
                 autofocus: true,
                 child: Surface(
-                  color: colorScheme.chromeSurface,
+                  color: glass ? Colors.transparent : colorScheme.chromeSurface,
                   shape: BorderDirectional(
                     end: Divider.createBorderSide(context),
                   ),
                   elevation: 8,
                   shadowColor: colorScheme.shadow,
-                  child: AnimatedBuilder(
-                    animation: progress,
-                    builder: (_, _) => builder(progress.value),
-                  ),
+                  child: glass
+                      ? LiquidGlass(
+                          style: LiquidGlassStyle.regular(colorScheme),
+                          clipper: const ShapeBorderClipper(
+                            shape: AppShape.none,
+                          ),
+                          child: GlassSurfaceScope(child: content),
+                        )
+                      : content,
                 ),
               ),
             ),
@@ -475,7 +497,7 @@ class _DestinationRow extends StatelessWidget {
               child: Opacity(
                 opacity: labelOpacity,
                 alwaysIncludeSemantics: true,
-                child: Text(
+                child: GlassText(
                   destination.label,
                   maxLines: 1,
                   softWrap: false,

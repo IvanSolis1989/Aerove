@@ -276,4 +276,50 @@ void main() {
     expect(_lineBounds(tester).height, 0);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
+
+  testWidgets('the glass mask can paint the path without the area', (
+    tester,
+  ) async {
+    Widget plot(LineChartPart part) => Center(
+      child: SizedBox(
+        width: 290,
+        height: 100,
+        child: LineChart.monotone(
+          values: const [1, 0, 2],
+          revision: 3,
+          capacity: 30,
+          minScale: 1,
+          color: _color,
+          part: part,
+        ),
+      ),
+    );
+
+    List<PaintingStyle> paintedStyles() {
+      final styles = <PaintingStyle>[];
+      expect(
+        tester.renderObject(_canvas),
+        paints..everything((method, arguments) {
+          if (method == #drawPath) {
+            styles.add((arguments[1] as Paint).style);
+          }
+          return true;
+        }),
+      );
+      return styles;
+    }
+
+    await tester.pumpWidget(plot(LineChartPart.both));
+    final outline = _lineBounds(tester);
+    await tester.pumpWidget(plot(LineChartPart.fill));
+    expect(paintedStyles(), [PaintingStyle.fill]);
+    final fill = tester.widget<CustomPaint>(_canvas).painter!;
+    await tester.pumpWidget(plot(LineChartPart.stroke));
+    expect(paintedStyles(), [PaintingStyle.stroke]);
+    expect(_lineBounds(tester), outline);
+    expect(
+      tester.widget<CustomPaint>(_canvas).painter!.shouldRepaint(fill),
+      isTrue,
+    );
+  });
 }

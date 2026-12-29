@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - codex/aerove-single-concord
+      - codex/restore-aerove-optics
       - 'codex/build-concord-android-*'
     paths:
       - 'apps/aerove-concord/**'
@@ -46,14 +47,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: 0
           persist-credentials: false
           submodules: false
 
-      - name: Initialize pinned Concord and Prism UI
-        run: |
-          git submodule update --init --recursive \
-            apps/aerove-concord/concord \
-            apps/aerove-concord/plugins/prism_ui
+      - &verify_prism
+        name: Verify bundled Prism UI source
+        run: bash apps/aerove-concord/tool/verify_prism_source.sh | tee "$RUNNER_TEMP/prism-source.txt" | tee -a "$GITHUB_ENV"
+
+      - &initialize_concord
+        name: Initialize pinned Concord
+        run: git submodule update --init --recursive -- apps/aerove-concord/concord
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
@@ -68,7 +72,8 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - uses: ./.github/actions/flutter
+      - &setup_flutter
+        uses: ./.github/actions/flutter
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -138,6 +143,34 @@ jobs:
         working-directory: apps/aerove-concord
         run: flutter test --no-pub --reporter expanded
 
+  prism:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/codex/build-concord-android-')
+    name: Prism UI analysis and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+
+      - *verify_prism
+
+      - *setup_flutter
+
+      - name: Resolve Prism UI dependencies
+        working-directory: apps/aerove-concord/plugins/prism_ui
+        run: flutter pub get
+
+      - name: Analyze Prism UI
+        working-directory: apps/aerove-concord/plugins/prism_ui
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run the Prism UI test suite
+        working-directory: apps/aerove-concord/plugins/prism_ui
+        run: flutter test --no-pub --concurrency=2 --reporter expanded
+
   android_release_plan:
     name: Determine the Android production version
     if: >-
@@ -199,7 +232,7 @@ jobs:
     steps: &android_steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: ${{ env.PRIVATE_TRANSPORT == 'true' && 2 || 1 }}
+          fetch-depth: 0
           persist-credentials: false
           submodules: false
 
@@ -224,11 +257,9 @@ jobs:
           git switch --detach "$source"
           printf 'CONCORD_RECIPIENT_SHA256=%s\n' "$fingerprint" >> "$GITHUB_ENV"
 
-      - name: Initialize pinned Concord and Prism UI
-        run: |
-          git submodule update --init --recursive \
-            apps/aerove-concord/concord \
-            apps/aerove-concord/plugins/prism_ui
+      - *verify_prism
+
+      - *initialize_concord
 
       - name: Record and verify pinned build inputs
         if: env.BUILD_APK == 'true'
@@ -245,15 +276,14 @@ jobs:
             printf 'CANDIDATE_SOURCE=%s\n' "$source"
             printf 'CANDIDATE_TREE=%s\n' "$(git rev-parse "$source^{tree}")"
             printf 'CANDIDATE_CORE=%s\n' "$(git rev-parse "$source:apps/aerove-concord/concord")"
-            printf 'CANDIDATE_PRISM=%s\n' "$(git rev-parse "$source:apps/aerove-concord/plugins/prism_ui")"
           } >> "$GITHUB_ENV"
           git diff --exit-code --ignore-submodules=none HEAD --
-          git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui > "$evidence/submodules.txt"
+          cp "$RUNNER_TEMP/prism-source.txt" "$evidence/prism-source.txt"
+          core=apps/aerove-concord/concord
+          git submodule status --recursive -- "$core" > "$evidence/submodules.txt"
           test "$(grep -c '^ ' "$evidence/submodules.txt")" = "$(wc -l < "$evidence/submodules.txt")"
-          for module in apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui; do
-            test "$(git ls-tree HEAD -- "$module" | cut -d ' ' -f 1)" = 160000
-            test "$(git ls-tree HEAD -- "$module" | cut -d ' ' -f 3 | cut -f 1)" = "$(git -C "$module" rev-parse HEAD)"
-          done
+          test "$(git ls-tree HEAD -- "$core" | cut -d ' ' -f 1)" = 160000
+          test "$(git ls-tree HEAD -- "$core" | cut -d ' ' -f 3 | cut -f 1)" = "$(git -C "$core" rev-parse HEAD)"
 
       - name: Ensure the CA bundle expected by Concord assets
         working-directory: apps/aerove-concord
@@ -475,7 +505,9 @@ jobs:
           trap 'printf "Source verification failed at line %s (%s)\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
           git rev-parse HEAD > "$evidence/actual-source.txt"
           git diff --cached --binary --full-index HEAD -- > "$evidence/staged.patch"
-          git submodule status --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui > "$evidence/submodules-after.txt"
+          git submodule status --recursive -- apps/aerove-concord/concord > "$evidence/submodules-after.txt"
+          bash apps/aerove-concord/tool/verify_prism_source.sh > "$evidence/prism-source-after.txt"
+          cmp "$evidence/prism-source.txt" "$evidence/prism-source-after.txt"
 
           git diff --binary --full-index --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD -- > "$evidence/generated.patch"
           locale_glob=apps/aerove-concord/lib/l10n/l10n*.dart
@@ -704,7 +736,11 @@ jobs:
           manifest = {
               'source': env['CANDIDATE_SOURCE'], 'tree': env['CANDIDATE_TREE'], 'workflowCommit': env['GITHUB_SHA'],
               'workflowRun': env['GITHUB_RUN_ID'], 'workflowAttempt': env['GITHUB_RUN_ATTEMPT'],
-              'submodules': {'concord': env['CANDIDATE_CORE'], 'prismUi': env['CANDIDATE_PRISM']},
+              'submodules': {'concord': env['CANDIDATE_CORE']},
+              'prismUi': {'upstreamTree': env['PRISM_UPSTREAM_TREE'],
+                          'baselineCommit': env['PRISM_BASELINE_COMMIT'], 'baselineTree': env['PRISM_BASELINE_TREE'],
+                          'baselineCommentAdjustment': env['PRISM_BASELINE_COMMENT_ADJUSTMENT'],
+                          'sourceTree': env['PRISM_SOURCE_TREE']},
               'applicationId': report.get('applicationId'), 'versionName': report.get('versionName'),
               'versionCode': int(code) if isinstance(code, str) and code.isdecimal() else None,
               'abi': 'arm64-v8a', 'buildMode': 'release', 'expectedSigning': 'ephemeral Android debug key',
@@ -796,7 +832,11 @@ jobs:
               'source': env['CANDIDATE_SOURCE'], 'tree': env['CANDIDATE_TREE'],
               'workflowCommit': env['GITHUB_SHA'], 'workflowRun': env['GITHUB_RUN_ID'],
               'workflowAttempt': env['GITHUB_RUN_ATTEMPT'],
-              'submodules': {'concord': env['CANDIDATE_CORE'], 'prismUi': env['CANDIDATE_PRISM']},
+              'submodules': {'concord': env['CANDIDATE_CORE']},
+              'prismUi': {'upstreamTree': env['PRISM_UPSTREAM_TREE'],
+                          'baselineCommit': env['PRISM_BASELINE_COMMIT'], 'baselineTree': env['PRISM_BASELINE_TREE'],
+                          'baselineCommentAdjustment': env['PRISM_BASELINE_COMMENT_ADJUSTMENT'],
+                          'sourceTree': env['PRISM_SOURCE_TREE']},
               'applicationId': report['applicationId'], 'versionName': version, 'versionCode': version_code,
               'abi': 'arm64-v8a', 'buildMode': 'release', 'appEnv': 'stable', 'minified': True,
               'apkFilename': apk_name, 'apkSha256': apk_sha256, 'signerSha256': report['apkSignerSha256'][0],

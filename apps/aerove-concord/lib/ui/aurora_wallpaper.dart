@@ -7,6 +7,7 @@ import 'package:aerove_concord/ui/frame_pacer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' show LiquidGlassColorSource;
 
 class AuroraMotionActivity extends StatefulWidget {
   const AuroraMotionActivity({
@@ -342,7 +343,9 @@ class _SeededAuroraWallpaperState extends State<SeededAuroraWallpaper>
       child: _AuroraMotionTransform(
         seed: widget.seed,
         frame: _frame,
-        child: CustomPaint(painter: _painter, isComplex: true),
+        child: LiquidGlassColorSource(
+          child: CustomPaint(painter: _painter, isComplex: true),
+        ),
       ),
     );
   }

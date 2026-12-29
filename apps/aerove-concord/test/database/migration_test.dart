@@ -145,7 +145,6 @@ void main() {
         clashConfigMap: _createClashConfigMap(mixedPort: 1234),
         configSaveResult: false,
       );
-
       await expectLater(
         Migration(store: store).run(),
         throwsA(isA<StateError>()),
@@ -633,8 +632,9 @@ void main() {
 
 Map<String, Object?> _createConfigMap({DAVProps? davProps}) {
   return jsonDecode(
-    jsonEncode(Config(themeProps: defaultThemeProps, davProps: davProps)),
-  ) as Map<String, Object?>;
+        jsonEncode(Config(themeProps: defaultThemeProps, davProps: davProps)),
+      )
+      as Map<String, Object?>;
 }
 
 Map<String, Object?> _createClashConfigMap({required int mixedPort}) {
@@ -648,13 +648,11 @@ class _FakeMigrationStore implements MigrationStore {
   final bool configSaveResult;
   final bool available;
   final List<String> events = [];
-
   int version;
   int upgradeVersion;
   Config? savedConfig;
   MigrationData? restoredData;
   bool didClearClashConfig = false;
-
   _FakeMigrationStore({
     required this.configMap,
     required this.version,
@@ -663,12 +661,14 @@ class _FakeMigrationStore implements MigrationStore {
     this.configSaveResult = true,
     this.available = true,
   });
-
   @override
   Future<bool> get isAvailable async {
     events.add('isAvailable');
     return available;
   }
+
+  @override
+  Future<bool> get isFirstInstall async => false;
 
   @override
   Future<void> clearClashConfig() async {

@@ -9,7 +9,9 @@ import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 
+import 'card.dart';
 import 'service_status_badge.dart';
 
 Future<void> showServiceStatusSheet(BuildContext context) {
@@ -147,7 +149,7 @@ class ServiceManageView extends ConsumerWidget {
 }
 
 const _rowBadgeSize = 40.0;
-const _rowStatusShare = 0.5;
+const _rowStatusShare = 0.6;
 const _rowBadgeInset = 12.0;
 // Concentric with the corners DecorationListItem gives the ends of a run.
 const _rowBadgeRadius = AppCorner.listGroup - _rowBadgeInset;
@@ -351,75 +353,145 @@ class _ServiceRowState extends ConsumerState<_ServiceRow>
         : null;
     final outboundIp = ipEntry?.value;
     final service = ServiceStatusEntry(target, entry);
-    return LayoutBuilder(
-      builder: (context, constraints) => DecorationListItem(
-        minVerticalPadding: _rowBadgeInset,
-        minHeight: _rowBadgeSize + 2 * _rowBadgeInset,
-        contentPadding: EdgeInsetsDirectional.only(
-          start: _rowBadgeInset,
-          end: context.listInsets.trailing,
-        ),
-        onPressed: loading ? null : widget.onCheck,
-        leading: ServiceBadge(
-          target: target,
-          size: _rowBadgeSize,
-          radius: _rowBadgeRadius,
-          dot: loading
-              ? context.colorScheme.onSurfaceVariant
-              : service.dotOf(context),
-        ),
-        title: Text(target.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        // A one-line tile is shorter than a two-line one, so the line is always
-        // there and a check does not resize the row.
-        subtitle: loading
-            ? SkeletonText(width: 96, style: secondary)
-            : _OutboundIpLine(
-                address: serviceIp ?? outboundIp?.ip,
-                region: serviceIp != null
-                    ? check?.region
-                    : outboundIp?.countryCode ?? check?.region,
-                pending:
-                    ipEntry != null &&
-                    ipEntry.phase != ProbePhase.failed &&
-                    outboundIp == null,
-                fallback: node,
-                style: secondary,
-              ),
-        trailing: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: constraints.maxWidth * _rowStatusShare,
+    return DecorationListItem(
+      minVerticalPadding: _rowBadgeInset,
+      minHeight: _rowBadgeSize + 2 * _rowBadgeInset,
+      contentPadding: EdgeInsetsDirectional.only(
+        start: _rowBadgeInset,
+        end: context.listInsets.trailing,
+      ),
+      onPressed: loading ? null : widget.onCheck,
+      leading: ServiceBadge(
+        target: target,
+        size: _rowBadgeSize,
+        radius: _rowBadgeRadius,
+        dot: loading
+            ? context.colorScheme.onSurfaceVariant
+            : service.dotOf(context),
+      ),
+      title: _ServiceRowTitle(service: service),
+      // A one-line tile is shorter than a two-line one, so the line is always
+      // there and a check does not resize the row.
+      subtitle: loading
+          ? SkeletonText(width: 96, style: secondary)
+          : _OutboundIpLine(
+              address: serviceIp ?? outboundIp?.ip,
+              region: serviceIp != null
+                  ? check?.region
+                  : outboundIp?.countryCode ?? check?.region,
+              pending:
+                  ipEntry != null &&
+                  ipEntry.phase != ProbePhase.failed &&
+                  outboundIp == null,
+              fallback: node,
+              style: secondary,
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (check != null)
+            Flexible(
+              child: _ServiceRowReading(check: check, style: secondary),
+            ),
+          DashboardIconButton(
+            glyph: AppGlyphs.refresh,
+            tooltip: context.appLocalizations.healthCheck,
+            onPressed: loading ? null : widget.onCheck,
           ),
-          child: _ServiceRowStatus(service: service, loading: loading),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _ServiceRowStatus extends StatelessWidget {
-  const _ServiceRowStatus({required this.service, required this.loading});
+class _ServiceRowTitle extends StatelessWidget {
+  const _ServiceRowTitle({required this.service});
 
   final ServiceStatusEntry service;
-  final bool loading;
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = service.statusOf(context);
-    final style = AppTextStyle.footnote
-        .of(context, emphasized: true)
-        .toTabular
-        .copyWith(color: color);
-    if (loading) {
-      return SkeletonText(width: 44, style: style);
-    }
-    return TooltipText(
-      text: Text(
-        label,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.end,
-        style: style,
+    final pill = service.pillOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        spacing: 8,
+        children: [
+          Flexible(
+            child: GlassText(
+              service.target.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: constraints.maxWidth * _rowStatusShare,
+            ),
+            child: Tooltip(
+              message: pill.label,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: LiquidGlassScope.surfaceColorOf(context, pill.fill),
+                  shape: AppShape.full,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  child: GlassText(
+                    pill.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1
+                        .of(context, emphasized: true)
+                        .copyWith(color: pill.ink),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
+  }
+}
+
+class _ServiceRowReading extends StatelessWidget {
+  const _ServiceRowReading({required this.check, required this.style});
+
+  final ServiceCheck check;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final delay = check.delay;
+    final checkedAt = check.checkedAt;
+    if (delay == null && checkedAt == null) return const SizedBox.shrink();
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (delay != null)
+          GlassText(
+            '$delay ms',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyle.footnote
+                .of(context, emphasized: true)
+                .toTabular,
+          ),
+        if (checkedAt != null)
+          GlassText(
+            checkedAt.showTime,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.toTabular,
+          ),
+      ],
+    );
+    if (checkedAt == null) return column;
+    return Tooltip(message: checkedAt.showFull, child: column);
   }
 }

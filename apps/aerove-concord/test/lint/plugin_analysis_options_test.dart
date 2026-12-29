@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
 const _rootLintOptions = 'lint_options.yaml';
-const _standaloneSubmodules = {'plugins/prism_ui'};
+const _packagesWithLocalLintOptions = {'plugins/prism_ui'};
 const _skipDirs = {'build', '.dart_tool', 'example', 'target'};
 
 List<String> _discoverPluginPackages() {
@@ -80,7 +80,7 @@ void main() {
           for (final include in _includesOf(optionsFile))
             p.posix.normalize(p.posix.join(packageDir, include)),
         };
-        if (_standaloneSubmodules.contains(packageDir)) {
+        if (_packagesWithLocalLintOptions.contains(packageDir)) {
           final localLintPath = p.posix.join(packageDir, _rootLintOptions);
           if (!resolved.contains(localLintPath)) {
             offenders.add(

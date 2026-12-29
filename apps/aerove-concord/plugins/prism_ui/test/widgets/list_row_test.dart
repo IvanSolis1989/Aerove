@@ -55,6 +55,61 @@ void main() {
         find.descendant(of: finder, matching: find.byType(RichText)),
       );
 
+  testWidgets('grouped rows ink plain text and leave custom slots intact', (
+    tester,
+  ) async {
+    const titleKey = Key('title');
+    const subtitleKey = Key('subtitle');
+    const valueKey = Key('value');
+    const custom = Text('custom cell', key: Key('custom'));
+    const explicit = GlassText('already inked', key: Key('glass'));
+    const subtitle = Text.rich(
+      TextSpan(text: 'Description'),
+      key: subtitleKey,
+      semanticsLabel: 'Alternate description',
+      textScaler: TextScaler.linear(1.25),
+    );
+
+    Future<void> pump({required bool foregroundEnabled}) => tester.pumpWidget(
+      TestApp(
+        child: HostScaffold(
+          body: LiquidGlassScope(
+            enabled: false,
+            foregroundEnabled: foregroundEnabled,
+            child: const Column(
+              children: [
+                DecorationListItem(
+                  title: Text('Settings', key: titleKey),
+                  subtitle: subtitle,
+                  trailing: Text('Enabled', key: valueKey),
+                ),
+                ListRow(
+                  title: explicit,
+                  trailing: Align(child: custom),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pump(foregroundEnabled: false);
+    expect(find.byType(GlassText), findsOneWidget);
+    expect(tester.widget(find.byKey(subtitleKey)), same(subtitle));
+
+    await pump(foregroundEnabled: true);
+    expect(find.byType(GlassText), findsNWidgets(4));
+    expect(tester.widget<GlassText>(find.byKey(titleKey)).data, 'Settings');
+    final description = tester.widget<GlassText>(find.byKey(subtitleKey));
+    expect(description.textSpan, same(subtitle.textSpan));
+    expect(description.semanticsLabel, subtitle.semanticsLabel);
+    expect(description.textScaler, subtitle.textScaler);
+    expect(tester.widget<GlassText>(find.byKey(valueKey)).data, 'Enabled');
+    expect(tester.widget(find.byKey(explicit.key!)), same(explicit));
+    expect(tester.widget(find.byKey(custom.key!)), same(custom));
+  });
+
   for (final width in [360.0, 1280.0]) {
     for (final textScale in [1.0, 2.0]) {
       for (final (name, text) in [('unbroken', _unbroken), ('mixed', _mixed)]) {

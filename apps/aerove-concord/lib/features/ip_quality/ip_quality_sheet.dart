@@ -109,7 +109,7 @@ class _IpQualityDetail extends ConsumerWidget {
               for (final failure in error.failures)
                 DetailRow(
                   title: failure.source.label,
-                  value: Text(failure.status.label(context)),
+                  value: GlassText(failure.status.label(context)),
                 ),
             ],
           ),
@@ -129,8 +129,8 @@ class _IpQualityDetail extends ConsumerWidget {
     Widget valueOf(String? text, {required double width}) =>
         switch ((quality, text)) {
           (null, _) => SkeletonText(width: width),
-          (_, final text?) => Text(text),
-          _ => const Text('—'),
+          (_, final text?) => GlassText(text),
+          _ => const GlassText('—'),
         };
     final organization = quality?.organization;
     final asn = switch (quality?.asn) {

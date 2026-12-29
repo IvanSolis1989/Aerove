@@ -160,6 +160,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get noProfileDirect => 'Без профиля, весь трафик напрямую';
 
   @override
+  String get dashboardNetworkControl => 'Управление сетью';
+
+  @override
+  String get dashboardNetworkOverview => 'Обзор сети';
+
+  @override
   String get serviceStatus => 'Состояние сервисов';
 
   @override
@@ -1116,6 +1122,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => 'Кристальный';
+
+  @override
+  String get liquidGlassModeUltraFallback =>
+      'На этом устройстве используется эффект «Мягкий матовый».';
 
   @override
   String get auroraWallpaper => 'Живая аврора';

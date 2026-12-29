@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/focus.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_sparkle.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -38,6 +39,7 @@ class PressSurface extends StatefulWidget {
     this.onKeyEvent,
     this.childFills = false,
     this.clipsChild = false,
+    this.glassStyle,
     required this.child,
   });
 
@@ -84,6 +86,7 @@ class PressSurface extends StatefulWidget {
   final FocusOnKeyEventCallback? onKeyEvent;
   final bool childFills;
   final bool clipsChild;
+  final LiquidGlassStyle? glassStyle;
   final Widget child;
 
   @override
@@ -437,6 +440,9 @@ class _PressSurfaceState extends State<PressSurface>
       selected: widget.selected,
       childFills: widget.childFills,
       clipsChild: widget.clipsChild,
+      glassStyle: widget.glassStyle?.forQuality(
+        LiquidGlassScope.qualityOf(context),
+      ),
       onTap: _activate,
       onPointerDown: _enabled ? _handlePointerDown : null,
       onPointerEnd: _handlePointerEnd,

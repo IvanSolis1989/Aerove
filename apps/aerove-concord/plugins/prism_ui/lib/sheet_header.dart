@@ -6,6 +6,7 @@ import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/shape.dart';
 
+import 'header_blur.dart';
 import 'inherited.dart';
 import 'sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
@@ -74,6 +75,7 @@ class FloatingHeader extends StatelessWidget {
     required this.backgroundColor,
     this.fadeStart = 0.5,
     this.overhang = 0,
+    this.glass = false,
     required this.child,
   });
 
@@ -83,18 +85,20 @@ class FloatingHeader extends StatelessWidget {
   final Color backgroundColor;
   final double fadeStart;
   final double overhang;
+  final bool glass;
   final Widget child;
 
   Gradient _scrimOf(double height) {
     final start = (height - overhang) * fadeStart / height;
+    final alpha = _alpha * backgroundColor.a;
     final stops = <double>[0];
-    final colors = <Color>[backgroundColor.withValues(alpha: _alpha)];
+    final colors = <Color>[backgroundColor.withValues(alpha: alpha)];
     for (var i = 0; i <= _fadeSteps; i++) {
       final t = i / _fadeSteps;
       stops.add(start + (1 - start) * t);
       colors.add(
         backgroundColor.withValues(
-          alpha: _alpha * (1 - Curves.easeInOut.transform(t)),
+          alpha: alpha * (1 - Curves.easeInOut.transform(t)),
         ),
       );
     }
@@ -111,39 +115,41 @@ class FloatingHeader extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: -overhang,
-          child: IgnorePointer(
-            child: LayoutBuilder(
-              builder: (_, constraints) => DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: _scrimOf(constraints.maxHeight),
-                ),
+        if (glass || backgroundColor.a > 0)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: -overhang,
+            child: IgnorePointer(
+              child: LayoutBuilder(
+                builder: (_, constraints) => glass
+                    ? HeaderBlur(
+                        fullStrengthHeight: constraints.maxHeight - overhang,
+                      )
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: _scrimOf(constraints.maxHeight),
+                        ),
+                      ),
               ),
             ),
           ),
-        ),
         child,
       ],
     );
   }
 }
 
-/// Floats [header] over [body], fading it out so content reads through it
-/// as it scrolls past; [footer] sits on its own surface.
+/// Holds a sheet's [header] and [footer] in place over its scrolling [body].
 class FloatingHeaderBody extends StatelessWidget {
   const FloatingHeaderBody({
     super.key,
-    required this.backgroundColor,
     required this.header,
     required this.body,
     this.footer,
   });
 
-  final Color backgroundColor;
   final Widget header;
   final Widget body;
   final Widget? footer;
@@ -162,12 +168,7 @@ class FloatingHeaderBody extends StatelessWidget {
           top: 0,
           left: 0,
           right: 0,
-          child: RepaintBoundary(
-            child: FloatingHeader(
-              backgroundColor: backgroundColor,
-              child: header,
-            ),
-          ),
+          child: RepaintBoundary(child: header),
         ),
         if (footer != null)
           Positioned(

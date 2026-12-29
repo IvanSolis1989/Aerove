@@ -64,6 +64,16 @@ void main() {
       }
     });
 
+    test('submodules only initializes the pinned Concord core', () {
+      final result = _make(['-n', 'submodules']);
+
+      expect(result.exitCode, 0);
+      expect(
+        (result.stdout as String).trim(),
+        'git submodule update --init --recursive -- concord',
+      );
+    });
+
     test('package passes the variables on as packager options', () {
       final result = _make([
         '-n',

@@ -12,6 +12,7 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet_header.dart';
 import 'package:prism_ui/sheet.dart';
 import 'package:prism_ui/sheet_navigator.dart';
+import 'package:prism_ui/sheet_surface.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
@@ -108,14 +109,13 @@ class PagedSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = SheetProvider.of(context)?.type;
     final pages = NavigatorResizable(child: child);
-    return Surface(
+    return SheetSurface(
       color: _sheetColorOf(context),
       shape: type == SheetType.bottomSheet
           ? RoundedSuperellipseBorder(
               borderRadius: bottomSheetRadiusOf(context),
             )
           : AppShape.none,
-      clipBehavior: Clip.antiAlias,
       child: type == SheetType.bottomSheet
           ? Stack(
               children: [

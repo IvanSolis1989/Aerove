@@ -43,13 +43,13 @@ class SubscriptionInfoView extends StatelessWidget {
         .copyWith(color: context.colorScheme.onSurfaceVariant);
     final metaStyle = AppTextStyle.footnote.of(context).toLight;
     final trafficLabel = '$useShow / $totalShow';
-    final trafficText = Text(
+    final trafficText = GlassText(
       trafficLabel,
       style: valueStyle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final expireText = Text(
+    final expireText = GlassText(
       expireShow,
       style: metaStyle,
       maxLines: 1,
@@ -104,8 +104,9 @@ class SubscriptionInfoDetailView extends StatelessWidget {
     final appLocalizations = context.appLocalizations;
     final used = subscriptionInfo.upload + subscriptionInfo.download;
     final expire = subscriptionInfo.expire != 0
-        ? DateTime.fromMillisecondsSinceEpoch(subscriptionInfo.expire * 1000)
-              .show
+        ? DateTime.fromMillisecondsSinceEpoch(
+            subscriptionInfo.expire * 1000,
+          ).show
         : appLocalizations.infiniteTime;
     return SelectionArea(
       child: SectionColumn(

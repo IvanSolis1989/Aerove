@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/list_leading_space.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/models.dart';
@@ -79,7 +81,7 @@ class InfoHeader extends StatelessWidget {
                 Flexible(
                   flex: 1,
                   child: TooltipText(
-                    text: Text(
+                    text: GlassText(
                       info.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -99,6 +101,54 @@ class InfoHeader extends StatelessWidget {
 
 const commonCardIconSize = 20.0;
 
+/// A run of cards that shares one glass surface.
+class CardGroup extends StatelessWidget {
+  const CardGroup({
+    super.key,
+    this.shape = AppShape.xl,
+    this.paintSurface = true,
+    required this.child,
+  });
+
+  final OutlinedBorder shape;
+  final bool paintSurface;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!LiquidGlassScope.of(context)) {
+      return child;
+    }
+    final content = GlassSurfaceScope(grouped: true, child: child);
+    if (!paintSurface) {
+      return content;
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: GlassSurfaceScope.of(context)
+              ? DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: glassRaisedFillOf(context),
+                    shape: shape,
+                  ),
+                )
+              : LiquidGlass(
+                  style: LiquidGlassStyle.card(context),
+                  clipper: ShapeBorderClipper(
+                    shape: shape,
+                    textDirection: Directionality.of(context),
+                  ),
+                ),
+        ),
+        content,
+      ],
+    );
+  }
+}
+
 /// A pressable card or grouped row. A press highlights it as iOS 27
 /// highlights a list cell; see `.agents/surfaces.md`.
 class Card extends StatelessWidget {
@@ -115,6 +165,7 @@ class Card extends StatelessWidget {
     this.statesController,
     this.inert = false,
     this.fillsSelection = false,
+    this.grouped = false,
     this.fill,
     required this.child,
   }) : isSelected = isSelected ?? false;
@@ -127,6 +178,7 @@ class Card extends StatelessWidget {
   /// A selected card keeps its fill unless [fillsSelection]; callers mark it.
   final bool isSelected;
   final bool fillsSelection;
+  final bool grouped;
 
   /// The resting fill in place of the card's level; transparent where what
   /// the card sits on already has that color.
@@ -153,7 +205,10 @@ class Card extends StatelessWidget {
 
   bool get _filled => isSelected && fillsSelection;
 
-  ({Color text, Color icon}) _contentColorsOf(ColorScheme colorScheme) {
+  ({Color text, Color icon}) _contentColorsOf(
+    ColorScheme colorScheme, {
+    required bool glass,
+  }) {
     if (onPressed == null && !inert) {
       final disabled = colorScheme.onSurface.opacity38;
       return (text: disabled, icon: disabled);
@@ -164,7 +219,7 @@ class Card extends StatelessWidget {
         icon: colorScheme.onErrorContainer,
       );
     }
-    if (_filled) {
+    if (_filled && !glass) {
       return (text: colorScheme.onPrimary, icon: colorScheme.onPrimary);
     }
     return (text: colorScheme.onSurfaceVariant, icon: colorScheme.primary);
@@ -175,13 +230,34 @@ class Card extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final level = context.raisedSurfaceLevel;
-    final content = _contentColorsOf(colorScheme);
+    final glass = LiquidGlassScope.of(context);
+    final onGlass = GlassSurfaceScope.of(context);
+    final grouped = this.grouped && GlassSurfaceScope.groupedOf(context);
+    final pane = glass && !onGlass && !isError && (_filled || fill?.a != 0);
+    final content = _contentColorsOf(colorScheme, glass: glass);
+    final paneTint = _filled ? colorScheme.primary : fill;
+    final glassStyle = !pane
+        ? null
+        : paneTint == null
+        ? LiquidGlassStyle.card(context)
+        : LiquidGlassStyle.tinted(colorScheme, paneTint);
+    final background = switch ((isError, glass, _filled)) {
+      (true, _, _) => LiquidGlassScope.surfaceColorOf(
+        context,
+        colorScheme.errorContainer,
+      ),
+      (_, true, true) when !pane => glassChosenFillOf(colorScheme),
+      (_, true, _) when pane || grouped => const Color(0x00000000),
+      (_, true, _) =>
+        fill == null
+            ? glassRaisedFillOf(context)
+            : LiquidGlassScope.surfaceColorOf(context, fill!),
+      (_, _, true) => colorScheme.primary,
+      _ => fill ?? level.colorOf(colorScheme),
+    };
     final card = PressSurface(
-      fill: switch ((isError, _filled)) {
-        (true, _) => colorScheme.errorContainer,
-        (_, true) => colorScheme.primary,
-        _ => fill ?? level.colorOf(colorScheme),
-      },
+      fill: background,
+      glassStyle: glassStyle,
       shape: shape ?? AppShape.all(radius ?? AppCorner.md),
       inkColor: _filled ? content.text : null,
       ringColor: isError ? colorScheme.error : null,
@@ -204,7 +280,15 @@ class Card extends StatelessWidget {
           data: IconTheme.of(
             context,
           ).merge(IconThemeData(color: content.icon, size: commonCardIconSize)),
-          child: SurfaceScope(level: level, child: child),
+          child: GlassSurfaceScope(
+            enabled: pane || onGlass,
+            child: SurfaceScope(
+              level: level,
+              child: onGlass && _filled
+                  ? glassFlatLabel(context, child)
+                  : child,
+            ),
+          ),
         ),
       ),
     );

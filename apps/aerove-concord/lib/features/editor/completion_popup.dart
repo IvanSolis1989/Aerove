@@ -10,7 +10,8 @@ const _suggestionItemPadding = 10.0;
 const _suggestionMinWidth = 160.0;
 const _suggestionDetailGap = 16.0;
 const _suggestionItemShape = AppShape.sm;
-final _suggestionShape = AppShape.all(AppCorner.sm + _suggestionInset);
+const _suggestionRadius = AppCorner.sm + _suggestionInset;
+final _suggestionShape = AppShape.all(_suggestionRadius);
 
 class EditorCompletionPopup extends StatefulWidget {
   final CodeForgeSuggestionDetails details;
@@ -129,7 +130,7 @@ class _EditorCompletionPopupState extends State<EditorCompletionPopup> {
             children: [
               SizedBox(
                 width: math.min(labelWidth, rowWidth),
-                child: Text(
+                child: GlassText(
                   suggestion.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -145,7 +146,7 @@ class _EditorCompletionPopupState extends State<EditorCompletionPopup> {
                   rowWidth - labelWidth > _suggestionDetailGap) ...[
                 const SizedBox(width: _suggestionDetailGap),
                 Expanded(
-                  child: Text(
+                  child: GlassText(
                     detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -175,11 +176,15 @@ class _EditorCompletionPopupState extends State<EditorCompletionPopup> {
             .clamp(math.min(_suggestionMinWidth, maxWidth), maxWidth)
             .toDouble();
         final rowWidth = math.max(0.0, width - _itemInset * 2);
-        return Surface(
-          elevation: 8,
-          color: SurfaceLevel.floatingOf(
-            context.colorScheme,
-          ).colorOf(context.colorScheme),
+        final colorScheme = context.colorScheme;
+        final glass =
+            LiquidGlassScope.of(context) &&
+            !(MediaQuery.maybeHighContrastOf(context) ?? false);
+        final surface = Surface(
+          elevation: glass ? 0 : 8,
+          color: glass
+              ? Colors.transparent
+              : SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
           textStyle: widget.textStyle,
           clipBehavior: Clip.antiAlias,
           shape: _suggestionShape,
@@ -204,6 +209,21 @@ class _EditorCompletionPopupState extends State<EditorCompletionPopup> {
                     _buildItem(context, index, widths.labels[index], rowWidth),
               ),
             ),
+          ),
+        );
+        if (!glass) {
+          return surface;
+        }
+        final clear =
+            LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+        return LiquidGlassOcclusion(
+          shape: _suggestionShape,
+          child: LiquidGlass(
+            style: LiquidGlassStyle.menu(colorScheme),
+            borderRadius: AppRadius.all(_suggestionRadius),
+            shadows: glassMenuShadows(colorScheme),
+            rim: clear ? LiquidGlassRim.menu(colorScheme) : null,
+            child: GlassSurfaceScope(child: LiquidGlassBody(child: surface)),
           ),
         );
       },

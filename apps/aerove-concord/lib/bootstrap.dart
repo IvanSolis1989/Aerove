@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:aerove_concord/common/boot_record.dart';
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/common/initial_theme.dart';
 import 'package:aerove_concord/common/launch.dart';
 import 'package:aerove_concord/common/tray.dart';
 import 'package:aerove_concord/common/window.dart';
@@ -91,7 +92,11 @@ class Bootstrap {
     globalState.packageInfo = await PackageInfo.fromPlatform();
     final storedConfig = await preferences.getConfigMap();
     _resetMixedPort = unusableMixedPort(storedConfig?['patchClashConfig']);
-    var config = await migration.run();
+    var config = await migration.run(
+      initialTheme: () => resolveInitialTheme(
+        androidPerformance: app?.getAppearancePerformance,
+      ),
+    );
     final bundledScript = await installBundledConcordScript(database);
     if (_resetMixedPort != null) {
       await preferences.saveConfig(config);

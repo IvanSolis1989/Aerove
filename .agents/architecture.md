@@ -550,7 +550,7 @@ Riverpod's automatic retry is off because a retry after an HTTP 429 spends the s
 
 The UI comes in two layers, plus the app's own widgets:
 
-- `prism_ui`, a path dependency on the submodule `plugins/prism_ui` (repository `chen08209/prism_ui`), is the UI library: the components and design tokens that know nothing of FlClash. Shapes,
+- `prism_ui`, a path dependency on the vendored package `plugins/prism_ui` (repository `chen08209/prism_ui`), is the UI library: the components and design tokens that know nothing of FlClash. Shapes,
   surfaces, motion, colors, the scaffold's layout (`PrismScaffold`, `ScaffoldBar`, `AppBar`), sheets, popups, list rows and groups, buttons, glass, and the glyph engine with the few
   glyphs the components draw themselves (`Glyphs`). It ships no app assets and names nothing from the app; its own
   shader, `plugins/prism_ui/shaders/liquid_glass.frag`, ships with it as a package asset. A change to it lands and publishes there

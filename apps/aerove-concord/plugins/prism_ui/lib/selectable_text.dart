@@ -1,10 +1,16 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart'
+    show MatrixUtils, RenderEditable, SelectedContent;
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/text_field.dart';
 import 'package:prism_ui/text_loupe.dart';
 import 'package:prism_ui/text_selection_controls.dart';
 import 'package:prism_ui/text_selection_menu.dart';
+import 'package:prism_ui/theme_data.dart';
 
 /// Lets the [Text]s under it be selected together.
 class SelectionArea extends StatelessWidget {
@@ -65,17 +71,36 @@ class SelectableText extends StatefulWidget {
   final EditableTextContextMenuBuilder? contextMenuBuilder;
 
   @override
-  State<SelectableText> createState() => _SelectableTextState();
+  State<SelectableText> createState() => _SelectableTextState<SelectableText>();
 }
 
-class _SelectableTextState extends State<SelectableText> {
+/// Selectable text with adaptive ink and an independently painted selection.
+class GlassSelectableText extends SelectableText {
+  const GlassSelectableText(
+    super.textSpan, {
+    super.key,
+    super.style,
+    super.textAlign,
+    super.minLines,
+    super.maxLines,
+    super.contextMenuBuilder,
+    this.inkRole = GlassInkRole.body,
+  }) : super.rich();
+
+  final GlassInkRole inkRole;
+
+  @override
+  State<GlassSelectableText> createState() => _GlassSelectableTextState();
+}
+
+class _SelectableTextState<T extends SelectableText> extends State<T> {
   late final _controller = _SpanController(_span);
   final _focusNode = FocusNode(skipTraversal: true);
 
   TextSpan get _span => widget.textSpan ?? TextSpan(text: widget.data ?? '');
 
   @override
-  void didUpdateWidget(SelectableText oldWidget) {
+  void didUpdateWidget(T oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.data != oldWidget.data ||
         widget.textSpan != oldWidget.textSpan) {
@@ -91,8 +116,15 @@ class _SelectableTextState extends State<SelectableText> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _buildField(context);
+
+  Widget _buildField(
+    BuildContext context, {
+    Key? key,
+    ScrollController? scrollController,
+  }) {
     return _SelectableField(
+      key: key,
       controller: _controller,
       focusNode: _focusNode,
       decoration: null,
@@ -103,6 +135,7 @@ class _SelectableTextState extends State<SelectableText> {
       minLines: widget.minLines,
       textAlign: widget.textAlign,
       style: DefaultTextStyle.of(context).style.merge(widget.style),
+      scrollController: scrollController,
       scrollPhysics: const NeverScrollableScrollPhysics(),
       mouseCursor: SystemMouseCursors.text,
       contextMenuBuilder: widget.contextMenuBuilder,
@@ -110,9 +143,116 @@ class _SelectableTextState extends State<SelectableText> {
   }
 }
 
+class _GlassSelectableTextState
+    extends _SelectableTextState<GlassSelectableText> {
+  final _canvas = GlobalKey();
+  final _field = GlobalKey();
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final field = _buildField(
+      context,
+      key: _field,
+      scrollController: _scrollController,
+    );
+    final source = ui.ImageFilter.isShaderFilterSupported
+        ? GlassForeground.textSource(
+            context,
+            DefaultTextStyle.of(context).style.merge(widget.style),
+            span: _span,
+          )
+        : null;
+    if (source == null) {
+      return field;
+    }
+    final selectionStyle = DefaultSelectionStyle.of(context);
+    return CustomPaint(
+      key: _canvas,
+      painter: _GlassSelectionPainter(
+        this,
+        selectionStyle.selectionColor ??
+            textSelectionColorOf(Theme.of(context).colorScheme),
+      ),
+      child: GlassInk(
+        source: source,
+        role: widget.inkRole,
+        child: DefaultSelectionStyle(
+          cursorColor: selectionStyle.cursorColor,
+          selectionColor: Colors.transparent,
+          child: field,
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassSelectionPainter extends CustomPainter {
+  _GlassSelectionPainter(this.state, this.color)
+    : super(
+        repaint: Listenable.merge([
+          state._controller,
+          state._focusNode,
+          state._scrollController,
+        ]),
+      );
+
+  final _GlassSelectableTextState state;
+  final Color color;
+
+  RenderEditable? _findEditable(RenderObject? object) {
+    if (object is RenderEditable) {
+      return object;
+    }
+    RenderEditable? result;
+    object?.visitChildren((child) => result ??= _findEditable(child));
+    return result;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final selection = state._controller.selection;
+    if (!state._focusNode.hasFocus ||
+        !selection.isValid ||
+        selection.isCollapsed) {
+      return;
+    }
+    final editable = _findEditable(
+      state._field.currentContext?.findRenderObject(),
+    );
+    final target = state._canvas.currentContext?.findRenderObject();
+    if (editable == null || target == null) {
+      return;
+    }
+    final transform = editable.getTransformTo(target);
+    final paint = Paint()..color = color;
+    canvas
+      ..save()
+      ..clipRect(MatrixUtils.transformRect(transform, editable.paintBounds));
+    for (final box in editable.getBoxesForSelection(selection)) {
+      canvas.drawRect(
+        MatrixUtils.transformRect(transform, box.toRect()),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GlassSelectionPainter oldDelegate) =>
+      !identical(oldDelegate.state, state) || color != oldDelegate.color;
+}
+
 // Its own type, so that finding the TextFields means the ones that take input.
 class _SelectableField extends TextField {
   const _SelectableField({
+    super.key,
     super.controller,
     super.focusNode,
     super.decoration,
@@ -123,6 +263,7 @@ class _SelectableField extends TextField {
     super.minLines,
     super.textAlign,
     super.style,
+    super.scrollController,
     super.scrollPhysics,
     super.mouseCursor,
     super.contextMenuBuilder,

@@ -123,13 +123,13 @@ class _ConnectionPrompt extends ConsumerWidget {
             ring: context.surfaceLevel.colorOf(context.colorScheme),
           ),
           const SizedBox(height: infoSectionSpacing),
-          Text(
+          GlassText(
             label,
             textAlign: TextAlign.center,
             style: AppTextStyle.headline.of(context),
           ),
           const SizedBox(height: infoSectionContentGap),
-          Text(
+          GlassText(
             description,
             textAlign: TextAlign.center,
             style: AppTextStyle.subheadline
@@ -282,7 +282,9 @@ class _Summary extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: infoSectionContentGap,
         children: [
-          Flexible(child: Text(value, style: context.listValueStyle.toTabular)),
+          Flexible(
+            child: GlassText(value, style: context.listValueStyle.toTabular),
+          ),
           const GlyphIcon(AppGlyphs.copy, size: listBadgeGlyphSize),
         ],
       ),
@@ -371,7 +373,7 @@ class _ExitNodeItem extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 spacing: infoSectionContentGap,
                 children: [
-                  Flexible(child: Text(label(current))),
+                  Flexible(child: GlassText(label(current))),
                   const ActivityIndicator(),
                 ],
               ),

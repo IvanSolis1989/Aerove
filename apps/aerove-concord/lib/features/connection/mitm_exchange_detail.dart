@@ -430,7 +430,7 @@ class _MatchedRuleRow extends StatelessWidget {
         spacing: recordLabelLineGap,
         children: [
           if (detail.isNotEmpty)
-            Text(detail, maxLines: 3, overflow: TextOverflow.ellipsis),
+            GlassText(detail, maxLines: 3, overflow: TextOverflow.ellipsis),
           if (labels.isNotEmpty)
             RecordLabelLine(labels: labels, underTitle: detail.isEmpty),
         ],

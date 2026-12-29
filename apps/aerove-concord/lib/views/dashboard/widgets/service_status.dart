@@ -8,6 +8,7 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 import 'connection_stats.dart';
@@ -109,23 +110,26 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
       fill: !mobile,
       cellHeight:
           (mobile
-              ? 44
+              ? 50
               : density.isCompact
               ? 40
               : 46) *
           scale,
       gap: density.isCompact ? 6 : 8,
     );
+    final title = widget.showConnections
+        ? appLocalizations.dashboardNetworkOverview
+        : appLocalizations.serviceStatus;
     return DashboardCard(
-      semanticLabel: appLocalizations.serviceStatus,
+      semanticLabel: title,
       onTap: mobile && !widget.showConnections ? openSheet : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           DashboardCardHeader(
-            glyph: AppGlyphs.radar,
-            title: appLocalizations.serviceStatus,
+            glyph: AppGlyphs.verified,
+            title: title,
             chevron: mobile && !widget.showConnections,
             trailing: [
               if (!stacked) ?verdict,
@@ -137,6 +141,9 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
                     children: [
                       if (!stacked)
                         _CheckAllButton(
+                          glyph: widget.showConnections
+                              ? AppGlyphs.sync
+                              : AppGlyphs.bolt,
                           loading: shown.any(state.isLoading),
                           onPressed: () => _services.refresh(shown),
                         ),
@@ -153,7 +160,7 @@ class _ServiceStatusCardState extends ConsumerState<ServiceStatusCard> {
           if (mobile) const SizedBox(height: 12) else const Spacer(),
           grid,
           if (widget.showConnections) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             const ConnectionStatsCard(embedded: true),
           ],
         ],
@@ -206,11 +213,16 @@ class _ServiceGrid extends StatelessWidget {
       children: [
         for (var start = 0; start < services.length; start += columns)
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             spacing: gap,
             children: [
               for (final service in services.skip(start).take(columns))
                 Expanded(
-                  child: _ServiceCell(service: service, height: cellHeight),
+                  child: _ServiceCell(
+                    service: service,
+                    height: cellHeight,
+                    naturalWrap: !fill,
+                  ),
                 ),
             ],
           ),
@@ -224,6 +236,7 @@ class _ServiceCell extends StatelessWidget {
     required this.service,
     required this.height,
     this.tile = false,
+    this.naturalWrap = false,
   });
 
   static const _inset = 7.0;
@@ -235,6 +248,7 @@ class _ServiceCell extends StatelessWidget {
   final double height;
 
   final bool tile;
+  final bool naturalWrap;
 
   @override
   Widget build(BuildContext context) {
@@ -252,14 +266,27 @@ class _ServiceCell extends StatelessWidget {
       dot: service.dotOf(context),
     );
     final text = ExcludeSemantics(
-      child: service.loading
-          ? SkeletonText(width: 44, style: status)
-          : Text(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GlassText(
+            service.target.label,
+            maxLines: naturalWrap ? null : 1,
+            overflow: naturalWrap ? TextOverflow.clip : TextOverflow.ellipsis,
+            style: AppTextStyle.footnote.of(context, emphasized: true),
+          ),
+          if (service.loading)
+            SkeletonText(width: 44, style: status)
+          else
+            GlassText(
               label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              maxLines: naturalWrap ? null : 1,
+              overflow: naturalWrap ? TextOverflow.clip : TextOverflow.ellipsis,
               style: status,
             ),
+        ],
+      ),
     );
     return Semantics(
       label: service.target.label,
@@ -281,8 +308,10 @@ class _ServiceCell extends StatelessWidget {
                   ],
                 ),
               )
-            : SizedBox(
-                height: height,
+            : ConstrainedBox(
+                constraints: naturalWrap
+                    ? BoxConstraints(minHeight: height)
+                    : BoxConstraints.tightFor(height: height),
                 child: DashboardBlock(
                   radius: DashboardCorner.tab,
                   padding: const EdgeInsetsDirectional.fromSTEB(
@@ -306,8 +335,13 @@ class _ServiceCell extends StatelessWidget {
 }
 
 class _CheckAllButton extends StatelessWidget {
-  const _CheckAllButton({required this.loading, required this.onPressed});
+  const _CheckAllButton({
+    required this.glyph,
+    required this.loading,
+    required this.onPressed,
+  });
 
+  final Glyph glyph;
   final bool loading;
   final VoidCallback onPressed;
 
@@ -320,7 +354,7 @@ class _CheckAllButton extends StatelessWidget {
       );
     }
     return DashboardIconButton(
-      glyph: AppGlyphs.bolt,
+      glyph: glyph,
       tooltip: context.appLocalizations.serviceCheckAll,
       onPressed: onPressed,
     );

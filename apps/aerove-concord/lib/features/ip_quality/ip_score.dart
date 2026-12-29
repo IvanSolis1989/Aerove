@@ -108,7 +108,7 @@ class _IpScoreDialState extends State<IpScoreDial>
                       height: _figureHeight,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(
+                        child: GlassText(
                           score?.toString() ?? '—',
                           maxLines: 1,
                           style: AppTextStyle.custom(
@@ -125,7 +125,7 @@ class _IpScoreDialState extends State<IpScoreDial>
                     SkeletonText(width: 80, style: labelStyle)
                   else
                     Flexible(
-                      child: Text(
+                      child: GlassText(
                         failed
                             ? localizations.ipQualityFailed
                             : level == null

@@ -9,6 +9,7 @@ import 'package:aerove_concord/views/proxies/proxies.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 import 'package:prism_ui/shapes/shapes.dart';
 
 import 'card.dart';
@@ -67,7 +68,10 @@ class _GroupIcon extends StatelessWidget {
       padding: EdgeInsets.all(inset),
       clipBehavior: Clip.antiAlias,
       decoration: ShapeDecoration(
-        color: DashboardColors.of(context).tone2,
+        color: LiquidGlassScope.surfaceColorOf(
+          context,
+          DashboardColors.of(context).tone2,
+        ),
         shape: AppShape.all(radius).copyWith(
           side: ring == null
               ? BorderSide.none
@@ -173,7 +177,10 @@ class _GroupsEmpty extends ConsumerWidget {
         children: [
           ShapeBadge(
             shape: MaterialShapes.cookie9Sided,
-            color: DashboardColors.of(context).tone,
+            color: LiquidGlassScope.surfaceColorOf(
+              context,
+              DashboardColors.of(context).tone,
+            ),
             size: 64,
             child: GlyphIcon(
               AppGlyphs.nodeGroup,
@@ -182,13 +189,13 @@ class _GroupsEmpty extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
+          GlassText(
             title,
             textAlign: TextAlign.center,
             style: AppTextStyle.subheadline.of(context, emphasized: true),
           ),
           if (subtitle != null)
-            Text(
+            GlassText(
               subtitle,
               textAlign: TextAlign.center,
               style: AppTextStyle.footnote
@@ -321,7 +328,7 @@ class _GroupsFigure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count = Text.rich(
+    final count = GlassText.rich(
       TextSpan(
         children: [
           TextSpan(
@@ -388,7 +395,10 @@ class _IconStack extends StatelessWidget {
                 width: size,
                 height: size,
                 decoration: ShapeDecoration(
-                  color: DashboardColors.of(context).tone,
+                  color: LiquidGlassScope.surfaceColorOf(
+                    context,
+                    DashboardColors.of(context).tone,
+                  ),
                   shape: AppShape.all(DashboardCorner.badge).copyWith(
                     side: BorderSide(
                       color: ring,
@@ -398,7 +408,7 @@ class _IconStack extends StatelessWidget {
                   ),
                 ),
                 child: Center(
-                  child: Text(
+                  child: GlassText(
                     '+$rest',
                     style: AppTextStyle.caption1
                         .of(context, emphasized: true)
@@ -636,14 +646,14 @@ class _GroupsEmptySummary extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        GlassText(
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: DashboardText.rowTitle(context),
         ),
         if (subtitle != null)
-          Text(
+          GlassText(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

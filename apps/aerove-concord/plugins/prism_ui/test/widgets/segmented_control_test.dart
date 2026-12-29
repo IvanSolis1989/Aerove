@@ -417,7 +417,7 @@ void main() {
 
   for (final quality in LiquidGlassQuality.values) {
     testWidgets('on ${quality.name} glass a held thumb turns into a clear lens '
-        'with dark labels, and is solid again once let go', (tester) async {
+        'and returns to its tinted glass on release', (tester) async {
       tester.view.physicalSize = const Size(400, 200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -426,9 +426,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       final colorScheme = tester.element(_control).colorScheme;
-      expect(_panes, findsNothing);
-      expect(_thumbFill(tester), colorScheme.primary);
-      expect(_lensInk(tester), colorScheme.onPrimary);
+      final rested = LiquidGlassStyle.tinted(colorScheme, colorScheme.primary);
+      expect(tester.widget<LiquidGlass>(_panes).style, rested);
+      expect(_lensInk(tester), colorScheme.onSurface);
 
       final gesture = await tester.startGesture(tester.getCenter(_thumb()));
       await tester.pumpAndSettle();
@@ -452,9 +452,9 @@ void main() {
 
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(_panes, findsNothing);
-      expect(_thumbFill(tester), colorScheme.primary);
-      expect(_lensInk(tester), colorScheme.onPrimary);
+      expect(tester.widget<LiquidGlass>(_panes).style, rested);
+      expect(_bend, findsNothing);
+      expect(_lensInk(tester), colorScheme.onSurface);
     });
   }
 
@@ -566,7 +566,7 @@ void main() {
     }
   });
 
-  testWidgets('a dragged lens let go is solid again while it still wobbles', (
+  testWidgets('a dragged lens restores its tint while it still wobbles', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 200);
@@ -591,7 +591,7 @@ void main() {
     await _frames(tester, 480);
 
     expect(tester.binding.hasScheduledFrame, isTrue);
-    expect(_panes, findsNothing);
+    expect(tester.widget<LiquidGlass>(_panes).style.tint.a, 0.24);
     await tester.pumpAndSettle();
   });
 

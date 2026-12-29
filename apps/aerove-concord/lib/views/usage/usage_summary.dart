@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/database/usage.dart';
@@ -67,6 +68,31 @@ TextStyle _secondary(BuildContext context) => AppTextStyle.footnote
     .toTabular
     .copyWith(color: context.colorScheme.onSurfaceVariant);
 
+({Color proxy, Color direct, Color track, Color? ink}) usageChartColorsOf(
+  BuildContext context,
+) {
+  final colors = DashboardColors.of(context);
+  final scheme = context.colorScheme;
+  final ink = scheme.onSurface;
+  if (ImageFilter.isShaderFilterSupported &&
+      LiquidGlassScope.of(context) &&
+      GlassForeground.colorsInk(context, ink, icon: true)) {
+    // Keep the two series and the empty track distinct in the coverage mask.
+    return (
+      proxy: ink,
+      direct: ink.withValues(alpha: 0.45),
+      track: ink.withValues(alpha: 0.14),
+      ink: ink,
+    );
+  }
+  return (
+    proxy: scheme.primary,
+    direct: colors.series2,
+    track: colors.track,
+    ink: null,
+  );
+}
+
 /// A card of figures, cornered as the grouped lists under it.
 class UsageCard extends StatelessWidget {
   const UsageCard({super.key, required this.padding, required this.child});
@@ -113,28 +139,32 @@ class UsageFigures extends StatelessWidget {
             spacing: 2,
             children: [
               if (caption != null)
-                Text(
+                GlassText(
                   caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: secondary,
                 ),
-              Text.rich(
-                TextSpan(
-                  text: total.value,
-                  style: DashboardText.figure(context, style),
-                  children: [
-                    TextSpan(
-                      text: ' ${total.unit}',
-                      style: AppTextStyle.subheadline
-                          .of(context)
-                          .copyWith(
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ],
+              GlassInk(
+                source: context.colorScheme.onSurface,
+                role: GlassInkRole.title,
+                child: Text.rich(
+                  TextSpan(
+                    text: total.value,
+                    style: DashboardText.figure(context, style),
+                    children: [
+                      TextSpan(
+                        text: ' ${total.unit}',
+                        style: AppTextStyle.subheadline
+                            .of(context)
+                            .copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
                 ),
-                maxLines: 1,
               ),
               Wrap(
                 spacing: 12,
@@ -154,7 +184,7 @@ class UsageFigures extends StatelessWidget {
                             size: footnoteGlyphSize,
                             color: secondary.color,
                           ),
-                          Text(dashboardTraffic(value), style: secondary),
+                          GlassText(dashboardTraffic(value), style: secondary),
                         ],
                       ),
                     ),
@@ -473,14 +503,18 @@ class _Chart extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          spacing: UsageBars.spacingOf(range, wide: wide),
-          children: [
-            for (var index = 0; index < bars.length; index++)
-              Expanded(
-                child: _AxisLabel(range: range, index: index, wide: wide),
-              ),
-          ],
+        GlassInk(
+          source: context.colorScheme.onSurfaceVariant,
+          role: GlassInkRole.small,
+          child: Row(
+            spacing: UsageBars.spacingOf(range, wide: wide),
+            children: [
+              for (var index = 0; index < bars.length; index++)
+                Expanded(
+                  child: _AxisLabel(range: range, index: index, wide: wide),
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -505,8 +539,9 @@ class _AxisLabel extends StatelessWidget {
       UsagePeriod.week =>
         usageDay(range.dateOfBar(index)) == usageDay(DateTime.now())
             ? context.appLocalizations.usageToday
-            : DateFormat.E(Localizations.localeOf(context).toString())
-                  .format(range.dateOfBar(index)),
+            : DateFormat.E(
+                Localizations.localeOf(context).toString(),
+              ).format(range.dateOfBar(index)),
       UsagePeriod.month => index % (wide ? 5 : 7) == 0 ? '${index + 1}' : '',
     };
     // Wider than its bar on purpose: only every few bars carry one.
@@ -616,8 +651,8 @@ class _UsageRingState extends State<_UsageRing>
   @override
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
-    final colors = DashboardColors.of(context);
-    final on = context.colorScheme.primary;
+    final colors = usageChartColorsOf(context);
+    final ink = colors.ink;
     final emptyTarget = _isEmpty;
     if (context.disableAnimations && _ticker.isActive) {
       _snap();
@@ -635,41 +670,50 @@ class _UsageRingState extends State<_UsageRing>
             builder: (context, t, _) {
               final value = _value.valueAt(t).clamp(0.0, 1.0);
               final emptyMix = _emptyBlend.valueAt(t).clamp(0.0, 1.0);
-              final off = Color.lerp(colors.series2, colors.track, emptyMix)!;
+              final off = Color.lerp(colors.direct, colors.track, emptyMix)!;
               final showDash = emptyTarget && value < 0.005;
-              return CustomPaint(
+              final ring = CustomPaint(
                 painter: PercentRingPainter(
                   value: value,
                   strokeScale: 1.12,
-                  on: on,
+                  on: colors.proxy,
                   off: off,
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(widget.size * 0.22),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          showDash ? '—' : value.percentText,
-                          style: AppTextStyle.headline
-                              .of(context, emphasized: true)
-                              .toTabular,
-                        ),
-                        if (!showDash)
-                          Text(
-                            l.usageProxy,
-                            style: AppTextStyle.caption2
-                                .of(context)
-                                .copyWith(
-                                  color: context.colorScheme.onSurfaceVariant,
-                                ),
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (ink == null)
+                    ring
+                  else
+                    GlassInk(source: ink, role: GlassInkRole.icon, child: ring),
+                  Padding(
+                    padding: EdgeInsets.all(widget.size * 0.22),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GlassText(
+                            showDash ? '—' : value.percentText,
+                            style: AppTextStyle.headline
+                                .of(context, emphasized: true)
+                                .toTabular,
                           ),
-                      ],
+                          if (!showDash)
+                            GlassText(
+                              l.usageProxy,
+                              style: AppTextStyle.caption2
+                                  .of(context)
+                                  .copyWith(
+                                    color: context.colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               );
             },
           ),

@@ -1,6 +1,7 @@
 package com.follow.clash.plugins
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -160,6 +161,8 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 mapOf("sdkInt" to Build.VERSION.SDK_INT, "isTelevision" to isTelevision),
             )
 
+            "getAppearancePerformance" -> reply(result) { appearancePerformance() }
+
             "getDeviceNames" -> reply(result) {
                 listOfNotNull(
                     Settings.Global.getString(
@@ -295,6 +298,20 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     // A throw inside the plugin scope has no handler and ends the process;
     // the Dart caller gets a PlatformException to handle instead.
+    private fun appearancePerformance(): Map<String, Any> {
+        val manager = checkNotNull(GlobalState.application.getSystemService(ActivityManager::class.java))
+        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        return mapOf(
+            "memoryMiB" to memory.totalMem / (1024L * 1024),
+            "lowRamDevice" to (manager.isLowRamDevice || memory.lowMemory),
+            "mediaPerformanceClass" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Build.VERSION.MEDIA_PERFORMANCE_CLASS
+            } else {
+                0
+            },
+        )
+    }
+
     private fun reply(result: Result, block: suspend () -> Any?) {
         scope.launch(Dispatchers.IO) {
             try {

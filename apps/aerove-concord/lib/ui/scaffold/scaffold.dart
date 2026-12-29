@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
-import 'package:aerove_concord/common/surface_material.dart';
-import 'package:aerove_concord/ui/appearance.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -37,9 +35,8 @@ class ScaffoldKeyword {
   final VoidCallback onDeleted;
 }
 
-typedef AppBarSearchStateBuilder = AppBarSearchState? Function(
-  AppBarSearchState? state,
-);
+typedef AppBarSearchStateBuilder =
+    AppBarSearchState? Function(AppBarSearchState? state);
 
 class Scaffold extends StatefulWidget {
   final Widget body;
@@ -246,8 +243,9 @@ class ScaffoldState extends State<Scaffold>
     if (event is! KeyDownEvent ||
         _appBarState.value == null ||
         _sorting ||
-        !controlSingleActivator(LogicalKeyboardKey.keyF)
-            .accepts(event, HardwareKeyboard.instance) ||
+        !controlSingleActivator(
+          LogicalKeyboardKey.keyF,
+        ).accepts(event, HardwareKeyboard.instance) ||
         !_isFrontmost) {
       return false;
     }
@@ -413,7 +411,7 @@ class ScaffoldState extends State<Scaffold>
       child:
           widget.titleWidget ??
           (widget.titleMenuItems.isEmpty
-              ? Text(widget.title!)
+              ? GlassText(widget.title!)
               : PopupAnchor(
                   placement: PopupPlacement.overAnchorStart,
                   bare: true,
@@ -535,7 +533,7 @@ class ScaffoldState extends State<Scaffold>
     ], edge: AppBarActionEdge.container);
   }
 
-  Widget _buildBarSearch({required bool fills}) {
+  Widget _buildBarSearch(BuildContext barContext, {required bool fills}) {
     final selection = _SelectionButtons(widget.selectionActions);
     final fold = _foldBarActions(
       context,
@@ -573,7 +571,8 @@ class ScaffoldState extends State<Scaffold>
               ),
             )
           : null,
-      glass: LiquidGlassScope.of(context)
+      glass:
+          LiquidGlassScope.of(barContext) && !GlassSurfaceScope.of(barContext)
           ? LiquidGlassStyle.regular(colorScheme)
           : null,
       color: context.raisedSurfaceLevel.colorOf(colorScheme),
@@ -591,23 +590,20 @@ class ScaffoldState extends State<Scaffold>
   }
 
   Widget _buildAppBarWrap(Widget appBar, {required bool barSearch}) {
-    final material = AeroAppearance.materialOf(context);
     return TonalButtonTheme(
       glass: LiquidGlassScope.of(context),
       child: Stack(
         key: _barKey,
         fit: StackFit.passthrough,
         children: [
-          if (material == LiquidGlassMode.standard)
-            AeroSurface(
-              shape: AppShape.none,
-              color: SurfaceLevel.page.colorOf(context.colorScheme),
-              child: appBar,
-            )
-          else
-            appBar,
+          appBar,
           if (barSearch)
-            Positioned.fill(child: _buildBarSearch(fills: _searchFillsBar)),
+            Positioned.fill(
+              child: Builder(
+                builder: (context) =>
+                    _buildBarSearch(context, fills: _searchFillsBar),
+              ),
+            ),
           if (_isSearch || _sorting)
             BackLayerScope(
               onBack: _handleExitAppBarLayer,
@@ -668,6 +664,7 @@ class ScaffoldState extends State<Scaffold>
         final appBar = AppBar(
           clipBehavior: Clip.none,
           toolbarHeight: isCompact ? sheetToolbarHeight : null,
+          statusBackgroundColor: widget.backgroundColor,
           centerTitle: isCompact,
           titleTextStyle: compactTitle
               ? AppTextStyle.headline.of(context)

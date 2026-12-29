@@ -11,6 +11,7 @@ import 'package:prism_ui/divider.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/prism_list.dart';
 import 'package:prism_ui/focus.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/item_position.dart';
@@ -21,6 +22,7 @@ import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/models.dart';
 import 'package:prism_ui/popup.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/sliver_glass_group.dart';
 import 'package:prism_ui/theme_data.dart';
 
 import 'card.dart';
@@ -65,7 +67,7 @@ class ListHeader extends StatelessWidget {
     final overhang = caption == null && grows
         ? (_trailingHeight - lineHeight) / 2
         : 0.0;
-    final titleText = Text(
+    final titleText = GlassText(
       title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -99,7 +101,7 @@ class ListHeader extends StatelessWidget {
                       spacing: 2,
                       children: [
                         titleText,
-                        Text(caption, style: context.listCaptionStyle),
+                        GlassText(caption, style: context.listCaptionStyle),
                       ],
                     ),
             ),
@@ -263,7 +265,7 @@ class ListFooter extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         padding:
             EdgeInsetsDirectional.fromSTEB(leading, _top, leading, 0) * scale,
-        child: Text(text, style: context.listCaptionStyle),
+        child: GlassText(text, style: context.listCaptionStyle),
       ),
     );
   }
@@ -353,16 +355,19 @@ class ListSectionGap extends StatelessWidget {
 
 /// A section's rows alone, for a group under a header its caller lays out.
 Widget generateGroup(Iterable<Widget> items) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ...items.mapIndexed<Widget>(
-        (index, item) => ItemPositionProvider(
-          position: ItemPosition.get(index, items.length),
-          child: item,
+  return CardGroup(
+    shape: AppShape.all(AppCorner.listGroup),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...items.mapIndexed<Widget>(
+          (index, item) => ItemPositionProvider(
+            position: ItemPosition.get(index, items.length),
+            child: item,
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -409,13 +414,18 @@ Widget generateSliverSection<T>({
         )
       else
         const SliverToBoxAdapter(child: ListSectionGap()),
-      SliverPrismList(
-        itemCount: items.length,
-        addAutomaticKeepAlives: addAutomaticKeepAlives,
-        itemBuilder: (_, index) => ItemPositionProvider(
-          position: ItemPosition.get(index, items.length),
-          child: itemBuilder(items[index]),
-        ),
+      SliverGlassGroup(
+        radius: AppRadius.all(AppCorner.listGroup),
+        slivers: [
+          SliverPrismList(
+            itemCount: items.length,
+            addAutomaticKeepAlives: addAutomaticKeepAlives,
+            itemBuilder: (_, index) => ItemPositionProvider(
+              position: ItemPosition.get(index, items.length),
+              child: itemBuilder(items[index]),
+            ),
+          ),
+        ],
       ),
       if (footer != null)
         SliverToBoxAdapter(

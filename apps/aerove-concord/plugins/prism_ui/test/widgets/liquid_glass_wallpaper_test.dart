@@ -1,0 +1,163 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/liquid_glass.dart';
+
+const _red = Color(0xFFFF0000);
+const _green = Color(0xFF00FF00);
+const _blue = Color(0xFF0000FF);
+const _glass = LiquidGlassStyle(
+  tint: Color(0x00000000),
+  blur: 0,
+  refraction: 0,
+  rim: 0,
+);
+
+Widget _scene(LiquidGlassQuality quality, Widget child) => MediaQuery(
+  data: const MediaQueryData(devicePixelRatio: 1),
+  child: Directionality(
+    textDirection: TextDirection.ltr,
+    child: LiquidGlassScope(
+      enabled: true,
+      quality: quality,
+      child: LiquidGlassHost(enabled: true, wallpaperOnly: true, child: child),
+    ),
+  ),
+);
+
+Future<Color> _pixel(WidgetTester tester, Offset point) async {
+  final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+  return (await tester.runAsync(() async {
+    final image = await layer.toImage(Offset.zero & tester.view.physicalSize);
+    try {
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      final index = (point.dy.toInt() * image.width + point.dx.toInt()) * 4;
+      return Color.fromARGB(
+        bytes.getUint8(index + 3),
+        bytes.getUint8(index),
+        bytes.getUint8(index + 1),
+        bytes.getUint8(index + 2),
+      );
+    } finally {
+      image.dispose();
+    }
+  }))!;
+}
+
+void main() {
+  test('frost removes the optical edge and refraction from a clear style', () {
+    const detail = LiquidGlassStyle(
+      tint: Color(0x22776655),
+      blur: 0,
+      haze: 0.72,
+      hazeBlur: 12,
+      refraction: 20,
+      dispersion: 3,
+      endShade: 0.1,
+      rimBlur: 1,
+      hairline: 0.25,
+    );
+
+    final frost = detail.forQuality(LiquidGlassQuality.standard);
+    expect(frost.tint, detail.tint);
+    expect(frost.blur, 12);
+    expect(frost.refraction, 0);
+    expect(frost.dispersion, 0);
+    expect(frost.rim, 0);
+    expect(frost.rimBlur, 0);
+    expect(frost.hairline, 0);
+    expect(frost.endShade, 0);
+    expect(detail.forQuality(LiquidGlassQuality.ultra), same(detail));
+  });
+
+  testWidgets('ordinary panes read wallpaper, the content pane reads UI', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _scene(
+        LiquidGlassQuality.standard,
+        const Stack(
+          children: [
+            Positioned.fill(
+              child: LiquidGlassColorField(child: ColoredBox(color: _red)),
+            ),
+            Positioned.fill(child: ColoredBox(color: _green)),
+            Positioned(
+              left: 24,
+              top: 24,
+              width: 72,
+              height: 48,
+              child: LiquidGlass(style: _glass),
+            ),
+            Positioned(
+              left: 120,
+              top: 24,
+              width: 72,
+              height: 48,
+              child: LiquidGlass(style: _glass, contentBackdrop: true),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final panes = LiquidGlassHost.debugLastCapture!.panes;
+    expect(panes.map((pane) => pane.wallpaper), [true, false]);
+    expect(await _pixel(tester, const Offset(60, 48)), _red);
+    expect(await _pixel(tester, const Offset(156, 48)), _green);
+  });
+
+  testWidgets('a preview field stays local even before a root pane', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _scene(
+        LiquidGlassQuality.standard,
+        const Stack(
+          children: [
+            Positioned.fill(
+              child: LiquidGlassColorField(child: ColoredBox(color: _red)),
+            ),
+            Positioned.fill(child: ColoredBox(color: _green)),
+            Positioned(
+              left: 24,
+              top: 24,
+              width: 72,
+              height: 48,
+              child: LiquidGlassHost(
+                enabled: true,
+                wallpaperOnly: true,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    LiquidGlassColorField(child: ColoredBox(color: _blue)),
+                    ColoredBox(color: _green),
+                    LiquidGlass(style: _glass),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 120,
+              top: 24,
+              width: 72,
+              height: 48,
+              child: LiquidGlass(style: _glass),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(await _pixel(tester, const Offset(60, 48)), _blue);
+    expect(await _pixel(tester, const Offset(156, 48)), _red);
+  });
+}

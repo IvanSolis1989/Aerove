@@ -159,6 +159,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noProfileDirect => '未使用配置，全部直连';
 
   @override
+  String get dashboardNetworkControl => '网络控制';
+
+  @override
+  String get dashboardNetworkOverview => '网络概览';
+
+  @override
   String get serviceStatus => '服务状态';
 
   @override
@@ -1084,6 +1090,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => '流光清透';
+
+  @override
+  String get liquidGlassModeUltraFallback => '此设备上以柔光磨砂显示。';
 
   @override
   String get auroraWallpaper => '灵动极光';

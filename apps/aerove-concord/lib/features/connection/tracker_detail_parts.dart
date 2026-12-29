@@ -244,7 +244,7 @@ class _TrafficCell extends StatelessWidget {
       figure: bytes.traffic.show,
       below: [
         if (speed != null)
-          Text(
+          GlassText(
             '${speed.traffic.show}/s',
             maxLines: 1,
             style: context.listCaptionStyle.toTabular,

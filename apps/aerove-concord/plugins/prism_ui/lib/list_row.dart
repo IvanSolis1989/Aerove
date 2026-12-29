@@ -4,8 +4,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/list_leading_space.dart';
 import 'package:prism_ui/list_leading_style.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/measure.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -122,21 +124,80 @@ class ListRow extends StatelessWidget {
               style: sideStyle,
               child: IgnorePointer(
                 ignoring: leadingIgnoresPointer,
-                child: leading,
+                child: glassTextOf(context, leading),
               ),
             ),
-      title: DefaultTextStyle(style: titleStyle, child: title),
+      title: DefaultTextStyle(
+        style: titleStyle,
+        child: glassTextOf(context, title),
+      ),
       subtitle: subtitle == null
           ? null
-          : DefaultTextStyle(style: subtitleStyle, child: subtitle),
+          : DefaultTextStyle(
+              style: subtitleStyle,
+              child: glassTextOf(context, subtitle),
+            ),
       trailing: trailing == null
           ? null
           : DefaultTextStyle(
               style: sideStyle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              child: trailing,
+              child: glassTextOf(context, trailing),
             ),
+    );
+  }
+
+  /// Gives plain text in a row slot the same foreground as its icons.
+  static Widget glassTextOf(BuildContext context, Widget child) {
+    // Subclasses and custom slot contents own their own paint.
+    if (child is! Text ||
+        child.runtimeType != Text ||
+        !LiquidGlassScope.foregroundOf(context)) {
+      return child;
+    }
+    // ignore: deprecated_member_use
+    final scale = child.textScaleFactor;
+    final textScaler =
+        child.textScaler ?? (scale == null ? null : TextScaler.linear(scale));
+    final data = child.data;
+    if (data != null) {
+      return GlassText(
+        data,
+        key: child.key,
+        style: child.style,
+        strutStyle: child.strutStyle,
+        textAlign: child.textAlign,
+        textDirection: child.textDirection,
+        locale: child.locale,
+        softWrap: child.softWrap,
+        overflow: child.overflow,
+        textScaler: textScaler,
+        maxLines: child.maxLines,
+        semanticsLabel: child.semanticsLabel,
+        semanticsIdentifier: child.semanticsIdentifier,
+        textWidthBasis: child.textWidthBasis,
+        textHeightBehavior: child.textHeightBehavior,
+        selectionColor: child.selectionColor,
+      );
+    }
+    return GlassText.rich(
+      child.textSpan!,
+      key: child.key,
+      style: child.style,
+      strutStyle: child.strutStyle,
+      textAlign: child.textAlign,
+      textDirection: child.textDirection,
+      locale: child.locale,
+      softWrap: child.softWrap,
+      overflow: child.overflow,
+      textScaler: textScaler,
+      maxLines: child.maxLines,
+      semanticsLabel: child.semanticsLabel,
+      semanticsIdentifier: child.semanticsIdentifier,
+      textWidthBasis: child.textWidthBasis,
+      textHeightBehavior: child.textHeightBehavior,
+      selectionColor: child.selectionColor,
     );
   }
 }

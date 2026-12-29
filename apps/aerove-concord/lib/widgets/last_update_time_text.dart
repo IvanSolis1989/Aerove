@@ -1,5 +1,6 @@
 import 'package:aerove_concord/common/common.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' show GlassText;
 
 import 'active_polling.dart';
 
@@ -23,7 +24,7 @@ class LastUpdateTimeText extends StatelessWidget {
     return TickBuilder(
       duration: const Duration(minutes: 1),
       builder: (context, _) {
-        return Text(
+        return GlassText(
           lastUpdateDate!.getLastUpdateTimeDesc(context, compact: compact),
           style: style,
         );

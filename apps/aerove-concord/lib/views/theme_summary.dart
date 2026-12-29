@@ -58,26 +58,29 @@ class ThemeSummary extends ConsumerWidget {
     final colors = context.colorScheme;
     final mobile = ViewScope.isMobileOf(context);
 
-    Widget capsule(Widget icon, String text) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: ShapeDecoration(
-        shape: AppShape.full,
-        color: context.raisedSurfaceLevel.colorOf(colors),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 7,
-        children: [
-          ExcludeSemantics(child: icon),
-          Flexible(
-            child: Text(
-              text,
-              style: AppTextStyle.footnote.of(context, emphasized: true),
-            ),
+    Widget capsule(Widget icon, String text) {
+      final fill = context.raisedSurfaceLevel.colorOf(colors);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: ShapeDecoration(shape: AppShape.full, color: fill),
+        child: GlassInkBackground(
+          color: fill,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 7,
+            children: [
+              ExcludeSemantics(child: icon),
+              Flexible(
+                child: GlassText(
+                  text,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
+        ),
+      );
+    }
 
     const width = 120.0;
     const horizontalGap = 20.0;
@@ -101,7 +104,7 @@ class ThemeSummary extends ConsumerWidget {
                 crossAxisAlignment: WrapCrossAlignment.end,
                 spacing: 10,
                 children: [
-                  Text(
+                  GlassText(
                     'Aa',
                     style: AppTextStyle.display
                         .of(context, emphasized: true)
@@ -109,7 +112,7 @@ class ThemeSummary extends ConsumerWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
+                    child: GlassText(
                       theme.fontFamily ?? strings.defaultText,
                       style: AppTextStyle.footnote
                           .of(context)

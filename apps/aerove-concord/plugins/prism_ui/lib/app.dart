@@ -33,6 +33,7 @@ class PrismApp extends StatefulWidget {
     this.onGenerateRoute,
     this.onNavigationNotification,
     this.builder,
+    this.surfaceBuilder,
     this.title = '',
     this.theme,
     this.darkTheme,
@@ -58,6 +59,10 @@ class PrismApp extends StatefulWidget {
   final NotificationListenerCallback<NavigationNotification>?
   onNavigationNotification;
   final TransitionBuilder? builder;
+
+  /// Wraps the navigator and app overlays in a custom surface and capture host.
+  final Widget Function(Widget child)? surfaceBuilder;
+
   final String title;
   final ThemeData? theme;
   final ThemeData? darkTheme;
@@ -71,7 +76,7 @@ class PrismApp extends StatefulWidget {
   final double minTextScale;
   final double maxTextScale;
 
-  /// Null draws no glass.
+  /// The default surface material when [surfaceBuilder] is absent.
   final LiquidGlassQuality? liquidGlass;
   final ({String family, Pattern pattern})? emojiFont;
   final bool stackedBanners;
@@ -134,6 +139,18 @@ class _PrismAppState extends State<PrismApp> {
         child: app,
       );
     }
+    final surfaceBuilder = widget.surfaceBuilder;
+    if (surfaceBuilder != null) {
+      app = surfaceBuilder(app);
+    } else {
+      final useGlass = glass != null && !MediaQuery.highContrastOf(context);
+      app = LiquidGlassScope(
+        enabled: useGlass,
+        foregroundEnabled: false,
+        quality: glass ?? LiquidGlassQuality.standard,
+        child: LiquidGlassHost(enabled: useGlass, child: app),
+      );
+    }
     return Theme(
       data: theme,
       child: DefaultSelectionStyle(
@@ -144,11 +161,7 @@ class _PrismAppState extends State<PrismApp> {
             scale: widget.textScale,
             min: widget.minTextScale,
             max: widget.maxTextScale,
-            child: LiquidGlassScope(
-              enabled: glass != null,
-              quality: glass ?? LiquidGlassQuality.standard,
-              child: LiquidGlassHost(enabled: glass != null, child: app),
-            ),
+            child: app,
           ),
         ),
       ),

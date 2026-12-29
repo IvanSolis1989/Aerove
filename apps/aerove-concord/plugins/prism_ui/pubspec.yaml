@@ -16,6 +16,7 @@ dependencies:
   flutter:
     sdk: flutter
   collection: ^1.19.1
+  emoji_regex: ^0.0.5
   path_parsing: ^1.1.0
 
 dev_dependencies:
@@ -27,5 +28,6 @@ dev_dependencies:
 
 flutter:
   shaders:
+    - shaders/foreground_ink.frag
     - shaders/liquid_glass.frag
     - shaders/ink_sparkle.frag

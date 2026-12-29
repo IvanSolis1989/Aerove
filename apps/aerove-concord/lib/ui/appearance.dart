@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:aerove_concord/common/surface_material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -22,7 +20,10 @@ class AeroAppearance extends InheritedWidget {
             .dependOnInheritedWidgetOfExactType<AeroAppearance>()
             ?.material ??
         (LiquidGlassScope.of(context)
-            ? LiquidGlassMode.ultra
+            ? switch (LiquidGlassScope.qualityOf(context)) {
+                LiquidGlassQuality.standard => LiquidGlassMode.standard,
+                LiquidGlassQuality.ultra => LiquidGlassMode.ultra,
+              }
             : LiquidGlassMode.none);
   }
 
@@ -42,8 +43,6 @@ class AeroSurface extends StatelessWidget {
     this.clipBehavior = Clip.none,
   });
 
-  static final _frost = ImageFilter.blur(sigmaX: 12, sigmaY: 12);
-
   final ShapeBorder shape;
   final Color color;
   final Widget child;
@@ -52,8 +51,6 @@ class AeroSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final material = AeroAppearance.materialOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = color.withValues(alpha: dark ? 0.36 : 0.26);
     final clipper = ShapeBorderClipper(
       shape: shape,
       textDirection: Directionality.of(context),
@@ -61,36 +58,14 @@ class AeroSurface extends StatelessWidget {
     final content = clipBehavior == Clip.none
         ? child
         : ClipPath(clipper: clipper, clipBehavior: clipBehavior, child: child);
-    final radius = switch (shape) {
-      RoundedSuperellipseBorder(:final borderRadius) => borderRadius,
-      CircleBorder() => AppRadius.full,
-      _ => AppRadius.none,
-    };
     return switch (material) {
       LiquidGlassMode.none => DecoratedBox(
         decoration: ShapeDecoration(color: color, shape: shape),
         child: content,
       ),
-      LiquidGlassMode.standard => Stack(
-        fit: StackFit.passthrough,
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ClipPath(
-                clipper: clipper,
-                child: BackdropFilter(
-                  filter: _frost,
-                  child: ColoredBox(color: tint),
-                ),
-              ),
-            ),
-          ),
-          content,
-        ],
-      ),
-      LiquidGlassMode.ultra => LiquidGlass(
-        borderRadius: radius.resolve(Directionality.of(context)),
-        style: LiquidGlassStyle.tinted(context.colorScheme, tint),
+      LiquidGlassMode.standard || LiquidGlassMode.ultra => LiquidGlass(
+        style: LiquidGlassStyle.card(context),
+        clipper: clipper,
         child: content,
       ),
     };

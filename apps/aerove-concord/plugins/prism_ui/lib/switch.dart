@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
-import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -218,8 +217,23 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
       offset: const Offset(0, 2),
       blurRadius: 6,
     );
-    final thumb = LiquidGlassScope.of(context)
-        ? LensGlass(lift: lift, fill: thumbColor, shadow: shadow(1))
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final quality = LiquidGlassScope.qualityOf(context);
+    final finish = LiquidGlassStyle.regular(colorScheme).copyWith(blur: 0);
+    final thumb = glass
+        ? LiquidGlass(
+            style: LiquidGlassStyle.lerp(
+              finish.copyWith(
+                tint: colorScheme.surface.withValues(
+                  alpha: enabled ? 0.08 : 0.03,
+                ),
+              ),
+              LiquidGlassStyle.lens(colorScheme),
+              lift,
+            ),
+            shadows: [if (lift > 0) shadow(lift)],
+          )
         : DecoratedBox(
             decoration: ShapeDecoration(
               color: Color.lerp(thumbColor, Colors.white, lift),
@@ -232,12 +246,31 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
       children: [
         Positioned.fromRect(
           rect: track,
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: trackColor,
-              shape: AppShape.full,
-            ),
-          ),
+          child: glass
+              ? LiquidGlass(
+                  style: finish.copyWith(
+                    tint: Color.lerp(
+                      colorScheme.onSurface.withValues(
+                        alpha: !enabled
+                            ? 0.03
+                            : quality == LiquidGlassQuality.standard
+                            ? 0.13
+                            : 0.06,
+                      ),
+                      colorScheme.primary.withValues(
+                        alpha: enabled ? 0.18 : 0.03,
+                      ),
+                      on,
+                    ),
+                  ),
+                  pressed: enabled && lift > 0,
+                )
+              : DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: trackColor,
+                    shape: AppShape.full,
+                  ),
+                ),
         ),
         Positioned.fromRect(rect: _thumbIn(track, rtl), child: thumb),
         if (_focused)
@@ -281,37 +314,24 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
+          onTapDown: enabled ? (_) => _handlePress() : null,
+          onTap: enabled ? _handleRelease : null,
+          onTapCancel: enabled ? _handleCancel : null,
           onHorizontalDragStart: enabled ? (_) => _handleDragStart() : null,
           onHorizontalDragUpdate: enabled
               ? (details) => _handleDrag(details.primaryDelta!)
               : null,
           onHorizontalDragEnd: enabled ? (_) => _handleRelease() : null,
           onHorizontalDragCancel: enabled ? _handleCancel : null,
-          child: _buildTapTarget(
-            enabled: enabled,
-            child: SizedBox.fromSize(
-              size: size,
-              child: AnimatedBuilder(
-                animation: _motion,
-                builder: (context, _) => _buildParts(context, size),
-              ),
+          child: SizedBox.fromSize(
+            size: size,
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) => _buildParts(context, size),
             ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildTapTarget({required bool enabled, required Widget child}) {
-    if (!enabled) {
-      return child;
-    }
-    return GestureDetector(
-      excludeFromSemantics: true,
-      onTapDown: (_) => _handlePress(),
-      onTap: _handleRelease,
-      onTapCancel: _handleCancel,
-      child: child,
     );
   }
 }

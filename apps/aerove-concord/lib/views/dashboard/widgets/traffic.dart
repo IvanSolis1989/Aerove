@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -16,6 +17,7 @@ import 'card.dart';
 const _minSpeedScale = 8 * 1024.0;
 
 const _chartBleed = 3.0;
+const _uploadInkShare = 0.45;
 
 enum TrafficDirection {
   upload,
@@ -55,7 +57,8 @@ class _Figure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(
+    final ink = context.colorScheme.onSurface;
+    final text = Text.rich(
       TextSpan(
         children: [
           TextSpan(
@@ -71,22 +74,24 @@ class _Figure extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.clip,
     );
+    return GlassInk(source: ink, role: GlassInkRole.title, child: text);
   }
 }
 
 class _SpeedChart extends LineChart {
   _SpeedChart(
-    BuildContext context,
     TrafficDirection direction,
     this.traffics, {
     super.minScale = _minSpeedScale,
-    double opacity = 1,
+    required LineChartPart part,
+    required Color color,
   }) : super.monotone(
-         key: ValueKey(direction),
+         key: ValueKey((direction, part)),
          values: [for (final t in traffics.list) direction.of(t).toDouble()],
          revision: traffics.revision,
          capacity: traffics.maxLength,
-         color: direction.colorOf(context).withValues(alpha: opacity),
+         color: color,
+         part: part,
        );
 
   final FixedList<Traffic> traffics;
@@ -97,6 +102,71 @@ class _SpeedChart extends LineChart {
       return null;
     }
     return super.appendedSince(previous);
+  }
+}
+
+class _TrafficCurves extends StatelessWidget {
+  const _TrafficCurves({
+    required this.directions,
+    required this.samples,
+    this.scale = _minSpeedScale,
+    this.opacity = 1,
+  });
+
+  final List<TrafficDirection> directions;
+  final FixedList<Traffic> samples;
+  final double scale;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = context.colorScheme.onSurface;
+    final samplesBackdrop =
+        ImageFilter.isShaderFilterSupported &&
+        LiquidGlassScope.of(context) &&
+        GlassForeground.colorsInk(context, ink, icon: true);
+    LineChart chart(
+      TrafficDirection direction,
+      LineChartPart part,
+      Color color,
+    ) => _SpeedChart(
+      direction,
+      samples,
+      minScale: scale,
+      part: part,
+      color: color.withValues(alpha: color.a * opacity),
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final direction in directions)
+          chart(
+            direction,
+            samplesBackdrop ? LineChartPart.fill : LineChartPart.both,
+            direction.colorOf(context),
+          ),
+        if (samplesBackdrop)
+          GlassInk(
+            source: ink,
+            role: GlassInkRole.icon,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final direction in directions)
+                  chart(
+                    direction,
+                    LineChartPart.stroke,
+                    directions.length > 1 &&
+                            direction == TrafficDirection.upload
+                        ? ink.withValues(alpha: ink.a * _uploadInkShare)
+                        : ink,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -126,18 +196,11 @@ class StatusTrafficCurves extends ConsumerWidget {
     final opacity = MediaQuery.highContrastOf(context) ? 0.12 : 0.34;
     return IgnorePointer(
       child: ExcludeSemantics(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            for (final direction in TrafficDirection.values)
-              _SpeedChart(
-                context,
-                direction,
-                samples,
-                minScale: scale,
-                opacity: opacity,
-              ),
-          ],
+        child: _TrafficCurves(
+          directions: TrafficDirection.values,
+          samples: samples,
+          scale: scale,
+          opacity: opacity,
         ),
       ),
     );
@@ -159,11 +222,15 @@ class StatusTrafficReadings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final latest = _statusSamples(context, ref).list.lastOrNull;
+    final ink = context.colorScheme.onSurface;
+    final samplesBackdrop =
+        ImageFilter.isShaderFilterSupported &&
+        GlassForeground.colorsInk(context, ink);
     final style = AppTextStyle.custom(context, size: 10, leading: 10).toTabular;
     final format = NumberFormat.decimalPattern(
       Localizations.maybeLocaleOf(context)?.toLanguageTag(),
     )..maximumFractionDigits = 1;
-    return Column(
+    final rows = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       spacing: lineGap,
@@ -173,12 +240,23 @@ class StatusTrafficReadings extends ConsumerWidget {
             direction: direction,
             rate: latest == null ? null : direction.of(latest).traffic,
             format: format,
-            style: style,
+            style: samplesBackdrop ? style.copyWith(color: ink) : style,
             minHeight: direction == TrafficDirection.upload
                 ? labelHeight
                 : valueHeight,
           ),
       ],
+    );
+    if (!samplesBackdrop) return rows;
+    return GlassInk(
+      source: ink,
+      role: GlassInkRole.small,
+      child: LiquidGlassScope(
+        enabled: LiquidGlassScope.of(context),
+        foregroundEnabled: false,
+        quality: LiquidGlassScope.qualityOf(context),
+        child: rows,
+      ),
     );
   }
 }
@@ -217,6 +295,7 @@ class _StatusRate extends StatelessWidget {
             GlyphIcon(
               direction.glyph,
               size: MediaQuery.textScalerOf(context).scale(10),
+              color: style.color,
             ),
             Flexible(
               child: Text(value, textAlign: TextAlign.end, style: style),
@@ -262,7 +341,7 @@ class SpeedCard extends ConsumerWidget {
             right: -_chartBleed,
             bottom: -_chartBleed,
             height: compact ? 62 : 88,
-            child: _SpeedChart(context, direction, traffics),
+            child: _TrafficCurves(directions: [direction], samples: traffics),
           ),
           Padding(
             padding: padding,
@@ -406,7 +485,10 @@ class _SpeedTile extends StatelessWidget {
                 right: -_bleed,
                 top: chartTop,
                 bottom: -_bleed,
-                child: _SpeedChart(context, direction, traffics),
+                child: _TrafficCurves(
+                  directions: [direction],
+                  samples: traffics,
+                ),
               ),
               Padding(
                 padding: _padding,

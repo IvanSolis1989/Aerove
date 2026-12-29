@@ -99,13 +99,13 @@ void main() {
       'APP_ENV': 'stable',
       'RELEASE_TAG': 'concord-v0.2.0',
     });
-    expect(package.buildDefines(env: 'pre', tag: 'concord-v0.9.4-pre.2+1'), {
+    const candidateTag = 'concord-v0.2.1-pre.1+2026122903';
+    expect(package.buildDefines(env: 'pre', tag: candidateTag), {
       'APP_ENV': 'pre',
-      'RELEASE_TAG': 'concord-v0.9.4-pre.2+1',
+      'RELEASE_TAG': candidateTag,
     });
     expect(package.buildDefines(env: 'pre'), {'APP_ENV': 'pre'});
   });
-
   test('refuses to package while a native build hook is skipped', () {
     const pubspec = '''
 hooks:
@@ -215,6 +215,7 @@ hooks:
       'concord-v0.2.0-alpha.1+2026122701',
       'concord-v0.2.0-alpha.2+2026122901',
       'concord-v0.2.0',
+      'concord-v0.2.1-pre.1+2026122903',
     ]) {
       expect(checkReleaseTag(tag), tag);
     }
@@ -417,8 +418,9 @@ hooks:
       description: 'A proxy client.',
       outputDirectory: p.join(root.path, 'dist'),
     );
-    Directory(context.path('$macosProductsPath/FlClash.app'))
-        .createSync(recursive: true);
+    Directory(
+      context.path('$macosProductsPath/FlClash.app'),
+    ).createSync(recursive: true);
     expect(() => macosAppPath(context), throwsA(isA<PackageError>()));
     final concord = Directory(
       context.path('$macosProductsPath/AEROVE Concord.app'),
@@ -453,9 +455,9 @@ hooks:
     );
     final spec = rpmSpec(context, context.makeConfig('rpm'));
     expect(
-      RegExp(r'/applications/(\S+)\.desktop')
-          .allMatches(spec)
-          .map((match) => match[1]),
+      RegExp(
+        r'/applications/(\S+)\.desktop',
+      ).allMatches(spec).map((match) => match[1]),
       [id, id],
     );
   });
@@ -542,9 +544,9 @@ hooks:
         'AEROVE-Concord-0.9.4-macos-arm64.dmg',
       ]);
       expect(
-        File(p.join(out, checksums))
-            .readAsLinesSync()
-            .map((l) => l.split('  ').last),
+        File(
+          p.join(out, checksums),
+        ).readAsLinesSync().map((l) => l.split('  ').last),
         [
           'AEROVE-Concord-0.9.4-linux-amd64.deb',
           'AEROVE-Concord-0.9.4-macos-arm64.dmg',

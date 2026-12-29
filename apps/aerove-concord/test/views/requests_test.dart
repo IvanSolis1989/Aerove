@@ -606,7 +606,6 @@ void main() {
 
     const hintKey = ValueKey('scrollbarHintPill');
     expect(find.byKey(hintKey), findsNothing);
-
     final thumb = await revealScrollbarThumb(
       tester,
       scrollable: find.byWidgetPredicate(
@@ -618,10 +617,12 @@ void main() {
     final gesture = await tester.startGesture(thumb);
     await gesture.moveBy(const Offset(0, -1));
     await tester.pump();
-
     expect(find.byKey(hintKey), findsOneWidget);
     final label = tester.widget<Text>(
-      find.descendant(of: find.byKey(hintKey), matching: find.byType(Text)),
+      find.descendant(
+        of: find.byKey(hintKey),
+        matching: find.bySubtype<Text>(),
+      ),
     );
     expect(label.data, requests.last.start.showFull);
     // The hint is pinned to the thumb: at the newest end the thumb center
@@ -638,7 +639,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.byKey(hintKey), findsNothing);
-
     await teardownView(tester);
   });
 

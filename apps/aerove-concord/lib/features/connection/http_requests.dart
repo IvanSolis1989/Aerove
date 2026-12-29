@@ -345,14 +345,14 @@ class HttpRequestRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         spacing: 2,
         children: [
-          Text(
+          GlassText(
             statusText,
             style: AppTextStyle.footnote
                 .of(context, emphasized: true)
                 .toTabular
                 .copyWith(color: statusColor),
           ),
-          Text(
+          GlassText(
             exchange.responseSize.traffic.show,
             style: AppTextStyle.caption2
                 .of(context)

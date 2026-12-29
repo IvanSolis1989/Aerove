@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui' show clampDouble, lerpDouble;
 
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/common/surface_material.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
@@ -76,7 +78,7 @@ class _StartPress extends ConsumerStatefulWidget {
 
   final bool running;
   final bool suspended;
-  final Widget Function(double overlay, BorderSide? ring) builder;
+  final Widget Function(double overlay, BorderSide? ring, bool pressed) builder;
 
   @override
   ConsumerState<_StartPress> createState() => _StartPressState();
@@ -85,6 +87,7 @@ class _StartPress extends ConsumerStatefulWidget {
 class _StartPressState extends ConsumerState<_StartPress> {
   var _hovered = false;
   var _focused = false;
+  var _pressed = false;
 
   double get _overlay => _focused
       ? 0.1
@@ -117,11 +120,13 @@ class _StartPressState extends ConsumerState<_StartPress> {
           onTap: () => ref.read(commonActionProvider.notifier).toggleRunning(),
           onHover: (value) => setState(() => _hovered = value),
           onFocusChange: (value) => setState(() => _focused = value),
+          onPressChange: (value) => setState(() => _pressed = value),
           child: ElasticPress(
             child: TweenAnimationBuilder<double>(
               tween: Tween(end: _overlay),
               duration: context.motionDuration(_stateDuration),
-              builder: (_, overlay, _) => widget.builder(overlay, ring),
+              builder: (_, overlay, _) =>
+                  widget.builder(overlay, ring, _pressed),
             ),
           ),
         ),
@@ -188,8 +193,10 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final size = widget.size;
+    final material = AeroAppearance.materialOf(context);
+    final glass = widget.droplet && material != LiquidGlassMode.none;
     final fill = colorScheme.primary;
-    final ink = colorScheme.onPrimary;
+    final ink = glass ? colorScheme.onSurfaceVariant : colorScheme.onPrimary;
     final glyph = SizedBox.square(
       dimension: size,
       child: Center(
@@ -213,25 +220,59 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
               ),
       ),
     );
+    final pane = LiquidGlassStyle.regular(colorScheme).copyWith(
+      tint: material == LiquidGlassMode.standard
+          ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.15)
+          : Colors.transparent,
+    );
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, ring) => AnimatedBuilder(
+      builder: (overlay, ring, pressed) => AnimatedBuilder(
         animation: _progress,
         builder: (_, child) => CustomPaint(
           painter: _MorphPainter(
             progress: _progress.value,
-            color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
-            shadow: colorScheme.primary.withValues(alpha: 0.3),
+            color: glass
+                ? null
+                : Color.alphaBlend(ink.withValues(alpha: overlay), fill),
+            shadow: switch (material) {
+              LiquidGlassMode.ultra when glass => Colors.transparent,
+              LiquidGlassMode.standard when glass =>
+                colorScheme.shadow.withValues(alpha: 0.14),
+              _ => colorScheme.primary.withValues(alpha: 0.3),
+            },
             ring: ring,
             droplet: widget.droplet,
           ),
-          child: child,
+          child: glass
+              ? LiquidGlass(
+                  style: pane,
+                  clipper: _DropletClipper(_progress.value),
+                  pressed: pressed,
+                  child: child,
+                )
+              : child,
         ),
-        child: glyph,
+        child: glass ? glyph : SolidDashboardInk(child: glyph),
       ),
     );
   }
+}
+
+class _DropletClipper extends CustomClipper<Path> {
+  const _DropletClipper(this.progress);
+
+  final double progress;
+
+  @override
+  Path getClip(Size size) => _dropletPath(
+    progress,
+  ).transform(Matrix4.diagonal3Values(size.width, size.height, 1).storage);
+
+  @override
+  bool shouldReclip(_DropletClipper oldClipper) =>
+      oldClipper.progress != progress;
 }
 
 class _MorphPainter extends CustomPainter {
@@ -247,7 +288,7 @@ class _MorphPainter extends CustomPainter {
   static const _shadowBlur = 14.0;
 
   final double progress;
-  final Color color;
+  final Color? color;
   final Color shadow;
   final BorderSide? ring;
   final bool droplet;
@@ -279,7 +320,9 @@ class _MorphPainter extends CustomPainter {
         )
         ..restore();
     }
-    canvas.drawPath(path, Paint()..color = color);
+    if (color case final fill?) {
+      canvas.drawPath(path, Paint()..color = fill);
+    }
     if (ring case final ring?) {
       strokeUnitShape(canvas, path, size.width, ring);
     }
@@ -376,7 +419,7 @@ class _BloomStartToggleState extends State<BloomStartToggle>
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, ring) => AnimatedBuilder(
+      builder: (overlay, ring, _) => AnimatedBuilder(
         animation: _controller,
         builder: (_, _) {
           final time = _controller.value;
@@ -392,15 +435,17 @@ class _BloomStartToggleState extends State<BloomStartToggle>
             child: SizedBox.square(
               dimension: size,
               child: Center(
-                child: GlyphIcon(
-                  glyph,
-                  size: size * _glyphShare,
-                  color: Color.lerp(
-                    ink,
-                    primary,
-                    clampDouble(disc / _glyphOnDisc, 0, 1),
+                child: SolidDashboardInk(
+                  child: GlyphIcon(
+                    glyph,
+                    size: size * _glyphShare,
+                    color: Color.lerp(
+                      ink,
+                      primary,
+                      clampDouble(disc / _glyphOnDisc, 0, 1),
+                    ),
+                    fill: 1,
                   ),
-                  fill: 1,
                 ),
               ),
             ),

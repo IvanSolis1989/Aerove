@@ -4,7 +4,6 @@ import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/pages/home.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
-import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/config/general.dart';
 import 'package:aerove_concord/views/navigation.dart';
@@ -214,8 +213,13 @@ void main() {
           includeNavigatorKey: false,
           child: ValueListenableBuilder<LiquidGlassMode>(
             valueListenable: material,
-            builder: (_, mode, child) =>
-                AeroAppearance(material: mode, child: child!),
+            builder: (_, mode, child) => LiquidGlassScope(
+              enabled: mode != LiquidGlassMode.none,
+              quality: mode == LiquidGlassMode.ultra
+                  ? LiquidGlassQuality.ultra
+                  : LiquidGlassQuality.standard,
+              child: child!,
+            ),
             child: const HomePage(),
           ),
         ),
@@ -235,14 +239,16 @@ void main() {
       expect(tester.getRect(bar), bounds);
       expect(tester.getRect(find.byKey(bodyKey)).bottom, size.height);
       expect(inset, bounds.height);
-      final surface = find.ancestor(
+      final surface = find.descendant(
         of: bar,
-        matching: find.byType(AeroSurface),
+        matching: find.byType(LiquidGlass),
       );
       expect(surface, findsOneWidget);
       expect(
-        find.descendant(of: surface, matching: find.byType(BackdropFilter)),
-        mode == LiquidGlassMode.standard ? findsOneWidget : findsNothing,
+        LiquidGlassScope.qualityOf(tester.element(surface)),
+        mode == LiquidGlassMode.standard
+            ? LiquidGlassQuality.standard
+            : LiquidGlassQuality.ultra,
       );
     }
     material.value = LiquidGlassMode.none;

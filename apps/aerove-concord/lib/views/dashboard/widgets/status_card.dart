@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
@@ -44,6 +45,30 @@ CookieBackdrop _cookieOf(DashboardDensity density, {required bool running}) {
     DashboardDensity.mobile => (240.0, -60.0, -66.0),
   };
   return CookieBackdrop(running: running, size: size, end: end, top: top);
+}
+
+Widget _statusBackdrop(
+  BuildContext context,
+  StatusCardStyle style,
+  DashboardDensity density,
+  _Button button, {
+  required bool droplet,
+  required bool running,
+}) {
+  final glassDroplet =
+      droplet && AeroAppearance.materialOf(context) != LiquidGlassMode.none;
+  return ClipRSuperellipse(
+    borderRadius: AppRadius.all(dashboardCardRadius(density)),
+    child: switch (style) {
+      StatusCardStyle.classic => _cookieOf(density, running: running),
+      StatusCardStyle.bloom when glassDroplet => const SizedBox.expand(),
+      StatusCardStyle.bloom => GlowBackdrop(
+        running: running,
+        centerFromEnd: button.end + button.slot / 2,
+        buttonSize: button.size,
+      ),
+    },
+  );
 }
 
 Widget _startControl(
@@ -150,16 +175,13 @@ class StatusCard extends ConsumerWidget {
     final labelHeight = _lineHeight(scaler, AppTextStyle.caption1);
     final valueHeight = _lineHeight(scaler, AppTextStyle.subheadline);
     const lineGap = 2.0;
-    final backdrop = ClipRSuperellipse(
-      borderRadius: AppRadius.all(radius),
-      child: switch (style) {
-        StatusCardStyle.classic => _cookieOf(density, running: animate),
-        StatusCardStyle.bloom => GlowBackdrop(
-          running: animate,
-          centerFromEnd: button.end + button.slot / 2,
-          buttonSize: button.size,
-        ),
-      },
+    final backdrop = _statusBackdrop(
+      context,
+      style,
+      density,
+      button,
+      droplet: droplet,
+      running: animate,
     );
     final content = preview
         ? Stack(

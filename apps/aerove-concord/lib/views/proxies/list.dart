@@ -6,6 +6,7 @@ import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,7 +16,6 @@ import 'unfold.dart';
 
 const _headerInset = 10.0;
 const _headerButtonInset = 4.0;
-const _liftDistance = 16.0;
 const _lastRowGrowth = _headerInset - proxyGridSpacing;
 
 class ProxiesListView extends ConsumerWidget {
@@ -260,7 +260,6 @@ class _GroupSliverState extends ConsumerState<_GroupSliver>
     with SingleTickerProviderStateMixin {
   Widget? _rows;
   (double, double)? _rowsShape;
-  double _rowExtent = 0;
   late final _controller = AnimationController(
     vsync: this,
     value: ref.read(unfoldSetProvider).contains(widget.group.name) ? 1 : 0,
@@ -362,7 +361,6 @@ class _GroupSliverState extends ConsumerState<_GroupSliver>
     final isExpand = ref.watch(
       unfoldSetProvider.select((state) => state.contains(groupName)),
     );
-    final unfolded = _controller.isCompleted;
     Widget? rows;
     if (!_controller.isDismissed && widget.group.all.isNotEmpty) {
       final extent = getRowExtent(widget.cardType);
@@ -379,20 +377,11 @@ class _GroupSliverState extends ConsumerState<_GroupSliver>
         _rows = _buildRows(extent, unfoldingExtent, count);
         _rowsShape = (extent, unfoldingExtent);
       }
-      if (unfolded) {
-        _rowExtent = extent;
-      }
       rows = UnfoldSliver(
         motion: _controller,
         unfoldingExtent: unfoldingExtent,
-        reach: AppCorner.xl.ap(context),
-        decoration: ShapeDecoration(
-          color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
-          shape: AppShape.vertical(
-            top: AppCorner.none,
-            bottom: AppCorner.xl.ap(context),
-          ),
-        ),
+        reach: 0,
+        decoration: const BoxDecoration(),
         sliver: SliverMainAxisGroup(
           slivers: [
             _rows!,
@@ -403,97 +392,91 @@ class _GroupSliverState extends ConsumerState<_GroupSliver>
     } else {
       _rows = null;
     }
-    Widget buildHeader({double floating = 0, double lift = 0}) => SizedBox(
-      height: listHeaderHeight,
-      child: ListHeader(
-        enterAnimated: false,
-        floating: floating,
-        lift: lift,
-        onScrollToSelected: widget.onScrollToSelected,
-        key: ValueKey(groupName),
-        isExpand: isExpand,
-        unfolded: unfolded,
-        unfold: _controller,
-        group: widget.group,
-        onChange: widget.onChange,
-      ),
-    );
-    return _buildGroup(isExpand, buildHeader, rows);
-  }
-
-  /// The cover keeps scrolled rows from showing around the pinned top corners.
-  Widget _buildGroup(
-    bool isExpand,
-    Widget Function({double floating, double lift}) buildHeader,
-    Widget? rows,
-  ) {
-    double fraction(double distance) =>
-        (distance / _liftDistance).clamp(0.0, 1.0);
-    Widget withHeader(Widget child) => SliverPadding(
+    final columns = widget.columns;
+    final rowCount = (widget.group.all.length + columns - 1) ~/ columns;
+    final groupExtent =
+        listHeaderHeight +
+        (rows == null
+            ? 0
+            : _rowsExtent(rowCount, getRowExtent(widget.cardType)));
+    bool? headerVisible;
+    Widget? header;
+    return SliverPadding(
       padding: EdgeInsets.only(bottom: widget.gap),
-      sliver: SliverMainAxisGroup(
+      sliver: SliverGlassGroup(
+        radius: AppRadius.all(AppCorner.xl.ap(context)),
         slivers: [
-          PinnedHeaderSliver(child: child),
-          ?rows,
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final visible =
+                  constraints.remainingCacheExtent > 0 &&
+                  constraints.scrollOffset + constraints.cacheOrigin <
+                      groupExtent;
+              if (visible == headerVisible) return header!;
+              headerVisible = visible;
+              if (!visible) {
+                return header = SliverToBoxAdapter(
+                  child: SizedBox(height: listHeaderHeight),
+                );
+              }
+              return header = PinnedHeaderSliver(
+                child: SizedBox(
+                  height: listHeaderHeight,
+                  child: RepaintBoundary(
+                    child: ListHeader(
+                      key: ValueKey(groupName),
+                      enterAnimated: false,
+                      onScrollToSelected: widget.onScrollToSelected,
+                      isExpand: isExpand,
+                      unfold: _controller,
+                      group: widget.group,
+                      onChange: widget.onChange,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          if (rows != null) _HeaderClippedRows(sliver: rows),
         ],
       ),
     );
-    final columns = widget.columns;
-    final rowCount = (widget.group.all.length + columns - 1) ~/ columns;
-    final rowsExtent = isExpand ? _rowsExtent(rowCount, _rowExtent) : 0.0;
-    final coversRows = !_controller.isDismissed;
-    final groupExtent =
-        listHeaderHeight +
-        (coversRows ? _rowsExtent(rowCount, getRowExtent(widget.cardType)) : 0);
-    (double, double, double, Color)? headerState;
-    Widget? group;
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final beyondCache =
-            constraints.remainingCacheExtent <= 0 ||
-            constraints.scrollOffset + constraints.cacheOrigin >= groupExtent;
-        final under = isExpand
-            ? constraints.scrollOffset + constraints.overlap
-            : 0.0;
-        final state = beyondCache
-            ? null
-            : (
-                fraction(under),
-                fraction(min(under, rowsExtent - under)),
-                isExpand ? constraints.overlap : 0.0,
-                context.surfaceLevel.colorOf(context.colorScheme),
-              );
-        if (group != null && state == headerState) {
-          return group!;
-        }
-        headerState = state;
-        if (state == null) {
-          return group = coversRows
-              ? withHeader(SizedBox(height: listHeaderHeight))
-              : SliverPadding(
-                  padding: EdgeInsets.only(bottom: groupExtent + widget.gap),
-                );
-        }
-        final (floating, lift, cover, pageColor) = state;
-        return group = withHeader(
-          RepaintBoundary(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                if (coversRows)
-                  Positioned(
-                    top: -cover,
-                    left: 0,
-                    right: 0,
-                    height: cover + listHeaderHeight / 2,
-                    child: ColoredBox(color: pageColor),
-                  ),
-                buildHeader(floating: floating, lift: lift),
-              ],
-            ),
-          ),
-        );
-      },
+  }
+}
+
+/// Leave the portion behind the pinned header clear in translucent materials.
+class _HeaderClippedRows extends SingleChildRenderObjectWidget {
+  const _HeaderClippedRows({required Widget sliver}) : super(child: sliver);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeaderClippedRows();
+}
+
+class _RenderHeaderClippedRows extends RenderProxySliver {
+  final _clip = LayerHandle<ClipRectLayer>();
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final extent = geometry!.paintExtent;
+    final covered = min(max(constraints.overlap, 0.0), extent);
+    if (covered == 0) {
+      _clip.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _clip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      Rect.fromLTRB(0, covered, constraints.crossAxisExtent, extent),
+      super.paint,
+      oldLayer: _clip.layer,
     );
   }
 }
@@ -505,30 +488,17 @@ class ListHeader extends ConsumerWidget {
   final ValueChanged<Group> onScrollToSelected;
   final bool isExpand;
 
-  /// Whether the rows have settled under the header, squaring its bottom.
-  final bool unfolded;
-
   final bool enterAnimated;
-
-  /// How far the group's own rows have scrolled under the pinned header, as a
-  /// fraction of the distance that rounds its bottom corners.
-  final double floating;
-
-  /// The shadow that lifts the header off the rows under it.
-  final double lift;
 
   final Animation<double> unfold;
 
   const ListHeader({
     super.key,
     this.enterAnimated = true,
-    this.floating = 0,
-    this.lift = 0,
     required this.group,
     required this.onChange,
     required this.onScrollToSelected,
     required this.isExpand,
-    required this.unfolded,
     required this.unfold,
   });
 
@@ -538,12 +508,9 @@ class ListHeader extends ConsumerWidget {
     final isDelayTesting = ref.watch(
       delayTestingGroupsProvider.select((state) => state.contains(groupName)),
     );
-    final colorScheme = context.colorScheme;
-    final level = floating > 0
-        ? SurfaceLevel.floatingOf(colorScheme)
-        : context.raisedSurfaceLevel;
     final radius = AppCorner.xl.ap(context);
     final card = Card(
+      grouped: true,
       enterActionsOnRight: true,
       enterAnimated: enterAnimated,
       key: key,
@@ -584,41 +551,11 @@ class ListHeader extends ConsumerWidget {
         onChange(groupName);
       },
     );
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: level.colorOf(colorScheme),
-        shape: AppShape.vertical(
-          top: radius,
-          bottom: unfolded ? radius * floating : radius,
-        ),
-        shadows: lift == 0 ? null : _floatingShadows(colorScheme, lift),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(_headerButtonInset),
-        child: SurfaceScope(
-          // Card fills one level above its scope.
-          level: SurfaceLevel.values[level.index - 1],
-          child: card,
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.all(_headerButtonInset),
+      child: card,
     );
   }
-}
-
-List<BoxShadow> _floatingShadows(ColorScheme colorScheme, double lift) {
-  final strength = colorScheme.brightness == Brightness.dark ? 3.0 : 1.0;
-  return [
-    BoxShadow(
-      color: colorScheme.shadow.withValues(alpha: 0.08 * strength * lift),
-      blurRadius: 16,
-      offset: const Offset(0, 4),
-    ),
-    BoxShadow(
-      color: colorScheme.shadow.withValues(alpha: 0.04 * strength * lift),
-      blurRadius: 3,
-      offset: const Offset(0, 1),
-    ),
-  ];
 }
 
 class _GroupIcon extends ConsumerWidget {
@@ -645,9 +582,9 @@ class _GroupIcon extends ConsumerWidget {
                 alignment: Alignment.center,
                 padding: EdgeInsets.all(6.ap(context)),
                 decoration: ShapeDecoration(
-                  color: context.raisedSurfaceLevel.colorOf(
-                    context.colorScheme,
-                  ),
+                  color: LiquidGlassScope.of(context)
+                      ? Colors.transparent
+                      : context.raisedSurfaceLevel.colorOf(context.colorScheme),
                   shape: AppShape.all(AppCorner.xl.ap(context) - _headerInset),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -778,7 +715,7 @@ class _GroupActions extends StatelessWidget {
               ],
             )
           else
-            Text(
+            GlassText(
               groupType,
               style: AppTextStyle.caption1
                   .of(context, emphasized: true)

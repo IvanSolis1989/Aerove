@@ -160,6 +160,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get noProfileDirect => 'Sin perfil, todo el tráfico va directo';
 
   @override
+  String get dashboardNetworkControl => 'Controles de red';
+
+  @override
+  String get dashboardNetworkOverview => 'Resumen de red';
+
+  @override
   String get serviceStatus => 'Estado del servicio';
 
   @override
@@ -782,7 +788,8 @@ class AppLocalizationsEs extends AppLocalizations {
       locale: localeName,
       other:
           '¿Cerrar las $count conexiones activas? Las apps que las usan se vuelven a conectar solas, pero las descargas y llamadas en curso pueden cortarse.',
-      one: '¿Cerrar la conexión activa? La app que la usa se vuelve a conectar sola, pero una descarga o llamada en curso puede cortarse.',
+      one:
+          '¿Cerrar la conexión activa? La app que la usa se vuelve a conectar sola, pero una descarga o llamada en curso puede cortarse.',
     );
     return '$_temp0';
   }
@@ -1127,6 +1134,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get liquidGlassModeUltra => 'Brillo cristalino';
+
+  @override
+  String get liquidGlassModeUltraFallback =>
+      'En este dispositivo se muestra como «Esmerilado suave».';
 
   @override
   String get auroraWallpaper => 'Aurora dinámica';
@@ -5472,7 +5483,8 @@ class AppLocalizationsEs extends AppLocalizations {
       locale: localeName,
       other:
           'Se ignoraron $count entradas de esta suscripción. Puedes confiar en ella en sus ajustes.',
-      one: 'Se ignoró 1 entrada de esta suscripción. Puedes confiar en ella en sus ajustes.',
+      one:
+          'Se ignoró 1 entrada de esta suscripción. Puedes confiar en ella en sus ajustes.',
     );
     return '$_temp0';
   }

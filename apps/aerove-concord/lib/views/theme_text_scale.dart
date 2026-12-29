@@ -1,6 +1,7 @@
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/config.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -45,14 +46,15 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             curve: Curves.easeOutCubic,
             alignment: Alignment.topLeft,
             child: MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
                 children: [
-                  Text('Aa', style: AppTextStyle.title3.of(context)),
-                  Text(
+                  GlassText('Aa', style: AppTextStyle.title3.of(context)),
+                  GlassText(
                     appLocalizations.textScalePreview,
                     style: AppTextStyle.subheadline
                         .of(context)
@@ -96,7 +98,7 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
         spacing: 12,
         children: [
           ExcludeSemantics(
-            child: Text(
+            child: GlassText(
               'A',
               style: AppTextStyle.footnote
                   .of(context)
@@ -118,7 +120,7 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             ),
           ),
           ExcludeSemantics(
-            child: Text(
+            child: GlassText(
               'A',
               style: AppTextStyle.title2
                   .of(context)
@@ -137,9 +139,9 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
     final textScale = ref.watch(
       themeSettingProvider.select((state) => state.textScale),
     );
-    final systemScale = systemTextScaleOf(context)
-        .clamp(minTextScale, maxTextScale)
-        .toDouble();
+    final systemScale = systemTextScaleOf(
+      context,
+    ).clamp(minTextScale, maxTextScale).toDouble();
     final scale = _draft ?? (textScale.enable ? textScale.scale : systemScale);
     final percent = scale.percentText;
     final level = context.raisedSurfaceLevel;
@@ -169,31 +171,32 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             verticalDirection: VerticalDirection.up,
             spacing: segmentedControlOverhangY,
             children: [
-              Container(
-                padding: EdgeInsets.all(context.listInsets.leading)
-                    .copyWith(bottom: infoSectionContentGap),
-                decoration: ShapeDecoration(
-                  color: level.colorOf(colorScheme),
-                  shape: AppShape.lg,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildPreviewRow(
-                      context,
-                      scale: scale,
-                      percent: percent,
-                      level: level,
-                    ),
-                    const SizedBox(height: 8),
-                    _buildSliderRow(
-                      context,
-                      textScale: textScale,
-                      scale: scale,
-                      percent: percent,
-                      divisions: divisions,
-                    ),
-                  ],
+              AeroSurface(
+                shape: AppShape.lg,
+                color: level.colorOf(colorScheme),
+                child: Padding(
+                  padding: EdgeInsets.all(
+                    context.listInsets.leading,
+                  ).copyWith(bottom: infoSectionContentGap),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildPreviewRow(
+                        context,
+                        scale: scale,
+                        percent: percent,
+                        level: level,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildSliderRow(
+                        context,
+                        textScale: textScale,
+                        scale: scale,
+                        percent: percent,
+                        divisions: divisions,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               SegmentedControl<bool>(

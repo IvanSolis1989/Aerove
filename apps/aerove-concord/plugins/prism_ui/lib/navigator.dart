@@ -9,6 +9,8 @@ import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/page_transition.dart';
 import 'package:prism_ui/route_scope.dart';
 import 'package:prism_ui/sheet_navigator.dart';
+import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/theme_data.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -220,6 +222,9 @@ class FadePageRoute<T> extends PageRoute<T>
 
   FadePageRoute({required this.builder});
 
+  static const _leaveInk = Interval(0, 0.5);
+  static final _enterInk = CurveTween(curve: const Interval(0.5, 1));
+
   @override
   Color? get barrierColor => null;
 
@@ -246,10 +251,45 @@ class FadePageRoute<T> extends PageRoute<T>
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    final wallpaper = Theme.of(context).scaffoldBackgroundColor.a == 0;
+    final dragging = isDragBackActive;
     return dragBackDetector(
-      isDragBackActive
-          ? dragBackSlide(context, animation, child)
-          : FadeTransition(opacity: animation, child: child),
+      dragBackSlide(
+        context,
+        animation,
+        Stack(
+          fit: StackFit.passthrough,
+          children: [
+            // Fade from the departing ink through the wallpaper, then reveal
+            // the incoming ink. During a drag, the wallpaper travels with it.
+            if (wallpaper)
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, child) => Opacity(
+                    opacity: dragging
+                        ? 1
+                        : animation.isCompleted
+                        ? 0
+                        : _leaveInk.transform(animation.value),
+                    child: child,
+                  ),
+                  child: LiquidGlassBackdrop(
+                    underlay: SurfaceLevel.page.colorOf(context.colorScheme),
+                  ),
+                ),
+              ),
+            LiquidGlassFade(
+              opacity: dragging
+                  ? kAlwaysCompleteAnimation
+                  : wallpaper
+                  ? animation.drive(_enterInk)
+                  : animation,
+              child: child,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -268,6 +308,9 @@ class CardPageRoute<T> extends PageRoute<T>
   final Widget Function(BuildContext context) builder;
 
   CardPageRoute({required this.builder, super.settings});
+
+  @override
+  bool get usesPageBackdrop => true;
 
   // HeroController would hold the first frame offstage. Painted at rest off
   // screen instead, the page takes its costly first paint and snapshots there

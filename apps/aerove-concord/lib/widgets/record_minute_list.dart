@@ -212,7 +212,7 @@ class RecordMinuteHeader extends StatelessWidget {
     final leading = context.listInsets.leading;
     return Padding(
       padding: EdgeInsets.fromLTRB(leading, _headerTop, leading, 6),
-      child: Text.rich(
+      child: GlassText.rich(
         TextSpan(
           children: [
             TextSpan(text: label, style: styleOf(emphasized: true)),

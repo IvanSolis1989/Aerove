@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:collection/collection.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -190,7 +192,7 @@ class TrackerTraffic extends StatelessWidget {
     final secondary = colorScheme.onSurfaceVariant;
     final total = trackerTotalText(trackerInfo);
     final active = trackerInfo.isActive;
-    return PlainTextLines(spacing: 2, [
+    final lines = <PlainTextLine>[
       (
         text: active ? trackerSpeedText(trackerInfo) : total,
         style: AppTextStyle.footnote
@@ -206,6 +208,25 @@ class TrackerTraffic extends StatelessWidget {
               .toTabular
               .copyWith(color: secondary),
         ),
-    ]);
+    ];
+    if (!LiquidGlassScope.foregroundOf(context) ||
+        !ui.ImageFilter.isShaderFilterSupported) {
+      return PlainTextLines(lines, spacing: 2);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      spacing: 2,
+      children: [
+        for (final line in lines)
+          GlassText(
+            line.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: line.style,
+          ),
+      ],
+    );
   }
 }

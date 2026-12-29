@@ -9,6 +9,7 @@ import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/sheet_surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
 const Duration _sideSheetEnterDuration = Duration(milliseconds: 300);
@@ -49,13 +50,14 @@ class _SideSheetState extends State<SideSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Surface(
+    return SheetSurface(
       key: _childKey,
       color:
           widget.backgroundColor ??
           SurfaceLevel.page.colorOf(Theme.of(context).colorScheme),
       shape: AppShape.none,
-      child: widget.builder(context),
+      occludesGlass: true,
+      child: Builder(builder: widget.builder),
     );
   }
 }

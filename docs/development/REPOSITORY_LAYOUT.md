@@ -8,7 +8,7 @@ AEROVE has one application root. Run product commands in `apps/aerove-concord/`;
 
 - `apps/aerove-concord/` contains the Flutter/Dart application, Android and desktop hosts, build configuration and license.
 - `apps/aerove-concord/concord` is the pinned Concord core submodule.
-- `apps/aerove-concord/plugins/prism_ui` is the pinned Prism UI submodule.
+- `apps/aerove-concord/plugins/prism_ui` contains the tracked Prism UI source and local Flutter package. See the [Prism UI source record](upstreams.md#prism-ui) for its import and licenses.
 - `tooling/` and `.github/` hold workspace tools and active automation.
 - `website/` contains the public website source.
 - `.agents/` contains engineering and agent references.

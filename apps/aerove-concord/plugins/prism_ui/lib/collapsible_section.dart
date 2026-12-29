@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/builder.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/item_position.dart';
 import 'package:prism_ui/prism_list.dart';
@@ -313,7 +314,7 @@ class _CollapsibleHeaderState extends State<CollapsibleHeader> {
     final focused = collapsible && _focused;
     final leading = widget.leading;
     final trailing = widget.trailing;
-    final label = Text.rich(
+    final label = GlassText.rich(
       TextSpan(
         children: [
           TextSpan(text: widget.label),

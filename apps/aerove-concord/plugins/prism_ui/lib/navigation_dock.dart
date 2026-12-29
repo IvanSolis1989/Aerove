@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -7,12 +7,13 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:prism_ui/hct/hct.dart';
 import 'package:prism_ui/bar_item_presence.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/lens_content.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -24,6 +25,8 @@ import 'package:flutter/widgets.dart';
 import 'liquid_glass.dart';
 
 const double _barHeight = 62;
+const double _compactBarHeight = 56;
+const double _compactItemExtent = 56;
 const double _barPadding = 4;
 const double _edgeMargin = 21;
 const double _shadowRoom = 8;
@@ -373,6 +376,7 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
   SpringDescription? _spring;
   double _now = 0;
   double _start = 0;
+  bool motionEnabled = true;
 
   @override
   double get value => _value;
@@ -391,6 +395,10 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
   }
 
   void springTo(double target, SpringDescription spring) {
+    if (!motionEnabled) {
+      jumpTo(target);
+      return;
+    }
     _simulation = SpringSimulation(
       spring,
       _value,
@@ -412,6 +420,7 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
   }
 
   void jumpTo(double value) {
+    if (_simulation == null && _value == value) return;
     _simulation = null;
     _ticker.stop();
     _value = value;
@@ -435,6 +444,47 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
   @override
   void dispose() {
     _ticker.dispose();
+    super.dispose();
+  }
+}
+
+mixin _NavigationMotion<T extends StatefulWidget> on State<T> {
+  late final AppLifecycleListener _lifecycle;
+  bool _foreground = true;
+  bool _ticking = true;
+  bool _pageActive = true;
+  bool _reduced = false;
+
+  bool get _motionActive => _foreground && _ticking && _pageActive;
+  bool get _motionAllowed => _motionActive && !_reduced;
+
+  void _motionChanged();
+
+  @override
+  void initState() {
+    super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _foreground = state == AppLifecycleState.resumed;
+        _motionChanged();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ticking = TickerMode.valuesOf(context).enabled;
+    _pageActive = PageActivityScope.isActiveOf(context);
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    _motionChanged();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
     super.dispose();
   }
 }
@@ -476,8 +526,19 @@ class _DockSurface extends StatelessWidget {
     if (glass) {
       return ValueListenableBuilder(
         valueListenable: glow,
-        builder: (_, glow, child) =>
-            LiquidGlass(style: style, glow: glow, child: child),
+        builder: (_, glow, child) => LiquidGlass(
+          contentBackdrop: true,
+          style: style,
+          shadows: [
+            BoxShadow(
+              color: colorScheme.shadow.withValues(alpha: 0.013),
+              blurRadius: 3.8,
+              offset: const Offset(0, 6.5),
+            ),
+          ],
+          glow: glow,
+          child: child,
+        ),
         child: child,
       );
     }
@@ -514,17 +575,19 @@ class NavigationDockDestination {
   final String label;
 }
 
-class NavigationDock extends StatelessWidget {
+class NavigationDock extends StatefulWidget {
   const NavigationDock({
     super.key,
     required this.destinations,
     required this.selectedIndex,
     required this.onSelected,
+    this.collapsed = false,
   });
 
   final List<NavigationDockDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final bool collapsed;
 
   static double heightOf(BuildContext context) {
     return _barHeight +
@@ -554,53 +617,99 @@ class NavigationDock extends StatelessWidget {
 
   /// The room content scrolling under the dock leaves at its foot.
   static double insetOf(BuildContext context) =>
-      heightOf(context) + _bottomMarginOf(context);
+      _shadowRoom + heightOf(context) + _bottomMarginOf(context);
+
+  @override
+  State<NavigationDock> createState() => _NavigationDockState();
+}
+
+class _NavigationDockState extends State<NavigationDock>
+    with SingleTickerProviderStateMixin, _NavigationMotion {
+  late final _collapse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: widget.collapsed ? 1 : 0,
+  );
+
+  @override
+  void _motionChanged() {
+    final target = widget.collapsed ? 1.0 : 0.0;
+    if (!_motionAllowed) {
+      _collapse.value = target;
+    } else if (_collapse.value != target || _collapse.isAnimating) {
+      _collapse.animateTo(target, curve: Curves.easeInOutCubic);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NavigationDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.collapsed != widget.collapsed) _motionChanged();
+  }
+
+  @override
+  void dispose() {
+    _collapse.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final height = heightOf(context);
-    final dock = Padding(
-      padding: EdgeInsets.fromLTRB(
-        _edgeMargin,
-        _shadowRoom,
-        _edgeMargin,
-        _bottomMarginOf(context),
-      ),
-      child: _HitSlop(
-        child: SizedBox(
-          height: height,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Flexible(
-                child: _HitSlop(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: destinations.length >= _fullWidthCount
-                          ? _widestPhone - _edgeMargin * 2
-                          : destinations.length * _maxItemExtent +
-                                _barPadding * 4,
-                    ),
-                    child: FloatingNavigationBar(
-                      destinations: destinations,
-                      selectedIndex: selectedIndex,
-                      onSelected: onSelected,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    final height = NavigationDock.heightOf(context);
+    final safe = MediaQuery.paddingOf(context);
+    final count = widget.destinations.length;
+    final extent = count >= _fullWidthCount
+        ? _widestPhone - _edgeMargin * 2
+        : count * _maxItemExtent + _barPadding * 4;
     // The bar rebuilds every frame its lens or a press moves; a scope of its
     // own keeps that to the dock (.agents/architecture.md, Rebuild Scopes).
     return SizedBox(
       width: double.infinity,
-      height: _shadowRoom + height + _bottomMarginOf(context),
-      child: RepaintBoundary(child: LayoutBuilder(builder: (_, _) => dock)),
+      height: NavigationDock.insetOf(context),
+      child: RepaintBoundary(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            math.max(_edgeMargin, safe.left),
+            _shadowRoom,
+            math.max(_edgeMargin, safe.right),
+            NavigationDock._bottomMarginOf(context),
+          ),
+          child: _HitSlop(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final expanded = math.min(constraints.maxWidth, extent);
+                final compact = math.min(
+                  expanded,
+                  count * _compactItemExtent + _barPadding * 4,
+                );
+                return AnimatedBuilder(
+                  animation: _collapse,
+                  builder: (context, child) => Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _HitSlop(
+                      child: SizedBox(
+                        width: lerpDouble(expanded, compact, _collapse.value),
+                        height: lerpDouble(
+                          height,
+                          _compactBarHeight,
+                          _collapse.value,
+                        ),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                  child: FloatingNavigationBar(
+                    destinations: widget.destinations,
+                    selectedIndex: widget.selectedIndex,
+                    onSelected: widget.onSelected,
+                    collapse: _collapse,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1100,18 +1209,20 @@ class FloatingNavigationBar extends StatefulWidget {
     required this.destinations,
     required this.selectedIndex,
     required this.onSelected,
+    this.collapse,
   });
 
   final List<NavigationDockDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final Animation<double>? collapse;
 
   @override
   State<FloatingNavigationBar> createState() => _FloatingNavigationBarState();
 }
 
 class _FloatingNavigationBarState extends State<FloatingNavigationBar>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, _NavigationMotion {
   late final _Spring _lens = _Spring(this, _selectedIndex.toDouble());
   late final _Spring _lift = _Spring(this, 0);
   late final _Spring _hover = _Spring(this, 0);
@@ -1124,12 +1235,12 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   final ValueNotifier<LiquidGlassGlow> _touchGlow = ValueNotifier(
     LiquidGlassGlow.none,
   );
+  final _glyphMotionAllowed = ValueNotifier(true);
   Offset _glowAt = Offset.zero;
   late final Listenable _barMotion = Listenable.merge([_swell, _stretch]);
   late final Listenable _motion = Listenable.merge([_lens, _lift, _jelly]);
   late final Listenable _hoverMotion = Listenable.merge([_hover, _hoverShow]);
   final List<_Spring> _parallax = [];
-  bool _lifted = false;
   int? _pointer;
   int? _pressedIndex;
   double _pressX = 0;
@@ -1187,9 +1298,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     _lens
       ..addListener(_wobble)
       ..addListener(_dropLift);
-    _lift
-      ..addListener(_dropLift)
-      ..addListener(_noteLift);
+    _lift.addListener(_dropLift);
     _glow.addListener(_shine);
     _glowSpread.addListener(_shine);
     _hoverAt.addListener(_leanContent);
@@ -1198,6 +1307,41 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   }
 
   void _remeasureLabels() => setState(() => _measuredFor = null);
+
+  @override
+  void _motionChanged() {
+    _glyphMotionAllowed.value = _motionAllowed;
+    final springs = [
+      _lens,
+      _lift,
+      _hover,
+      _hoverShow,
+      _swell,
+      _stretch,
+      _jelly,
+      _glow,
+      _glowSpread,
+      ..._parallax,
+    ];
+    for (final spring in springs) {
+      spring.motionEnabled = _motionAllowed;
+    }
+    if (!_motionActive) {
+      _pointer = null;
+      _tracker = null;
+      _pressedIndex = null;
+      _dragging = false;
+    }
+    if (!_motionAllowed) {
+      _dropping = false;
+      _cursor = null;
+      _hoverAt.value = null;
+      _lens.jumpTo((_pressedIndex ?? _selectedIndex).toDouble());
+      for (final spring in springs.skip(1)) {
+        spring.jumpTo(0);
+      }
+    }
+  }
 
   @override
   void didUpdateWidget(covariant FloatingNavigationBar oldWidget) {
@@ -1232,6 +1376,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     _glow.dispose();
     _glowSpread.dispose();
     _touchGlow.dispose();
+    _glyphMotionAllowed.dispose();
     _hoverAt.dispose();
     PaintingBinding.instance.systemFonts.removeListener(_remeasureLabels);
     super.dispose();
@@ -1266,7 +1411,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       _parallax.removeLast().dispose();
     }
     while (_parallax.length < count) {
-      _parallax.add(_Spring(this, 0));
+      _parallax.add(_Spring(this, 0)..motionEnabled = _motionAllowed);
     }
   }
 
@@ -1280,13 +1425,6 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       if (target != parallax.target) {
         parallax.springTo(target, _hoverSpring);
       }
-    }
-  }
-
-  void _noteLift() {
-    final lifted = _lift.value > 0;
-    if (lifted != _lifted) {
-      setState(() => _lifted = lifted);
     }
   }
 
@@ -1371,7 +1509,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   void _handleHover(PointerHoverEvent event) {
     // The engine synthesizes a hover before a touch lands, and the touch
     // pointer lingers until removed, so a tap would leave the highlight on.
-    if (event.kind == PointerDeviceKind.touch) {
+    if (!_motionAllowed || event.kind == PointerDeviceKind.touch) {
       return;
     }
     _cursor = event.localPosition;
@@ -1388,7 +1526,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   }
 
   void _handlePointerDown(PointerDownEvent event) {
-    if (_pointer != null || event.buttons & kPrimaryButton == 0) {
+    if (!_motionActive ||
+        _pointer != null ||
+        event.buttons & kPrimaryButton == 0) {
       return;
     }
     _pointer = event.pointer;
@@ -1396,10 +1536,12 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       ..addPosition(event.timeStamp, event.localPosition);
     _hoverShow.springTo(0, _fadeSpring);
     _hoverAt.value = null;
-    _swell.springTo(1, _pressSpring);
-    _glowAt = event.localPosition;
-    _glowSpread.jumpTo(0);
-    _glow.springTo(1, _glowInSpring);
+    if (_motionAllowed) {
+      _swell.springTo(1, _pressSpring);
+      _glowAt = event.localPosition;
+      _glowSpread.jumpTo(0);
+      _glow.springTo(1, _glowInSpring);
+    }
     _press(event.localPosition);
   }
 
@@ -1446,7 +1588,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     _pressX = localPosition.dx;
     _dragging = false;
     _dropping = false;
-    _lift.springTo(1, _liftSpring);
+    if (_motionAllowed) _lift.springTo(1, _liftSpring);
     _lens.springTo(index.toDouble(), _travelSpring);
   }
 
@@ -1463,10 +1605,12 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     final size = context.size!;
     final overshoot =
         localPosition.dx - localPosition.dx.clamp(0.0, size.width);
-    _stretch.springTo(
-      _rubberBand(overshoot, size.shortestSide * _pullLimit),
-      _trackSpring,
-    );
+    if (_motionAllowed) {
+      _stretch.springTo(
+        _rubberBand(overshoot, size.shortestSide * _pullLimit),
+        _trackSpring,
+      );
+    }
     final position = _positionAt(localPosition);
     _lens.springTo(position, _followSpring);
     final index = _indexAt(position);
@@ -1508,7 +1652,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     }
     _pressedIndex = null;
     _dragging = false;
-    _dropping = true;
+    _dropping = _motionAllowed;
     _lens.springTo((commit ? index : _selectedIndex).toDouble(), _travelSpring);
     _dropLift();
     if (commit && index != widget.selectedIndex) {
@@ -1531,6 +1675,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       (height, label) => math.max(height, label.height),
     );
     final glass = LiquidGlassScope.of(context);
+    final adaptive =
+        LiquidGlassScope.foregroundOf(context) &&
+        ImageFilter.isShaderFilterSupported;
     final bar = _DockSurface(
       glass: glass,
       style: LiquidGlassStyle.pill(colorScheme),
@@ -1558,6 +1705,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
               child: _FilledBoundary(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
+                    final visibility = 1.0 - (widget.collapse?.value ?? 0.0);
                     final layout = _layout = _dockLayout(constraints.maxWidth, [
                       for (final label in labels) label.width,
                     ]);
@@ -1593,6 +1741,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                               child: _FloatingBarItem(
                                 destination: destination,
                                 selected: index == _selectedIndex,
+                                glyphMotionAllowed: _glyphMotionAllowed,
                                 index: index,
                                 part: part,
                                 lens: _lens,
@@ -1604,6 +1753,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                                   fontSize: _labelSize * labelScale,
                                 ),
                                 labelHeight: lineHeight,
+                                labelVisibility: visibility,
                                 labelOverflows:
                                     labels[index].width * labelScale >
                                     roomOf(index),
@@ -1613,19 +1763,16 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                         ],
                       ),
                     );
-                    final lensed =
-                        glass && _lifted && widget.destinations.isNotEmpty;
+                    final split =
+                        (glass || adaptive) && widget.destinations.isNotEmpty;
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        if (widget.destinations.isNotEmpty)
+                        if (!glass && widget.destinations.isNotEmpty)
                           AnimatedBuilder(
                             animation: _motion,
-                            builder: (_, _) => _Lens(
-                              rect: lensRect(),
-                              lift: _lift.value,
-                              glass: glass,
-                            ),
+                            builder: (_, _) =>
+                                _Lens(rect: lensRect(), lift: _lift.value),
                           ),
                         if (widget.destinations.isNotEmpty)
                           AnimatedBuilder(
@@ -1644,8 +1791,8 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                             builder: (_, _) =>
                                 _GlassLens(rect: lensRect(), lift: _lift.value),
                           ),
-                        items(lensed ? _LensPart.outside : _LensPart.both),
-                        if (lensed)
+                        items(split ? _LensPart.outside : _LensPart.both),
+                        if (split)
                           Positioned.fill(
                             child: IgnorePointer(
                               child: ExcludeSemantics(
@@ -1727,24 +1874,15 @@ class _HoverHighlight extends StatelessWidget {
 }
 
 class _Lens extends StatelessWidget {
-  const _Lens({required this.rect, required this.lift, required this.glass});
+  const _Lens({required this.rect, required this.lift});
 
   final Rect rect;
   final double lift;
-
-  /// On glass the lens rests as a platter in the secondary hue, sunk in dark
-  /// mode as iOS's tab bar marks its selection, and clears as it lifts into
-  /// the [_GlassLens].
-  final bool glass;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final lifted = lift.clamp(0.0, 1.0);
-    final tone = colorScheme.brightness == Brightness.dark ? 4.0 : 90.0;
-    final secondary = Hct.fromInt(colorScheme.secondary.toARGB32());
-    final hct = Hct.from(secondary.hue, secondary.chroma, tone);
-    final platter = Color(hct.toInt()).withValues(alpha: 0.85);
     return PositionedDirectional(
       start: rect.left,
       top: rect.top,
@@ -1752,14 +1890,10 @@ class _Lens extends StatelessWidget {
       height: rect.height,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: glass
-              ? platter.withValues(alpha: platter.a * (1 - lifted))
-              : Color.alphaBlend(
-                  colorScheme.onSurface.withValues(alpha: 0.08 * lifted),
-                  SurfaceLevel.floatingOf(
-                    colorScheme,
-                  ).next.colorOf(colorScheme),
-                ),
+          color: Color.alphaBlend(
+            colorScheme.onSurface.withValues(alpha: 0.08 * lifted),
+            SurfaceLevel.floatingOf(colorScheme).next.colorOf(colorScheme),
+          ),
           shape: AppShape.full,
         ),
       ),
@@ -1767,8 +1901,7 @@ class _Lens extends StatelessWidget {
   }
 }
 
-/// The clear lens a lifted selection becomes on glass. The destinations stand
-/// on it, as iOS draws them over its lens, so it bends only the bar.
+/// The selection is a pane at rest and grows as the finger lifts it.
 class _GlassLens extends StatelessWidget {
   const _GlassLens({required this.rect, required this.lift});
 
@@ -1779,6 +1912,8 @@ class _GlassLens extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final strength = colorScheme.brightness == Brightness.dark ? 3.0 : 1.0;
+    final frosted =
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard;
     return Positioned.directional(
       textDirection: Directionality.of(context),
       start: rect.left,
@@ -1786,13 +1921,20 @@ class _GlassLens extends StatelessWidget {
       width: rect.width,
       height: rect.height,
       child: IgnorePointer(
-        child: LensGlass(
-          lift: lift,
-          shadow: BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: 0.055 * strength),
-            blurRadius: 5,
-            offset: const Offset(0, 8),
+        child: LiquidGlass(
+          contentBackdrop: true,
+          style: LiquidGlassStyle.lens(colorScheme).copyWith(
+            tint: frosted ? glassFillOf(colorScheme) : Colors.transparent,
           ),
+          shadows: [
+            BoxShadow(
+              color: colorScheme.shadow.withValues(
+                alpha: 0.055 * strength * lift.clamp(0.0, 1.0),
+              ),
+              blurRadius: 5,
+              offset: const Offset(0, 8),
+            ),
+          ],
         ),
       ),
     );
@@ -1805,6 +1947,7 @@ class _FloatingBarItem extends StatefulWidget {
   const _FloatingBarItem({
     required this.destination,
     required this.selected,
+    required this.glyphMotionAllowed,
     required this.index,
     required this.part,
     required this.lens,
@@ -1814,12 +1957,14 @@ class _FloatingBarItem extends StatefulWidget {
     required this.lift,
     required this.labelStyle,
     required this.labelHeight,
+    required this.labelVisibility,
     required this.labelOverflows,
     required this.onActivate,
   });
 
   final NavigationDockDestination destination;
   final bool selected;
+  final ValueListenable<bool> glyphMotionAllowed;
   final int index;
 
   /// Only [_LensPart.inside] is drawn bare: it stands over the lens, while
@@ -1832,6 +1977,7 @@ class _FloatingBarItem extends StatefulWidget {
   final ValueListenable<double> lift;
   final TextStyle? labelStyle;
   final double labelHeight;
+  final double labelVisibility;
   final bool labelOverflows;
   final VoidCallback onActivate;
 
@@ -1854,6 +2000,12 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final color = colorScheme.onSurfaceVariant;
+    final glass = LiquidGlassScope.of(context);
+    final adaptive =
+        glass &&
+        LiquidGlassScope.foregroundOf(context) &&
+        ImageFilter.isShaderFilterSupported;
+    final visibility = widget.labelVisibility;
     final content = _LensTint(
       part: widget.part,
       lens: widget.lens,
@@ -1862,7 +2014,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
       lift: widget.lift,
       parallax: widget.parallax,
       index: widget.index,
-      color: LensContent.lit(context, colorScheme.primary),
+      color: adaptive ? null : LensContent.lit(context, colorScheme.primary),
       textDirection: Directionality.of(context),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -1874,31 +2026,55 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            GlyphIcon(
-              widget.destination.glyph,
-              size: _iconSize,
-              color: color,
-              fill: 1,
-            ),
-            const SizedBox(height: _labelGap),
-            SizedBox(
-              height: widget.labelHeight,
-              child: Center(
-                child: Text(
-                  widget.destination.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: widget.labelStyle?.copyWith(color: color),
-                ),
+            IconTheme.merge(
+              data: IconThemeData(size: _iconSize, color: color),
+              child: ValueListenableBuilder(
+                valueListenable: widget.glyphMotionAllowed,
+                builder: (_, allowed, _) => allowed
+                    ? AnimatedGlyph(
+                        glyph: widget.destination.glyph,
+                        filled: widget.selected,
+                      )
+                    : GlyphIcon(
+                        widget.destination.glyph,
+                        fill: widget.selected ? 1 : 0,
+                      ),
               ),
             ),
+            if (visibility > 0) ...[
+              SizedBox(height: _labelGap * visibility),
+              SizedBox(
+                height: widget.labelHeight * visibility,
+                child: OverflowBox(
+                  minHeight: widget.labelHeight,
+                  maxHeight: widget.labelHeight,
+                  child: Center(
+                    child: Opacity(
+                      opacity: visibility,
+                      child: Transform.scale(
+                        scale: visibility,
+                        child: GlassText(
+                          widget.destination.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: widget.labelStyle?.copyWith(color: color),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
     if (widget.part == _LensPart.inside) {
-      return content;
+      return glass &&
+              LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard
+          ? GlassInkBackground(color: glassFillOf(colorScheme), child: content)
+          : content;
     }
     return FocusableActionDetector(
       actions: _actions,
@@ -1920,7 +2096,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
               side: _focused ? focusRingSide(colorScheme) : BorderSide.none,
             ),
           ),
-          child: widget.labelOverflows
+          child: widget.labelOverflows || visibility == 0
               ? Tooltip(message: widget.destination.label, child: content)
               : content,
         ),
@@ -1954,7 +2130,7 @@ class _LensTint extends SingleChildRenderObjectWidget {
   final ValueListenable<double> lift;
   final ValueListenable<double> parallax;
   final int index;
-  final Color color;
+  final Color? color;
   final TextDirection textDirection;
 
   @override
@@ -1996,7 +2172,7 @@ class _RenderLensTint extends RenderProxyBox {
     required ValueListenable<double> lift,
     required ValueListenable<double> parallax,
     required int index,
-    required Color color,
+    required Color? color,
     required TextDirection textDirection,
   }) : _part = part,
        _lens = lens,
@@ -2093,8 +2269,8 @@ class _RenderLensTint extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  Color _color;
-  set color(Color value) {
+  Color? _color;
+  set color(Color? value) {
     if (value == _color) {
       return;
     }
@@ -2274,14 +2450,21 @@ class _RenderLensTint extends RenderProxyBox {
     Rect lensBounds,
     Matrix4? motion,
   ) {
-    final filter = ColorFilter.mode(_color, BlendMode.srcIn);
+    final color = _color;
+    if (color == null) {
+      _tint.layer = null;
+      _paintMoved(context, offset, motion, _insideMotion);
+      return;
+    }
+    final filter = ColorFilter.mode(color, BlendMode.srcIn);
     if (needsCompositing) {
-      _tint.layer = context.pushColorFilter(
-        offset,
-        filter,
+      final layer = _tint.layer ??= ColorFilterLayer();
+      layer.colorFilter = filter;
+      context.pushLayer(
+        layer,
         (context, offset) =>
             _paintMoved(context, offset, motion, _insideMotion),
-        oldLayer: _tint.layer,
+        offset,
       );
       return;
     }

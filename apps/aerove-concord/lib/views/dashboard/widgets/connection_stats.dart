@@ -7,6 +7,7 @@ import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 import 'connections_table.dart';
@@ -112,8 +113,9 @@ class _Count extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return GlassText(
       dashboardCount(count),
+      inkRole: GlassInkRole.body,
       maxLines: 1,
       style: DashboardText.figure(
         context,
@@ -144,7 +146,7 @@ class _Stat extends StatelessWidget {
           spacing: 2,
           children: [
             count,
-            Text(
+            GlassText(
               feed.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

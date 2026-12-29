@@ -2,11 +2,13 @@
 
 [简体中文](README_zh_CN.md) · [Product documentation](../../docs/aerove-concord/README.md) · [Development](../../docs/development/README.md)
 
-This directory is the application build root for AEROVE. It contains the FlClash v0.9.7-derived client with AEROVE's custom interface. The root repository pins the `concord` core and `plugins/prism_ui` submodules. See [sources and acknowledgements](../../docs/development/upstreams.md#开源来源与鸣谢) and the [GPL-3.0 application license](LICENSE).
+This directory is the application build root for AEROVE. It contains the FlClash v0.9.7-derived client with AEROVE's custom interface. The root repository pins the `concord` core as a submodule and tracks the Prism UI source in `plugins/prism_ui`. See [sources and acknowledgements](../../docs/development/upstreams.md#开源来源与鸣谢) and the [GPL-3.0 application license](LICENSE).
 
 ## Android ARM64 release
 
 See the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) for `0.2.0+2026122902` and the [installation, migration and verification details](../../docs/aerove-concord/README.md#verification-and-release). Physical-device testing and the complete Android visual review are still pending.
+
+The optical and interface restoration branch uses development candidate `0.2.1-pre.1+2026122903` for branch validation. The stable Android ARM64 release above remains the download entry point.
 
 ## Build from source
 
@@ -15,7 +17,7 @@ Use the versions pinned by the [workspace validation workflow](../../.github/wor
 From the repository root:
 
 ```sh
-git submodule update --init --recursive -- apps/aerove-concord/concord apps/aerove-concord/plugins/prism_ui
+git submodule update --init --recursive -- apps/aerove-concord/concord
 cd apps/aerove-concord
 flutter pub get
 flutter gen-l10n

@@ -17,7 +17,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appDisplayName));
-    expect(pubspec['version'], '0.2.0+2026122902');
+    expect(pubspec['version'], '0.2.1-pre.1+2026122903');
   });
 
   test('build config keeps the Concord Core product identity', () {
@@ -58,8 +58,9 @@ void main() {
 
   test('macOS build, DMG and cask use the same owned app bundle', () {
     const bundle = '$appName.app';
-    final appInfo = _read('macos/Runner/Configs/AppInfo.xcconfig')
-        .split(RegExp(r'\r?\n'));
+    final appInfo = _read(
+      'macos/Runner/Configs/AppInfo.xcconfig',
+    ).split(RegExp(r'\r?\n'));
     expect(appInfo, contains('PRODUCT_NAME = $appName'));
     expect(appInfo, contains('PRODUCT_BUNDLE_IDENTIFIER = $packageName'));
     final project = _read('macos/Runner.xcodeproj/project.pbxproj');

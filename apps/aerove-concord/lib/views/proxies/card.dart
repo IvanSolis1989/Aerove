@@ -166,7 +166,7 @@ class ProxyCard extends ConsumerWidget {
                 Flexible(
                   flex: 1,
                   child: TooltipText(
-                    text: Text(proxy.type, maxLines: 1, style: typeStyle),
+                    text: GlassText(proxy.type, maxLines: 1, style: typeStyle),
                   ),
                 ),
                 delayText,
@@ -383,7 +383,7 @@ class _DelayTextState extends ConsumerState<_DelayText> {
                     onTap: _handleTestCurrentDelay,
                     child: _withFocusRing(
                       context,
-                      Text(
+                      GlassText(
                         delay > 0
                             ? '$delay ms'
                             : delayFailureText(delay, context.appLocalizations),

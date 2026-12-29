@@ -6,7 +6,7 @@ Read this only when changing the glass: the panes, their capture, the shader or 
 
 ## AEROVE materials
 
-`ThemeProps.liquidGlass` stores the material. The default `none` uses a solid fill. The `standard` setting selects the clipped blur and tint in `AeroSurface`, without refraction. Only `ultra` enables Prism optical capture in `lib/application.dart`. High contrast takes the solid path. `AeroApplicationSurface` controls the Aurora background independently of that selection. Verify the actual surface of each component, especially controls that draw their own background.
+`ThemeProps.liquidGlass` stores the material. Fresh installs choose an initial setting based on device capability. Saved choices take precedence. `none` uses solid surfaces, `standard` applies blur and tint with refraction disabled, and `ultra` enables displacement. `AeroApplicationSurface` in `lib/widgets/appearance.dart` shares a Prism host between navigation and overlays. Aurora can supply local foreground color in all three modes. High contrast disables both optics and Aurora. Verify the actual surface of each component, especially controls that draw their own background.
 
 ## Prism optical path
 
@@ -25,8 +25,8 @@ over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's 
 `plugins/prism_ui/lib/liquid_glass.dart` holds the rest:
 
 - A `LiquidGlassHost` over the app (`plugins/prism_ui/lib/liquid_glass_capture.dart`) draws its panes
-  without reading the backdrop. As the frame is composited, before its children, it redraws onto one small image what
-  each pane under it would read: the layers painted before the pane, within its reach, shrunk as far as a sigma of the
+  from a capture of the wallpaper by default. Panes which opt into overlying content can also sample layers drawn
+  earlier in the frame. The capture is shrunk as far as a sigma of the
   pane's frost still spans two of the image's pixels, and never past eight screen pixels to one, with that frost
   blurred in by the engine. A pane without frost, the dock's lens, keeps the screen's resolution.
   A pane with a `haze` takes a second slot in the same image, shrunk and blurred for its far wider `hazeBlur`, and

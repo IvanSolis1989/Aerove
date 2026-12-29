@@ -120,6 +120,9 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   Color settledFillOf(Color surface) => surface;
 
   @protected
+  bool get usesPageBackdrop => false;
+
+  @protected
   SpringDescription get openSpring => _pushSpring;
 
   @protected
@@ -224,10 +227,15 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   final _motionSnapshot = SnapshotController();
   SheetCover? _sheetCover;
   var _glass = false;
+  var _liveBackdrop = false;
   var _touched = false;
 
   // Frozen, the page a slide brings in would keep a press still fading out.
   void _updateMotionSnapshot() {
+    if (_liveBackdrop) {
+      _motionSnapshot.allowSnapshotting = false;
+      return;
+    }
     final animation = this.animation!;
     final secondary = secondaryAnimation!;
     final dragged = navigator?.userGestureInProgress ?? false;
@@ -369,17 +377,17 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
 
   Widget _snapshotWhileMoving(BuildContext context, Widget child) {
     _glass = LiquidGlassScope.of(context);
+    // A snapshot has no shared backdrop. Leave wallpaper and optical panes
+    // live so the root host can resolve them in the moving card's position.
+    _liveBackdrop =
+        _glass ||
+        (usesPageBackdrop && Theme.of(context).scaffoldBackgroundColor.a == 0);
     _updateMotionSnapshot();
-    // The snapshot has no host over it, so one within takes the page's panes
-    // for it, and they come out as glass rather than a flat tint.
     return SnapshotWidget(
       controller: _motionSnapshot,
       mode: SnapshotMode.permissive,
       autoresize: true,
-      child: LiquidGlassHost(
-        enabled: LiquidGlassScope.of(context),
-        child: child,
-      ),
+      child: child,
     );
   }
 
@@ -462,6 +470,7 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
       coveringOverdrag: _coveringOverdrag,
       radius: cardRadiusOf(context),
       settledFill: Colors.transparent,
+      wallpaper: false,
       receding: _coveredByZoom,
       coveredByOpaque: _coveredByOpaque,
       glass: LiquidGlassScope.of(context),
@@ -476,19 +485,38 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    final theme = Theme.of(context);
+    final wallpaper = usesPageBackdrop && theme.scaffoldBackgroundColor.a == 0;
+    final page = _snapshotWhileMoving(context, child);
     final transition = _CardTransition(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
       overdrag: _overdrag,
       coveringOverdrag: _coveringOverdrag,
       radius: cardRadiusOf(context),
-      settledFill: settledFillOf(
-        SurfaceLevel.page.colorOf(ColorScheme.of(context)),
-      ),
+      settledFill: settledFillOf(theme.scaffoldBackgroundColor),
+      wallpaper: wallpaper,
       receding: _coveredByZoom,
       coveredByOpaque: _coveredByOpaque,
       glass: LiquidGlassScope.of(context),
-      child: _snapshotWhileMoving(context, child),
+      child: wallpaper
+          ? AnimatedBuilder(
+              animation: Listenable.merge([animation, secondaryAnimation]),
+              builder: (context, child) => Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  if (!animation.isCompleted || !secondaryAnimation.isDismissed)
+                    Positioned.fill(
+                      child: LiquidGlassBackdrop(
+                        underlay: SurfaceLevel.page.colorOf(theme.colorScheme),
+                      ),
+                    ),
+                  child!,
+                ],
+              ),
+              child: page,
+            )
+          : page,
     );
     return switch (this) {
       final DragBackRouteMixin<T> route => route.dragBackDetector(transition),
@@ -501,6 +529,9 @@ class HomeRoute<T> extends PageRoute<T> with CardRouteMixin<T> {
   HomeRoute({required this.builder, super.settings});
 
   final WidgetBuilder builder;
+
+  @override
+  bool get usesPageBackdrop => true;
 
   @override
   Color settledFillOf(Color surface) => Colors.transparent;
@@ -530,6 +561,7 @@ class _CardTransition extends SingleChildRenderObjectWidget {
     required this.coveringOverdrag,
     required this.radius,
     required this.settledFill,
+    required this.wallpaper,
     required this.receding,
     required this.coveredByOpaque,
     required this.glass,
@@ -544,6 +576,7 @@ class _CardTransition extends SingleChildRenderObjectWidget {
   final ValueListenable<double> coveringOverdrag;
   final BorderRadius radius;
   final Color settledFill;
+  final bool wallpaper;
   final ValueListenable<bool> receding;
   final ValueListenable<bool> coveredByOpaque;
   final bool glass;
@@ -561,8 +594,12 @@ class _CardTransition extends SingleChildRenderObjectWidget {
       receding: receding,
       coveredByOpaque: coveredByOpaque,
       glass: glass,
-      surface: SurfaceLevel.page.colorOf(colorScheme),
-      backdrop: colorScheme.surfaceContainerLowest,
+      surface: wallpaper
+          ? Colors.transparent
+          : SurfaceLevel.page.colorOf(colorScheme),
+      backdrop: wallpaper
+          ? Colors.transparent
+          : colorScheme.surfaceContainerLowest,
       shadow: colorScheme.brightness == Brightness.light,
       textDirection: Directionality.of(context),
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -585,8 +622,12 @@ class _CardTransition extends SingleChildRenderObjectWidget {
       ..receding = receding
       ..coveredByOpaque = coveredByOpaque
       ..glass = glass
-      ..surface = SurfaceLevel.page.colorOf(colorScheme)
-      ..backdrop = colorScheme.surfaceContainerLowest
+      ..surface = wallpaper
+          ? Colors.transparent
+          : SurfaceLevel.page.colorOf(colorScheme)
+      ..backdrop = wallpaper
+          ? Colors.transparent
+          : colorScheme.surfaceContainerLowest
       ..shadow = colorScheme.brightness == Brightness.light
       ..textDirection = Directionality.of(context)
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context);

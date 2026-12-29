@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 
@@ -93,7 +94,7 @@ class _Off extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              GlassText(
                 l.disabled,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -101,7 +102,7 @@ class _Off extends ConsumerWidget {
                     .of(context, emphasized: true)
                     .copyWith(color: context.colorScheme.onSurfaceVariant),
               ),
-              Text(
+              GlassText(
                 l.usageNotRecording,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -133,7 +134,7 @@ class _CellOff extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        GlassText(
           l.disabled,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -141,7 +142,7 @@ class _CellOff extends ConsumerWidget {
               .of(context, emphasized: true)
               .copyWith(color: context.colorScheme.onSurfaceVariant),
         ),
-        Text(
+        GlassText(
           l.usageNotRecording,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -180,7 +181,7 @@ class _RecentState extends ConsumerState<_Recent> {
     final l = context.appLocalizations;
     final state = ref.watch(usageRecentProvider);
     if (state.hasError) {
-      return Text(l.error, style: DashboardText.label(context));
+      return GlassText(l.error, style: DashboardText.label(context));
     }
     final recent = state.value;
     if (recent == null) {
@@ -224,7 +225,7 @@ class _MobileTotal extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
-          child: Text.rich(
+          child: GlassText.rich(
             TextSpan(
               text: total.value,
               style: DashboardText.figure(context, AppTextStyle.display),
@@ -261,7 +262,7 @@ class _Total extends StatelessWidget {
         textBaseline: TextBaseline.alphabetic,
         spacing: 6,
         children: [
-          Text.rich(
+          GlassText.rich(
             TextSpan(
               text: total.value,
               style: DashboardText.figure(context, AppTextStyle.title2),
@@ -295,8 +296,11 @@ class _TodayTag extends StatelessWidget {
         horizontal: 7,
         vertical: verticalPadding,
       ),
-      decoration: ShapeDecoration(color: colors.tone, shape: AppShape.full),
-      child: Text(
+      decoration: ShapeDecoration(
+        color: LiquidGlassScope.surfaceColorOf(context, colors.tone),
+        shape: AppShape.full,
+      ),
+      child: GlassText(
         context.appLocalizations.usageToday,
         maxLines: 1,
         softWrap: false,
@@ -405,14 +409,14 @@ class _Bars extends StatelessWidget {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: index == days.length - 1
-                                ? Text(
+                                ? GlassText(
                                     context.appLocalizations.usageTodayNarrow,
                                     style: AppTextStyle.caption2.of(
                                       context,
                                       emphasized: true,
                                     ),
                                   )
-                                : Text(
+                                : GlassText(
                                     weekday.format(
                                       DateTime(
                                         today.year,

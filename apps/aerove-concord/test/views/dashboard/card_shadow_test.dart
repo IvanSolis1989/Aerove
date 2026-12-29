@@ -1,8 +1,12 @@
+import 'package:aerove_concord/common/surface_material.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/shapes/shapes.dart';
 
 import '../../helpers/test_app.dart';
 
@@ -26,6 +30,70 @@ class _TickPainter extends CustomPainter {
 }
 
 void main() {
+  testWidgets('an opaque badge keeps its ink clear of Aurora sampling', (
+    tester,
+  ) async {
+    const opaque = Key('opaque');
+    const translucent = Key('translucent');
+    await tester.pumpWidget(
+      TestApp(
+        child: LiquidGlassScope(
+          enabled: true,
+          child: Row(
+            children: [
+              ShapeBadge(
+                shape: MaterialShapes.circle,
+                color: const Color(0xFFF44847),
+                size: 44,
+                child: const SizedBox(key: opaque),
+              ),
+              ShapeBadge(
+                shape: MaterialShapes.circle,
+                color: const Color(0x24F44847),
+                size: 44,
+                child: const SizedBox(key: translucent),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(
+      LiquidGlassScope.foregroundOf(tester.element(find.byKey(opaque))),
+      false,
+    );
+    expect(
+      LiquidGlassScope.foregroundOf(tester.element(find.byKey(translucent))),
+      true,
+    );
+  });
+
+  testWidgets('glass cards use their optical rims without a solid shadow', (
+    tester,
+  ) async {
+    final shadow = find.byWidgetPredicate(
+      (widget) =>
+          widget is CustomPaint &&
+          widget.painter.runtimeType.toString() == '_CardShadowPainter',
+    );
+    for (final material in LiquidGlassMode.values) {
+      await tester.pumpWidget(
+        TestApp(
+          child: AeroAppearance(
+            material: material,
+            child: const Center(
+              child: DashboardCard(child: SizedBox(width: 300, height: 120)),
+            ),
+          ),
+        ),
+      );
+      expect(
+        shadow,
+        material == LiquidGlassMode.none ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
   testWidgets('repainting a card child does not repaint the card shadow', (
     tester,
   ) async {
@@ -66,11 +134,13 @@ void main() {
         shadowPaints++;
       }
     };
-    addTearDown(() => debugOnProfilePaint = previous);
-
-    for (var i = 1; i <= 10; i++) {
-      tick.value = i;
-      await tester.pump();
+    try {
+      for (var i = 1; i <= 10; i++) {
+        tick.value = i;
+        await tester.pump();
+      }
+    } finally {
+      debugOnProfilePaint = previous;
     }
 
     expect(childPaints, 10);

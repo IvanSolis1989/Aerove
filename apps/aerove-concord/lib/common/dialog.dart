@@ -110,7 +110,7 @@ class Dialogs {
       child: Builder(
         builder: (context) {
           final appLocalizations = context.appLocalizations;
-          final confirm = Text(confirmText ?? appLocalizations.confirm);
+          final confirm = GlassText(confirmText ?? appLocalizations.confirm);
           return AlertDialog(
             title: title ?? appLocalizations.tip,
             destructive: destructive,
@@ -120,7 +120,7 @@ class Dialogs {
                   onPressed: () {
                     Navigator.of(context).pop(false);
                   },
-                  child: Text(cancelText ?? appLocalizations.cancel),
+                  child: GlassText(cancelText ?? appLocalizations.cancel),
                 ),
               TextButton(
                 onPressed: () {
@@ -132,7 +132,7 @@ class Dialogs {
                     : confirm,
               ),
             ],
-            child: SelectableText.rich(
+            child: GlassSelectableText(
               TextSpan(children: [message]),
               style: const TextStyle(overflow: TextOverflow.visible),
             ),
@@ -161,7 +161,7 @@ class Dialogs {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.appLocalizations.close),
+              child: GlassText(context.appLocalizations.close),
             ),
           ],
           child: Column(
@@ -170,9 +170,10 @@ class Dialogs {
             children: [
               if (QrCodeView.fits(data)) ...[
                 QrCodeView(data: data),
-                if (message != null) Text(message, textAlign: TextAlign.center),
+                if (message != null)
+                  GlassText(message, textAlign: TextAlign.center),
               ] else
-                Text(
+                GlassText(
                   context.appLocalizations.qrcodeTooLongTip,
                   textAlign: TextAlign.center,
                 ),
@@ -350,7 +351,7 @@ class _FailureDetailsSheet extends StatelessWidget {
                 for (final label in labels)
                   DecorationListItem(
                     title: TooltipText(
-                      text: Text(
+                      text: GlassText(
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

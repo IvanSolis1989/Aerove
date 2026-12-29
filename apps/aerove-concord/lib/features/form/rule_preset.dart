@@ -131,7 +131,7 @@ class _PresetSubtitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final raw in preset.rawRules)
-          Text(
+          GlassText(
             raw,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

@@ -9,7 +9,9 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart';
 
+import 'card.dart';
 import 'outbound_mode.dart';
 
 /// The three independently saved controls share a row on Android.
@@ -138,8 +140,7 @@ class _DashboardNetworkControlsState
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  void _listenForLanCancellation() {
     ref.listen(appVisibleProvider, (_, active) {
       if (!active) _invalidateLan();
     });
@@ -157,6 +158,11 @@ class _DashboardNetworkControlsState
         if (!after.$1 || before?.$2 != after.$2) _invalidateLan();
       },
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _listenForLanCancellation();
     final members = widget.members;
     final l10n = context.appLocalizations;
     final config = ref.watch(
@@ -173,72 +179,92 @@ class _DashboardNetworkControlsState
     );
     final scale = DashboardDensityScope.scaleOf(context);
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: 56 * scale),
-      child: Row(
-        spacing: 8,
-        children: [
-          if (members.contains(DashboardWidget.outboundMode))
-            Expanded(
-              child: ContextMenuRegion(
-                menuItems: canChangeMode
-                    ? [
-                        for (final mode in Mode.values)
-                          PopupMenuItem(
-                            label: mode.label,
-                            glyph: outboundModeGlyphOf(mode),
-                            checked: mode == config.mode,
-                            onPressed: () => changeOutboundMode(ref, mode),
-                          ),
-                      ]
-                    : null,
-                child: _Control(
-                  key: const ValueKey('dashboard-control-outboundMode'),
-                  label: hasProfile ? config.mode.label : Mode.direct.label,
-                  semanticLabel: hasProfile
-                      ? '${l10n.outboundMode}, ${config.mode.label}'
-                      : l10n.noProfileDirect,
-                  glyph: outboundModeGlyphOf(
-                    hasProfile ? config.mode : Mode.direct,
-                  ),
-                  onTap: !canChangeMode
-                      ? null
-                      : () {
-                          final mode = ref.read(patchClashConfigProvider).mode;
-                          changeOutboundMode(
-                            ref,
-                            Mode.values[(mode.index + 1) % Mode.values.length],
-                          );
-                        },
+    final mobile = !DashboardDensityScope.of(context).isDesktop;
+    final row = Row(
+      crossAxisAlignment: mobile
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
+      spacing: mobile ? 3 : 8,
+      children: [
+        if (members.contains(DashboardWidget.outboundMode))
+          Expanded(
+            child: ContextMenuRegion(
+              menuItems: canChangeMode
+                  ? [
+                      for (final mode in Mode.values)
+                        PopupMenuItem(
+                          label: mode.label,
+                          glyph: outboundModeGlyphOf(mode),
+                          checked: mode == config.mode,
+                          onPressed: () => changeOutboundMode(ref, mode),
+                        ),
+                    ]
+                  : null,
+              child: _Control(
+                key: const ValueKey('dashboard-control-outboundMode'),
+                label: hasProfile ? config.mode.label : Mode.direct.label,
+                semanticLabel: hasProfile
+                    ? '${l10n.outboundMode}, ${config.mode.label}'
+                    : l10n.noProfileDirect,
+                glyph: outboundModeGlyphOf(
+                  hasProfile ? config.mode : Mode.direct,
                 ),
+                onTap: !canChangeMode
+                    ? null
+                    : () {
+                        final mode = ref.read(patchClashConfigProvider).mode;
+                        changeOutboundMode(
+                          ref,
+                          Mode.values[(mode.index + 1) % Mode.values.length],
+                        );
+                      },
               ),
             ),
-          if (members.contains(DashboardWidget.vpnButton))
-            Expanded(
-              child: _Control(
-                key: const ValueKey('dashboard-control-vpnButton'),
-                label: 'VPN',
-                glyph: AppGlyphs.vpn,
-                toggled: vpn,
-                onTap: widget.enabled
-                    ? () => ref
-                          .read(vpnSettingProvider.notifier)
-                          .update(
-                            (state) => state.copyWith(enable: !state.enable),
-                          )
-                    : null,
-              ),
+          ),
+        if (members.contains(DashboardWidget.vpnButton))
+          Expanded(
+            child: _Control(
+              key: const ValueKey('dashboard-control-vpnButton'),
+              label: 'VPN',
+              glyph: AppGlyphs.vpn,
+              toggled: vpn,
+              onTap: widget.enabled
+                  ? () => ref
+                        .read(vpnSettingProvider.notifier)
+                        .update(
+                          (state) => state.copyWith(enable: !state.enable),
+                        )
+                  : null,
             ),
-          if (members.contains(DashboardWidget.intranetIp))
-            Expanded(
-              child: _Control(
-                key: const ValueKey('dashboard-control-intranetIp'),
-                label: l10n.allowLan,
-                glyph: AppGlyphs.devices,
-                toggled: config.lan,
-                onTap: widget.enabled ? _toggleLan : null,
-              ),
+          ),
+        if (members.contains(DashboardWidget.intranetIp))
+          Expanded(
+            child: _Control(
+              key: const ValueKey('dashboard-control-intranetIp'),
+              label: l10n.allowLan,
+              glyph: AppGlyphs.devices,
+              toggled: config.lan,
+              onTap: widget.enabled ? _toggleLan : null,
             ),
+          ),
+      ],
+    );
+    final controls = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: (mobile ? 52 : 56) * scale),
+      child: mobile ? IntrinsicHeight(child: row) : row,
+    );
+    if (!mobile) return controls;
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          DashboardCardHeader(
+            glyph: AppGlyphs.split,
+            title: l10n.dashboardNetworkControl,
+          ),
+          controls,
         ],
       ),
     );
@@ -265,16 +291,19 @@ class _Control extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
     final selected = toggled ?? false;
-    final foreground = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    final glass = AeroAppearance.materialOf(context) != LiquidGlassMode.none;
+    final mobile = !DashboardDensityScope.of(context).isDesktop;
+    final foreground = selected && !glass
+        ? colors.onPrimary
+        : colors.onSurfaceVariant;
+    final minimum = (mobile ? 52 : 56) * DashboardDensityScope.scaleOf(context);
     final button = PressSurface(
-      fill: selected ? colors.primary : Colors.transparent,
+      fill: selected && !glass ? colors.primary : Colors.transparent,
       shape: AppShape.full,
       onPressed: onTap,
       childFills: true,
-      minimum: BoxConstraints(
-        minHeight: 56 * DashboardDensityScope.scaleOf(context),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      minimum: BoxConstraints(minHeight: minimum),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: ExcludeSemantics(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -285,12 +314,12 @@ class _Control extends StatelessWidget {
               glyph,
               size: 18,
               color: foreground,
-              fill: selected ? 1 : 0,
+              fill: selected && !mobile ? 1 : 0,
             ),
-            Text(
+            GlassText(
               label,
               style: AppTextStyle.footnote
-                  .of(context)
+                  .of(context, emphasized: selected)
                   .copyWith(color: foreground),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -300,19 +329,31 @@ class _Control extends StatelessWidget {
         ),
       ),
     );
+    final chosen = LiquidGlassScope.foregroundOf(context)
+        ? glassFillOf(colors).withValues(alpha: 0.20)
+        : glassChosenFillOf(colors);
+    final surface = glass
+        ? LiquidGlass(
+            style: LiquidGlassStyle.regular(
+              colors,
+            ).copyWith(tint: selected ? chosen : Colors.transparent, blur: 0),
+            child: button,
+          )
+        : selected
+        ? button
+        : AeroSurface(
+            shape: AppShape.full,
+            color: DashboardColors.of(context).tone,
+            child: button,
+          );
     return Semantics(
       button: true,
       label: semanticLabel ?? label,
       toggled: toggled,
+      liveRegion: semanticLabel != null,
       enabled: onTap != null,
       onTap: onTap,
-      child: selected
-          ? button
-          : AeroSurface(
-              shape: AppShape.full,
-              color: DashboardColors.of(context).tone,
-              child: button,
-            ),
+      child: surface,
     );
   }
 }

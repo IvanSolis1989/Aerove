@@ -243,6 +243,7 @@ class _RenderGooSurface extends RenderProxyBox {
           for (final pill in pills) pill.shift(-bounds.topLeft),
         ], blends),
         style: glass,
+        fallbackTint: _color,
         glow: LiquidGlassGlow(
           center:
               (touch != null && pressed.rect.contains(touch)

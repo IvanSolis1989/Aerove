@@ -28,13 +28,19 @@ required dart 'tool/ scripts'
 required cargo 'the build hook compiles Concord, the Helper and native, even for flutter test'
 required rustup 'the toolchain pinned in concord/rust-toolchain.toml'
 
-for module in concord plugins/prism_ui; do
-  if [ -n "$(ls -A "$root/$module" 2>/dev/null)" ]; then
-    ok "submodule $module"
+if [ -f "$root/concord/rust-toolchain.toml" ]; then
+  ok 'Concord core submodule'
+else
+  need 'Concord core submodule is empty: make submodules'
+fi
+
+if has git; then
+  if prism_source=$(bash "$root/tool/verify_prism_source.sh" --allow-worktree-changes); then
+    ok "Prism UI source $(sed -n 's/^PRISM_SOURCE_TREE=//p' <<< "$prism_source")"
   else
-    need "submodule $module is empty: make submodules"
+    need 'tracked Prism UI source and its import baseline'
   fi
-done
+fi
 
 toolchain_file="$root/concord/rust-toolchain.toml"
 if [ -f "$toolchain_file" ] && has rustup; then

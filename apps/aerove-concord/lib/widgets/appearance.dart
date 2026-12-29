@@ -1,6 +1,6 @@
-import 'package:aerove_concord/common/aurora.dart';
 import 'package:aerove_concord/common/aurora_rotation.dart';
-import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/common/surface_material.dart';
+import 'package:aerove_concord/providers/app.dart';
 import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/aurora_wallpaper.dart';
@@ -80,53 +80,77 @@ class _AeroApplicationSurfaceState extends ConsumerState<AeroApplicationSurface>
     final theme = Theme.of(context);
     final contrast = MediaQuery.highContrastOf(context);
     final aurora = settings.aurora && !contrast;
-    final material = contrast ? LiquidGlassMode.none : settings.material;
-    final colors = [for (final color in settings.colors) Color(color)];
-    final effectiveTheme = aurora
-        ? theme.copyWith(
-            scaffoldBackgroundColor: Colors.transparent,
-            colorScheme: _wallpaperColors(theme.colorScheme, colors),
+    final material = effectiveSurfaceMaterial(
+      settings.material,
+      highContrast: contrast,
+    );
+    final visible = ref.watch(appVisibleProvider) && _visible;
+    final glass = material != LiquidGlassMode.none;
+    final useBackdrop = aurora || glass;
+    final quality = material == LiquidGlassMode.ultra
+        ? LiquidGlassQuality.ultra
+        : LiquidGlassQuality.standard;
+    final wallpaper = aurora
+        ? AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 350),
+            layoutBuilder: _layoutWallpaperTransition,
+            child: SizedBox.expand(
+              key: ValueKey((
+                settings.seed,
+                Object.hashAll(settings.colors),
+                theme.brightness,
+                settings.pureBlack,
+              )),
+              child: SeededAuroraWallpaper(
+                colors: [for (final color in settings.colors) Color(color)],
+                seed: settings.seed,
+                brightness: theme.brightness,
+                pureBlack: settings.pureBlack,
+                motion: true,
+              ),
+            ),
           )
-        : theme;
+        : null;
+    final backdrop = ColoredBox(
+      color: theme.scaffoldBackgroundColor,
+      child: wallpaper,
+    );
     return AeroAppearance(
       material: material,
       child: LiquidGlassScope(
-        enabled: material == LiquidGlassMode.ultra,
-        quality: LiquidGlassQuality.ultra,
-        child: Theme(
-          data: effectiveTheme,
-          child: AuroraMotionActivity(
-            enabled: aurora,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(
-                  child: AnimatedSwitcher(
-                    duration: !aurora || MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 350),
-                    child: aurora
-                        ? IgnorePointer(
-                            key: ValueKey((
-                              settings.seed,
-                              Object.hashAll(colors),
-                            )),
-                            child: Offstage(
-                              offstage: !_visible,
-                              child: SeededAuroraWallpaper(
-                                colors: colors,
-                                seed: settings.seed,
-                                brightness: theme.brightness,
-                                pureBlack: settings.pureBlack,
-                                motion: true,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.expand(),
+        enabled: glass,
+        foregroundEnabled: aurora,
+        quality: quality,
+        child: AuroraMotionActivity(
+          enabled: aurora,
+          child: LiquidGlassHost(
+            enabled: useBackdrop && visible,
+            wallpaperOnly: true,
+            child: Theme(
+              data: useBackdrop
+                  ? theme.copyWith(scaffoldBackgroundColor: Colors.transparent)
+                  : theme,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Offstage(
+                        offstage: !visible,
+                        child: TickerMode(
+                          enabled: visible,
+                          child: useBackdrop
+                              ? LiquidGlassColorField(child: backdrop)
+                              : backdrop,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                widget.child,
-              ],
+                  widget.child,
+                ],
+              ),
             ),
           ),
         ),
@@ -134,30 +158,18 @@ class _AeroApplicationSurfaceState extends ConsumerState<AeroApplicationSurface>
     );
   }
 
-  static ColorScheme _wallpaperColors(ColorScheme source, List<Color> colors) {
-    final palette = normalizeAuroraColors(colors);
-    var representative = palette.first;
-    for (var index = 1; index < palette.length; index++) {
-      representative = Color.lerp(
-        representative,
-        palette[index],
-        1 / (index + 1),
-      )!;
-    }
-    final neutral = seededColorScheme(
-      seedColor: representative,
-      brightness: source.brightness,
-      style: ColorStyle.soft,
-    );
-    // Keep the theme's contrast while borrowing the wallpaper palette for ink.
-    return source.copyWith(
-      onSurface: Color.lerp(source.onSurface, neutral.onSurface, 0.65),
-      onSurfaceVariant: Color.lerp(
-        source.onSurfaceVariant,
-        neutral.onSurfaceVariant,
-        0.65,
-      ),
-      primary: Color.lerp(source.primary, neutral.primary, 0.25),
+  static Widget _layoutWallpaperTransition(
+    Widget? currentChild,
+    List<Widget> previousChildren,
+  ) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final child in previousChildren)
+          TickerMode(key: child.key, enabled: false, child: child),
+        if (currentChild != null)
+          TickerMode(key: currentChild.key, enabled: true, child: currentChild),
+      ],
     );
   }
 }

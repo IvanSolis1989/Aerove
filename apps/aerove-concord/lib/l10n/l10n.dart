@@ -390,6 +390,18 @@ abstract class AppLocalizations {
   /// **'No profile, all traffic goes direct'**
   String get noProfileDirect;
 
+  /// No description provided for @dashboardNetworkControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Network controls'**
+  String get dashboardNetworkControl;
+
+  /// No description provided for @dashboardNetworkOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'Network overview'**
+  String get dashboardNetworkOverview;
+
   /// No description provided for @serviceStatus.
   ///
   /// In en, this message translates to:
@@ -2183,6 +2195,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear shimmer'**
   String get liquidGlassModeUltra;
+
+  /// No description provided for @liquidGlassModeUltraFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Displays as Soft frost on this device.'**
+  String get liquidGlassModeUltraFallback;
 
   /// No description provided for @auroraWallpaper.
   ///

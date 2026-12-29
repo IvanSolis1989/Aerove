@@ -214,7 +214,7 @@ class FormRowTextField extends StatelessWidget {
             ? null
             : Padding(
                 padding: const EdgeInsetsDirectional.only(end: _caretMargin),
-                child: Text(
+                child: GlassText(
                   hintText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

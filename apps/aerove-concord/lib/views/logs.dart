@@ -316,6 +316,7 @@ class _LogsViewState extends ConsumerState<LogsView>
     double bottomInset,
   ) {
     final margin = context.listInsets.margin;
+    final glass = LiquidGlassScope.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(margin, 0, margin, 12 + bottomInset),
       child: Column(
@@ -328,12 +329,20 @@ class _LogsViewState extends ConsumerState<LogsView>
             onResizeEnd: saveColumnWidths,
             onReset: resetColumnWidths,
           ),
+          if (glass) const SizedBox(height: 8),
           Expanded(
-            child: _buildList(
-              state,
-              logs,
-              table,
-              const EdgeInsets.only(top: 2),
+            child: CardGroup(
+              shape: AppShape.all(_tableCorner),
+              child: ClipRSuperellipse(
+                borderRadius: AppRadius.all(_tableCorner),
+                clipBehavior: glass ? Clip.antiAlias : Clip.none,
+                child: _buildList(
+                  state,
+                  logs,
+                  table,
+                  const EdgeInsets.only(top: 2),
+                ),
+              ),
             ),
           ),
         ],
@@ -415,33 +424,38 @@ class _LogTableHeader extends StatelessWidget {
         .of(context, emphasized: true)
         .copyWith(color: context.colorScheme.onSurfaceVariant);
     final shape = AppShape.all(_tableCorner);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
-        shape: shape,
-      ),
-      child: TableColumnResizer(
-        columns: table.columns,
-        widths: table.widths,
-        onResize: onResize,
-        onResizeEnd: onResizeEnd,
-        onReset: onReset,
-        child: TableCells(
+    return CardGroup(
+      shape: shape,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: LiquidGlassScope.of(context)
+              ? const Color(0x00000000)
+              : context.raisedSurfaceLevel.colorOf(context.colorScheme),
+          shape: shape,
+        ),
+        child: TableColumnResizer(
           columns: table.columns,
           widths: table.widths,
-          height: _tableRowHeight,
-          inset: 0,
-          cells: [
-            for (final column in table.columns)
-              RecordHeaderCell(
-                label: column.label,
-                end: column.end,
-                style: style,
-                inset: _cellInset,
-                descending: null,
-                onTap: null,
-              ),
-          ],
+          onResize: onResize,
+          onResizeEnd: onResizeEnd,
+          onReset: onReset,
+          child: TableCells(
+            columns: table.columns,
+            widths: table.widths,
+            height: _tableRowHeight,
+            inset: 0,
+            cells: [
+              for (final column in table.columns)
+                RecordHeaderCell(
+                  label: column.label,
+                  end: column.end,
+                  style: style,
+                  inset: _cellInset,
+                  descending: null,
+                  onTap: null,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -506,7 +520,11 @@ class LogItem extends StatelessWidget {
     final payload = log.parsed;
     return PressSurface(
       fill: striped
-          ? context.raisedSurfaceLevel.colorOf(context.colorScheme)
+          ? LiquidGlassScope.surfaceColorOf(
+              context,
+              context.raisedSurfaceLevel.colorOf(context.colorScheme),
+              opacity: 0.12,
+            )
           : const Color(0x00000000),
       shape: AppShape.all(_tableCorner),
       onPressed: onPressed,
@@ -520,12 +538,12 @@ class LogItem extends StatelessWidget {
           height: _tableRowHeight,
           inset: _cellInset,
           cells: [
-            Text(_timeOf(log), style: secondary.toTabular),
+            GlassText(_timeOf(log), style: secondary.toTabular),
             if (_toneOf(log.logLevel) == RecordTone.neutral)
-              Text(log.logLevel.name, style: secondary)
+              GlassText(log.logLevel.name, style: secondary)
             else
               _LevelChip(log.logLevel),
-            Text(_sourceOf(payload), style: secondary),
+            GlassText(_sourceOf(payload), style: secondary),
             _LogContent(
               payload: payload,
               tone: _toneOf(log.logLevel),
@@ -550,10 +568,10 @@ class LogItem extends StatelessWidget {
       title: Row(
         spacing: 8,
         children: [
-          Text(_timeOf(log), style: secondary.toTabular),
+          GlassText(_timeOf(log), style: secondary.toTabular),
           RecordLabel(label: log.logLevel.name, tone: tone),
           Expanded(
-            child: Text(
+            child: GlassText(
               _sourceOf(payload),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -619,7 +637,7 @@ class _LogContent extends StatelessWidget {
         .copyWith(color: colorScheme.onSurfaceVariant);
     final route = payload.route;
     if (route == null) {
-      return Text(
+      return GlassText(
         payload.message,
         maxLines: singleLine ? 1 : 3,
         overflow: TextOverflow.ellipsis,
@@ -662,7 +680,12 @@ class _LogContent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 2,
       children: [
-        Text.rich(destination, maxLines: 1, overflow: TextOverflow.ellipsis),
+        GlassText(
+          route.destination,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: destination.style,
+        ),
         Text.rich(
           TextSpan(children: routing),
           maxLines: 1,
@@ -762,7 +785,7 @@ class _LogDetailView extends StatelessWidget {
           items: [
             DecorationListItem(
               minVerticalPadding: 14,
-              title: SelectableText(log.payload),
+              title: GlassSelectableText(TextSpan(text: log.payload)),
             ),
           ],
         ),

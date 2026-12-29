@@ -3,8 +3,10 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/dialog.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/text_field.dart';
@@ -189,18 +191,21 @@ class _InputDialogState extends State<InputDialog> {
             if (widget.resetValue != null && value.text != widget.resetValue) {
               return TextButton(
                 onPressed: _handleReset,
-                child: Text(localizations.reset),
+                child: GlassText(localizations.reset),
               );
             }
             return TextButton(
               onPressed: () {
                 Navigator.of(context).pop();
               },
-              child: Text(localizations.cancel),
+              child: GlassText(localizations.cancel),
             );
           },
         ),
-        TextButton(onPressed: _handleUpdate, child: Text(localizations.submit)),
+        TextButton(
+          onPressed: _handleUpdate,
+          child: GlassText(localizations.submit),
+        ),
       ],
       child: Form(
         autovalidateMode: widget.autovalidateMode,
@@ -272,7 +277,10 @@ class FilledInputTheme extends StatelessWidget {
     return InputDecorationTheme(
       data: InputDecorationTheme.of(context).copyWith(
         filled: true,
-        fillColor: fillColor ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+        fillColor: LiquidGlassScope.surfaceColorOf(
+          context,
+          fillColor ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+        ),
         hoverColor: Colors.transparent,
         contentPadding: contentPadding,
         border: none,

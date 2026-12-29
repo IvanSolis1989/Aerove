@@ -148,7 +148,7 @@ class _HotKeyIntro extends StatelessWidget {
         children: [
           GlyphIcon(AppGlyphs.keyboard, color: colorScheme.primary),
           Expanded(
-            child: Text(
+            child: GlassText(
               context.appLocalizations.hotkeyDesc,
               style: AppTextStyle.subheadline
                   .of(context)
@@ -200,7 +200,7 @@ class _HotKeyItem extends ConsumerWidget {
               ),
             ),
       trailing: key == null
-          ? Text(
+          ? GlassText(
               appLocalizations.hotkeyNotSet,
               style: AppTextStyle.subheadline
                   .of(context)
@@ -291,13 +291,19 @@ class _KeyCap extends StatelessWidget {
             ? Colors.transparent
             : isError
             ? colorScheme.errorContainer
-            : context.raisedSurfaceLevel.colorOf(colorScheme),
+            : LiquidGlassScope.surfaceColorOf(
+                context,
+                context.raisedSurfaceLevel.colorOf(colorScheme),
+              ),
         shape: isLarge ? AppShape.md : AppShape.sm,
       ),
       child: Align(
         widthFactor: 1,
         heightFactor: 1,
-        child: Text(label, style: textStyle.copyWith(color: foregroundColor)),
+        child: GlassText(
+          label,
+          style: textStyle.copyWith(color: foregroundColor),
+        ),
       ),
     );
   }
@@ -414,7 +420,7 @@ class _HotKeyRecorderState extends ConsumerState<HotKeyRecorder> {
         ],
       );
     } else {
-      content = Text(
+      content = GlassText(
         context.appLocalizations.pressKeyboard,
         textAlign: TextAlign.center,
         style: AppTextStyle.body

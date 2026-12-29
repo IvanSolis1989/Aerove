@@ -11,6 +11,7 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet.dart';
 import 'package:prism_ui/sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/sheet_surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
 const double _width = 440;
@@ -115,12 +116,12 @@ class _FormSheetState extends State<_FormSheet> {
           child: _FormSheetLayout(
             departure: _departure,
             keyboard: keyboard,
-            child: Surface(
+            child: SheetSurface(
               color:
                   widget.backgroundColor ??
                   SurfaceLevel.page.colorOf(theme.colorScheme),
               shape: formSheetShape,
-              clipBehavior: Clip.antiAlias,
+              occludesGlass: true,
               // Read below the SafeArea, which took the system insets.
               child: Builder(
                 builder: (context) => MediaQuery.removeViewInsets(
