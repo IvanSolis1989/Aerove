@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/card.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/item_position.dart';
 import 'package:prism_ui/metrics.dart';
+import 'package:prism_ui/shape.dart';
 
 import 'inherited.dart';
 import 'list.dart';
@@ -231,7 +233,10 @@ class _AnimatedEntriesState extends State<AnimatedEntries>
         ),
     ];
     return widget.grouped
-        ? Column(children: children)
+        ? CardGroup(
+            shape: AppShape.all(AppCorner.listGroup),
+            child: Column(children: children),
+          )
         : SectionColumn(children: children);
   }
 }

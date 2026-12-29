@@ -131,11 +131,17 @@ class _LiquidGlassOcclusionLayer extends OffsetLayer {
 }
 
 class _GlassCoverage {
-  _GlassCoverage(this.layer, this.toHost, this.before);
+  _GlassCoverage(
+    this.layer,
+    this.toHost,
+    this.before, {
+    required this.beforeInk,
+  });
 
   final _LiquidGlassOcclusionLayer layer;
   final Matrix4 toHost;
   final int before;
+  final int beforeInk;
   late final Path path = layer.path.transform(toHost.storage);
   late final Rect bounds = path.getBounds();
   late final _GlassFeather? feather = (layer.geometry?.$4 ?? 0) == 0

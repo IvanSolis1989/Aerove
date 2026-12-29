@@ -264,7 +264,7 @@ void main() {
     final method = tester.widget<Text>(
       find.descendant(
         of: find.descendant(of: request, matching: find.byType(LabelWell)),
-        matching: find.byType(Text),
+        matching: find.bySubtype<Text>(),
       ),
     );
     expect(method.style?.fontFamily, FontFamily.jetBrainsMono.value);

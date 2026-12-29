@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -7,7 +9,6 @@ import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/current_outbound_toggle.dart';
 import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,8 +59,9 @@ void main() {
               final host = HostScaffold(body: ListView(children: [card]));
               if (textScale == null) return host;
               return MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(textScale)),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(textScale)),
                 child: host,
               );
             },
@@ -83,6 +85,65 @@ void main() {
     of: find.bySubtype<LineChart>(),
     matching: find.byType(CustomPaint),
   );
+
+  testWidgets('status rates skip equal and hidden samples, then catch up', (
+    tester,
+  ) async {
+    await pumpCard(tester, const StatusCard(), size: const Size(400, 800));
+    Finder rate(String text) => find.descendant(
+      of: find.byType(StatusTrafficReadings, skipOffstage: false),
+      matching: find.text(text, skipOffstage: false),
+      skipOffstage: false,
+    );
+
+    addTraffic(const Traffic(up: 10, down: 20));
+    await tester.pump();
+    final upload = tester.widget<Text>(rate('10 B/s'));
+    final download = tester.widget<Text>(rate('20 B/s'));
+    for (var i = 0; i < 3; i++) {
+      addTraffic(const Traffic(up: 10, down: 20));
+      await tester.pump();
+    }
+    expect(tester.widget<Text>(rate('10 B/s')), same(upload));
+    expect(tester.widget<Text>(rate('20 B/s')), same(download));
+
+    final navigator = Navigator.of(tester.element(rate('10 B/s')));
+    unawaited(
+      navigator.push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => const SizedBox.expand(),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final covered = tester.widget<Text>(rate('10 B/s'));
+    addTraffic(const Traffic(up: 30));
+    await tester.pump();
+    expect(tester.widget<Text>(rate('10 B/s')), same(covered));
+    navigator.pop();
+    await tester.pump();
+    await tester.pump();
+    expect(rate('30 B/s'), findsOneWidget);
+
+    final visibility = container.read(appVisibleProvider.notifier);
+    visibility.shown = false;
+    await tester.pump();
+    final background = tester.widget<Text>(rate('30 B/s'));
+    addTraffic(const Traffic(up: 40));
+    await tester.pump();
+    expect(tester.widget<Text>(rate('30 B/s')), same(background));
+    visibility.shown = true;
+    await tester.pump();
+    expect(rate('40 B/s'), findsOneWidget);
+    addTraffic(const Traffic(up: 50));
+    await tester.pump();
+    expect(rate('50 B/s'), findsOneWidget);
+
+    await teardownCard(tester);
+  });
 
   testWidgets('status shows missing, first, and zero samples distinctly', (
     tester,

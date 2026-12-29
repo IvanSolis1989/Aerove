@@ -1235,7 +1235,6 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   final ValueNotifier<LiquidGlassGlow> _touchGlow = ValueNotifier(
     LiquidGlassGlow.none,
   );
-  final _glyphMotionAllowed = ValueNotifier(true);
   Offset _glowAt = Offset.zero;
   late final Listenable _barMotion = Listenable.merge([_swell, _stretch]);
   late final Listenable _motion = Listenable.merge([_lens, _lift, _jelly]);
@@ -1310,7 +1309,6 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
 
   @override
   void _motionChanged() {
-    _glyphMotionAllowed.value = _motionAllowed;
     final springs = [
       _lens,
       _lift,
@@ -1376,7 +1374,6 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     _glow.dispose();
     _glowSpread.dispose();
     _touchGlow.dispose();
-    _glyphMotionAllowed.dispose();
     _hoverAt.dispose();
     PaintingBinding.instance.systemFonts.removeListener(_remeasureLabels);
     super.dispose();
@@ -1680,7 +1677,8 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
         ImageFilter.isShaderFilterSupported;
     final bar = _DockSurface(
       glass: glass,
-      style: LiquidGlassStyle.pill(colorScheme),
+      // Refract the broad shapes beneath the dock at their softened scale.
+      style: LiquidGlassStyle.pill(colorScheme).copyWith(haze: 1),
       glow: _touchGlow,
       child: Surface(
         color: glass
@@ -1741,7 +1739,6 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
                               child: _FloatingBarItem(
                                 destination: destination,
                                 selected: index == _selectedIndex,
-                                glyphMotionAllowed: _glyphMotionAllowed,
                                 index: index,
                                 part: part,
                                 lens: _lens,
@@ -1922,7 +1919,6 @@ class _GlassLens extends StatelessWidget {
       height: rect.height,
       child: IgnorePointer(
         child: LiquidGlass(
-          contentBackdrop: true,
           style: LiquidGlassStyle.lens(colorScheme).copyWith(
             tint: frosted ? glassFillOf(colorScheme) : Colors.transparent,
           ),
@@ -1947,7 +1943,6 @@ class _FloatingBarItem extends StatefulWidget {
   const _FloatingBarItem({
     required this.destination,
     required this.selected,
-    required this.glyphMotionAllowed,
     required this.index,
     required this.part,
     required this.lens,
@@ -1964,7 +1959,6 @@ class _FloatingBarItem extends StatefulWidget {
 
   final NavigationDockDestination destination;
   final bool selected;
-  final ValueListenable<bool> glyphMotionAllowed;
   final int index;
 
   /// Only [_LensPart.inside] is drawn bare: it stands over the lens, while
@@ -2028,17 +2022,9 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
           children: [
             IconTheme.merge(
               data: IconThemeData(size: _iconSize, color: color),
-              child: ValueListenableBuilder(
-                valueListenable: widget.glyphMotionAllowed,
-                builder: (_, allowed, _) => allowed
-                    ? AnimatedGlyph(
-                        glyph: widget.destination.glyph,
-                        filled: widget.selected,
-                      )
-                    : GlyphIcon(
-                        widget.destination.glyph,
-                        fill: widget.selected ? 1 : 0,
-                      ),
+              child: GlyphIcon(
+                widget.destination.glyph,
+                fill: widget.selected ? 1 : 0,
               ),
             ),
             if (visibility > 0) ...[

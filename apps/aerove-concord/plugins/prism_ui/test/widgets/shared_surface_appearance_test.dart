@@ -1,11 +1,63 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../helpers/test_app.dart';
 
 void main() {
+  testWidgets('animated settings rows keep one surface when edited', (
+    tester,
+  ) async {
+    final pressed = <String>[];
+    Widget app(List<String> labels) => TestApp(
+      liquidGlass: LiquidGlassQuality.ultra,
+      child: Center(
+        child: SizedBox(
+          width: 300,
+          child: generateAnimatedSection(
+            title: 'Settings',
+            items: [
+              for (final label in labels)
+                DecorationListItem(
+                  key: ValueKey(label),
+                  title: Text(label),
+                  onPressed: () => pressed.add(label),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final entries = find.byType(AnimatedEntries);
+    final panes = find.descendant(
+      of: entries,
+      matching: find.byType(LiquidGlass),
+    );
+    final rows = find.descendant(
+      of: entries,
+      matching: find.byType(CardSurface),
+    );
+
+    await tester.pumpWidget(app(['Existing row', 'Add row']));
+    await tester.pumpAndSettle();
+    expect(panes, findsOneWidget);
+    expect(tester.widgetList<CardSurface>(rows).map((row) => row.glassStyle), [
+      null,
+      null,
+    ]);
+
+    await tester.pumpWidget(app(['Existing row', 'New row', 'Add row']));
+    await tester.pumpAndSettle();
+    expect(panes, findsOneWidget);
+    expect(tester.widgetList<CardSurface>(rows).map((row) => row.glassStyle), [
+      null,
+      null,
+      null,
+    ]);
+    await tester.tap(find.text('Add row'));
+    expect(pressed, ['Add row']);
+  });
+
   testWidgets('grouped cards and actions share the pane in either glass mode', (
     tester,
   ) async {

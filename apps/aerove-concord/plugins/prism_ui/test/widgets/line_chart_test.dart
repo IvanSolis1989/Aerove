@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/line_chart.dart';
@@ -321,5 +325,86 @@ void main() {
       tester.widget<CustomPaint>(_canvas).painter!.shouldRepaint(fill),
       isTrue,
     );
+  });
+
+  testWidgets('shared glass layers keep the pixels of separate histories', (
+    tester,
+  ) async {
+    final proxy = LineChartSeries();
+    final direct = LineChartSeries();
+
+    Future<Uint8List> pixels(bool shared) async {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(ValueKey(shared)),
+      );
+      return (await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 2);
+        try {
+          final bytes = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          return bytes.buffer.asUint8List(
+            bytes.offsetInBytes,
+            bytes.lengthInBytes,
+          );
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    for (final (values, revision, width) in [
+      (const [1.0, 0.0, 4.0], 3, 280.0),
+      (const [1.0, 0.0, 4.0, 2.0], 4, 280.0),
+      (const [1.0, 0.0, 4.0, 2.0], 4, 210.0),
+      (const [0.0, 8.0], 2, 210.0),
+    ]) {
+      final second = [for (final value in values) value * 0.6];
+
+      Widget chart(bool shared) => RepaintBoundary(
+        key: ValueKey(shared),
+        child: SizedBox(
+          width: width,
+          height: 100,
+          child: Stack(
+            alignment: Alignment.topLeft,
+            fit: StackFit.expand,
+            children: [
+              for (final part in [LineChartPart.fill, LineChartPart.stroke])
+                for (final (values, series, fill, stroke) in [
+                  (values, proxy, _color, const Color(0x55112233)),
+                  (
+                    second,
+                    direct,
+                    const Color(0xFF342782),
+                    const Color(0x2B112233),
+                  ),
+                ])
+                  LineChart.monotone(
+                    values: values,
+                    revision: revision,
+                    capacity: 8,
+                    minScale: 8,
+                    color: part == LineChartPart.fill ? fill : stroke,
+                    part: part,
+                    series: shared ? series : null,
+                  ),
+            ],
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [chart(false), chart(true)],
+          ),
+        ),
+      );
+      final reference = await pixels(false);
+      expect(reference.any((channel) => channel != 0), isTrue);
+      expect(await pixels(true), reference);
+    }
   });
 }

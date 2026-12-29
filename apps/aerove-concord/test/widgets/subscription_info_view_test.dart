@@ -1,4 +1,5 @@
 import 'package:aerove_concord/common/app_localizations.dart';
+import 'package:aerove_concord/common/datetime.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/test_app.dart';
 import '../helpers/host_scaffold.dart';
+
+const _expirySeconds = 4102444800;
+String get _expiryDate =>
+    DateTime.fromMillisecondsSinceEpoch(_expirySeconds * 1000).show;
 
 void main() {
   testWidgets('hides expiry when both values do not fit', (tester) async {
@@ -23,7 +28,7 @@ void main() {
               subscriptionInfo: SubscriptionInfo(
                 upload: 1024,
                 total: 1073741824,
-                expire: 4102444800,
+                expire: _expirySeconds,
               ),
             ),
           ),
@@ -33,13 +38,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text(trafficLabel), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(SubscriptionInfoView),
-        matching: find.byType(Text),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(_expiryDate), findsNothing);
   });
 
   testWidgets('keeps expiry at its intrinsic width when both values fit', (
@@ -55,7 +54,7 @@ void main() {
               subscriptionInfo: SubscriptionInfo(
                 upload: 1024,
                 total: 1073741824,
-                expire: 4102444800,
+                expire: _expirySeconds,
               ),
             ),
           ),
@@ -64,12 +63,18 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+    final traffic = find.text('1KB / 1GB');
+    final expiry = find.text(_expiryDate);
+    expect(traffic, findsOneWidget);
+    expect(expiry, findsOneWidget);
+    final box = tester.renderObject<RenderBox>(expiry);
     expect(
-      find.descendant(
-        of: find.byType(SubscriptionInfoView),
-        matching: find.byType(Text),
-      ),
-      findsNWidgets(2),
+      tester.getSize(expiry).width,
+      closeTo(box.getMaxIntrinsicWidth(double.infinity), 0.1),
+    );
+    expect(
+      tester.getRect(expiry).left,
+      greaterThan(tester.getRect(traffic).left),
     );
   });
 
@@ -87,7 +92,7 @@ void main() {
               upload: 1024,
               download: 2048,
               total: 1073741824,
-              expire: 4102444800,
+              expire: _expirySeconds,
             ),
           ),
         ),

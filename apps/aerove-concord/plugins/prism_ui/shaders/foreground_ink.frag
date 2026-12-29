@@ -66,6 +66,10 @@ void main() {
   vec3 field = texture(uField, clamp(position / uFieldSize, 0.0, 1.0)).rgb;
   vec3 background = mix(field, uContrastBackground.rgb, uContrastBackground.a);
   float backgroundLuminance = luminance(background);
+  if (uStrength == 0.0) {
+    fragColor = vec4(readable(uSource, background, backgroundLuminance, uAlpha), 1.0);
+    return;
+  }
   vec3 colored = vivid(field);
   float strength = uStrength;
   if (uDark < 0.5) {

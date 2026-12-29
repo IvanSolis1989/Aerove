@@ -7,6 +7,7 @@ import 'package:aerove_concord/providers/action.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/ui/ui.dart';
+import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -277,7 +278,7 @@ class _ScanPageState extends ConsumerState<ScanPage>
                       hintStyle.height! *
                       scanHintMaxLines,
                 );
-                return Stack(
+                final scanner = Stack(
                   children: [
                     Positioned.fill(
                       child: MobileScanner(
@@ -328,6 +329,12 @@ class _ScanPageState extends ConsumerState<ScanPage>
                       ),
                     ),
                   ],
+                );
+                return AeroBackdropCover(
+                  fillsViewport:
+                      theme.scaffoldBackgroundColor.a == 1 &&
+                      constraints.biggest == MediaQuery.sizeOf(context),
+                  child: scanner,
                 );
               },
             ),

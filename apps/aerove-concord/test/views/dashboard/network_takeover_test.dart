@@ -151,7 +151,7 @@ void main() {
     expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
   });
 
-  testWidgets('on glass a held switch turns its thumb into a lens', (
+  testWidgets('on glass only the held takeover switch lifts its thumb', (
     tester,
   ) async {
     await pumpCard(
@@ -161,30 +161,70 @@ void main() {
     final tun = switchOf(_rowCases[1]);
     final systemProxy = switchOf(_rowCases[0]);
     final panes = find.byType(LiquidGlass);
-    Finder lensOf(Finder toggle) =>
-        find.descendant(of: toggle, matching: panes);
-    final backing = find.ancestor(of: tun, matching: panes);
+    ({Finder track, Finder thumb}) switchPanes(Finder toggle) {
+      final parts = find.descendant(of: toggle, matching: panes);
+      expect(parts, findsNWidgets(2));
+      expect(
+        tester.getSize(parts.first),
+        const Size(Switch.trackWidth, Switch.trackHeight),
+      );
+      return (track: parts.first, thumb: parts.last);
+    }
 
-    expect(panes, findsOneWidget);
+    final backing = find.ancestor(of: tun, matching: panes);
+    final colors = Theme.of(tester.element(tun)).colorScheme;
+    final finish = LiquidGlassStyle.regular(colors).copyWith(blur: 0);
+    final restThumb = finish.copyWith(
+      tint: colors.surface.withValues(alpha: 0.08),
+    );
+    final offTrack = finish.copyWith(
+      tint: colors.onSurface.withValues(alpha: 0.06),
+    );
+    final onTrack = finish.copyWith(
+      tint: colors.primary.withValues(alpha: 0.18),
+    );
+
+    void expectRestingSwitch(Finder toggle, LiquidGlassStyle trackStyle) {
+      final (:track, :thumb) = switchPanes(toggle);
+      expect(tester.widget<LiquidGlass>(track).style, trackStyle);
+      expect(tester.widget<LiquidGlass>(track).pressed, isFalse);
+      expect(tester.widget<LiquidGlass>(thumb).style, restThumb);
+      expect(tester.getSize(thumb), const Size.square(24));
+    }
+
+    expect(panes, findsNWidgets(5));
     expect(backing, findsOneWidget);
-    expect(lensOf(tun), findsNothing);
-    expect(lensOf(systemProxy), findsNothing);
+    expect(find.ancestor(of: systemProxy, matching: backing), findsOneWidget);
+    final backingStyle = tester.widget<LiquidGlass>(backing).style;
+    expectRestingSwitch(tun, offTrack);
+    expectRestingSwitch(systemProxy, onTrack);
 
     final gesture = await tester.startGesture(tester.getCenter(tun));
     await tester.pump(kPressTimeout);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(panes, findsNWidgets(2));
-    expect(backing, findsOneWidget);
-    expect(lensOf(tun), findsOneWidget);
-    expect(lensOf(systemProxy), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(panes, findsNWidgets(5));
+    expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
+    final (:track, :thumb) = switchPanes(tun);
+    expect(tester.widget<LiquidGlass>(track).style, offTrack);
+    expect(tester.widget<LiquidGlass>(track).pressed, isTrue);
+    final lens = LiquidGlassStyle.lens(colors);
+    final raised = tester.widget<LiquidGlass>(thumb);
+    expect(raised.style.tint.a, 0);
+    expect(raised.style.refraction, lens.refraction);
+    expect(raised.style.dispersion, lens.dispersion);
+    expect(tester.getSize(thumb).height, greaterThan(Switch.trackHeight));
+    expectRestingSwitch(systemProxy, onTrack);
+    expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
     await gesture.up();
     await tester.pumpAndSettle();
 
     expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
-    expect(panes, findsOneWidget);
-    expect(backing, findsOneWidget);
-    expect(lensOf(tun), findsNothing);
-    expect(lensOf(systemProxy), findsNothing);
+    expect(tester.widget<DashboardSwitch>(tun).value, isTrue);
+    expect(container.read(networkSettingProvider).systemProxy, isTrue);
+    expect(panes, findsNWidgets(5));
+    expect(tester.widget<LiquidGlass>(backing).style, backingStyle);
+    expectRestingSwitch(tun, onTrack);
+    expectRestingSwitch(systemProxy, onTrack);
   });
 
   testWidgets('a row says what it is set to', (tester) async {

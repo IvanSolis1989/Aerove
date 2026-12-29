@@ -148,8 +148,14 @@ void main() {
     final container = await pumpProfiles(tester, profiles: [url, file]);
 
     expect(find.byTooltip(currentAppLocalizations.edit), findsNothing);
-    expect(find.text('3KB / 4KB'), findsOneWidget);
-    expect(find.text('5m ago'), findsOneWidget);
+    final traffic = find.text('3KB / 4KB · 75% used');
+    final updated = find.text('5m ago');
+    expect(traffic, findsOneWidget);
+    expect(updated, findsOneWidget);
+    final title = tester.getRect(find.text('url'));
+    final trafficBounds = tester.getRect(traffic);
+    expect(trafficBounds.top, greaterThanOrEqualTo(title.bottom));
+    expect(tester.getRect(updated).left, greaterThan(trafficBounds.left));
 
     container.read(updatingKeysProvider.notifier).start(url.updatingKey);
     await tester.pump();

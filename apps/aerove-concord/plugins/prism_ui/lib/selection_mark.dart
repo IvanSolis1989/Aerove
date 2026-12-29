@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/glass_foreground.dart';
-import 'package:prism_ui/icons/glyph_painter.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/list_leading_space.dart';
 import 'package:prism_ui/liquid_glass.dart';

@@ -8,6 +8,7 @@ import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/theme_data.dart';
 
 enum GlassInkRole {
+  action(0),
   title(0.30),
   section(0.62),
   body(0.92),
@@ -66,6 +67,11 @@ class GlassText extends Text {
     final original = super.build(context);
     if (!ui.ImageFilter.isShaderFilterSupported) {
       return original;
+    }
+    final action = context
+        .dependOnInheritedWidgetOfExactType<_GlassActionLabelScope>();
+    if (action != null && _usesDefaultActionColor(context, this)) {
+      return action.paint(original);
     }
     final resolved = DefaultTextStyle.of(context).style.merge(style);
     final color = GlassForeground.textSource(
@@ -168,6 +174,97 @@ class GlassText extends Text {
   }
 }
 
+/// Gives an action's default label contrast against its actual backdrop.
+class GlassActionLabel extends StatelessWidget {
+  const GlassActionLabel({
+    required this.source,
+    required this.fill,
+    required this.child,
+    super.key,
+  });
+
+  final Color source;
+  final Color fill;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = Color.alphaBlend(
+      fill,
+      GlassInkBackground.of(context) ?? const Color(0x00000000),
+    );
+    final samplesBackdrop = fill.a < 1;
+    Widget label = child;
+    if (samplesBackdrop &&
+        label is Text &&
+        label.runtimeType == Text &&
+        _usesDefaultActionColor(context, label)) {
+      label = _actionInk(label, source, background);
+    }
+    return _GlassActionLabelScope(
+      source: samplesBackdrop ? source : null,
+      background: background,
+      child: label,
+    );
+  }
+}
+
+/// Whether a label's paint is supplied entirely by its button.
+bool actionLabelInheritsColor(Text text) {
+  bool inheritsColor(TextStyle? style) =>
+      style == null ||
+      (style.inherit &&
+          style.color == null &&
+          style.foreground == null &&
+          style.background == null &&
+          style.backgroundColor == null &&
+          style.shadows == null);
+
+  bool inheritsSpanColor(InlineSpan span) =>
+      span is TextSpan &&
+      inheritsColor(span.style) &&
+      (span.children?.every(inheritsSpanColor) ?? true);
+
+  final span = text.textSpan;
+  return inheritsColor(text.style) && (span == null || inheritsSpanColor(span));
+}
+
+bool _usesDefaultActionColor(BuildContext context, Text text) =>
+    actionLabelInheritsColor(text) &&
+    GlassForeground.textSource(
+          context,
+          const TextStyle(color: Color(0xFF000000)),
+          text: text.data,
+          span: text.textSpan,
+        ) !=
+        null;
+
+Widget _actionInk(Widget child, Color source, Color background) =>
+    GlassInkBackground(
+      color: background,
+      child: GlassInk(source: source, role: GlassInkRole.action, child: child),
+    );
+
+class _GlassActionLabelScope extends InheritedWidget {
+  const _GlassActionLabelScope({
+    required this.source,
+    required this.background,
+    required super.child,
+  });
+
+  final Color? source;
+  final Color background;
+
+  Widget paint(Widget label) {
+    final source = this.source;
+    return source == null ? label : _actionInk(label, source, background);
+  }
+
+  @override
+  bool updateShouldNotify(_GlassActionLabelScope oldWidget) =>
+      source != oldWidget.source || background != oldWidget.background;
+}
+
 // Ink samples the backdrop, before a flat control's fill is composited over it.
 Widget glassFlatLabel(BuildContext context, Widget child) =>
     !LiquidGlassScope.of(context)
@@ -235,12 +332,15 @@ class GlassInk extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!GlassForeground.colorsInk(
-          context,
-          source,
-          icon: role == GlassInkRole.icon,
-        ) ||
-        !ui.ImageFilter.isShaderFilterSupported) {
+    final canInk = role == GlassInkRole.action
+        ? LiquidGlassScope.foregroundOf(context) &&
+              MediaQuery.maybeHighContrastOf(context) != true
+        : GlassForeground.colorsInk(
+            context,
+            source,
+            icon: role == GlassInkRole.icon,
+          );
+    if (!canInk || !ui.ImageFilter.isShaderFilterSupported) {
       return child;
     }
     return _InkBox(

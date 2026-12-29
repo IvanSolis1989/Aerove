@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
@@ -9,6 +10,7 @@ import 'package:aerove_concord/views/proxies/card.dart';
 import 'package:aerove_concord/views/proxies/list.dart';
 import 'package:aerove_concord/widgets/widgets.dart' hide ListHeader;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,35 @@ import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 import '../helpers/host_scaffold.dart';
 import 'package:prism_ui/prism_ui.dart' hide ListHeader;
+
+const _listScene = ValueKey('proxy-list-scene');
+const _backdrop = Color(0xFF135686);
+
+Future<List<Color>> _pixels(WidgetTester tester, List<Offset> points) async {
+  final scene = find.byKey(_listScene);
+  final boundary = tester.renderObject<RenderRepaintBoundary>(scene);
+  final origin = tester.getTopLeft(scene);
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      return points.map((point) {
+        final local = point - origin;
+        final index = (local.dy.floor() * image.width + local.dx.floor()) * 4;
+        return Color.fromARGB(
+          bytes.getUint8(index + 3),
+          bytes.getUint8(index),
+          bytes.getUint8(index + 1),
+          bytes.getUint8(index + 2),
+        );
+      }).toList();
+    } finally {
+      image.dispose();
+    }
+  }))!;
+}
 
 class _RecordingProxiesAction extends ProxiesAction {
   static final List<String> tested = [];
@@ -48,6 +79,7 @@ void main() {
     ValueListenable<Brightness>? brightness,
     bool disableAnimations = false,
     bool liveGroups = false,
+    LiquidGlassQuality? liquidGlass,
   }) async {
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1;
@@ -81,14 +113,19 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: TestApp(
-          homeBuilder: (child) => HostScaffold(
-            body: Builder(
-              builder: (context) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  padding: const EdgeInsets.only(top: 64),
-                  disableAnimations: disableAnimations,
+          liquidGlass: liquidGlass,
+          homeBuilder: (child) => RepaintBoundary(
+            key: _listScene,
+            child: HostScaffold(
+              backgroundColor: _backdrop,
+              body: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    padding: const EdgeInsets.only(top: 64),
+                    disableAnimations: disableAnimations,
+                  ),
+                  child: child,
                 ),
-                child: child,
               ),
             ),
           ),
@@ -134,18 +171,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  ShapeDecoration surfaceOf(WidgetTester tester, String groupName) =>
-      tester
-              .widget<DecoratedBox>(
-                find
-                    .descendant(
-                      of: headerOf(groupName),
-                      matching: find.byType(DecoratedBox),
-                    )
-                    .first,
-              )
-              .decoration
-          as ShapeDecoration;
+  Finder envelopeOf(String groupName) => find.ancestor(
+    of: headerOf(groupName),
+    matching: find.byType(SliverGlassGroup),
+  );
+
+  double chevronTurns(WidgetTester tester) => tester
+      .widget<RotationTransition>(
+        find.descendant(
+          of: headerOf('G0'),
+          matching: find.byType(RotationTransition),
+        ),
+      )
+      .turns
+      .value;
 
   testWidgets('scroll to selected lands the row under the pinned header', (
     tester,
@@ -229,9 +268,8 @@ void main() {
     await tester.pumpAndSettle();
     final radius = AppCorner.xl.ap(tester.element(find.text('G0')));
     final firstCard = find.byKey(const ValueKey('G0.G0-0')).first;
-    BorderRadiusGeometry headerCorners() =>
-        (surfaceOf(tester, 'G0').shape as RoundedSuperellipseBorder)
-            .borderRadius;
+    BorderRadius groupCorners() =>
+        tester.widget<SliverGlassGroup>(envelopeOf('G0')).radius;
     double lead() =>
         tester.getRect(firstCard).top - tester.getRect(headerOf('G0')).bottom;
     Set<double> shifts() => {
@@ -241,16 +279,7 @@ void main() {
                   .round() /
               1000,
     };
-    double turns() => tester
-        .widget<RotationTransition>(
-          find.descendant(
-            of: headerOf('G0'),
-            matching: find.byType(RotationTransition),
-          ),
-        )
-        .turns
-        .value;
-    expect(turns(), -0.25);
+    expect(chevronTurns(tester), -0.25);
 
     await tester.tap(find.text('G0'));
     await tester.pump();
@@ -263,7 +292,7 @@ void main() {
     expect(early, hasLength(1));
     expect(early.single, lessThan(0));
     expect(
-      turns(),
+      chevronTurns(tester),
       moreOrLessEquals(-0.25 * (1 - spring(0.06)), epsilon: 1e-3),
     );
     await tester.pump(const Duration(milliseconds: 60));
@@ -271,7 +300,7 @@ void main() {
       shifts().single / early.single,
       moreOrLessEquals((1 - spring(0.12)) / (1 - spring(0.06)), epsilon: 0.01),
     );
-    expect(headerCorners(), AppRadius.all(radius));
+    expect(groupCorners(), AppRadius.all(radius));
     await tester.pump(const Duration(milliseconds: 60));
     expect(lead(), lessThan(0));
     final unfolding = tester.element(firstCard);
@@ -279,9 +308,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(lead(), 0);
     expect(shifts(), {0});
-    expect(turns(), 0);
+    expect(chevronTurns(tester), 0);
     expect(tester.element(firstCard), same(unfolding));
-    expect(headerCorners(), AppRadius.vertical(top: radius));
+    expect(groupCorners(), AppRadius.all(radius));
+    expect(
+      find.descendant(of: envelopeOf('G0'), matching: firstCard),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('G0'));
     await tester.pump();
@@ -289,7 +322,7 @@ void main() {
     expect(lead(), lessThan(0));
     expect(shifts(), hasLength(1));
     expect(tester.element(firstCard), same(unfolding));
-    expect(headerCorners(), AppRadius.all(radius));
+    expect(groupCorners(), AppRadius.all(radius));
 
     await tester.pumpAndSettle();
     expect(cards, findsNothing);
@@ -300,21 +333,12 @@ void main() {
   ) async {
     await pumpList(tester, disableAnimations: true);
     final firstCard = find.byKey(const ValueKey('G0.G0-0'));
-    double turns() => tester
-        .widget<RotationTransition>(
-          find.descendant(
-            of: headerOf('G0'),
-            matching: find.byType(RotationTransition),
-          ),
-        )
-        .turns
-        .value;
     expect(firstCard, findsWidgets);
 
     await tester.tap(find.text('G0'));
     await tester.pump();
     expect(firstCard, findsNothing);
-    expect(turns(), -0.25);
+    expect(chevronTurns(tester), -0.25);
 
     await tester.tap(find.text('G0'));
     await tester.pump();
@@ -322,25 +346,19 @@ void main() {
       tester.getRect(firstCard.first).top,
       tester.getRect(headerOf('G0')).bottom,
     );
-    expect(turns(), 0);
+    expect(chevronTurns(tester), 0);
   });
 
   testWidgets('the pinned header floats over its rows and leaves with the '
       'bottom of its group card', (tester) async {
     await pumpList(tester);
-    expect(surfaceOf(tester, 'G0').shadows, isNull);
-
+    final pinnedTop = tester.getRect(headerOf('G0')).top;
     final position = tester.state<ScrollableState>(scrollable()).position;
     position.jumpTo(200);
     await tester.pump();
-    final floating = surfaceOf(tester, 'G0');
-    expect(floating.shadows, isNotEmpty);
-    expect(
-      (floating.shape as RoundedSuperellipseBorder).borderRadius,
-      AppRadius.all(AppCorner.xl.ap(tester.element(headerOf('G0')))),
-    );
+    expect(tester.getRect(headerOf('G0')).top, pinnedTop);
 
-    final pinnedTop = tester.getRect(headerOf('G0')).top;
+    final lastCard = find.byKey(const ValueKey('G0.G0-39')).first;
     while (headerOf('G1').evaluate().isEmpty) {
       position.jumpTo(position.pixels + 100);
       await tester.pump();
@@ -354,67 +372,74 @@ void main() {
       tester.getRect(headerOf('G1')).top -
           cardSpacingOf(tester.element(headerOf('G1')), ViewMode.mobile),
     );
-    expect(surfaceOf(tester, 'G0').shadows, isNull);
+    expect(
+      tester.getRect(lastCard).bottom,
+      lessThanOrEqualTo(tester.getRect(headerOf('G0')).bottom),
+    );
   });
 
-  testWidgets('the cover behind an unfolded header takes the page color of a '
-      'new theme', (tester) async {
+  testWidgets('a theme change keeps the pinned corner clear and seam joined', (
+    tester,
+  ) async {
     final brightness = ValueNotifier(Brightness.light);
     addTearDown(brightness.dispose);
     await pumpList(tester, brightness: brightness);
 
+    final position = tester.state<ScrollableState>(scrollable()).position;
+    position.jumpTo(200);
+    await tester.pump();
+    final header = tester.getRect(headerOf('G0'));
+    final points = [
+      header.topLeft + const Offset(1, 1),
+      header.bottomLeft + const Offset(2, -3),
+      header.bottomLeft + const Offset(2, 3),
+    ];
+    final light = await _pixels(tester, points);
     brightness.value = Brightness.dark;
     await tester.pumpAndSettle();
-
-    final header = find.ancestor(
-      of: headerOf('G0'),
-      matching: find.byType(PinnedHeaderSliver),
-    );
-    final context = tester.element(header);
-    final cover = tester.widget<ColoredBox>(
-      find.descendant(of: header, matching: find.byType(ColoredBox)).first,
-    );
-    expect(context.colorScheme.brightness, Brightness.dark);
-    expect(cover.color, context.surfaceLevel.colorOf(context.colorScheme));
+    final dark = await _pixels(tester, points);
+    expect(light.first, _backdrop);
+    expect(dark.first, _backdrop);
+    expect(light[1], light[2]);
+    expect(dark[1], dark[2]);
+    expect(dark[1], isNot(light[1]));
   });
 
-  testWidgets('a folded header paints nothing under itself: no cover for rows '
-      'it has not got, no card fill over the box of the same color', (
-    tester,
-  ) async {
-    await pumpList(tester, unfoldSet: const {'G1'});
-    List<Widget> layersOf(String groupName) => tester
-        .widget<Stack>(
-          find
-              .descendant(
-                of: find.ancestor(
-                  of: headerOf(groupName),
-                  matching: find.byType(PinnedHeaderSliver),
-                ),
-                matching: find.byType(Stack),
-              )
-              .first,
-        )
-        .children;
-    expect(layersOf('G0'), hasLength(1));
-    expect(layersOf('G1'), hasLength(2));
-
-    for (final groupName in ['G0', 'G1']) {
-      final card = tester.widget<CardSurface>(
-        find
-            .descendant(
-              of: headerOf(groupName),
-              matching: find.byType(CardSurface),
-            )
-            .first,
-      );
-      expect(card.fill.a, 0);
-      expect(surfaceOf(tester, groupName).color!.a, 1);
-    }
-
-    await tester.tap(find.text('G1'));
+  testWidgets('a frosted header hides its scrolling rows and clears the body '
+      'when folded', (tester) async {
+    await pumpList(
+      tester,
+      unfoldSet: const {'G0'},
+      liquidGlass: LiquidGlassQuality.standard,
+    );
+    final header = tester.getRect(headerOf('G0'));
+    final band = [
+      for (final dx in [105.0, 130.0, 155.0]) header.centerLeft + Offset(dx, 7),
+    ];
+    final beforeScroll = await _pixels(tester, band);
+    final position = tester.state<ScrollableState>(scrollable()).position;
+    position.jumpTo(200);
     await tester.pumpAndSettle();
-    expect(layersOf('G1'), hasLength(1));
+    final rows = find.byWidgetPredicate(
+      (widget) => widget is ProxyCard && widget.groupName == 'G0',
+    );
+    expect(
+      rows.evaluate().any((element) {
+        final rect = tester.getRect(find.byWidget(element.widget));
+        return band.any(rect.contains);
+      }),
+      isTrue,
+    );
+    expect(await _pixels(tester, band), beforeScroll);
+
+    position.jumpTo(0);
+    await tester.pumpAndSettle();
+    final body = header.bottomLeft + const Offset(3, 3);
+    expect((await _pixels(tester, [body])).single, isNot(_backdrop));
+    await tester.tap(find.text('G0'));
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
+    expect((await _pixels(tester, [body])).single, _backdrop);
   });
 
   testWidgets('the last row sits as far from the bottom of its group card as '

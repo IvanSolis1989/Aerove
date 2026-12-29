@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/header_blur.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../helpers/test_app.dart';
@@ -90,6 +91,76 @@ void main() {
       await tester.pumpAndSettle();
       expect(await _pixelAt(tester, 350, 40), _wallpaper);
       expect(await _pixelAt(tester, 350, 110), _bodyInk);
+    },
+  );
+
+  testWidgets(
+    'the glass toolbar samples moving body ink and shares its scroll progress',
+    (tester) async {
+      _usePhoneView(tester);
+      final loading = ValueNotifier(false);
+      var toolbarBuilds = 0;
+      addTearDown(loading.dispose);
+      await tester.pumpWidget(
+        TestApp(
+          homeBuilder: (child) => ViewScope(
+            size: const Size(400, 700),
+            isMobile: true,
+            child: ColoredBox(
+              color: _wallpaper,
+              child: LiquidGlassScope(
+                enabled: true,
+                quality: LiquidGlassQuality.standard,
+                child: child,
+              ),
+            ),
+          ),
+          child: PrismScaffold(
+            backgroundColor: Colors.transparent,
+            bar: ScaffoldBar(
+              isCompact: false,
+              listenable: loading,
+              loading: loading,
+              builder: (context) {
+                toolbarBuilds++;
+                return AppBar(
+                  title: ValueListenableBuilder(
+                    valueListenable: HeaderButtonGlassScope.of(
+                      context,
+                    )!.progress,
+                    builder: (_, progress, _) => Text('Scroll $progress'),
+                  ),
+                );
+              },
+            ),
+            body: Builder(
+              builder: (context) => ListView.builder(
+                padding: EdgeInsets.only(top: context.contentTopPadding),
+                itemCount: 50,
+                itemBuilder: (context, index) => SizedBox(
+                  height: 22,
+                  child: ColoredBox(
+                    color: index.isEven ? _bodyInk : _wallpaper,
+                    child: Text('DATA $index: AaAaAaAaAaAaAaAaAaAaAaAaAaAaAa'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(HeaderBlur), findsOneWidget);
+      expect(find.text('Scroll 0.0'), findsOneWidget);
+      final before = await _pixelAt(tester, 350, 12);
+      final buildsBeforeScroll = toolbarBuilds;
+      await tester.drag(find.byType(ListView), const Offset(0, -190));
+      await tester.pumpAndSettle();
+      final after = await _pixelAt(tester, 350, 12);
+      expect(find.text('Scroll 1.0'), findsOneWidget);
+      expect(toolbarBuilds, buildsBeforeScroll);
+      expect(after, isNot(before));
+      expect(after, isNot(_bodyInk));
     },
   );
 

@@ -48,6 +48,9 @@ class _ReleaseAdapter implements HttpClientAdapter {
 }
 
 const _runningVersion = '0.8.95';
+final _releasePage = Uri.parse(
+  'https://github.com/$repository/releases/tag/concord-v0.8.96',
+);
 
 const _payload =
     '{"schemaVersion":2,"versions":[{"version":"0.8.96","tag":"concord-v0.8.96",'
@@ -121,6 +124,17 @@ Future<UpdateCheckOutcome> checkUpdate(
   bool user = false,
 }) => container.read(updateActionProvider.notifier).checkUpdate(user: user);
 
+List<Uri> _recordReleaseLaunches() {
+  final launch = launchReleasePage;
+  final launched = <Uri>[];
+  launchReleasePage = (uri) async {
+    launched.add(uri);
+    return true;
+  };
+  addTearDown(() => launchReleasePage = launch);
+  return launched;
+}
+
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   Locale? locale,
@@ -150,15 +164,12 @@ Future<ProviderContainer> pumpApp(
   return container;
 }
 
-String? focusedButtonLabel() {
-  final button = FocusManager.instance.primaryFocus?.context
+void expectFocusedButton(WidgetTester tester, String label) {
+  final focused = FocusManager.instance.primaryFocus?.context
       ?.findAncestorWidgetOfExactType<TextButton>();
-  if (button == null) return null;
-  final label = find.descendant(
-    of: find.byWidget(button),
-    matching: find.byType(Text),
-  );
-  return (label.evaluate().single.widget as Text).data;
+  final action = find.widgetWithText(TextButton, label);
+  expect(action, findsOneWidget);
+  expect(focused, same(tester.widget<TextButton>(action)));
 }
 
 /// The dialog blocks until the user answers, so tests must close it before
@@ -247,21 +258,22 @@ void main() {
     final resolve = resolveSelfUpdateAsset;
     resolveSelfUpdateAsset = () => null;
     addTearDown(() => resolveSelfUpdateAsset = resolve);
+    final launched = _recordReleaseLaunches();
     // English labels stack in the test font, which puts confirm first anyway.
     final container = await pumpApp(
       tester,
       locale: const Locale('zh', 'CN'),
       remote: true,
     );
-
     _serveRelease(_bulletsOnly);
     final shown = checkUpdate(container);
     await tester.pumpAndSettle();
 
-    expect(focusedButtonLabel(), currentAppLocalizations.goDownload);
-
-    await tapCancel(tester);
+    expectFocusedButton(tester, currentAppLocalizations.goDownload);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
     await shown;
+    expect(launched, [_releasePage]);
   });
 
   group('the update check', () {
@@ -412,7 +424,6 @@ void main() {
     late Directory home;
     late SelfUpdateAsset? Function() resolveAsset;
     late HttpClientAdapter adapter;
-    late Future<bool> Function(Uri) launch;
     late List<Uri> launched;
 
     setUp(() async {
@@ -420,12 +431,7 @@ void main() {
       await useAppPaths(home);
       resolveAsset = resolveSelfUpdateAsset;
       adapter = request.releaseDio.httpClientAdapter;
-      launch = launchReleasePage;
-      launched = [];
-      launchReleasePage = (uri) async {
-        launched.add(uri);
-        return true;
-      };
+      launched = _recordReleaseLaunches();
       resolveSelfUpdateAsset = () => (
         os: ReleaseOs.android,
         arch: ReleaseArch.arm64,
@@ -437,7 +443,6 @@ void main() {
     tearDown(() async {
       resolveSelfUpdateAsset = resolveAsset;
       request.releaseDio.httpClientAdapter = adapter;
-      launchReleasePage = launch;
       await home.delete(recursive: true);
     });
 
@@ -504,11 +509,7 @@ void main() {
       await tester.pump();
 
       expect(container.read(appUpdateStateProvider), isA<UpdateIdle>());
-      expect(launched, [
-        Uri.parse(
-          'https://github.com/$repository/releases/tag/concord-v0.8.96',
-        ),
-      ]);
+      expect(launched, [_releasePage]);
       expect(
         printed,
         contains(
@@ -680,14 +681,13 @@ void main() {
           () => shows(l.updateInstallPermissionRequired),
         );
 
-        expect(focusedButtonLabel(), l.openSettings);
-
+        expectFocusedButton(tester, l.openSettings);
         await tester.sendKeyEvent(LogicalKeyboardKey.select);
         await tester.pumpAndSettle();
 
         expect(calls, contains('openInstallPermissionSettings'));
         expect(find.text(l.updateFailed), findsOneWidget);
-        expect(focusedButtonLabel(), l.goDownload);
+        expectFocusedButton(tester, l.goDownload);
         await tapCancel(tester);
       });
 

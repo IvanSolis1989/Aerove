@@ -9,7 +9,6 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 import 'outbound_mode.dart';
@@ -271,7 +270,7 @@ class _DashboardNetworkControlsState
   }
 }
 
-class _Control extends StatelessWidget {
+class _Control extends StatefulWidget {
   const _Control({
     super.key,
     required this.label,
@@ -288,19 +287,84 @@ class _Control extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_Control> createState() => _ControlState();
+}
+
+class _ControlState extends State<_Control> {
+  static const _selectionDuration = Duration(milliseconds: 240);
+
+  late final _states = WidgetStatesController()..addListener(_readPress);
+  var _pressed = false;
+
+  void _readPress() {
+    final pressed = _states.value.contains(WidgetState.pressed);
+    if (widget.onTap != null && pressed != _pressed) {
+      setState(() => _pressed = pressed);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Control oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null) _pressed = false;
+  }
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    final selected = toggled ?? false;
-    final glass = AeroAppearance.materialOf(context) != LiquidGlassMode.none;
+    final selected = widget.toggled ?? false;
     final mobile = !DashboardDensityScope.of(context).isDesktop;
-    final foreground = selected && !glass
-        ? colors.onPrimary
-        : colors.onSurfaceVariant;
+    final glass = AeroAppearance.materialOf(context) != LiquidGlassMode.none;
+    final surface = TweenAnimationBuilder<double>(
+      tween: Tween(end: selected ? 1 : 0),
+      duration: context.motionDuration(_selectionDuration),
+      curve: Curves.easeOutCubic,
+      builder: (context, selection, _) => _surface(
+        context,
+        selection: selection,
+        selected: selected,
+        mobile: mobile,
+        glass: glass,
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel ?? widget.label,
+      toggled: widget.toggled,
+      liveRegion: widget.semanticLabel != null,
+      enabled: widget.onTap != null,
+      onTap: widget.onTap,
+      child: mobile
+          ? ElasticPress(enabled: widget.onTap != null, child: surface)
+          : surface,
+    );
+  }
+
+  Widget _surface(
+    BuildContext context, {
+    required double selection,
+    required bool selected,
+    required bool mobile,
+    required bool glass,
+  }) {
+    final colors = context.colorScheme;
+    final ink = glass
+        ? selected
+              ? colors.onSurface
+              : colors.onSurfaceVariant
+        : Color.lerp(colors.onSurfaceVariant, colors.onPrimary, selection)!;
+    final foreground = widget.onTap == null ? ink.withValues(alpha: 0.74) : ink;
     final minimum = (mobile ? 52 : 56) * DashboardDensityScope.scaleOf(context);
     final button = PressSurface(
-      fill: selected && !glass ? colors.primary : Colors.transparent,
+      fill: Colors.transparent,
       shape: AppShape.full,
-      onPressed: onTap,
+      onPressed: widget.onTap,
+      statesController: _states,
       childFills: true,
       minimum: BoxConstraints(minHeight: minimum),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -311,13 +375,13 @@ class _Control extends StatelessWidget {
           spacing: 2,
           children: [
             GlyphIcon(
-              glyph,
+              widget.glyph,
               size: 18,
               color: foreground,
               fill: selected && !mobile ? 1 : 0,
             ),
             GlassText(
-              label,
+              widget.label,
               style: AppTextStyle.footnote
                   .of(context, emphasized: selected)
                   .copyWith(color: foreground),
@@ -329,31 +393,30 @@ class _Control extends StatelessWidget {
         ),
       ),
     );
+    if (!glass) {
+      final fill = Color.lerp(
+        DashboardColors.of(context).tone,
+        colors.primary,
+        selection,
+      );
+      return DecoratedBox(
+        decoration: ShapeDecoration(color: fill, shape: AppShape.full),
+        child: selected ? SolidDashboardInk(child: button) : button,
+      );
+    }
     final chosen = LiquidGlassScope.foregroundOf(context)
         ? glassFillOf(colors).withValues(alpha: 0.20)
         : glassChosenFillOf(colors);
-    final surface = glass
-        ? LiquidGlass(
-            style: LiquidGlassStyle.regular(
-              colors,
-            ).copyWith(tint: selected ? chosen : Colors.transparent, blur: 0),
-            child: button,
-          )
-        : selected
-        ? button
-        : AeroSurface(
-            shape: AppShape.full,
-            color: DashboardColors.of(context).tone,
-            child: button,
-          );
-    return Semantics(
-      button: true,
-      label: semanticLabel ?? label,
-      toggled: toggled,
-      liveRegion: semanticLabel != null,
-      enabled: onTap != null,
-      onTap: onTap,
-      child: surface,
+    return LiquidGlass(
+      style: LiquidGlassStyle.regular(
+        colors,
+      ).copyWith(tint: chosen.withValues(alpha: chosen.a * selection), blur: 0),
+      clipper: ShapeBorderClipper(
+        shape: AppShape.full,
+        textDirection: Directionality.of(context),
+      ),
+      pressed: _pressed,
+      child: button,
     );
   }
 }

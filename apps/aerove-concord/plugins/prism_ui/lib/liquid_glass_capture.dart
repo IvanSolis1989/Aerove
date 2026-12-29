@@ -62,14 +62,13 @@ typedef LiquidGlassCapture = ({
 /// What tests count and switch in the glass.
 @visibleForTesting
 abstract final class LiquidGlassDebug {
-  static LiquidGlassCapture? get lastCapture =>
-      LiquidGlassHost.debugLastCapture;
-  static set lastCapture(LiquidGlassCapture? value) =>
-      LiquidGlassHost.debugLastCapture = value;
+  static LiquidGlassCapture? lastCapture;
+  static LiquidGlassInkCapture? lastInkCapture;
+  static bool get shaderReady => _GlassProgram._program != null;
   static int captures = 0;
 
   /// How many panes hold a capture, under a host or not.
-  static int get heldCaptures => LiquidGlassHost.debugHeldCaptures;
+  static int get heldCaptures => _LiquidGlassLayer._capturesHeld;
   static int atlasRecorders = 0;
   static int lookRecomputes = 0;
   static int mappingExpansions = 0;
@@ -98,54 +97,6 @@ class LiquidGlassHost extends StatelessWidget {
   /// Samples the shared color field, except panes opting into content.
   final bool wallpaperOnly;
   final Widget child;
-
-  @visibleForTesting
-  static LiquidGlassCapture? debugLastCapture;
-  @visibleForTesting
-  static List<({Rect pane, double blur})> debugLastBodyCapture = const [];
-  @visibleForTesting
-  static ({int snapshots, int kept, int pixels, int groups})?
-  debugLastFlatCapture;
-
-  @visibleForTesting
-  static LiquidGlassInkCapture? debugLastInkCapture;
-
-  @visibleForTesting
-  static bool debugDisableVisibilityCulling = false;
-
-  @visibleForTesting
-  static ({int panes, int stripPixels, int surfacePixels})?
-  debugLastFeatherCapture;
-
-  @visibleForTesting
-  static bool? debugCarryBandsOverride;
-
-  @visibleForTesting
-  static bool? debugSourceBlurEnabledOverride;
-
-  @visibleForTesting
-  static int? debugSourceBlurBudgetOverride;
-
-  @visibleForTesting
-  static SourceBlurCapture? debugLastSourceBlurCapture;
-
-  @visibleForTesting
-  static int get debugLiveSourceBlurPixels => _liveSourceBlurPixels;
-
-  @visibleForTesting
-  static ({
-    String reason,
-    int releasedAtlasPixels,
-    int releasedFlatPixels,
-    int releasedSourceBlurPixels,
-    int retainedAtlasPixels,
-    int retainedFlatPixels,
-    int retainedFrozenPixels,
-  })?
-  debugLastCacheTrim;
-
-  @visibleForTesting
-  static int get debugHeldCaptures => _LiquidGlassLayer._capturesHeld;
 
   @override
   Widget build(BuildContext context) {
@@ -467,7 +418,7 @@ class _RenderLiquidGlassHost extends RenderProxyBox
       final layer = _layer.layer;
       if (layer != null) {
         layer.suspended = true;
-        layer._trimCaches(all: true, reason: state.name);
+        layer._trimCaches(all: true);
       }
     } else if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive) {
@@ -484,11 +435,7 @@ class _RenderLiquidGlassHost extends RenderProxyBox
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached;
-    _layer.layer?._trimCaches(
-      all: hidden,
-      preserveModal: !hidden,
-      reason: 'pressure',
-    );
+    _layer.layer?._trimCaches(all: hidden, preserveModal: !hidden);
     if (!hidden) markNeedsPaint();
   }
 
@@ -521,6 +468,15 @@ class _RenderLiquidGlassHost extends RenderProxyBox
   }
 }
 
+class _GlassScan {
+  final found = <_Behind>[];
+  final panes = <_LiquidGlassLayer>{};
+  final coverage = <_GlassCoverage>[];
+  final inks = <(LiquidGlassInkLayer, Matrix4, bool)>[];
+  final backdrops = <(LiquidGlassBackdropLayer, Matrix4, bool)>[];
+  (_ColorFieldLayer, Matrix4)? field;
+}
+
 class _LiquidGlassHostLayer extends ContainerLayer {
   static int _pass = 0;
   static int? _activePass;
@@ -536,8 +492,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     _suspended = value;
     markNeedsAddToScene();
   }
-
-  (_ColorFieldLayer, Matrix4)? _field;
 
   final _atlases = <({ui.Image image, List<_Band> bands})>[];
   final _contrasts = <({ui.Image image, List<Object?> key})?>[];
@@ -583,37 +537,12 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return inverse;
   }
 
-  void _trimCaches({
-    required bool all,
-    bool preserveModal = false,
-    required String reason,
-  }) {
-    final atlasPixels = _atlases.fold<int>(
-      0,
-      (pixels, atlas) => pixels + atlas.image.width * atlas.image.height,
-    );
-    final flatPixels = _flatSnapshots.values.fold<int>(
-      0,
-      (pixels, cached) => pixels + cached.image.width * cached.image.height,
-    );
-    final blurPixels = _sourceBlur.pixels;
-    var frozenPixels = 0;
-    void visit(ContainerLayer layer) {
-      for (
-        Layer? child = layer.firstChild;
-        child != null;
-        child = child.nextSibling
-      ) {
-        if (child is _LiquidGlassLayer) {
-          if (all) child._trimCapture(preserveFrozen: preserveModal);
-          final frozen = child._frozenImage;
-          if (frozen != null) frozenPixels += frozen.width * frozen.height;
-        }
-        if (child is ContainerLayer) visit(child);
+  void _trimCaches({required bool all, bool preserveModal = false}) {
+    if (all) {
+      for (final pane in _panes) {
+        pane._trimCapture(preserveFrozen: preserveModal);
       }
     }
-
-    visit(this);
     if (all) {
       for (final atlas in _atlases) {
         atlas.image.dispose();
@@ -634,16 +563,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     _trimBeforeCapture = !all;
     markNeedsAddToScene();
     assert(() {
-      LiquidGlassHost.debugLastCacheTrim = (
-        reason: reason,
-        releasedAtlasPixels: all ? atlasPixels : 0,
-        releasedFlatPixels: preserveModal ? 0 : flatPixels,
-        releasedSourceBlurPixels: blurPixels,
-        retainedAtlasPixels: all ? 0 : atlasPixels,
-        retainedFlatPixels: preserveModal ? flatPixels : 0,
-        retainedFrozenPixels: frozenPixels,
-      );
-      if (all) LiquidGlassHost.debugLastCapture = null;
+      if (all) LiquidGlassDebug.lastCapture = null;
       return true;
     }());
   }
@@ -694,9 +614,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
 
   void _capture() {
     if (_trimBeforeCapture) {
-      _trimCaches(all: true, preserveModal: true, reason: 'pressure-frame');
+      _trimCaches(all: true, preserveModal: true);
     }
-    _captureInk();
     _pass++;
     _replayedPanes = 0;
     _skippedPanes = 0;
@@ -713,37 +632,22 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       _invertedEntries.clear();
       return true;
     }());
-    final found = <_Behind>[];
-    final panes = <_LiquidGlassLayer>{};
-    final coverage = <_GlassCoverage>[];
-    _field = null;
+    final scan = _GlassScan();
     _gather(
       this,
       Matrix4.identity(),
       this,
       Matrix4.identity(),
       [],
-      found,
-      panes,
-      coverage,
+      scan,
       _GlassVisibility(bounds, 1 / devicePixelRatio),
     );
-    final viewport = wallpaperOnly && found.isNotEmpty ? _field : null;
-    final source = viewport?.$1.source(viewport.$2);
-    assert(() {
-      if (viewport != null) _bodySourceSearches++;
-      return true;
-    }());
-    final snapshot = source?.$1 ?? viewport?.$1;
-    final image = found.isEmpty ? null : snapshot?.capture();
-    final _Wallpaper? wallpaper = image == null
-        ? null
-        : (
-            image: image,
-            size: snapshot!.size,
-            toHost: source?.$2 ?? viewport!.$2,
-            staticSource: source != null,
-          );
+    final (:found, :panes, :coverage) = (
+      found: scan.found,
+      panes: scan.panes,
+      coverage: scan.coverage,
+    );
+    final wallpaper = _captureInk(scan);
     for (final pane in _panes.difference(panes)) {
       pane._trimCapture();
     }
@@ -856,37 +760,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       _atlases.removeLast().image.dispose();
     }
     assert(() {
-      var stripPixels = 0;
-      var surfacePixels = 0;
-      var featheredPanes = 0;
-      for (final entry in placed) {
-        if (entry.pane._featherBands.isEmpty) continue;
-        featheredPanes++;
-        for (final band in entry.pane._featherBands) {
-          final hostRect = MatrixUtils.transformRect(
-            entry.toHost,
-            band.rect,
-          ).intersect(bounds);
-          if (hostRect.isEmpty) continue;
-          final pixels =
-              (hostRect.width * devicePixelRatio).ceil() *
-              (hostRect.height * devicePixelRatio).ceil();
-          stripPixels += pixels;
-          surfacePixels += pixels * band.surfaces;
-        }
-      }
-      LiquidGlassHost.debugLastFeatherCapture = (
-        panes: featheredPanes,
-        stripPixels: stripPixels,
-        surfacePixels: surfacePixels,
-      );
-      LiquidGlassHost.debugLastBodyCapture = [
-        for (final entry in placed)
-          if (entry.pane._simpleBlur)
-            (pane: entry.device, blur: entry.style.blur),
-      ];
       LiquidGlassDebug.captures++;
-      LiquidGlassHost.debugLastCapture = (
+      LiquidGlassDebug.lastCapture = (
         bandPicturesRecorded: _bandPicturesRecorded,
         wallpaperDrawsRecorded: _wallpaperDrawsRecorded,
         coverageGroupings: _coverageGroupings,
@@ -941,9 +816,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     ContainerLayer root,
     Matrix4 rootToHost,
     List<ContainerLayer> chain,
-    List<_Behind> found,
-    Set<_LiquidGlassLayer> panes,
-    List<_GlassCoverage> coverage,
+    _GlassScan scan,
     _GlassVisibility visibility, {
     _LiquidGlassOcclusionLayer? nearestBoundary,
     bool hasNonOpaqueOpacityAncestor = false,
@@ -966,7 +839,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       }());
       switch (child) {
         case final _LiquidGlassLayer pane:
-          panes.add(pane);
+          scan.panes.add(pane);
           pane._setSimpleBlur(quality == LiquidGlassQuality.standard);
           final style = pane.style.forQuality(quality);
           final storage = toHost.storage;
@@ -979,7 +852,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
             pane._capturedPass = _pass;
             break;
           }
-          found.add(
+          scan.found.add(
             _Behind(
                 pane,
                 pane.steadyFrost && stretch > 0
@@ -1001,26 +874,49 @@ class _LiquidGlassHostLayer extends ContainerLayer {
                   : null,
           );
         case final ContainerLayer container:
-          final offscreen = _drawsOffscreen(container);
-          final transform = _within(container, toHost);
-          if (container is _ColorFieldLayer) _field = (container, transform);
-          if (container is _LiquidGlassOcclusionLayer && !nonOpaque) {
-            coverage.add(_GlassCoverage(container, transform, found.length));
-          }
-          // A nested host owns its preview's panes and field.
+          // An isolated preview owns its child scene; neither scan uses it.
           if (container is _LiquidGlassHostLayer && container.wallpaperOnly) {
             break;
           }
+          final transform = _within(container, toHost);
+          final visible = visibility.through(container, transform);
+          if (visible.isEmpty) break;
+          switch (container) {
+            case final _ColorFieldLayer field:
+              scan.field = (field, transform);
+            case final _LiquidGlassOcclusionLayer cover when !nonOpaque:
+              scan.coverage.add(
+                _GlassCoverage(
+                  cover,
+                  transform,
+                  scan.found.length,
+                  beforeInk: scan.inks.length,
+                ),
+              );
+            case final LiquidGlassInkLayer ink:
+              ink._capturePass = _pass;
+              scan.inks.add((
+                ink,
+                transform,
+                visible.shows(ink.paintBounds, transform),
+              ));
+            case final LiquidGlassBackdropLayer backdrop:
+              backdrop._capturePass = _pass;
+              scan.backdrops.add((
+                backdrop,
+                transform,
+                visible.shows(Offset.zero & backdrop.size, transform),
+              ));
+          }
+          final offscreen = _drawsOffscreen(container);
           _gather(
             container,
             transform,
             offscreen ? container : root,
             offscreen ? toHost : rootToHost,
             chain,
-            found,
-            panes,
-            coverage,
-            visibility.through(container, transform),
+            scan,
+            visible,
             nearestBoundary: boundary,
             hasNonOpaqueOpacityAncestor: nonOpaque,
           );
@@ -1221,8 +1117,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         (groups[boundary] ??= []).add(entry);
       }
     }
-    var snapshots = 0;
-    var kept = 0;
     for (final group in groups.entries) {
       final members = group.value;
       final requested = members
@@ -1256,7 +1150,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       if (previous != null && listEquals(previous.key, key)) {
         picture.dispose();
         cached = previous;
-        kept++;
       } else {
         final image = picture.toImageSync(
           math.max(1, (area.width * scale).ceil()),
@@ -1266,7 +1159,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         previous?.image.dispose();
         cached = (image: image, bounds: area, key: key);
         _flatSnapshots[group.key] = cached;
-        snapshots++;
       }
       for (final entry in members) {
         entry.flatSnapshot = cached;
@@ -1278,18 +1170,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         _flatSnapshots.remove(boundary)!.image.dispose();
       }
     }
-    assert(() {
-      LiquidGlassHost.debugLastFlatCapture = (
-        snapshots: snapshots,
-        kept: kept,
-        groups: groups.length,
-        pixels: _flatSnapshots.values.fold(
-          0,
-          (sum, cached) => sum + cached.image.width * cached.image.height,
-        ),
-      );
-      return true;
-    }());
   }
 
   ({ui.Image atlas, bool taken, int kept}) _snapshot(
@@ -1299,7 +1179,26 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     // Slots that blur alike lie together, under one layer that blurs them;
     // one that does not blur lies alone, so it is kept or drawn on its own.
     final classes = <Object, List<_Behind>>{};
+    final wallpaperSlots = <(ui.Image, Rect, double, Size), _Behind>{};
+    final aliases = <_Behind, _Behind>{};
     for (final entry in members) {
+      final wallpaper = entry.wallpaper;
+      // No second atlas blur may mix this slot with its neighbors.
+      if (wallpaper != null &&
+          entry.flatSnapshot == null &&
+          (entry.sourceBlur != null || entry.blurSigma == 0)) {
+        final key = (
+          entry.sourceBlur ?? wallpaper.image,
+          entry.slot,
+          entry.texelsPerDp,
+          entry.texels,
+        );
+        final original = wallpaperSlots.putIfAbsent(key, () => entry);
+        if (!identical(original, entry)) {
+          aliases[entry] = original;
+          continue;
+        }
+      }
       (classes[entry.sourceBlur != null && entry.blurSigma > 0
                   ? _sourceBlurredBand
                   : entry.blurSigma == 0
@@ -1334,6 +1233,9 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       bands.add((rect: rect, sigma: sigma, drawn: drawn));
       top = rect.bottom;
     }
+    for (final alias in aliases.entries) {
+      alias.key.place = alias.value.place;
+    }
     final size = Size(
       bands.fold(0.0, (width, band) => math.max(width, band.rect.width)),
       top,
@@ -1354,8 +1256,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     // Skia keeps what an image was drawn from for as long as the image lives,
     // so a capture copied from the last would hold every one before it.
     final carry =
-        (LiquidGlassDebug.carryBandsOverride ??
-            LiquidGlassHost.debugCarryBandsOverride) ??
+        LiquidGlassDebug.carryBandsOverride ??
         ui.ImageFilter.isShaderFilterSupported;
     final recorder = ui.PictureRecorder();
     assert(() {
@@ -1379,34 +1280,43 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         );
         kept++;
       } else {
-        final picture = _recordBand(bandMembers[index], band.rect);
-        final sigma = band.sigma;
         canvas
           ..save()
           ..clipRect(band.rect);
-        if (sigma > 0) {
-          canvas.saveLayer(
-            band.rect,
-            Paint()
-              ..imageFilter = ui.ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.clamp,
-              ),
-          );
-        }
-        // Impeller filters a layer under the transform current at its
-        // restore (flutter-upgrade.md).
-        canvas
-          ..save()
-          ..translate(band.rect.left, band.rect.top)
-          ..drawPicture(picture)
-          ..restore();
-        if (sigma > 0) {
+        final entries = bandMembers[index];
+        if (band.sigma == 0 &&
+            entries.every((entry) => entry.wallpaper != null)) {
+          // The source pixels have their final filter already. Paint straight
+          // into the atlas while keeping the same band clip and integer origin.
+          canvas
+            ..save()
+            ..translate(band.rect.left, band.rect.top);
+          _drawBand(canvas, entries, band.rect);
           canvas.restore();
+        } else {
+          final picture = _recordBand(entries, band.rect);
+          final sigma = band.sigma;
+          if (sigma > 0) {
+            canvas.saveLayer(
+              band.rect,
+              Paint()
+                ..imageFilter = ui.ImageFilter.blur(
+                  sigmaX: sigma,
+                  sigmaY: sigma,
+                  tileMode: TileMode.clamp,
+                ),
+            );
+          }
+          // Impeller filters under the transform current when the layer restores.
+          canvas
+            ..save()
+            ..translate(band.rect.left, band.rect.top)
+            ..drawPicture(picture)
+            ..restore();
+          if (sigma > 0) canvas.restore();
+          picture.dispose();
         }
         canvas.restore();
-        picture.dispose();
       }
     }
     final picture = recorder.endRecording();
@@ -1448,7 +1358,11 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       return true;
     }());
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
+    _drawBand(Canvas(recorder), entries, rect);
+    return recorder.endRecording();
+  }
+
+  void _drawBand(Canvas canvas, List<_Behind> entries, Rect rect) {
     for (final entry in entries) {
       final place = entry.place.shift(-rect.topLeft);
       canvas
@@ -1498,7 +1412,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       }
       canvas.restore();
     }
-    return recorder.endRecording();
   }
 
   bool _needsContrast(_Behind entry) =>

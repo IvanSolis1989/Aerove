@@ -362,4 +362,77 @@ void main() {
       _theme.colorScheme.onPrimary.withValues(alpha: 0.1),
     );
   });
+
+  testWidgets('default actions keep their fill and make the label readable', (
+    tester,
+  ) async {
+    const accent = Color(0xFFF44847);
+    final colors = _theme.colorScheme.copyWith(
+      primary: accent,
+      onPrimary: Colors.white,
+    );
+    await _pump(
+      tester,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FilledButton(onPressed: _noop, child: Text('Plain')),
+          const FilledButton(onPressed: _noop, child: GlassText('Glass')),
+          const TextButton(onPressed: _noop, child: Text('Flat')),
+          FilledButton(
+            onPressed: _noop,
+            style: ButtonStyle.from(foregroundColor: Colors.white),
+            child: const Text('Custom'),
+          ),
+          const FilledButton(onPressed: null, child: Text('Disabled')),
+          const AlertActions(
+            actions: [TextButton(onPressed: _noop, child: Text('Confirm'))],
+          ),
+          const AlertActions(
+            destructive: true,
+            actions: [TextButton(onPressed: _noop, child: Text('Delete'))],
+          ),
+        ],
+      ),
+      theme: _theme.copyWith(colorScheme: colors),
+    );
+
+    PressSurface action(String label) => tester.widget<PressSurface>(
+      find.ancestor(of: find.text(label), matching: find.byType(PressSurface)),
+    );
+
+    for (final label in ['Plain', 'Glass', 'Confirm']) {
+      final surface = action(label);
+      expect(surface.fill, accent);
+      final ink = surface.foreground!;
+      expect(
+        (accent.computeLuminance() + 0.05) / (ink.computeLuminance() + 0.05),
+        greaterThanOrEqualTo(4.5),
+      );
+    }
+    expect(action('Custom').foreground, Colors.white);
+    expect(action('Custom').look, PressLook.tint);
+    expect(action('Disabled').foreground, colors.onSurface.withAlpha(97));
+    expect(action('Delete').foreground, colors.destructive);
+    expect(find.byType(LiquidGlass), findsNothing);
+
+    expect(action('Plain').look, PressLook.tintFill);
+    final held = await tester.startGesture(
+      tester.getCenter(find.text('Plain')),
+    );
+    await tester.pump();
+    expect(_tints(tester), isEmpty);
+    await held.up();
+    await tester.pumpAndSettle();
+
+    final flat = find.text('Flat');
+    final heldFlat = await tester.startGesture(tester.getCenter(flat));
+    await tester.pump();
+    final ink = tester.widget<GlassActionLabel>(
+      find.ancestor(of: flat, matching: find.byType(GlassActionLabel)),
+    );
+    expect(ink.fill.a, PressSurface.inkAlpha);
+    await heldFlat.up();
+    await tester.pumpAndSettle();
+  });
 }

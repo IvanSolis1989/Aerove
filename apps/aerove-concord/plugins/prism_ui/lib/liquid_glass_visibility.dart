@@ -7,6 +7,8 @@ class _GlassVisibility {
   final double margin;
   final bool transparent;
 
+  bool get isEmpty => transparent || bounds?.isEmpty == true;
+
   bool _affine(Matrix4 matrix) {
     final values = matrix.storage;
     return values.every((value) => value.isFinite) &&
@@ -41,12 +43,6 @@ class _GlassVisibility {
   }
 
   bool shows(Rect rect, Matrix4 toHost) {
-    var enabled = true;
-    assert(() {
-      enabled = !LiquidGlassHost.debugDisableVisibilityCulling;
-      return true;
-    }());
-    if (!enabled) return true;
     if (transparent) return false;
     final clip = bounds;
     if (clip == null || !_affine(toHost)) {

@@ -107,7 +107,7 @@ void main() {
       ),
     );
 
-    final panes = LiquidGlassHost.debugLastCapture!.panes;
+    final panes = LiquidGlassDebug.lastCapture!.panes;
     expect(panes.map((pane) => pane.wallpaper), [true, false]);
     expect(await _pixel(tester, const Offset(60, 48)), _red);
     expect(await _pixel(tester, const Offset(156, 48)), _green);
@@ -159,5 +159,85 @@ void main() {
 
     expect(await _pixel(tester, const Offset(60, 48)), _blue);
     expect(await _pixel(tester, const Offset(156, 48)), _red);
+  });
+
+  testWidgets('overlapping wallpaper panes share their exact unblurred slot', (
+    tester,
+  ) async {
+    const lower = LiquidGlass(style: _glass);
+    Widget scene({required bool sampleContent}) => _scene(
+      LiquidGlassQuality.ultra,
+      Stack(
+        children: [
+          const Positioned.fill(
+            child: LiquidGlassColorField(
+              child: LiquidGlassColorSource(child: ColoredBox(color: _red)),
+            ),
+          ),
+          const Positioned.fill(child: LiquidGlassBackdrop()),
+          const Positioned(
+            left: 24,
+            top: 24,
+            width: 72,
+            height: 48,
+            child: lower,
+          ),
+          Positioned(
+            left: 24,
+            top: 24,
+            width: 72,
+            height: 48,
+            child: LiquidGlass(style: _glass, contentBackdrop: sampleContent),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(scene(sampleContent: false));
+    final capture = LiquidGlassDebug.lastCapture!;
+    expect(capture.panes.map((pane) => pane.wallpaper), [true, true]);
+    expect(capture.panes.first.place, capture.panes.last.place);
+    expect(capture.wallpaperDrawsRecorded, 1);
+    expect(capture.bodySourceSearches, 0);
+    expect(LiquidGlassDebug.lastInkCapture!.sourceSearches, greaterThan(0));
+
+    await tester.pumpWidget(scene(sampleContent: true));
+    final withContent = LiquidGlassDebug.lastCapture!.panes;
+    expect(withContent.map((pane) => pane.wallpaper), [true, false]);
+    expect(withContent.first.atlas, isNot(same(withContent.last.atlas)));
+  });
+
+  testWidgets('glass behind a fully clipped scroll branch resumes on entry', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Widget scene(double left) => _scene(
+      LiquidGlassQuality.standard,
+      Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Positioned.fill(
+            child: LiquidGlassColorField(child: ColoredBox(color: _red)),
+          ),
+          const Positioned.fill(child: ColoredBox(color: _green)),
+          Positioned(
+            left: left,
+            top: 24,
+            width: 80,
+            height: 64,
+            child: const ClipRect(child: LiquidGlass(style: _glass)),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(scene(-150));
+    expect(LiquidGlassDebug.lastCapture!.panes, isEmpty);
+    expect(await _pixel(tester, const Offset(50, 50)), _green);
+
+    await tester.pumpWidget(scene(24));
+    expect(LiquidGlassDebug.lastCapture!.panes, hasLength(1));
+    expect(await _pixel(tester, const Offset(50, 50)), _red);
   });
 }

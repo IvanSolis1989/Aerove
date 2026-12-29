@@ -7,6 +7,7 @@ import 'package:aerove_concord/features/features.dart';
 import 'package:aerove_concord/features/ip_quality/labels.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
@@ -471,7 +472,11 @@ class _CountryBadgeState extends State<_CountryBadge>
     final flag = widget.flag;
     final skeleton = flag is AwaitedFlag && (_shown == null || !_drawn);
     final tooltip = context.appLocalizations.retry;
-    final unknown = _UnknownCountry(size: size, color: foreground);
+    final unknown = _UnknownCountry(
+      size: size,
+      color: foreground,
+      hovered: enabled && _hovered,
+    );
     // ActivityIndicator's 4 wide ring fills 20/24 of it; the 2 clears the flag.
     final ringSize = (size / 2 + 2 + 4) * 2 * 24 / 20;
     return Tooltip(
@@ -485,12 +490,15 @@ class _CountryBadgeState extends State<_CountryBadge>
           onHover: (value) => setState(() => _hovered = value),
           onFocusChange: (value) => setState(() => _focused = value),
           child: ElasticPress(
-            enabled: enabled,
+            enabled:
+                enabled &&
+                !context.disableAnimations &&
+                !MediaQuery.highContrastOf(context),
             child: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: ShapeDecoration(
                 color: foreground.withValues(
-                  alpha: enabled && _hovered ? 0.08 : 0,
+                  alpha: enabled && _hovered && flag is! UnknownFlag ? 0.08 : 0,
                 ),
                 shape: AppShape.circle.copyWith(
                   side: _focused ? focusRingSide(colorScheme) : BorderSide.none,
@@ -500,7 +508,7 @@ class _CountryBadgeState extends State<_CountryBadge>
                 clipBehavior: Clip.none,
                 children: [
                   if (flag is UnknownFlag)
-                    _MarkShadow(child: unknown)
+                    unknown
                   else if (skeleton)
                     DashboardSkeleton.pill(width: size, height: size)
                   else
@@ -586,7 +594,7 @@ class _CircleFlag extends StatelessWidget {
       },
       errorBuilder: (_, _, _) {
         onReady();
-        return _MarkShadow(child: fallback);
+        return fallback;
       },
     );
   }
@@ -620,22 +628,68 @@ class _CircleFlagLoader extends SvgAssetLoader {
 }
 
 class _UnknownCountry extends StatelessWidget {
-  const _UnknownCountry({required this.size, required this.color});
+  const _UnknownCountry({
+    required this.size,
+    required this.color,
+    required this.hovered,
+  });
+
+  // The outline leaves room for the existing tap target and progress ring.
+  static const _wellShare = 0.82;
 
   final double size;
   final Color color;
+  final bool hovered;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: DashboardColors.of(context).tone2,
-        shape: AppShape.circle,
-      ),
-      child: SizedBox.square(
-        dimension: size,
-        child: Center(
-          child: GlyphIcon(AppGlyphs.proxies, size: size * 0.42, color: color),
+    final material = AeroAppearance.materialOf(context);
+    final scheme = context.colorScheme;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final width = size * 0.025;
+    final rim = material == LiquidGlassMode.ultra && !highContrast
+        ? BorderSide(
+            color: Colors.white.withValues(
+              alpha: scheme.brightness == Brightness.dark ? 0.32 : 0.60,
+            ),
+            width: width < 1 ? 1 : width,
+          )
+        : BorderSide.none;
+    final fill = Color.alphaBlend(
+      color.withValues(alpha: hovered ? 0.08 : 0),
+      DashboardColors.of(context).tone2,
+    );
+    return SizedBox.square(
+      dimension: size,
+      child: Center(
+        child: SizedBox.square(
+          dimension: size * _wellShare,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: fill,
+              shape: AppShape.circle.copyWith(side: rim),
+              shadows: highContrast || material == LiquidGlassMode.ultra
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: scheme.shadow.withValues(
+                          alpha: material == LiquidGlassMode.standard
+                              ? 0.14
+                              : 0.22,
+                        ),
+                        offset: Offset(0, size * 0.058),
+                        blurRadius: size * 0.10,
+                      ),
+                    ],
+            ),
+            child: Center(
+              child: GlyphIcon(
+                AppGlyphs.proxies,
+                size: size * 0.42,
+                color: color,
+              ),
+            ),
+          ),
         ),
       ),
     );

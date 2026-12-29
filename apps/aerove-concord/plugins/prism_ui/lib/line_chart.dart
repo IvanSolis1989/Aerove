@@ -19,6 +19,7 @@ class LineChart extends StatefulWidget {
     required this.baselineRatio,
     this.part = LineChartPart.both,
   }) : _monotone = false,
+       series = null,
        assert(capacity > 1),
        assert(minScale > 0);
 
@@ -30,6 +31,7 @@ class LineChart extends StatefulWidget {
     required this.minScale,
     required this.color,
     this.part = LineChartPart.both,
+    this.series,
   }) : _monotone = true,
        baselineRatio = 1,
        assert(capacity > 1),
@@ -49,6 +51,9 @@ class LineChart extends StatefulWidget {
 
   final Color color;
 
+  /// A per-direction series that the fill and stroke may draw together.
+  final LineChartSeries? series;
+
   /// Allows the foreground to sample the backdrop without tinting the fill.
   final LineChartPart part;
 
@@ -64,24 +69,43 @@ class LineChart extends StatefulWidget {
   State<LineChart> createState() => _LineChartState();
 }
 
-class _LineChartState extends State<LineChart> {
-  late _Series _series;
+/// Owns the bounded history and last geometry for layers of the same chart.
+class LineChartSeries {
+  LineChart? _previous;
+  _Series? _samples;
+  _ChartGeometry? _geometry;
 
-  @override
-  void initState() {
-    super.initState();
-    _series = _Series.of(widget.values, widget.capacity);
-  }
-
-  @override
-  void didUpdateWidget(LineChart oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _series = _series.updated(
-      widget.values,
-      widget.capacity,
-      widget.appendedSince(oldWidget),
+  _ChartGeometry _update(LineChart chart) {
+    final previous = _previous;
+    final samples = _samples;
+    final next = previous == null || samples == null
+        ? _Series.of(chart.values, chart.capacity)
+        : samples.updated(
+            chart.values,
+            chart.capacity,
+            chart.appendedSince(previous),
+          );
+    _previous = chart;
+    _samples = next;
+    if (previous != null &&
+        identical(next, samples) &&
+        previous._monotone == chart._monotone &&
+        previous.minScale == chart.minScale &&
+        previous.baselineRatio == chart.baselineRatio) {
+      return _geometry!;
+    }
+    return _geometry = _ChartGeometry(
+      samples: next,
+      monotone: chart._monotone,
+      capacity: chart.capacity,
+      minScale: chart.minScale,
+      baselineRatio: chart.baselineRatio,
     );
   }
+}
+
+class _LineChartState extends State<LineChart> {
+  late final _ownSeries = LineChartSeries();
 
   @override
   Widget build(BuildContext context) {
@@ -89,12 +113,8 @@ class _LineChartState extends State<LineChart> {
       child: CustomPaint(
         size: Size.infinite,
         painter: _LineChartPainter(
-          heights: _series.heights,
-          monotone: widget._monotone,
-          capacity: widget.capacity,
-          minScale: widget.minScale,
+          geometry: (widget.series ?? _ownSeries)._update(widget),
           color: widget.color,
-          baselineRatio: widget.baselineRatio,
           part: widget.part,
         ),
       ),
@@ -174,41 +194,42 @@ class _Series {
   }
 }
 
-class _LineChartPainter extends CustomPainter {
-  _LineChartPainter({
-    required List<double> heights,
+class _ChartGeometry {
+  _ChartGeometry({
+    required _Series samples,
     required this.monotone,
     required this.capacity,
     required this.minScale,
-    required this.color,
     required this.baselineRatio,
-    required this.part,
-  }) : heights = monotone ? _normalized(heights, minScale) : heights,
-       _stroke = chartStroke(color, _strokeWidth),
-       _fill = Paint()..color = color.withValues(alpha: color.a * 0.14);
+  }) : heights = monotone
+           ? _normalized(samples.heights, minScale)
+           : samples.heights;
 
   final List<double> heights;
   final bool monotone;
   final int capacity;
-  final Color color;
-  final Paint _stroke;
-  final Paint _fill;
   final double minScale;
   final double baselineRatio;
-  final LineChartPart part;
+  Size? _size;
+  _ChartPaths? _paths;
 
   static List<double> _normalized(List<double> heights, double minScale) {
     final top = heights.fold(minScale, math.max);
     return [for (final height in heights) height / top];
   }
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  _ChartPaths? pathsAt(Size size) {
+    if (size == _size) return _paths;
+    _size = size;
+    return _paths = _createPaths(size);
+  }
+
+  _ChartPaths? _createPaths(Size size) {
     final step = _step(size, capacity);
     final baseline = size.height * baselineRatio;
     final firstX = _sampleX(size, step, heights.length - 1);
     if (monotone) {
-      if (size.width <= 0 || size.height <= _strokeWidth) return;
+      if (size.width <= 0 || size.height <= _strokeWidth) return null;
       final points = [
         for (var i = 0; i < heights.length; i++)
           Offset(
@@ -216,8 +237,7 @@ class _LineChartPainter extends CustomPainter {
             baseline - heights[i] * (baseline - _strokeWidth),
           ),
       ];
-      _drawArea(canvas, size, monotonePath(points), firstX, size.width);
-      return;
+      return _ChartPaths(monotonePath(points), firstX, size.width);
     }
 
     final slopes = _Series.slopesOf(heights);
@@ -247,46 +267,72 @@ class _LineChartPainter extends CustomPainter {
             ..scaleByDouble(1, yScale, 1, 1))
           .storage,
     );
-    _drawArea(canvas, size, line, firstX, x);
+    return _ChartPaths(line, firstX, x);
   }
 
-  void _drawArea(
-    Canvas canvas,
-    Size size,
-    Path line,
-    double left,
-    double right,
-  ) {
+  bool differsFrom(_ChartGeometry previous) {
+    if (identical(this, previous)) return false;
+    if (previous.monotone != monotone ||
+        previous.capacity != capacity ||
+        (!monotone && previous.minScale != minScale) ||
+        previous.baselineRatio != baselineRatio) {
+      return true;
+    }
+    return monotone
+        ? !listEquals(previous.heights, heights)
+        : previous.heights != heights;
+  }
+}
+
+class _ChartPaths {
+  _ChartPaths(this.line, this.left, this.right);
+
+  final Path line;
+  final double left;
+  final double right;
+  Path? _area;
+
+  Path area(double bottom) => _area ??= (Path.from(line)
+    ..lineTo(right, bottom)
+    ..lineTo(left, bottom)
+    ..close());
+}
+
+class _LineChartPainter extends CustomPainter {
+  _LineChartPainter({
+    required this.geometry,
+    required this.color,
+    required this.part,
+  }) : _stroke = chartStroke(color, _strokeWidth),
+       _fill = Paint()..color = color.withValues(alpha: color.a * 0.14);
+
+  final _ChartGeometry geometry;
+  final Color color;
+  final LineChartPart part;
+  final Paint _stroke;
+  final Paint _fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paths = geometry.pathsAt(size);
+    if (paths == null) return;
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
     if (part != LineChartPart.stroke) {
-      final area = Path.from(line)
-        ..lineTo(right, size.height)
-        ..lineTo(left, size.height)
-        ..close();
-      canvas.drawPath(area, _fill);
+      canvas.drawPath(paths.area(size.height), _fill);
     }
     if (part != LineChartPart.fill) {
-      canvas.drawPath(line, _stroke);
+      canvas.drawPath(paths.line, _stroke);
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_LineChartPainter oldDelegate) {
-    if (oldDelegate.monotone != monotone ||
-        oldDelegate.capacity != capacity ||
-        oldDelegate.part != part ||
-        (!monotone && oldDelegate.minScale != minScale) ||
-        oldDelegate.color != color ||
-        oldDelegate.baselineRatio != baselineRatio) {
-      return true;
-    }
-    return monotone
-        ? !listEquals(oldDelegate.heights, heights)
-        : oldDelegate.heights != heights;
-  }
+  bool shouldRepaint(_LineChartPainter oldDelegate) =>
+      oldDelegate.part != part ||
+      oldDelegate.color != color ||
+      geometry.differsFrom(oldDelegate.geometry);
 }
 
 const _strokeWidth = 2.0;

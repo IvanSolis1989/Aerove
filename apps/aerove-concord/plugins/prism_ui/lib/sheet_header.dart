@@ -81,6 +81,8 @@ class FloatingHeader extends StatelessWidget {
 
   static const _alpha = 0.9;
   static const _fadeSteps = 8;
+  static const _fullBlurFraction = 0.35;
+  static const _blurTailInsideBar = 12.0;
 
   final Color backgroundColor;
   final double fadeStart;
@@ -125,7 +127,13 @@ class FloatingHeader extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (_, constraints) => glass
                     ? HeaderBlur(
-                        fullStrengthHeight: constraints.maxHeight - overhang,
+                        fullStrengthHeight:
+                            (constraints.maxHeight - overhang) *
+                            _fullBlurFraction,
+                        readableHeight:
+                            constraints.maxHeight -
+                            overhang -
+                            _blurTailInsideBar,
                       )
                     : DecoratedBox(
                         decoration: BoxDecoration(

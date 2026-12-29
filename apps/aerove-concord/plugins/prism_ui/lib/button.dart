@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -43,6 +44,26 @@ final _markFade = SpringDescription.withDurationAndBounce(
   duration: const Duration(milliseconds: 380),
 );
 
+/// The amount of page content that has scrolled under the header controls.
+class HeaderButtonGlassScope extends InheritedWidget {
+  const HeaderButtonGlassScope({
+    super.key,
+    required this.progress,
+    required super.child,
+  });
+
+  final ValueListenable<double> progress;
+
+  static HeaderButtonGlassScope? of(BuildContext context) =>
+      MediaQuery.highContrastOf(context)
+      ? null
+      : context.dependOnInheritedWidgetOfExactType<HeaderButtonGlassScope>();
+
+  @override
+  bool updateShouldNotify(HeaderButtonGlassScope oldWidget) =>
+      progress != oldWidget.progress;
+}
+
 Widget _buttonGlassSurface(
   BuildContext context, {
   required LiquidGlassStyle style,
@@ -50,6 +71,23 @@ Widget _buttonGlassSurface(
   bool pressed = false,
   required Widget child,
 }) {
+  if (HeaderButtonGlassScope.of(context) case final header?) {
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _HeaderButtonBackground(
+              progress: header.progress,
+              pressed: pressed,
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
   if (GlassSurfaceScope.of(context)) {
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -63,6 +101,50 @@ Widget _buttonGlassSurface(
     style: style,
     pressed: pressed,
     child: GlassSurfaceScope(child: child),
+  );
+}
+
+class _HeaderButtonBackground extends StatelessWidget {
+  const _HeaderButtonBackground({
+    required this.progress,
+    required this.pressed,
+  });
+
+  final ValueListenable<double> progress;
+  final bool pressed;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: progress,
+    builder: (context, value, _) => TweenAnimationBuilder<double>(
+      tween: Tween(end: value),
+      duration: context.motionDuration(kThemeAnimationDuration),
+      curve: Curves.easeOut,
+      builder: (context, opacity, _) {
+        if (opacity <= 0) return const SizedBox.expand();
+        final colorScheme = context.colorScheme;
+        final glass = LiquidGlassScope.of(context);
+        if (!glass || GlassSurfaceScope.of(context)) {
+          final fill = glass
+              ? glassFillOf(colorScheme)
+              : context.raisedSurfaceLevel.colorOf(colorScheme);
+          return DecoratedBox(
+            decoration: ShapeDecoration(
+              color: fill.withValues(alpha: fill.a * opacity),
+              shape: AppShape.full,
+            ),
+          );
+        }
+        return LiquidGlassFade(
+          opacity: AlwaysStoppedAnimation(opacity),
+          child: LiquidGlass(
+            contentBackdrop: true,
+            style: LiquidGlassStyle.lens(colorScheme),
+            pressed: pressed,
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -118,11 +200,11 @@ class _TonalButtonGroupState extends State<TonalButtonGroup>
           ? row
           : _HoverMarkScope(mark: mark, child: mark.build(context, row)),
     );
-    if (GooSurface.of(context)) {
+    if (HeaderButtonGlassScope.of(context) == null && GooSurface.of(context)) {
       return ElasticPress(child: GooPane(child: buttons));
     }
     return ElasticPress(
-      child: TonalButtonTheme._effectiveGlassOf(context)
+      child: TonalButtonTheme._hasBackgroundLayerOf(context)
           ? Listener(
               onPointerDown: _handlePointerDown,
               onPointerUp: _handlePointerEnd,
@@ -382,7 +464,7 @@ class TonalButton extends StatelessWidget {
     );
     return ElasticPress(
       enabled: onPressed != null,
-      child: TonalButtonTheme._effectiveGlassOf(context)
+      child: TonalButtonTheme._hasBackgroundLayerOf(context)
           ? _buttonGlassSurface(
               context,
               style: LiquidGlassStyle.regular(colorScheme),
@@ -424,16 +506,18 @@ class TonalButtonTheme extends StatelessWidget {
       context.dependOnInheritedWidgetOfExactType<_GlassButtons>()?.glass ??
       false;
 
-  static bool _effectiveGlassOf(BuildContext context) =>
-      !MediaQuery.highContrastOf(context) &&
-      (glassOf(context) || LiquidGlassScope.of(context));
+  static bool _hasBackgroundLayerOf(BuildContext context) =>
+      HeaderButtonGlassScope.of(context) != null ||
+      (!MediaQuery.highContrastOf(context) &&
+          (glassOf(context) || LiquidGlassScope.of(context)));
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final goo = !grouped && GooSurface.of(context);
+    final header = HeaderButtonGlassScope.of(context) != null;
+    final goo = !grouped && !header && GooSurface.of(context);
     final paned =
-        (glass || LiquidGlassScope.of(context)) &&
+        (header || glass || LiquidGlassScope.of(context)) &&
         !MediaQuery.highContrastOf(context) &&
         !grouped &&
         !goo;
@@ -463,7 +547,9 @@ class TonalButtonTheme extends StatelessWidget {
           );
         },
         fill: WidgetStateProperty.resolveWith(
-          (states) => tinted(states) && !localInk ? colorScheme.primary : null,
+          (states) => !header && tinted(states) && !localInk
+              ? colorScheme.primary
+              : null,
         ),
       );
     }

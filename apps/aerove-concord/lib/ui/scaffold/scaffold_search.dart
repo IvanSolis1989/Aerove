@@ -35,7 +35,9 @@ Widget _buildDockedSearch(
   required VoidCallback onCancel,
 }) {
   final colorScheme = context.colorScheme;
-  final glass = LiquidGlassScope.of(context);
+  final glass =
+      LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+  final surface = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
   const height = BottomInsetScope.dockedSearchHeight;
   final rtl = Directionality.of(context) == TextDirection.rtl;
   final field = ElasticPress(
@@ -72,8 +74,16 @@ Widget _buildDockedSearch(
       top: false,
       right: false,
       child: GooSurface(
-        glass: glass ? LiquidGlassStyle.pill(colorScheme) : null,
-        color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+        glass: glass
+            ? LiquidGlassStyle(
+                tint: LiquidGlassScope.surfaceColorOf(context, surface),
+                blur: 16,
+                refraction: 0,
+                bevel: 0,
+                rim: 0,
+              )
+            : null,
+        color: surface,
         shadows: glass ? const [] : dockShadows(colorScheme),
         child: ListenableBuilder(
           listenable: Listenable.merge([focusNode, controller]),

@@ -5,6 +5,7 @@ import 'package:aerove_concord/ui/aurora_wallpaper.dart';
 import 'package:aerove_concord/ui/frame_pacer.dart';
 import 'package:aerove_concord/ui/ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -16,7 +17,7 @@ double? _shareOf(SubscriptionInfo? info) {
   return info.upload / info.total + info.download / info.total;
 }
 
-({Path path, double width, double depth}) _usageMeniscus({
+Path _usageMeniscus({
   required Size size,
   required double share,
   required Duration time,
@@ -24,49 +25,228 @@ double? _shareOf(SubscriptionInfo? info) {
 }) {
   final level = size.width * share;
   final phase = time.inMicroseconds / Duration.microsecondsPerSecond;
-  final depth = share >= 1
-      ? 0.0
-      : math.min(4.0, math.min(level, size.width - level) / 3) *
-            (1 + math.sin(phase * 1.3) * 0.05);
+  final depth =
+      math.min(4.0, math.min(level, size.width - level) / 3) *
+      (1 + math.sin(phase * 1.3) * 0.05);
   final contact = level + depth;
   final shoulder = level + depth * 0.55;
   // The cubic integral balances both contact bends against the flat center.
   final plane = level - depth * (0.0955 / 0.864);
-  final width = math.min(size.width, contact + (depth > 0 ? 0.5 : 0));
-  double x(double value) => rtl ? width - value : value;
-  return (
-    path: Path()
-      ..moveTo(x(contact), 0)
-      ..cubicTo(
-        x(shoulder),
-        0,
-        x(plane),
-        size.height * 0.08,
-        x(plane),
-        size.height * 0.22,
-      )
-      ..cubicTo(
-        x(plane),
-        size.height * 0.36,
-        x(plane),
-        size.height * 0.64,
-        x(plane),
-        size.height * 0.78,
-      )
-      ..cubicTo(
-        x(plane),
-        size.height * 0.92,
-        x(shoulder),
-        size.height,
-        x(contact),
-        size.height,
-      ),
-    width: width,
-    depth: depth,
-  );
+  double x(double value) => rtl ? size.width - value : value;
+  return Path()
+    ..moveTo(x(contact), 0)
+    ..cubicTo(
+      x(shoulder),
+      0,
+      x(plane),
+      size.height * 0.08,
+      x(plane),
+      size.height * 0.22,
+    )
+    ..cubicTo(
+      x(plane),
+      size.height * 0.36,
+      x(plane),
+      size.height * 0.64,
+      x(plane),
+      size.height * 0.78,
+    )
+    ..cubicTo(
+      x(plane),
+      size.height * 0.92,
+      x(shoulder),
+      size.height,
+      x(contact),
+      size.height,
+    );
 }
 
-class SubscriptionUsageFill extends StatefulWidget {
+/// Shares one clock and one visibility sample across a profile scroll view.
+class SubscriptionUsageMotion extends StatefulWidget {
+  const SubscriptionUsageMotion({
+    super.key,
+    this.controller,
+    required this.child,
+  });
+
+  final ScrollController? controller;
+  final Widget child;
+
+  @override
+  State<SubscriptionUsageMotion> createState() =>
+      _SubscriptionUsageMotionState();
+}
+
+class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
+    with WidgetsBindingObserver {
+  late final _pacer = FramePacer(_advance, framesPerSecond: 15);
+  final _fills = <_UsageFillRender>{};
+  final _visible = <_UsageFillRender>{};
+  Listenable? _scroll;
+  ValueListenable<bool>? _interaction;
+  Duration _elapsed = Duration.zero;
+  bool _sampleScheduled = false;
+  bool _onPage = false;
+  late bool _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
+
+  static bool _isForeground(AppLifecycleState? state) =>
+      state == null || state == AppLifecycleState.resumed;
+
+  bool get _enabled => _foreground && _onPage;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindScroll();
+    final interaction = AuroraMotionActivity.interactionOf(context);
+    if (_interaction != interaction) {
+      _interaction?.removeListener(_syncRate);
+      _interaction = interaction;
+      _interaction?.addListener(_syncRate);
+      _syncRate();
+    }
+    final onPage =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        LiquidGlassScope.of(context) &&
+        !MediaQuery.highContrastOf(context) &&
+        TickerMode.valuesOf(context).enabled &&
+        PageActivityScope.isActiveOf(context) &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (_onPage != onPage) {
+      _onPage = onPage;
+      _syncActivity();
+    }
+  }
+
+  @override
+  void didUpdateWidget(SubscriptionUsageMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _bindScroll();
+    }
+    _sampleAfterLayout();
+  }
+
+  void _bindScroll() {
+    final scroll = widget.controller ?? Scrollable.maybeOf(context)?.position;
+    if (_scroll == scroll) return;
+    _scroll?.removeListener(_sampleAfterLayout);
+    _scroll = scroll;
+    _scroll?.addListener(_sampleAfterLayout);
+    _sampleAfterLayout();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = _isForeground(state);
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    _syncActivity();
+  }
+
+  void _syncActivity() {
+    if (_enabled) {
+      _sampleAfterLayout();
+    } else {
+      _visible.clear();
+      _stop();
+    }
+  }
+
+  void _syncRate() {
+    _pacer.framesPerSecond = _interaction?.value == true ? 10 : 15;
+  }
+
+  void _add(_UsageFillRender fill) {
+    _fills.add(fill);
+    _sampleAfterLayout();
+  }
+
+  void _remove(_UsageFillRender fill) {
+    _fills.remove(fill);
+    _visible.remove(fill);
+    if (_visible.isEmpty) _stop();
+  }
+
+  void _stop() {
+    _pacer.stop();
+    _elapsed = Duration.zero;
+  }
+
+  void _sampleAfterLayout() {
+    if (!_enabled || _fills.isEmpty || _sampleScheduled) return;
+    _sampleScheduled = true;
+    final scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) {
+      _sampleScheduled = false;
+      if (!mounted || !_enabled) return;
+      for (final fill in _fills) {
+        if (!fill.visible) {
+          _visible.remove(fill);
+        } else if (_visible.add(fill)) {
+          fill.resumeAt(_elapsed);
+        }
+      }
+      if (_visible.isEmpty) {
+        _stop();
+      } else if (!_pacer.isActive) {
+        _pacer.start();
+      }
+    });
+    scheduler.ensureVisualUpdate();
+  }
+
+  void _advance(Duration elapsed) {
+    _elapsed = elapsed;
+    for (final fill in _visible) {
+      fill.advance(elapsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _UsageMotionScope(
+      motion: this,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) _sampleAfterLayout();
+          return false;
+        },
+        child: widget.child,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _scroll?.removeListener(_sampleAfterLayout);
+    _interaction?.removeListener(_syncRate);
+    _pacer.dispose();
+    super.dispose();
+  }
+}
+
+class _UsageMotionScope extends InheritedWidget {
+  const _UsageMotionScope({required this.motion, required super.child});
+
+  final _SubscriptionUsageMotionState motion;
+
+  static _SubscriptionUsageMotionState? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_UsageMotionScope>()?.motion;
+
+  @override
+  bool updateShouldNotify(_UsageMotionScope oldWidget) =>
+      motion != oldWidget.motion;
+}
+
+class SubscriptionUsageFill extends StatelessWidget {
   const SubscriptionUsageFill({
     super.key,
     required this.info,
@@ -86,159 +266,51 @@ class SubscriptionUsageFill extends StatefulWidget {
   }
 
   @override
-  State<SubscriptionUsageFill> createState() => _SubscriptionUsageFillState();
-}
-
-class _SubscriptionUsageFillState extends State<SubscriptionUsageFill>
-    with WidgetsBindingObserver {
-  late final _pacer = FramePacer(_advance, framesPerSecond: 15);
-  final _time = ValueNotifier(Duration.zero);
-  _UsageFillRender? _render;
-  ScrollPosition? _position;
-  ValueListenable<bool>? _interaction;
-  bool _visibilityCheckScheduled = false;
-
-  /// Measured only once layout is done: mid build, a row just moved into a
-  /// list has no place in it yet.
-  bool _visible = false;
-  Duration _base = Duration.zero;
-  bool _foreground = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _foreground = switch (WidgetsBinding.instance.lifecycleState) {
-      null || AppLifecycleState.resumed => true,
-      _ => false,
-    };
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  void _measure() => _visible = _render?.visible == true;
-
-  void _advance(Duration elapsed) {
-    _measure();
-    if (!_visible) {
-      _pacer.stop();
-      return;
-    }
-    _time.value = _base + elapsed;
-  }
-
-  bool get _moving {
-    final share = _shareOf(widget.info);
-    return share != null &&
-        share > 0 &&
-        share < 1 &&
-        _foreground &&
-        (ModalRoute.isCurrentOf(context) ?? true) &&
-        LiquidGlassScope.of(context) &&
-        !MediaQuery.highContrastOf(context) &&
-        TickerMode.valuesOf(context).enabled &&
-        PageActivityScope.isActiveOf(context) &&
-        !MediaQuery.disableAnimationsOf(context);
-  }
-
-  void _syncTicker() {
-    final moving = mounted && _moving && _visible;
-    if (moving && !_pacer.isActive) {
-      _base = _time.value;
-      _pacer.start();
-    } else if (!moving && _pacer.isActive) {
-      _pacer.stop();
-    }
-  }
-
-  void _painted(_UsageFillRender render) {
-    _render = render;
-    _measure();
-    _syncTicker();
-  }
-
-  void _scrollChanged() {
-    if (_visibilityCheckScheduled) return;
-    _visibilityCheckScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _visibilityCheckScheduled = false;
-      if (!mounted) return;
-      _measure();
-      _syncTicker();
-    });
-  }
-
-  void _syncRate() {
-    _pacer.framesPerSecond = _interaction?.value == true ? 10 : 15;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final position = Scrollable.maybeOf(context)?.position;
-    if (position != _position) {
-      _position?.removeListener(_scrollChanged);
-      _position = position;
-      _position?.addListener(_scrollChanged);
-    }
-    final interaction = AuroraMotionActivity.interactionOf(context);
-    if (_interaction != interaction) {
-      _interaction?.removeListener(_syncRate);
-      _interaction = interaction;
-      _interaction?.addListener(_syncRate);
-      _syncRate();
-    }
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(SubscriptionUsageFill oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncTicker();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    _syncTicker();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _position?.removeListener(_scrollChanged);
-    _interaction?.removeListener(_syncRate);
-    _pacer.dispose();
-    _time.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final share = _shareOf(widget.info);
-    if (share == null) return widget.child;
+    final share = _shareOf(info);
+    if (share == null) return child;
+    if (share >= 1) {
+      return ClipRSuperellipse(borderRadius: AppRadius.xl, child: child);
+    }
+    final glass =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+    final animated = glass && share > 0;
+    final motion = animated ? _UsageMotionScope.of(context) : null;
+    if (animated && motion == null) {
+      return SubscriptionUsageMotion(
+        child: Builder(
+          builder: (context) =>
+              _buildFill(context, share, glass, _UsageMotionScope.of(context)),
+        ),
+      );
+    }
+    return _buildFill(context, share, glass, motion);
+  }
+
+  Widget _buildFill(
+    BuildContext context,
+    double share,
+    bool glass,
+    _SubscriptionUsageMotionState? motion,
+  ) {
     final colors = context.colorScheme;
-    final color = share >= 0.9 ? colors.warning : colors.primary;
     return ClipRSuperellipse(
       borderRadius: AppRadius.xl,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
           Positioned.fill(
-            child: IgnorePointer(
-              child: _UsageFillBackground(
-                level: 1.0 - math.min(share, 1.0),
-                used: share,
-                color: color,
-                glass:
-                    LiquidGlassScope.of(context) &&
-                    !MediaQuery.highContrastOf(context),
-                dark: colors.brightness == Brightness.dark,
-                rtl: Directionality.of(context) == TextDirection.rtl,
-                time: _time,
-                onPaint: _painted,
-              ),
+            child: _UsageFillBackground(
+              level: 1.0 - share,
+              used: share,
+              color: share >= 0.9 ? colors.warning : colors.primary,
+              glass: glass,
+              dark: colors.brightness == Brightness.dark,
+              rtl: Directionality.of(context) == TextDirection.rtl,
+              motion: motion,
             ),
           ),
-          widget.child,
+          child,
         ],
       ),
     );
@@ -253,8 +325,7 @@ class _UsageFillBackground extends LeafRenderObjectWidget {
     required this.glass,
     required this.dark,
     required this.rtl,
-    required this.time,
-    required this.onPaint,
+    required this.motion,
   });
 
   final double level;
@@ -263,8 +334,7 @@ class _UsageFillBackground extends LeafRenderObjectWidget {
   final bool glass;
   final bool dark;
   final bool rtl;
-  final ValueListenable<Duration> time;
-  final ValueChanged<_UsageFillRender> onPaint;
+  final _SubscriptionUsageMotionState? motion;
 
   @override
   _UsageFillRender createRenderObject(BuildContext context) =>
@@ -284,6 +354,18 @@ class _UsageFillRender extends RenderBox {
   _UsageFillRender(this.settings);
 
   _UsageFillBackground settings;
+  Duration _time = Duration.zero;
+  Duration _base = Duration.zero;
+  Duration _startedAt = Duration.zero;
+  Rect _cavity = Rect.zero;
+  Path? _cavityOutline;
+  final _fillPaint = Paint();
+  final _rimPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.65;
+
+  @override
+  bool get isRepaintBoundary => settings.motion != null;
 
   bool get visible {
     if (!attached || !hasSize || size.isEmpty) return false;
@@ -297,14 +379,34 @@ class _UsageFillRender extends RenderBox {
     return true;
   }
 
-  void update(_UsageFillBackground next) {
-    if (attached && settings.time != next.time) {
-      settings.time.removeListener(markNeedsPaint);
-      next.time.addListener(markNeedsPaint);
-    }
-    settings = next;
-    markNeedsCompositingBitsUpdate();
+  void resumeAt(Duration elapsed) {
+    _startedAt = elapsed;
+    _base = _time;
+  }
+
+  void advance(Duration elapsed) {
+    _time = _base + (elapsed - _startedAt);
     markNeedsPaint();
+  }
+
+  void update(_UsageFillBackground next) {
+    final previous = settings;
+    settings = next;
+    if (attached && previous.motion != next.motion) {
+      previous.motion?._remove(this);
+      next.motion?._add(this);
+      markNeedsCompositingBitsUpdate();
+    }
+    next.motion?._sampleAfterLayout();
+    if (previous.level != next.level ||
+        previous.used != next.used ||
+        previous.color != next.color ||
+        previous.glass != next.glass ||
+        previous.dark != next.dark ||
+        previous.rtl != next.rtl ||
+        previous.motion != next.motion) {
+      markNeedsPaint();
+    }
   }
 
   @override
@@ -314,21 +416,27 @@ class _UsageFillRender extends RenderBox {
   Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
 
   @override
+  void performResize() {
+    super.performResize();
+    _cavityOutline = null;
+    settings.motion?._sampleAfterLayout();
+  }
+
+  @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    settings.time.addListener(markNeedsPaint);
+    settings.motion?._add(this);
   }
 
   @override
   void detach() {
-    settings.time.removeListener(markNeedsPaint);
+    settings.motion?._remove(this);
     super.detach();
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    settings.onPaint(this);
-    if (settings.level <= 0 || size.isEmpty) return;
+    if (size.isEmpty) return;
     final color = settings.color;
     if (!settings.glass) {
       final level = size.width * settings.level;
@@ -339,51 +447,56 @@ class _UsageFillRender extends RenderBox {
           level,
           size.height,
         ),
-        Paint()..color = color.withValues(alpha: settings.dark ? 0.25 : 0.17),
+        _fillPaint
+          ..color = color.withValues(alpha: settings.dark ? 0.25 : 0.17),
       );
       return;
     }
-    final inset = math.min(5.0, size.shortestSide / 4);
-    final cavity = (offset & size).deflate(inset);
-    final cavityOutline = AppShape.all(
-      math.max(0.0, AppCorner.xl - inset),
-    ).getOuterPath(Offset.zero & cavity.size);
-    final surface = _usageMeniscus(
-      size: cavity.size,
-      share: settings.level,
-      time: settings.time.value,
-      rtl: settings.rtl,
-    );
-    final width = surface.width;
-    double x(double value) => settings.rtl ? width - value : value;
-    final water = surface.path;
-    final path = Path.from(water)
-      ..lineTo(x(0), cavity.height)
-      ..lineTo(x(0), 0)
-      ..close();
-    final origin =
-        cavity.topLeft + Offset(settings.rtl ? cavity.width - width : 0, 0);
-    final liquid = Path.combine(
-      PathOperation.intersect,
-      path,
-      cavityOutline.shift(Offset(settings.rtl ? width - cavity.width : 0, 0)),
-    );
-    context.canvas.drawPath(
-      liquid.shift(origin),
-      Paint()..color = color.withValues(alpha: _liquidAlphaOf(settings)),
-    );
-    if (surface.depth > 0) {
-      context.canvas
-        ..save()
-        ..clipPath(cavityOutline.shift(cavity.topLeft));
-      context.canvas.drawPath(
-        water.shift(origin),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.65
-          ..color = Colors.white.withValues(alpha: settings.dark ? 0.16 : 0.20),
-      );
-      context.canvas.restore();
+    var outline = _cavityOutline;
+    if (outline == null) {
+      final inset = math.min(5.0, size.shortestSide / 4);
+      _cavity = (Offset.zero & size).deflate(inset);
+      outline = _cavityOutline = AppShape.all(
+        math.max(0.0, AppCorner.xl - inset),
+      ).getOuterPath(Offset.zero & _cavity.size);
     }
+    final cavity = _cavity;
+    final canvas = context.canvas;
+    final origin = offset + cavity.topLeft;
+    canvas
+      ..save()
+      ..translate(origin.dx, origin.dy)
+      ..clipPath(outline);
+    if (settings.level == 1) {
+      canvas.drawRect(
+        Offset.zero & cavity.size,
+        _fillPaint..color = color.withValues(alpha: _liquidAlphaOf(settings)),
+      );
+    } else {
+      final surface = _usageMeniscus(
+        size: cavity.size,
+        share: settings.level,
+        time: _time,
+        rtl: settings.rtl,
+      );
+      final source = settings.rtl ? cavity.width : 0.0;
+      final liquid = Path.from(surface)
+        ..lineTo(source, cavity.height)
+        ..lineTo(source, 0)
+        ..close();
+      canvas
+        ..drawPath(
+          liquid,
+          _fillPaint..color = color.withValues(alpha: _liquidAlphaOf(settings)),
+        )
+        ..drawPath(
+          surface,
+          _rimPaint
+            ..color = Colors.white.withValues(
+              alpha: settings.dark ? 0.16 : 0.20,
+            ),
+        );
+    }
+    canvas.restore();
   }
 }

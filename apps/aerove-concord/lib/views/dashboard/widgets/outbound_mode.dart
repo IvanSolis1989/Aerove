@@ -20,6 +20,9 @@ Glyph outboundModeGlyphOf(Mode mode) => switch (mode) {
 bool _hasNoProfile(WidgetRef ref) =>
     ref.watch(currentProfileProvider.select((profile) => profile == null));
 
+Widget _modeInk(bool selected, Widget child) =>
+    selected ? SolidDashboardInk(child: child) : child;
+
 /// With no profile there are no rules or proxies, so every mode goes direct.
 class _NoProfileNote extends StatelessWidget {
   const _NoProfileNote({required this.style, required this.maxLines});
@@ -90,24 +93,27 @@ class OutboundModeCard extends ConsumerWidget {
                       background: tone,
                       semanticLabel: item.label,
                       onTap: () => changeOutboundMode(ref, item),
-                      builder: (foreground) => SizedBox(
-                        height: 52,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          spacing: 2,
-                          children: [
-                            GlyphIcon(
-                              outboundModeGlyphOf(item),
-                              size: 18,
-                              color: foreground,
-                            ),
-                            GlassText(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: style.copyWith(color: foreground),
-                            ),
-                          ],
+                      builder: (foreground) => _modeInk(
+                        item == mode,
+                        SizedBox(
+                          height: 52,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            spacing: 2,
+                            children: [
+                              GlyphIcon(
+                                outboundModeGlyphOf(item),
+                                size: 18,
+                                color: foreground,
+                              ),
+                              GlassText(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.copyWith(color: foreground),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -183,24 +189,29 @@ class OutboundModeBar extends ConsumerWidget {
                               background: DashboardColors.of(context).tone,
                               semanticLabel: item.label,
                               onTap: () => changeOutboundMode(ref, item),
-                              builder: (foreground) => Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                spacing: 6,
-                                children: [
-                                  GlyphIcon(
-                                    outboundModeGlyphOf(item),
-                                    size: 18,
-                                    color: foreground,
-                                  ),
-                                  Flexible(
-                                    child: GlassText(
-                                      item.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: style.copyWith(color: foreground),
+                              builder: (foreground) => _modeInk(
+                                item == mode,
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  spacing: 6,
+                                  children: [
+                                    GlyphIcon(
+                                      outboundModeGlyphOf(item),
+                                      size: 18,
+                                      color: foreground,
                                     ),
-                                  ),
-                                ],
+                                    Flexible(
+                                      child: GlassText(
+                                        item.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: style.copyWith(
+                                          color: foreground,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

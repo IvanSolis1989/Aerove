@@ -6,6 +6,55 @@ import 'package:prism_ui/prism_ui.dart';
 import '../helpers/test_app.dart';
 
 void main() {
+  testWidgets('the dock protects labels while keeping its lifted optics', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      TestApp(
+        liquidGlass: LiquidGlassQuality.ultra,
+        child: Center(
+          child: NavigationDock(
+            destinations: const [
+              NavigationDockDestination(
+                glyph: Glyphs.search,
+                label: 'First tab',
+              ),
+              NavigationDockDestination(glyph: Glyphs.close, label: 'Last tab'),
+            ],
+            selectedIndex: 0,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final glass = find.descendant(
+      of: find.byType(FloatingNavigationBar),
+      matching: find.byType(LiquidGlass),
+    );
+    Iterable<LiquidGlass> panes() => tester.widgetList<LiquidGlass>(glass);
+    expect(panes(), hasLength(2));
+    final base = panes().singleWhere((pane) => pane.contentBackdrop);
+    expect(base.style.haze, 1);
+    final selection = panes().singleWhere((pane) => !pane.contentBackdrop);
+    expect(selection.style.refraction, lessThan(0));
+
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('First tab').first),
+    );
+    await tester.pumpAndSettle();
+    expect(panes(), hasLength(3));
+    final liftedInk = panes().singleWhere(
+      (pane) => pane.contentBackdrop && pane.style.haze == 0,
+    );
+    expect(liftedInk.style.refraction, greaterThan(0));
+    await press.cancel();
+    await tester.pumpAndSettle();
+    expect(panes(), hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the dock keeps committed glyphs while dragging and cancelling', (
     tester,
   ) async {
@@ -59,10 +108,11 @@ void main() {
     expect(selections, isEmpty);
 
     await tester.tap(last);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(selections, [1]);
     expect(fill(Glyphs.search), 0);
     expect(fill(Glyphs.close), 1);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

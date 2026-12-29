@@ -307,7 +307,7 @@ class _ProfilesGridState extends ConsumerState<_ProfilesGrid> {
           context,
           initialScrollOffset: _initialOffset(constraints.biggest),
         );
-        return grid;
+        return SubscriptionUsageMotion(controller: _controller, child: grid);
       },
     );
   }

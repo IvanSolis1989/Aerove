@@ -48,6 +48,8 @@ class PressSurface extends StatefulWidget {
     curve: Curves.fastOutSlowIn,
   );
 
+  static const inkAlpha = 0.1;
+
   final Color fill;
   final OutlinedBorder shape;
   final PressLook look;
@@ -399,8 +401,6 @@ class _PressSurfaceState extends State<PressSurface>
   // one.
   static const _hoverAlpha = 0.04;
 
-  static const _inkAlpha = 0.1;
-
   bool _canRequestFocus(BuildContext context) =>
       _enabled ||
       MediaQuery.maybeNavigationModeOf(context) == NavigationMode.directional;
@@ -430,7 +430,7 @@ class _PressSurfaceState extends State<PressSurface>
           : const Color(0x00000000),
       sparkles: _sparkles,
       inkColor: (widget.inkColor ?? widget.foreground ?? colorScheme.onSurface)
-          .withValues(alpha: _inkAlpha),
+          .withValues(alpha: PressSurface.inkAlpha),
       look: widget.look,
       brightness: colorScheme.brightness,
       padding: widget.padding,

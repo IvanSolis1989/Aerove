@@ -1,13 +1,16 @@
 import 'package:aerove_concord/database/usage.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/usage_period.dart';
+import 'package:aerove_concord/ui/percent_ring.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/views/usage/usage_bars.dart';
 import 'package:aerove_concord/views/usage/usage_summary.dart';
+import 'package:aerove_concord/widgets/record.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:prism_ui/prism_ui.dart' show AppShape, LiquidGlassScope;
 
 import '../helpers/test_app.dart';
 
@@ -146,6 +149,51 @@ void main() {
       );
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
+  });
+
+  testWidgets('the legend keeps the ring’s proxy and direct tones distinct', (
+    tester,
+  ) async {
+    const sum = UsageSum(proxyDown: 80, directDown: 20);
+    await tester.pumpWidget(
+      const TestApp(
+        child: LiquidGlassScope(
+          enabled: true,
+          foregroundEnabled: true,
+          child: Column(
+            children: [
+              UsageFigures(sum: sum),
+              UsageSplit(sum: sum),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final ring = tester
+        .widgetList<CustomPaint>(
+          find.descendant(
+            of: find.byType(UsageFigures),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .map((paint) => paint.painter)
+        .whereType<PercentRingPainter>()
+        .single;
+    final dots = tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(FigureCard),
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .map((box) => box.decoration)
+        .whereType<ShapeDecoration>()
+        .where((decoration) => decoration.shape == AppShape.circle)
+        .map((decoration) => decoration.color);
+    expect(ring.on, isNot(ring.off));
+    expect(dots, [ring.on, ring.off]);
   });
 
   for (final (period, offset, first, second) in [

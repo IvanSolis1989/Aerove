@@ -180,6 +180,10 @@ jobs:
           }
           collect() {
             timeout 20 adb -s "$CI_DEVICE" logcat -d 2>&1 | redact_vm_service > "$VISUAL_EVIDENCE_DIR/adb-logcat.txt" || true
+            if [[ -n ${lifecycle_helper:-} ]]; then
+              kill "$lifecycle_helper" 2>/dev/null || true
+              wait "$lifecycle_helper" 2>/dev/null || true
+            fi
             kill "$owned_emulator" 2>/dev/null || true
             wait "$owned_emulator" 2>/dev/null || true
           }
@@ -206,19 +210,29 @@ jobs:
             exit 1
           fi
           adb -s "$CI_DEVICE" logcat -c
+          bash integration_test/visual_matrix_lifecycle.sh "$CI_DEVICE" "$VISUAL_EVIDENCE_DIR" \
+            > "$VISUAL_EVIDENCE_DIR/performance-lifecycle.txt" 2>&1 &
+          lifecycle_helper=$!
           flutter drive --debug --enable-impeller --no-pub --timeout 360 -d "$CI_DEVICE" \
+            --dart-define=AEROVE_VISUAL_PERFORMANCE=true \
             --driver integration_test/visual_matrix_driver.dart \
             --target integration_test/visual_matrix_test.dart 2>&1 |
             redact_vm_service | tee "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
           test -s "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
           test -s "$VISUAL_EVIDENCE_DIR/frames.json"
           test -s "$VISUAL_EVIDENCE_DIR/page-frames.json"
+          test -s "$VISUAL_EVIDENCE_DIR/interaction-frames.json"
+          test -s "$VISUAL_EVIDENCE_DIR/performance.json"
+          grep -Fx native-lifecycle-completed "$VISUAL_EVIDENCE_DIR/performance-lifecycle.txt"
+          wait "$lifecycle_helper"
+          lifecycle_helper=
           printf 'flutter-drive-completed\n' > "$VISUAL_EVIDENCE_DIR/capture-completed.txt"
           SCRIPT
           xvfb-run -a -s '-screen 0 1080x2400x24 -nolisten tcp' bash "$capture_script" </dev/null
           grep -Fx flutter-drive-completed "$VISUAL_EVIDENCE_DIR/capture-completed.txt"
 
       - name: Verify renderer, captured frames and debug APK identity
+        if: ${{ !cancelled() }}
         working-directory: apps/aerove-concord
         run: |
           set -euo pipefail
@@ -231,6 +245,11 @@ jobs:
           grep -Fx 'application-debuggable' apk-badging.txt
           grep -E "^native-code: .*'x86_64'" apk-badging.txt
           sha256sum visual-fixture-debug.apk > APK-SHA256SUMS.txt
+
+      - name: Verify recorded Android timings independently of screenshots
+        working-directory: apps/aerove-concord
+        run: |
+          /usr/bin/python3 -B integration_test/visual_matrix_read_performance.py "$VISUAL_EVIDENCE_DIR/performance.json"
 
       - name: Upload debug visual evidence and failure logs
         if: always()

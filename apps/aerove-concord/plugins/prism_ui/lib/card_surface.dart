@@ -15,6 +15,9 @@ enum PressLook {
 
   /// Tints the whole surface, as iOS 27 tints a held button.
   tint,
+
+  /// Tints the fill while keeping the label at its full contrast.
+  tintFill,
   none,
 }
 
@@ -729,6 +732,18 @@ class RenderCardSurface extends RenderShiftedBox
         _inkColor.withValues(alpha: _inkColor.a * pressed),
         fill,
       );
+    } else if (pressed > 0 && _look == PressLook.tintFill) {
+      if (fill.a == 0) {
+        fill = _inkColor.withValues(alpha: _inkColor.a * pressed);
+      } else if (_brightness == Brightness.dark) {
+        fill = Color.lerp(
+          fill,
+          const Color(0xFFFFFFFF).withValues(alpha: fill.a),
+          _tintLift * pressed,
+        )!;
+      } else {
+        fill = fill.withValues(alpha: fill.a * (1 - _tintFade * pressed));
+      }
     }
     if (fill.a > 0) {
       final paint = Paint()..color = fill;

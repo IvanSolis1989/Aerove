@@ -2,6 +2,7 @@ import 'package:aerove_concord/common/surface_material.dart';
 import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
+import 'package:aerove_concord/views/dashboard/widgets/current_outbound_exit.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,67 @@ class _TickPainter extends CustomPainter {
 }
 
 void main() {
+  testWidgets('the retry globe uses a light rim on clear glass', (
+    tester,
+  ) async {
+    var retries = 0;
+    final button = find.byTooltip('Retry');
+    final paintedRim = find.descendant(
+      of: button,
+      matching: find.byWidgetPredicate((widget) {
+        if (widget is! DecoratedBox || widget.decoration is! ShapeDecoration) {
+          return false;
+        }
+        final decoration = widget.decoration as ShapeDecoration;
+        final shape = decoration.shape;
+        return shape is CircleBorder && shape.side.width > 0;
+      }),
+    );
+    for (final material in LiquidGlassMode.values) {
+      await tester.pumpWidget(
+        TestApp(
+          child: AeroAppearance(
+            material: material,
+            child: Center(
+              child: SizedBox(
+                width: 380,
+                child: OutboundExitRow(
+                  info: null,
+                  flag: const UnknownFlag(),
+                  failed: true,
+                  loading: false,
+                  checking: false,
+                  onRefresh: () => retries++,
+                  quality: null,
+                  active: false,
+                  badgeSize: 48,
+                  ipStyle: AppTextStyle.title2,
+                  large: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(button), const Size.square(48));
+      expect(
+        find.descendant(of: button, matching: find.byType(LiquidGlass)),
+        findsNothing,
+      );
+      expect(
+        paintedRim,
+        material == LiquidGlassMode.ultra ? findsOneWidget : findsNothing,
+      );
+      if (material == LiquidGlassMode.ultra) {
+        final box = tester.widget<DecoratedBox>(paintedRim);
+        expect((box.decoration as ShapeDecoration).shadows, isNull);
+      }
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    expect(retries, 3);
+  });
+
   testWidgets('an opaque badge keeps its ink clear of Aurora sampling', (
     tester,
   ) async {

@@ -405,6 +405,9 @@ class FigureCard extends StatelessWidget {
 
   /// The color the figure is drawn in on a chart beside it.
   final Color? dot;
+
+  /// Optically colors the dot using the same source as its chart.
+  final Color? dotInk;
   final String label;
   final String figure;
   final List<Widget> below;
@@ -413,6 +416,7 @@ class FigureCard extends StatelessWidget {
     super.key,
     this.glyph,
     this.dot,
+    this.dotInk,
     required this.label,
     required this.figure,
     this.below = const [],
@@ -423,6 +427,13 @@ class FigureCard extends StatelessWidget {
     final caption = context.listCaptionStyle.toTabular;
     final glyph = this.glyph;
     final dot = this.dot;
+    final ink = dotInk;
+    final mark = dot == null
+        ? null
+        : DecoratedBox(
+            decoration: ShapeDecoration(color: dot, shape: AppShape.circle),
+            child: const SizedBox.square(dimension: 8),
+          );
     final labelText = GlassText(
       label,
       maxLines: 1,
@@ -437,17 +448,14 @@ class FigureCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 2,
           children: [
-            if (dot != null)
+            if (mark != null)
               Row(
                 spacing: 6,
                 children: [
-                  DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: dot,
-                      shape: AppShape.circle,
-                    ),
-                    child: const SizedBox.square(dimension: 8),
-                  ),
+                  if (ink == null)
+                    mark
+                  else
+                    GlassInk(source: ink, role: GlassInkRole.icon, child: mark),
                   Flexible(child: labelText),
                 ],
               )

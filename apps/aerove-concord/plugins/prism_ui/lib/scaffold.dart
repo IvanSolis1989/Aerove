@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
@@ -48,7 +49,7 @@ class ScaffoldSurface {
 }
 
 /// A page's or a sheet's layout, which knows nothing of what fills its slots.
-class PrismScaffold extends StatelessWidget {
+class PrismScaffold extends StatefulWidget {
   const PrismScaffold({
     super.key,
     required this.bar,
@@ -81,10 +82,136 @@ class PrismScaffold extends StatelessWidget {
   final Color? backgroundColor;
   final bool? resizeToAvoidBottomInset;
 
+  @override
+  State<PrismScaffold> createState() => _PrismScaffoldState();
+}
+
+class _PrismScaffoldState extends State<PrismScaffold> {
   static final _noChange = Listenable.merge(const []);
+  static const _headerScrollDistance = 24.0;
+  final _headerProgress = ValueNotifier(0.0);
+  final _pendingScrolls = <BuildContext, ScrollMetrics>{};
+  BuildContext? _headerScroll;
+  var _watchingScroll = false;
+
+  void _reportScroll(
+    ScrollMetrics metrics,
+    BuildContext? source, {
+    bool dimensionsChanged = false,
+  }) {
+    if (metrics.axis != Axis.vertical ||
+        source == null ||
+        source.getInheritedWidgetOfExactType<PageActivityScope>()?.isActive ==
+            false) {
+      return;
+    }
+    final distance = axisDirectionIsReversed(metrics.axisDirection)
+        ? metrics.extentAfter
+        : metrics.extentBefore;
+    if (!dimensionsChanged &&
+        identical(source, _headerScroll) &&
+        _headerProgress.value == 1 &&
+        distance >= _headerScrollDistance) {
+      return;
+    }
+    if (!_isPageScroll(source)) {
+      return;
+    }
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _applyScroll(metrics, source);
+      return;
+    }
+    final schedule = _pendingScrolls.isEmpty;
+    _pendingScrolls[source] = metrics;
+    if (schedule) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final pending = Map.of(_pendingScrolls);
+        _pendingScrolls.clear();
+        for (final MapEntry(key: source, value: metrics) in pending.entries) {
+          if (mounted && source.mounted) _applyScroll(metrics, source);
+        }
+      });
+    }
+  }
+
+  bool _isPageScroll(BuildContext source) {
+    var verticals = 0;
+    var ours = false;
+    source.visitAncestorElements((element) {
+      if (element.widget case Scrollable(axis: Axis.vertical)) {
+        return ++verticals < 2;
+      }
+      if (element case StatefulElement(:final _PrismScaffoldState state)) {
+        ours = identical(state, this);
+        return false;
+      }
+      return true;
+    });
+    return ours;
+  }
+
+  void _applyScroll(ScrollMetrics metrics, BuildContext source) {
+    final scope = source
+        .getElementForInheritedWidgetOfExactType<FloatingBarScope>();
+    final inset = (scope?.widget as FloatingBarScope?)?.inset ?? 0;
+    final origin = scope?.findRenderObject();
+    final viewport = source.findRenderObject();
+    final below =
+        origin is RenderBox &&
+        viewport is RenderBox &&
+        origin.hasSize &&
+        viewport.hasSize &&
+        viewport.localToGlobal(Offset.zero).dy >=
+            origin.localToGlobal(Offset.zero).dy + inset;
+    if (below && _headerScroll?.mounted == true && _headerScroll != source) {
+      return;
+    }
+    _headerScroll = source;
+    final distance = axisDirectionIsReversed(metrics.axisDirection)
+        ? metrics.extentAfter
+        : metrics.extentBefore;
+    _headerProgress.value = inset <= 0 || below
+        ? 0
+        : (distance / _headerScrollDistance).clamp(0.0, 1.0);
+    _watchScroll();
+  }
+
+  void _watchScroll() {
+    if (_watchingScroll || _headerProgress.value == 0) return;
+    _watchingScroll = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _watchingScroll = false;
+      if (!mounted) return;
+      if (_headerScroll?.mounted != true) {
+        _headerScroll = null;
+        _headerProgress.value = 0;
+      }
+      _watchScroll();
+    });
+  }
+
+  @override
+  void dispose() {
+    _headerProgress.dispose();
+    _pendingScrolls.clear();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final PrismScaffold(
+      :bar,
+      :body,
+      :headerListenable,
+      :headerBuilder,
+      :foot,
+      :footHidden,
+      :footInset,
+      :footActions,
+      :backgroundColor,
+      :resizeToAvoidBottomInset,
+    ) = widget;
     final surface = ScaffoldSurface.of(context);
     final isCompact = surface.isCompact;
     final bottomInset = BottomInsetScope.of(context);
@@ -94,6 +221,34 @@ class PrismScaffold extends StatelessWidget {
     // The page's bar floats over its body, which finds the bar's height in
     // its MediaQuery top padding.
     final barFloats = !isCompact;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final tracksHeader = !highContrast;
+    final samplesBody =
+        barFloats &&
+        !surface.isModal &&
+        tracksHeader &&
+        LiquidGlassScope.of(context);
+    final scrollingBody = tracksHeader
+        ? NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification is ScrollUpdateNotification) {
+                _reportScroll(notification.metrics, notification.context);
+              }
+              return false;
+            },
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (notification) {
+                _reportScroll(
+                  notification.metrics,
+                  notification.context,
+                  dimensionsChanged: true,
+                );
+                return false;
+              },
+              child: body,
+            ),
+          )
+        : body;
     final bodyLayer = SafeArea(
       top: !barFloats,
       bottom: false,
@@ -128,7 +283,7 @@ class PrismScaffold extends StatelessWidget {
                     removeTop: hasHeader,
                     child: FloatingBarScope(
                       inset: hasHeader ? 0 : overlap,
-                      child: body,
+                      child: scrollingBody,
                     ),
                   ),
                 ),
@@ -140,8 +295,9 @@ class PrismScaffold extends StatelessWidget {
             child: FloatingBarScope(
               inset: overlap,
               child: overlap > 0
-                  ? ClipRect(
-                      clipper: _ToolbarBodyClipper(overlap),
+                  ? _ToolbarBodyClearance(
+                      inset: overlap,
+                      allowPaintBehind: samplesBody,
                       child: _FocusClearOfBar(inset: overlap, child: content),
                     )
                   : content,
@@ -150,13 +306,13 @@ class PrismScaffold extends StatelessWidget {
         },
       ),
     );
-    final foot = this.foot;
     final content = foot != null
         ? BottomInsetScope(inset: bottomInset + footInset, child: bodyLayer)
         : bodyLayer;
     if (!isCompact) {
       return _ScaffoldFrame(
         bar: bar,
+        headerProgress: tracksHeader ? _headerProgress : null,
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         backgroundColor: backgroundColor,
         body: _BodyScope(
@@ -179,13 +335,17 @@ class PrismScaffold extends StatelessWidget {
       );
     }
     final sheetBody = FloatingHeaderBody(
-      header: SheetToolBar(appBar: bar, dragHandle: surface.hasDragHandle),
+      header: SheetToolBar(
+        appBar: tracksHeader
+            ? HeaderButtonGlassScope(progress: _headerProgress, child: bar)
+            : bar,
+        dragHandle: surface.hasDragHandle,
+      ),
       footer: foot == null || footHidden
           ? null
           : BarItemPresence.foot(child: foot),
       body: content,
     );
-    final footActions = this.footActions;
     final footed = footActions != null
         ? Column(
             mainAxisSize: MainAxisSize.min,
@@ -255,7 +415,7 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
       fadeStart: top / (top + pageToolbarHeight),
       overhang: _headerOverhang,
       glass: glass,
-      child: glass ? GlassSurfaceScope(child: content) : content,
+      child: content,
     );
   }
 
@@ -287,8 +447,57 @@ class ScaffoldBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Keeps body ink and hit targets below the toolbar while the viewport
-/// retains its existing inset and sticky sliver geometry.
+class _ToolbarBodyClearance extends SingleChildRenderObjectWidget {
+  const _ToolbarBodyClearance({
+    required this.inset,
+    required this.allowPaintBehind,
+    required super.child,
+  });
+
+  final double inset;
+  final bool allowPaintBehind;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderToolbarBodyClearance(_ToolbarBodyClipper(inset), allowPaintBehind);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderToolbarBodyClearance renderObject,
+  ) {
+    renderObject
+      ..clipper = _ToolbarBodyClipper(inset)
+      ..allowPaintBehind = allowPaintBehind;
+  }
+}
+
+/// Retains the toolbar's hit boundary while allowing glass to sample body ink.
+class _RenderToolbarBodyClearance extends RenderClipRect {
+  _RenderToolbarBodyClearance(
+    CustomClipper<Rect> clipper,
+    this._allowPaintBehind,
+  ) : super(clipper: clipper);
+
+  bool _allowPaintBehind;
+
+  set allowPaintBehind(bool value) {
+    if (_allowPaintBehind == value) return;
+    _allowPaintBehind = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_allowPaintBehind) {
+      super.paint(context, offset);
+    } else if (child case final body?) {
+      layer = null;
+      context.paintChild(body, offset);
+    }
+  }
+}
+
 class _ToolbarBodyClipper extends CustomClipper<Rect> {
   const _ToolbarBodyClipper(this.inset);
 
@@ -443,15 +652,20 @@ class AppBarActionButton extends StatelessWidget {
 
   Widget _button(BuildContext context, VoidCallback? onPressed) {
     final colorScheme = context.colorScheme;
+    final header = HeaderButtonGlassScope.of(context) != null;
     return IconButton(
       tooltip: data.tooltip,
       isSelected: data.isSelected,
       style: data.isSelected == true
           ? ButtonStyle.from(
-              backgroundColor: TonalButtonTheme.glassOf(context)
+              backgroundColor: header
+                  ? Colors.transparent
+                  : TonalButtonTheme.glassOf(context)
                   ? null
                   : colorScheme.primary,
-              foregroundColor: colorScheme.onPrimary,
+              foregroundColor: header
+                  ? colorScheme.primary
+                  : colorScheme.onPrimary,
             )
           : null,
       onPressed: data.isLoading ? null : onPressed,
@@ -553,12 +767,14 @@ class ActionEdgeGap extends StatelessWidget {
 class _ScaffoldFrame extends StatelessWidget {
   const _ScaffoldFrame({
     this.bar,
+    this.headerProgress,
     required this.resizeToAvoidBottomInset,
     required this.backgroundColor,
     required this.body,
   });
 
   final PreferredSizeWidget? bar;
+  final ValueListenable<double>? headerProgress;
   final bool? resizeToAvoidBottomInset;
   final Color? backgroundColor;
   final Widget body;
@@ -568,6 +784,7 @@ class _ScaffoldFrame extends StatelessWidget {
     final mediaQuery = MediaQuery.of(context);
     final resize = resizeToAvoidBottomInset ?? true;
     final bar = this.bar;
+    final headerProgress = this.headerProgress;
     final barHeight = bar == null
         ? 0.0
         : mediaQuery.padding.top + bar.preferredSize.height;
@@ -605,7 +822,14 @@ class _ScaffoldFrame extends StatelessWidget {
                 constraints: BoxConstraints(maxHeight: barHeight),
                 child: MediaQuery(
                   data: mediaQuery.removePadding(removeBottom: true),
-                  child: bar,
+                  child: RepaintBoundary(
+                    child: headerProgress == null
+                        ? bar
+                        : HeaderButtonGlassScope(
+                            progress: headerProgress,
+                            child: bar,
+                          ),
+                  ),
                 ),
               ),
             ),

@@ -47,11 +47,20 @@ void main() {
 
       await tester.tap(find.text('open'));
       await tester.pump();
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(FadeTransition), findsWidgets);
+      final page = find.text('pushed page');
+      final route = ModalRoute.of(tester.element(page));
+      expect(route, isA<FadePageRoute<void>>());
+      final fade = tester.widget<LiquidGlassFade>(
+        find.ancestor(of: page, matching: find.byType(LiquidGlassFade)),
+      );
+      expect(fade.opacity.value, greaterThan(0));
+      expect(fade.opacity.value, lessThan(1));
       await tester.pumpAndSettle();
-      expect(find.text('pushed page'), findsOneWidget);
+      expect(fade.opacity.value, 1);
+      expect(page.hitTestable(), findsOneWidget);
     });
 
     testWidgets('slides the mobile route in from its trailing edge on '
@@ -85,7 +94,7 @@ void main() {
     for (final glass in [false, true]) {
       testWidgets(
         glass
-            ? 'draws pages leaving view from snapshots under glass'
+            ? 'keeps both moving pages live when they read the glass backdrop'
             : 'draws pages leaving view from snapshots and the rest live',
         (tester) async {
           setViewWidth(tester, 400);
@@ -93,10 +102,31 @@ void main() {
             UncontrolledProviderScope(
               container: container,
               child: HostApp(
-                builder: (context, child) => LiquidGlassScope(
-                  enabled: glass,
-                  child: wrapAppScopes(context, child!),
-                ),
+                builder: (context, child) {
+                  final page = wrapAppScopes(context, child!);
+                  if (!glass) return page;
+                  return Theme(
+                    data: Theme.of(
+                      context,
+                    ).copyWith(scaffoldBackgroundColor: Colors.transparent),
+                    child: LiquidGlassScope(
+                      enabled: true,
+                      child: LiquidGlassHost(
+                        enabled: true,
+                        wallpaperOnly: true,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            const LiquidGlassColorField(
+                              child: ColoredBox(color: Color(0xFF325C83)),
+                            ),
+                            page,
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
                 onGenerateRoute: (settings) =>
                     HomeRoute<void>(settings: settings, builder: _opener),
               ),
@@ -121,17 +151,25 @@ void main() {
           await tester.pump();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 60));
+          final pushed = find.text('pushed page');
+          final route = ModalRoute.of(tester.element(pushed))!;
+          expect(route.animation!.status, AnimationStatus.forward);
           expect(snapshots('pushed page'), isFalse);
-          expect(snapshots('open'), isTrue);
+          expect(snapshots('open'), !glass);
+          expect(
+            find.byType(LiquidGlassBackdrop),
+            glass ? findsWidgets : findsNothing,
+          );
 
           await tester.pumpAndSettle();
           expect(snapshots('pushed page'), isFalse);
           expect(snapshots('open'), isFalse);
 
-          Navigator.of(tester.element(find.text('pushed page'))).pop();
+          Navigator.of(tester.element(pushed)).pop();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 60));
-          expect(snapshots('pushed page'), isTrue);
+          expect(route.animation!.status, AnimationStatus.reverse);
+          expect(snapshots('pushed page'), !glass);
           expect(snapshots('open'), isFalse);
         },
       );

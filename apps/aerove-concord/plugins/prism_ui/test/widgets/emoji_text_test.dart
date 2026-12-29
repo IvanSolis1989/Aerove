@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/text.dart';
@@ -17,6 +18,17 @@ class _CountingPattern implements Pattern {
   @override
   Match? matchAsPrefix(String string, [int start = 0]) =>
       inner.matchAsPrefix(string, start);
+}
+
+TextSpan _renderedEmojiSpan(WidgetTester tester) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(
+      of: find.byType(EmojiText),
+      matching: find.byType(RichText),
+    ),
+  );
+  final rendered = paragraph.text as TextSpan;
+  return rendered.children!.single as TextSpan;
 }
 
 void main() {
@@ -52,7 +64,7 @@ void main() {
 
     expect(pattern.allMatchesCalls, 0);
     expect(measured, greaterThan(0));
-    final span = tester.widget<Text>(find.byType(Text)).textSpan! as TextSpan;
+    final span = _renderedEmojiSpan(tester);
     expect(span.children, isNull);
     expect(span.text, 'HK-Node-01 DIRECT #123');
   });
@@ -73,7 +85,7 @@ void main() {
     );
 
     expect(pattern.allMatchesCalls, 1);
-    final span = tester.widget<Text>(find.byType(Text)).textSpan! as TextSpan;
+    final span = _renderedEmojiSpan(tester);
     expect(span.children, isNull);
     expect(span.text, '香港节点');
   });
@@ -92,7 +104,7 @@ void main() {
       ),
     );
 
-    final span = tester.widget<Text>(find.byType(Text)).textSpan! as TextSpan;
+    final span = _renderedEmojiSpan(tester);
     final children = span.children!.cast<TextSpan>();
     expect(children.map((s) => s.text), ['HK ', '🇭🇰', ' ', '1️⃣']);
     expect(children[0].style?.fontFamily, isNull);

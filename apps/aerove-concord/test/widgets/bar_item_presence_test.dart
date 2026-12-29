@@ -236,69 +236,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  Widget page(int depth) => Scaffold(
-    title: 'Page $depth',
-    iconActions: [
-      IconButtonData(
-        glyph: AppGlyphs.sync,
-        tooltip: 'Sync$depth',
-        onPressed: () {},
+  Widget pushBody(int depth, WidgetBuilder next, {ScrollController? scroll}) {
+    final button = Builder(
+      builder: (context) => TextButton(
+        onPressed: () =>
+            Navigator.of(context).push(CardPageRoute<void>(builder: next)),
+        child: Text('Push$depth'),
       ),
-    ],
-    body: Center(
-      child: Builder(
-        builder: (context) => TextButton(
-          onPressed: () =>
-              Navigator.of(context)
-                  .push(CardPageRoute<void>(builder: (_) => page(depth + 1))),
-          child: Text('Push${depth + 1}'),
-        ),
-      ),
-    ),
-  );
+    );
+    return scroll == null
+        ? Center(child: button)
+        : ListView(
+            controller: scroll,
+            children: [
+              const SizedBox(height: 120),
+              button,
+              const SizedBox(height: 900),
+            ],
+          );
+  }
 
+  IconButtonData pushAction(Glyph glyph, String tooltip) =>
+      IconButtonData(glyph: glyph, tooltip: tooltip, onPressed: () {});
+  Widget page(int depth, {ScrollController? scroll}) => Scaffold(
+    title: 'Page $depth',
+    iconActions: [pushAction(AppGlyphs.sync, 'Sync$depth')],
+    body: pushBody(depth + 1, (_) => page(depth + 1), scroll: scroll),
+  );
   Widget pushApp({
     bool homeAction = true,
     bool wideHome = false,
     LiquidGlassQuality? glass,
-  }) {
-    return TestApp(
-      wrapInProviderScope: true,
-      liquidGlass: glass,
-      child: Navigator(
-        onGenerateRoute: (settings) => HomeRoute<void>(
-          settings: settings,
-          builder: (_) => Scaffold(
-            title: 'Home',
-            iconActions: [
-              if (homeAction)
-                IconButtonData(
-                  glyph: AppGlyphs.addCircle,
-                  tooltip: 'Add',
-                  onPressed: () {},
-                ),
-              if (wideHome)
-                IconButtonData(
-                  glyph: AppGlyphs.sync,
-                  tooltip: 'Wide',
-                  onPressed: () {},
-                ),
-            ],
-            body: Center(
-              child: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () =>
-                      Navigator.of(context)
-                          .push(CardPageRoute<void>(builder: (_) => page(1))),
-                  child: const Text('Push1'),
-                ),
-              ),
-            ),
+    (ScrollController, ScrollController)? scroll,
+  }) => TestApp(
+    wrapInProviderScope: true,
+    liquidGlass: glass,
+    child: Navigator(
+      onGenerateRoute: (settings) => HomeRoute<void>(
+        settings: settings,
+        builder: (_) => Scaffold(
+          title: 'Home',
+          iconActions: [
+            if (homeAction) pushAction(AppGlyphs.addCircle, 'Add'),
+            if (wideHome) pushAction(AppGlyphs.sync, 'Wide'),
+          ],
+          body: pushBody(
+            1,
+            (_) => page(1, scroll: scroll?.$2),
+            scroll: scroll?.$1,
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 
   double presenceAt(WidgetTester tester, Finder finder) =>
       BarItemPresence.of(tester.element(finder))?.value ?? 1;
@@ -483,10 +473,20 @@ void main() {
   testWidgets('a push stacks no level on the glass of the pages in a slot', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      pushApp(wideHome: true, glass: LiquidGlassQuality.standard),
+    final scroll = (
+      ScrollController(initialScrollOffset: 48),
+      ScrollController(initialScrollOffset: 48),
     );
-
+    addTearDown(scroll.$1.dispose);
+    addTearDown(scroll.$2.dispose);
+    await tester.pumpWidget(
+      pushApp(
+        wideHome: true,
+        glass: LiquidGlassQuality.standard,
+        scroll: scroll,
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Push1'));
     await tester.pump();
     await tester.pump();
@@ -713,10 +713,9 @@ void main() {
       ),
     );
     final rest = tester.getRect(find.byTooltip('Dock'));
-    double zoom() =>
-        ModalRoute.of(tester.element(find.byType(SizedBox).last))!
-            .animation!
-            .value;
+    double zoom() => ModalRoute.of(
+      tester.element(find.byType(SizedBox).last),
+    )!.animation!.value;
 
     await tester.tap(find.text('Tile'));
     await tester.pump();
@@ -858,9 +857,9 @@ void main() {
                   onGenerateRoute: (settings) => HomeRoute<void>(
                     settings: settings,
                     builder: (context) => TextButton(
-                      onPressed: () =>
-                          Navigator.of(context)
-                              .push(CardPageRoute<void>(builder: (_) => page)),
+                      onPressed: () => Navigator.of(
+                        context,
+                      ).push(CardPageRoute<void>(builder: (_) => page)),
                       child: const Text('Open'),
                     ),
                   ),
@@ -898,8 +897,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Sync1'), findsOneWidget);
 
-    Navigator.of(tester.element(find.text('Push2')))
-        .push(CardPageRoute<void>(builder: (_) => const SizedBox.expand()));
+    Navigator.of(
+      tester.element(find.text('Push2')),
+    ).push(CardPageRoute<void>(builder: (_) => const SizedBox.expand()));
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.takeException(), isNull);

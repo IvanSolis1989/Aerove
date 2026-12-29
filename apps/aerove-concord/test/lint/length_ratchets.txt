@@ -78,7 +78,7 @@ file-lines test/views/theme_test.dart 715
 file-lines test/views/usage_view_test.dart 859
 file-lines test/widgets/appbar_actions_test.dart 638
 file-lines test/widgets/bar_item_presence_test.dart 1172
-file-lines test/widgets/connection_item_test.dart 830
+file-lines test/widgets/connection_item_test.dart 829
 file-lines test/widgets/fit_sheet_test.dart 741
 file-lines test/widgets/input_test.dart 1018
 file-lines test/widgets/memory_info_test.dart 5236

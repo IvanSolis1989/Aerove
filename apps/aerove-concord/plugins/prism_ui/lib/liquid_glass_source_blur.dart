@@ -3,29 +3,12 @@ part of 'liquid_glass.dart';
 const _sourceBlurBudget = 2 * 1024 * 1024;
 const _sourceBlurIdle = Duration(seconds: 2);
 const _sourceBlurredBand = Object();
-int _liveSourceBlurPixels = 0;
 typedef _SourceSigma = ({double x, double y, int width, int height});
 typedef _SourceBlurImage = ({
   ui.Image image,
   int pixels,
   int used,
   Duration read,
-});
-
-typedef SourceBlurCapture = ({
-  int sourceBlurBuilds,
-  int sourceBlurHits,
-  int sourceBlurPixels,
-  int fallbacks,
-  int evictions,
-  int generation,
-  int entries,
-  int pinned,
-  int zeroSigma,
-  int sourceGeometryRequests,
-  int sourceMatrixValidations,
-  int sourceMappingInversions,
-  Map<String, int> reasons,
 });
 
 class _SourceBlurCache {
@@ -38,28 +21,12 @@ class _SourceBlurCache {
   var _asked = <_LiquidGlassLayer, _SourceSigma>{};
   var _asking = <_LiquidGlassLayer, _SourceSigma>{};
   int _clock = 0;
-  int builds = 0;
-  int hits = 0;
   int pixels = 0;
-  int fallbacks = 0;
-  int evictions = 0;
-  int generation = 0;
-  int zeroSigma = 0;
-  int sourceGeometryRequests = 0;
-  int sourceMatrixValidations = 0;
-  int sourceMappingInversions = 0;
-  final reasons = <String, int>{};
   final images = <_SourceSigma, _SourceBlurImage>{};
   final scales = <double>[];
   Set<_SourceSigma> pinned = {};
 
-  int get budget => math.max(
-    0,
-    math.min(
-      _sourceBlurBudget,
-      LiquidGlassHost.debugSourceBlurBudgetOverride ?? _sourceBlurBudget,
-    ),
-  );
+  int get budget => _sourceBlurBudget;
 
   void begin(_Wallpaper? source) {
     final image = source?.staticSource == true ? source!.image : null;
@@ -70,7 +37,6 @@ class _SourceBlurCache {
       _size = size;
       _seen = 0;
       _seenFrame = null;
-      generation++;
     }
     final scheduler = SchedulerBinding.instance;
     final frame = scheduler.schedulerPhase == SchedulerPhase.idle
@@ -107,11 +73,6 @@ class _SourceBlurCache {
     if (scales.length == 64) scales.removeAt(0);
     scales.add(value);
     return value;
-  }
-
-  void fallback(String reason) {
-    fallbacks++;
-    reasons.update(reason, (value) => value + 1, ifAbsent: () => 1);
   }
 
   /// A scaling pane asks a new sigma every frame; it builds one once it holds.
@@ -152,11 +113,6 @@ class _SourceBlurCache {
     final removed = images.remove(sigma)!;
     pixels -= removed.pixels;
     removed.image.dispose();
-    assert(() {
-      _liveSourceBlurPixels -= removed.pixels;
-      return true;
-    }());
-    evictions++;
   }
 
   ui.Image? read(_SourceSigma sigma) {
@@ -167,12 +123,10 @@ class _SourceBlurCache {
         used: ++_clock,
         read: _frame ?? previous.read,
       );
-      hits++;
       return previous.image;
     }
     final frame = _frame;
     if (frame == null) {
-      fallback('idle');
       return null;
     }
     final source = _source!;
@@ -180,12 +134,10 @@ class _SourceBlurCache {
     final height = sigma.height;
     final needed = width * height;
     if (needed > budget) {
-      fallback('budget');
       return null;
     }
     while (pixels + needed > budget) {
       if (!_evict()) {
-        fallback('budget');
         return null;
       }
     }
@@ -218,11 +170,7 @@ class _SourceBlurCache {
     picture.dispose();
     images[sigma] = (image: image, pixels: needed, used: ++_clock, read: frame);
     pixels += needed;
-    assert(() {
-      _liveSourceBlurPixels += needed;
-      return true;
-    }());
-    builds++;
+
     return image;
   }
 
@@ -233,10 +181,7 @@ class _SourceBlurCache {
     images.clear();
     scales.clear();
     pinned = {};
-    assert(() {
-      _liveSourceBlurPixels -= pixels;
-      return true;
-    }());
+
     pixels = 0;
   }
 
@@ -257,10 +202,6 @@ class _SourceGeometry {
   late final Matrix4? inverse = _invert();
 
   ({double scale, double x, double y})? _metrics() {
-    assert(() {
-      cache.sourceMatrixValidations++;
-      return true;
-    }());
     final matrix = source.toHost.storage;
     if (matrix.any((value) => !value.isFinite) ||
         matrix[3] != 0 ||
@@ -290,10 +231,6 @@ class _SourceGeometry {
   }
 
   Matrix4? _invert() {
-    assert(() {
-      cache.sourceMappingInversions++;
-      return true;
-    }());
     return Matrix4.tryInvert(source.toHost);
   }
 }
@@ -301,55 +238,36 @@ class _SourceGeometry {
 extension _SourceBlurCapture on _LiquidGlassHostLayer {
   void _prepareSourceBlur(List<_Behind> placed, _Wallpaper? wallpaper) {
     final cache = _sourceBlur;
-    assert(() {
-      cache.sourceGeometryRequests = 0;
-      cache.sourceMatrixValidations = 0;
-      cache.sourceMappingInversions = 0;
-      return true;
-    }());
+
     cache.begin(wallpaper);
     final plans = <(_Behind, _SourceSigma)>[];
     _SourceGeometry? geometry;
     for (final owner in placed) {
       for (final entry in [owner, ?owner.haze]) {
-        if (LiquidGlassHost.debugSourceBlurEnabledOverride == false) {
-          cache.fallback('disabled');
-          continue;
-        }
         final source = entry.wallpaper;
         if (entry.pane.contentBackdrop) {
-          cache.fallback('content');
           continue;
         }
         if (source == null || !source.staticSource) {
-          cache.fallback('source');
           continue;
         }
         if (entry.flatSnapshot != null || entry.flatContent) {
-          cache.fallback('flatUI');
           continue;
         }
         if (entry.style.haze > 0 || entry.style.rimBlur > 0) {
-          cache.fallback('optics');
           continue;
         }
         if (!cache.stable) {
-          cache.fallback('volatile');
           continue;
         }
         if (entry.blurSigma == 0) {
           entry.sourceBlur = source.image;
-          cache.zeroSigma++;
           continue;
         }
         if (!ui.ImageFilter.isShaderFilterSupported) {
-          cache.fallback('backend');
           continue;
         }
-        assert(() {
-          cache.sourceGeometryRequests++;
-          return true;
-        }());
+
         geometry ??= _SourceGeometry(source, cache);
         assert(
           identical(geometry.source.image, source.image) &&
@@ -365,24 +283,6 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
     for (final (entry, sigma) in plans) {
       entry.sourceBlur = cache.read(sigma);
     }
-    assert(() {
-      LiquidGlassHost.debugLastSourceBlurCapture = (
-        sourceBlurBuilds: cache.builds,
-        sourceBlurHits: cache.hits,
-        sourceBlurPixels: cache.pixels,
-        fallbacks: cache.fallbacks,
-        evictions: cache.evictions,
-        generation: cache.generation,
-        entries: cache.images.length,
-        pinned: cache.pinned.length,
-        zeroSigma: cache.zeroSigma,
-        sourceGeometryRequests: cache.sourceGeometryRequests,
-        sourceMatrixValidations: cache.sourceMatrixValidations,
-        sourceMappingInversions: cache.sourceMappingInversions,
-        reasons: Map.unmodifiable(cache.reasons),
-      );
-      return true;
-    }());
   }
 
   _SourceSigma? _sourceSigma(_Behind entry, _SourceGeometry geometry) {
@@ -390,7 +290,6 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
     final source = geometry.source;
     final metrics = geometry.metrics;
     if (metrics == null) {
-      cache.fallback('transform');
       return null;
     }
     final scale = cache.canonicalScale(metrics.scale);
@@ -402,14 +301,12 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
         !captureY.isFinite ||
         captureX <= 0 ||
         captureY <= 0) {
-      cache.fallback('transform');
       return null;
     }
     // Match the capture density instead of minifying once more at an unrelated sigma-based size.
     final width = source.image.width * captureX;
     final height = source.image.height * captureY;
     if (width > cache.budget || height > cache.budget) {
-      cache.fallback('budget');
       return null;
     }
     final sigma = (
@@ -422,7 +319,6 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
         !sigma.y.isFinite ||
         sigma.x <= 0 ||
         sigma.y <= 0) {
-      cache.fallback('transform');
       return null;
     }
     final settled = cache.settled(entry.pane, sigma);
@@ -437,12 +333,10 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
         .intersect(bounds);
     final kernel = (3 * entry.blurSigma).ceil() / entry.texelsPerDp;
     if (!_encloses(entry.slot.deflate(kernel), samples)) {
-      cache.fallback('edge');
       return null;
     }
     final inverse = geometry.inverse;
     if (inverse == null) {
-      cache.fallback('transform');
       return null;
     }
     final logical = MatrixUtils.transformRect(inverse, samples);
@@ -463,11 +357,9 @@ extension _SourceBlurCapture on _LiquidGlassHostLayer {
       ),
       pixels,
     )) {
-      cache.fallback('edge');
       return null;
     }
     if (!settled) {
-      cache.fallback('moving');
       return null;
     }
     return sigma;

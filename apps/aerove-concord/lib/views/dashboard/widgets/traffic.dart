@@ -11,6 +11,7 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show NumberFormat;
+import 'package:prism_ui/line_chart.dart' show LineChartSeries;
 
 import 'card.dart';
 
@@ -83,15 +84,14 @@ class _SpeedChart extends LineChart {
     TrafficDirection direction,
     this.traffics, {
     super.minScale = _minSpeedScale,
-    required LineChartPart part,
-    required Color color,
+    required super.part,
+    required super.color,
+    required super.values,
+    required super.series,
   }) : super.monotone(
          key: ValueKey((direction, part)),
-         values: [for (final t in traffics.list) direction.of(t).toDouble()],
          revision: traffics.revision,
          capacity: traffics.maxLength,
-         color: color,
-         part: part,
        );
 
   final FixedList<Traffic> traffics;
@@ -105,7 +105,7 @@ class _SpeedChart extends LineChart {
   }
 }
 
-class _TrafficCurves extends StatelessWidget {
+class _TrafficCurves extends StatefulWidget {
   const _TrafficCurves({
     required this.directions,
     required this.samples,
@@ -119,12 +119,34 @@ class _TrafficCurves extends StatelessWidget {
   final double opacity;
 
   @override
+  State<_TrafficCurves> createState() => _TrafficCurvesState();
+}
+
+class _TrafficCurvesState extends State<_TrafficCurves> {
+  final _series = <TrafficDirection, LineChartSeries>{};
+  final _values = <TrafficDirection, List<double>>{};
+  FixedList<Traffic>? _projectedSamples;
+  bool? _split;
+
+  @override
   Widget build(BuildContext context) {
     final ink = context.colorScheme.onSurface;
     final samplesBackdrop =
         ImageFilter.isShaderFilterSupported &&
         LiquidGlassScope.of(context) &&
         GlassForeground.colorsInk(context, ink, icon: true);
+    final samples = widget.samples;
+    final directions = widget.directions;
+    if (samples != _projectedSamples) {
+      _values.clear();
+      _projectedSamples = samples;
+    }
+    if (samplesBackdrop != _split) {
+      // Changing chart layers remounts their history at the current window.
+      _series.clear();
+      _split = samplesBackdrop;
+    }
+    _series.removeWhere((direction, _) => !directions.contains(direction));
     LineChart chart(
       TrafficDirection direction,
       LineChartPart part,
@@ -132,9 +154,16 @@ class _TrafficCurves extends StatelessWidget {
     ) => _SpeedChart(
       direction,
       samples,
-      minScale: scale,
+      minScale: widget.scale,
       part: part,
-      color: color.withValues(alpha: color.a * opacity),
+      color: color.withValues(alpha: color.a * widget.opacity),
+      values: _values.putIfAbsent(
+        direction,
+        () => [
+          for (final sample in samples.list) direction.of(sample).toDouble(),
+        ],
+      ),
+      series: _series.putIfAbsent(direction, LineChartSeries.new),
     );
 
     return Stack(
@@ -170,14 +199,18 @@ class _TrafficCurves extends StatelessWidget {
   }
 }
 
-FixedList<Traffic> _statusSamples(BuildContext context, WidgetRef ref) {
-  final active =
-      ref.watch(appVisibleProvider) &&
-      TickerMode.valuesOf(context).enabled &&
-      PageActivityScope.isActiveOf(context) &&
-      (ModalRoute.isCurrentOf(context) ?? true);
-  return active ? ref.watch(trafficsProvider) : ref.read(trafficsProvider);
-}
+bool _trafficVisible(BuildContext context, WidgetRef ref) =>
+    ref.watch(appVisibleProvider) &&
+    isPageActiveOf(context) &&
+    (ModalRoute.isCurrentOf(context) ?? true);
+
+FixedList<Traffic> _statusSamples(BuildContext context, WidgetRef ref) =>
+    _trafficVisible(context, ref)
+    ? ref.watch(trafficsProvider)
+    : ref.read(trafficsProvider);
+
+Traffic? _latestSample(FixedList<Traffic> samples) =>
+    samples.length == 0 ? null : samples[samples.length - 1];
 
 class StatusTrafficCurves extends ConsumerWidget {
   const StatusTrafficCurves({super.key});
@@ -221,7 +254,10 @@ class StatusTrafficReadings extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final latest = _statusSamples(context, ref).list.lastOrNull;
+    final sample = trafficsProvider.select(_latestSample);
+    final latest = _trafficVisible(context, ref)
+        ? ref.watch(sample)
+        : ref.read(sample);
     final ink = context.colorScheme.onSurface;
     final samplesBackdrop =
         ImageFilter.isShaderFilterSupported &&

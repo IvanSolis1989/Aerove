@@ -1,3 +1,4 @@
+import 'package:aerove_concord/common/fixed.dart';
 import 'package:aerove_concord/core/core.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/features/connection/connection.dart';
@@ -17,6 +18,17 @@ import '../../helpers/test_profiles.dart';
 import '../../helpers/host_scaffold.dart';
 
 const _mobileSize = Size(400, 800);
+
+class _MeasuredTraffics extends Traffics {
+  var listeners = 0;
+
+  @override
+  FixedList<Traffic> build() {
+    ref.onAddListener(() => listeners++);
+    ref.onRemoveListener(() => listeners--);
+    return super.build();
+  }
+}
 
 TrackerInfo _request(int index) {
   return TrackerInfo(
@@ -77,6 +89,7 @@ void main() {
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
         coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+        trafficsProvider.overrideWith(_MeasuredTraffics.new),
       ],
     );
     globalState.container = container;
@@ -169,6 +182,45 @@ void main() {
     expectHeldCountsShown();
 
     await teardownCard(tester);
+  });
+
+  testWidgets('a traffic beat listens only while counts are pending', (
+    tester,
+  ) async {
+    final clock = container.read(runTimeProvider.notifier);
+    final traffic =
+        container.read(trafficsProvider.notifier) as _MeasuredTraffics;
+    final requests = container.read(requestCountProvider.notifier);
+    clock.value = 1000;
+    await pumpCard(tester);
+    expect(traffic.listeners, 0);
+    requests.value = 7;
+    await tester.pump();
+    expect(find.text('7'), findsOneWidget);
+    expect(traffic.listeners, 0);
+
+    requests.value = 8;
+    requests.value = 9;
+    await tester.pump();
+    expect(traffic.listeners, 1);
+    expect(find.text('9'), findsNothing);
+    traffic.addTraffic(const Traffic());
+    await tester.pump();
+    expect(traffic.listeners, 0);
+    expect(find.text('9'), findsOneWidget);
+
+    requests.value = 10;
+    expect(traffic.listeners, 1);
+    clock.value = null;
+    await tester.pump();
+    expect(traffic.listeners, 0);
+    expect(find.text('10'), findsOneWidget);
+
+    clock.value = 1000;
+    requests.value = 11;
+    expect(traffic.listeners, 1);
+    await teardownCard(tester);
+    expect(traffic.listeners, 0);
   });
 
   testWidgets('held counts show once the run stops', (tester) async {

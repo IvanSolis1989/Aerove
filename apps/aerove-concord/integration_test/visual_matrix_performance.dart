@@ -1,0 +1,270 @@
+part of 'visual_matrix_test.dart';
+
+const _enablePerformanceProbe = bool.fromEnvironment(
+  'AEROVE_VISUAL_PERFORMANCE',
+);
+const _performanceDragTime = Duration(milliseconds: 550);
+const _performanceDragDistance = 180.0;
+const _performanceWait = Duration(seconds: 3);
+const _lifecycleTimeout = Duration(seconds: 20);
+
+void _registerPerformanceProbe(
+  IntegrationTestWidgetsFlutterBinding binding,
+  Map<String, Object?> report,
+) {
+  testWidgets('isolated Android scroll, settled and background timings', (
+    tester,
+  ) async {
+    expect(Platform.isAndroid, isTrue);
+    final previousFramePolicy = binding.framePolicy;
+    binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+    addTearDown(() => binding.framePolicy = previousFramePolicy);
+    final container = await _mountFixture(
+      tester,
+      defaultThemeProps.copyWith(
+        liquidGlass: LiquidGlassMode.ultra,
+        themeMode: ThemeMode.dark,
+        auroraEnabled: true,
+        auroraRotationDay: auroraRotationDayOf(DateTime.now()),
+      ),
+      demoProfiles: true,
+      scrollableProxies: true,
+      enableAnimations: true,
+    );
+    final paused = Completer<void>();
+    final resumed = Completer<void>();
+    final lifecycle = <Map<String, Object?>>[];
+    final listener = AppLifecycleListener(
+      onStateChange: (state) {
+        lifecycle.add({'state': state.name, 'unixMicros': _wallMicros()});
+        container.read(appVisibleProvider.notifier).shown = switch (state) {
+          AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+          _ => false,
+        };
+        if (state == AppLifecycleState.paused && !paused.isCompleted) {
+          paused.complete();
+        }
+        if (state == AppLifecycleState.resumed &&
+            paused.isCompleted &&
+            !resumed.isCompleted) {
+          resumed.complete();
+        }
+      },
+    );
+    addTearDown(listener.dispose);
+
+    final dock = tester.widget<NavigationDock>(find.byType(NavigationDock));
+    final destinations = container
+        .read(currentNavigationItemsStateProvider)
+        .value;
+    final proxiesIndex = destinations.indexWhere(
+      (item) => item.label == PageLabel.proxies,
+    );
+    expect(proxiesIndex, greaterThanOrEqualTo(0));
+    dock.onSelected(proxiesIndex);
+    await _drawFrames(tester);
+    expect(container.read(shownPageLabelProvider), PageLabel.proxies);
+    expect(container.read(coreStatusProvider), CoreStatus.disconnected);
+    final list = find
+        .descendant(
+          of: find.byType(ProxiesView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final position = tester.state<ScrollableState>(list).position;
+    expect(position.maxScrollExtent, greaterThan(_performanceDragDistance));
+
+    var travel = 0.0;
+    var previousPosition = position.pixels;
+    void trackScroll() {
+      travel += (position.pixels - previousPosition).abs();
+      previousPosition = position.pixels;
+    }
+
+    position.addListener(trackScroll);
+    addTearDown(() => position.removeListener(trackScroll));
+    await _dragRoundTrips(tester, list, 2);
+    await _settleScroll(position);
+
+    final timings = <ui.FrameTiming>[];
+    void collect(List<ui.FrameTiming> frames) => timings.addAll(frames);
+    binding.addTimingsCallback(collect);
+    addTearDown(() => binding.removeTimingsCallback(collect));
+    expect(binding.lifecycleState, AppLifecycleState.resumed);
+    final scroll = await _sampleWindow(
+      () => travel,
+      () => _dragRoundTrips(tester, list, 3),
+    );
+    expect(scroll.travel, greaterThan(0));
+    await _settleScroll(position);
+    final settled = await _sampleWindow(
+      () => travel,
+      () => Future<void>.delayed(_performanceWait),
+    );
+
+    // The host sends HOME on this test's emulator and resumes the same Android activity.
+    debugPrintSynchronously('AEROVE_VISUAL_PERF_HOME');
+    await paused.future.timeout(_lifecycleTimeout);
+    expect(binding.lifecycleState, AppLifecycleState.paused);
+    expect(container.read(appVisibleProvider), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(binding.lifecycleState, AppLifecycleState.paused);
+    final background = await _sampleWindow(
+      () => travel,
+      () => Future<void>.delayed(_performanceWait),
+    );
+    expect(binding.lifecycleState, AppLifecycleState.paused);
+    debugPrintSynchronously('AEROVE_VISUAL_PERF_RESUME');
+    await resumed.future.timeout(_lifecycleTimeout);
+    expect(container.read(appVisibleProvider), isTrue);
+    expect(container.read(coreStatusProvider), CoreStatus.disconnected);
+    debugPrintSynchronously('AEROVE_VISUAL_PERF_RESUMED');
+
+    // FrameTiming batches can arrive after their measurement windows ended.
+    // Wait for delivery after the real lifecycle transition and sort by raster finish time.
+    await _drawFrames(tester);
+    final windows = {
+      'scroll': _describeWindow(scroll, timings),
+      'settled': _describeWindow(settled, timings),
+      'androidPaused': _describeWindow(background, timings),
+    };
+    report.addAll({
+      'environment':
+          'Android API 33 x86_64 debug integration fixture, Mesa llvmpipe host, Impeller OpenGLES',
+      'interpretation':
+          'Representative debug emulator evidence. No physical-phone, FPS acceptance, CPU-load or battery claims.',
+      'scenario':
+          'Proxies list, clear glass, dark aurora, synthetic local nodes, core disconnected',
+      'animationsEnabled': true,
+      'warmup':
+          'Two touch round trips, then wait for scroll activity to stop and allow two seconds to settle.',
+      'measurement':
+          'Three touch round trips, then three seconds after settling, then a three-second Android paused window after a 500ms transition drain. No forced pump during the windows.',
+      'frameAssignment':
+          'Android engine FrameTiming.rasterFinishWallTime within each half-open wall-clock interval; delayed batches included. Percentiles use nearest rank and are null without samples.',
+      'dragDistanceDp': _performanceDragDistance,
+      'dragDurationUs': _performanceDragTime.inMicroseconds,
+      'lifecycle': lifecycle,
+      'phases': windows,
+    });
+    expect(
+      windows['scroll']!['frameCount'],
+      greaterThan(0),
+      reason: 'The scroll must produce real Flutter engine timings',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+}
+
+Future<void> _dragRoundTrips(
+  WidgetTester tester,
+  Finder list,
+  int count,
+) async {
+  for (var round = 0; round < count; round++) {
+    await tester.timedDrag(
+      list,
+      const Offset(0, -_performanceDragDistance),
+      _performanceDragTime,
+    );
+    await tester.timedDrag(
+      list,
+      const Offset(0, _performanceDragDistance),
+      _performanceDragTime,
+    );
+  }
+}
+
+Future<void> _settleScroll(ScrollPosition position) async {
+  final notice = Completer<void>();
+  void completeWhenSettled() {
+    if (!position.isScrollingNotifier.value && !notice.isCompleted) {
+      notice.complete();
+    }
+  }
+
+  position.isScrollingNotifier.addListener(completeWhenSettled);
+  completeWhenSettled();
+  try {
+    await notice.future.timeout(const Duration(seconds: 10));
+  } finally {
+    position.isScrollingNotifier.removeListener(completeWhenSettled);
+  }
+  await Future<void>.delayed(const Duration(seconds: 2));
+}
+
+typedef _TimingWindow = ({
+  int start,
+  int end,
+  int elapsed,
+  double travel,
+  Map<String, int> draws,
+});
+
+int _wallMicros() => DateTime.now().microsecondsSinceEpoch;
+
+Future<_TimingWindow> _sampleWindow(
+  double Function() travel,
+  Future<void> Function() exercise,
+) async {
+  final before = _drawCounts();
+  final walkedBefore = travel();
+  final start = _wallMicros();
+  final clock = Stopwatch()..start();
+  await exercise();
+  clock.stop();
+  final end = _wallMicros();
+  final after = _drawCounts();
+  return (
+    start: start,
+    end: end,
+    elapsed: clock.elapsedMicroseconds,
+    travel: travel() - walkedBefore,
+    draws: {
+      'glassCaptures': after.captures - before.captures,
+      'displacedDraws': after.displaced - before.displaced,
+      'refractionFallbackDraws': after.fallback - before.fallback,
+      'standardBlurDraws': after.blur - before.blur,
+      'inkFilterDraws': after.ink - before.ink,
+    },
+  );
+}
+
+Map<String, Object?> _describeWindow(
+  _TimingWindow window,
+  List<ui.FrameTiming> timings,
+) {
+  final frames = [
+    for (final frame in timings)
+      if (frame.timestampInMicroseconds(ui.FramePhase.rasterFinishWallTime)
+          case final stamp when stamp >= window.start && stamp < window.end)
+        {
+          'frameNumber': frame.frameNumber,
+          'rasterFinishUnixUs': stamp,
+          'buildUs': frame.buildDuration.inMicroseconds,
+          'rasterUs': frame.rasterDuration.inMicroseconds,
+        },
+  ];
+  Map<String, int?> percentiles(String key) {
+    final ordered = [for (final frame in frames) frame[key]!]..sort();
+    return {
+      for (final pct in [50, 90, 99])
+        'p$pct': ordered.isEmpty
+            ? null
+            : ordered[(ordered.length * pct - 1) ~/ 100],
+    };
+  }
+
+  return {
+    'wallStartUnixUs': window.start,
+    'wallEndExclusiveUnixUs': window.end,
+    'elapsedUs': window.elapsed,
+    'absoluteScrollTravelDp': window.travel,
+    'frameCount': frames.length,
+    'buildUs': percentiles('buildUs'),
+    'rasterUs': percentiles('rasterUs'),
+    'engineCounts': window.draws,
+    'frames': frames,
+  };
+}

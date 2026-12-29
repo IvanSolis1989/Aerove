@@ -782,9 +782,17 @@ class _AlertAction extends StatelessWidget {
           tapTargetSize: TapTargetSize.shrinkWrap,
           pressLook: PressLook.none,
           ringStandsOff: isDefault,
+          adaptLabelContrast: isDefault,
         ),
       ),
-      child: glass ? glassFlatLabel(context, child) : child,
+      child: glass && isDefault
+          ? GlassInkBackground(
+              color: LiquidGlassStyle.alert(colorScheme).tint,
+              child: glassFlatLabel(context, child),
+            )
+          : glass
+          ? glassFlatLabel(context, child)
+          : child,
     );
   }
 }

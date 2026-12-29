@@ -3,11 +3,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import 'context.dart';
-import 'liquid_glass.dart';
 
-/// The page's top pane, feathered into the scrolling content below it.
+/// Blurs the body behind the toolbar and feathers back into the rest of it.
 class HeaderBlur extends StatelessWidget {
-  const HeaderBlur({super.key, required this.fullStrengthHeight});
+  const HeaderBlur({
+    super.key,
+    required this.fullStrengthHeight,
+    required this.readableHeight,
+  });
 
   static const _sigma = 12.0;
   static final _blur = ui.ImageFilter.blur(
@@ -17,67 +20,55 @@ class HeaderBlur extends StatelessWidget {
   );
 
   final double fullStrengthHeight;
+  final double readableHeight;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final tint = scheme.surface.withValues(
-      alpha: scheme.brightness == Brightness.dark ? 0.28 : 0.22,
+      alpha: scheme.brightness == Brightness.dark ? 0.26 : 0.30,
     );
-    final mask = _HeaderMask(fullStrengthHeight);
-    final refracts =
-        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
     return ClipRect(
-      child: SizedBox.expand(
-        child: refracts
-            ? ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: mask.shader,
-                child: LiquidGlass(
-                  borderRadius: BorderRadius.zero,
-                  style: LiquidGlassStyle(
-                    tint: tint,
-                    blur: _sigma,
-                    refraction: 12,
-                    bevel: 12,
-                    rim: 0,
-                  ),
-                ),
-              )
-            : BackdropFilter(
-                filter: _blur,
-                child: CustomPaint(
-                  foregroundPainter: mask,
-                  child: ColoredBox(color: tint),
-                ),
-              ),
+      child: BackdropFilter(
+        filter: _blur,
+        child: CustomPaint(
+          foregroundPainter: _HeaderMask(fullStrengthHeight, readableHeight),
+          child: ColoredBox(color: tint, child: const SizedBox.expand()),
+        ),
       ),
     );
   }
 }
 
 class _HeaderMask extends CustomPainter {
-  const _HeaderMask(this.fullStrengthHeight);
+  const _HeaderMask(this.fullStrengthHeight, this.readableHeight);
 
-  static const _steps = 8;
-  static final _colors = [
-    for (var step = 0; step <= _steps; step++)
-      const Color(
-        0xFFFFFFFF,
-      ).withValues(alpha: 1 - Curves.easeInOut.transform(step / _steps)),
-  ];
+  static const _steps = 32;
+  static const _earlyFade = 0.10;
 
   final double fullStrengthHeight;
+  final double readableHeight;
 
-  ui.Shader shader(Rect bounds) {
+  static double _fadeAt(double fraction, double start) {
+    if (start >= 1) return 0;
+    final t = ((fraction - start) / (1 - start)).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  }
+
+  ui.Shader _shader(Rect bounds) {
     final solid = (fullStrengthHeight / bounds.height).clamp(0.0, 1.0);
+    final readable = (readableHeight / bounds.height).clamp(solid, 1.0);
     return LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: _colors,
-      stops: [
+      colors: [
         for (var step = 0; step <= _steps; step++)
-          solid + (1 - solid) * step / _steps,
+          const Color(0xFFFFFFFF).withValues(
+            alpha:
+                1 -
+                _earlyFade * _fadeAt(step / _steps, solid) -
+                (1 - _earlyFade) * _fadeAt(step / _steps, readable),
+          ),
       ],
     ).createShader(bounds);
   }
@@ -90,11 +81,12 @@ class _HeaderMask extends CustomPainter {
       rect,
       Paint()
         ..blendMode = BlendMode.dstIn
-        ..shader = shader(rect),
+        ..shader = _shader(rect),
     );
   }
 
   @override
   bool shouldRepaint(_HeaderMask oldDelegate) =>
-      fullStrengthHeight != oldDelegate.fullStrengthHeight;
+      fullStrengthHeight != oldDelegate.fullStrengthHeight ||
+      readableHeight != oldDelegate.readableHeight;
 }

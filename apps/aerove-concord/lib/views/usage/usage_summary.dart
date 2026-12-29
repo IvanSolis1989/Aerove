@@ -207,16 +207,18 @@ class UsageSplit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
+    final colors = usageChartColorsOf(context);
     return Row(
       spacing: 10,
       children: [
         for (final (label, value, color) in [
-          (l.usageProxy, sum.proxy, context.colorScheme.primary),
-          (l.direct, sum.direct, DashboardColors.of(context).series2),
+          (l.usageProxy, sum.proxy, colors.proxy),
+          (l.direct, sum.direct, colors.direct),
         ])
           Expanded(
             child: FigureCard(
               dot: color,
+              dotInk: colors.ink,
               label: label,
               figure: dashboardTraffic(value),
             ),

@@ -137,8 +137,70 @@ Finder _menuItem(String label) =>
 
 Widget _proxyGroupsPage(int profileId) => Scaffold(
   title: 'Groups',
-  body: CustomScrollView(slivers: [CustomProxyGroupsSection(profileId)]),
+  body: CustomScrollView(
+    slivers: [
+      SliverSections(slivers: [CustomProxyGroupsSection(profileId)]),
+    ],
+  ),
 );
+
+Future<void> _tapGroupAction(WidgetTester tester, String tooltip) async {
+  final action = find
+      .descendant(
+        of: find.byType(ListHeader),
+        matching: find.byTooltip(tooltip),
+      )
+      .hitTestable();
+  expect(action, findsOneWidget);
+  await tester.tap(action);
+}
+
+Future<({_TestProxyGroups groups, ProxyGroupProvider form})> _openNewGroup(
+  WidgetTester tester, {
+  CoreMocks? mocks,
+}) async {
+  _setViewport(tester);
+  final profile = Profile.custom();
+  final proxyGroups = _TestProxyGroups(const []);
+  final container = ProviderContainer(
+    overrides: [
+      if (mocks != null)
+        coreHandlerProvider.overrideWithValue(mocks.controller),
+      profilesProvider.overrideWith(() => TestProfiles([profile])),
+      currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+      proxyGroupsProvider.overrideWith2((_) => proxyGroups),
+      customProfileDataProvider(profile.id).overrideWith((ref) {
+        final groups =
+            ref.watch(proxyGroupsProvider(profile.id)).value ?? const [];
+        return CustomProfileData(
+          proxyGroups: groups,
+          ruleTargets: {
+            ...RuleTarget.baseTargets,
+            ...groups.map((group) => group.name),
+          },
+        );
+      }),
+    ],
+  );
+  addTearDown(container.dispose);
+  globalState.container = container;
+  container
+      .read(viewSizeProvider.notifier)
+      .update((_) => const Size(1400, 1000));
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: TestApp(child: _proxyGroupsPage(profile.id)),
+    ),
+  );
+  await tester.pump();
+  await _tapGroupAction(tester, currentAppLocalizations.add);
+  await tester.pumpAndSettle();
+  final form = ProviderScope.containerOf(
+    tester.element(find.byType(EditProxyGroupView)),
+  ).read(proxyGroupProvider.notifier);
+  return (groups: proxyGroups, form: form);
+}
 
 void _setViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1400, 1000);
@@ -237,8 +299,9 @@ Future<_TestProfileRules> _pumpRules(WidgetTester tester) async {
       profilesProvider.overrideWith(() => TestProfiles([profile])),
       currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
       profileRulesProvider.overrideWith2((_) => notifier),
-      customProfileDataProvider(profile.id)
-          .overrideWithValue(const CustomProfileData(ruleTargets: {'DIRECT'})),
+      customProfileDataProvider(
+        profile.id,
+      ).overrideWithValue(const CustomProfileData(ruleTargets: {'DIRECT'})),
     ],
   );
   addTearDown(container.dispose);
@@ -380,9 +443,15 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Group 2'));
     await tester.pump();
-    await tester.tap(find.byTooltip(currentAppLocalizations.delete));
+    final l10n = currentAppLocalizations;
+    await _tapGroupAction(tester, l10n.delete);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(currentAppLocalizations.delete));
+    final confirm = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.widgetWithText(TextButton, l10n.delete),
+    );
+    expect(confirm.hitTestable(), findsOneWidget);
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
 
     expect(notifier.deleted.single, {100, 102});
@@ -546,7 +615,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(notifier.orders, isEmpty);
 
-      await tester.tap(find.byGlyph(AppGlyphs.sort));
+      await _tapGroupAction(tester, currentAppLocalizations.sort);
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox).hitTestable(), findsNothing);
       final gesture = await tester.startGesture(
@@ -574,7 +643,7 @@ void main() {
       await _pumpProxyGroups(tester, pushed: true);
       final l10n = currentAppLocalizations;
 
-      await tester.tap(find.byTooltip(l10n.sort));
+      await _tapGroupAction(tester, l10n.sort);
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox).hitTestable(), findsNothing);
       expect(_back.hitTestable(), findsOneWidget);
@@ -583,9 +652,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox).hitTestable(), findsNWidgets(3));
 
-      await tester.tap(find.byTooltip(l10n.sort));
+      await _tapGroupAction(tester, l10n.sort);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip(l10n.add));
+      await _tapGroupAction(tester, l10n.add);
       await tester.pumpAndSettle();
       expect(find.byType(EditProxyGroupView), findsOneWidget);
 
@@ -815,113 +884,28 @@ void main() {
   testWidgets('a saved new group closes without flagging its own copy', (
     tester,
   ) async {
-    _setViewport(tester);
-    final profile = Profile.custom();
-    final proxyGroups = _TestProxyGroups(const []);
-    final container = ProviderContainer(
-      overrides: [
-        profilesProvider.overrideWith(() => TestProfiles([profile])),
-        currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-        proxyGroupsProvider.overrideWith2((_) => proxyGroups),
-        customProfileDataProvider(profile.id).overrideWith((ref) {
-          final groups =
-              ref.watch(proxyGroupsProvider(profile.id)).value ??
-              const <ProxyGroup>[];
-          return CustomProfileData(
-            proxyGroups: groups,
-            ruleTargets: {
-              ...RuleTarget.baseTargets,
-              ...groups.map((group) => group.name),
-            },
-          );
-        }),
-      ],
+    final (:groups, :form) = await _openNewGroup(tester);
+    form.update(
+      (state) => state.copyWith(name: 'Mine', proxies: const ['DIRECT']),
     );
-    addTearDown(container.dispose);
-    globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(1400, 1000));
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: TestApp(child: _proxyGroupsPage(profile.id)),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.byTooltip('Add'));
-    await tester.pumpAndSettle();
-    ProviderScope.containerOf(tester.element(find.byType(EditProxyGroupView)))
-        .read(proxyGroupProvider.notifier)
-        .update(
-          (state) => state.copyWith(name: 'Mine', proxies: const ['DIRECT']),
-        );
     await tester.pumpAndSettle();
     await tester.tap(
       find.widgetWithText(TextButton, currentAppLocalizations.save),
     );
     await _expectClosesWithoutIssues(tester);
 
-    expect(proxyGroups.value.map((group) => group.name), ['Mine']);
+    expect(groups.value.map((group) => group.name), ['Mine']);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('saving a group', () {
-    late _TestProxyGroups proxyGroups;
-    late CoreMocks mocks;
-    late ProviderContainer container;
-
-    Future<ProxyGroupProvider> openNewGroup(WidgetTester tester) async {
-      _setViewport(tester);
-      final profile = Profile.custom();
-      proxyGroups = _TestProxyGroups(const []);
-      mocks = coreMocks();
-      registerFallbackValue(<String>[]);
-      container = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(mocks.controller),
-          profilesProvider.overrideWith(() => TestProfiles([profile])),
-          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
-          proxyGroupsProvider.overrideWith2((_) => proxyGroups),
-          customProfileDataProvider(profile.id).overrideWith((ref) {
-            final groups =
-                ref.watch(proxyGroupsProvider(profile.id)).value ??
-                const <ProxyGroup>[];
-            return CustomProfileData(
-              proxyGroups: groups,
-              ruleTargets: {
-                ...RuleTarget.baseTargets,
-                ...groups.map((group) => group.name),
-              },
-            );
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      globalState.container = container;
-      container
-          .read(viewSizeProvider.notifier)
-          .update((_) => const Size(1400, 1000));
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: TestApp(child: _proxyGroupsPage(profile.id)),
-        ),
-      );
-      await tester.pump();
-      await tester.tap(find.byTooltip('Add'));
-      await tester.pumpAndSettle();
-      return ProviderScope.containerOf(
-        tester.element(find.byType(EditProxyGroupView)),
-      ).read(proxyGroupProvider.notifier);
-    }
+    setUp(() => registerFallbackValue(<String>[]));
 
     testWidgets('an empty fallback the core refuses keeps the group unsaved', (
       tester,
     ) async {
-      final form = await openNewGroup(tester);
+      final (:groups, :form) = await _openNewGroup(tester, mocks: coreMocks());
       form.update(
         (state) => state.copyWith(
           name: 'Mine',
@@ -935,7 +919,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(proxyGroups.value, isEmpty);
+      expect(groups.value, isEmpty);
       expect(find.byType(EditProxyGroupView), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -944,10 +928,12 @@ void main() {
     testWidgets('edits made while the core checks the filters are saved', (
       tester,
     ) async {
-      final form = await openNewGroup(tester);
+      final mocks = coreMocks();
+      final (:groups, :form) = await _openNewGroup(tester, mocks: mocks);
       final checked = Completer<Map<int, String>>();
-      when(() => mocks.api.validateFilters(any()))
-          .thenAnswer((_) => checked.future);
+      when(
+        () => mocks.api.validateFilters(any()),
+      ).thenAnswer((_) => checked.future);
       form.update(
         (state) => state.copyWith(
           name: 'Mine',
@@ -961,12 +947,13 @@ void main() {
       );
       await tester.pump();
       form.update((state) => state.copyWith(name: 'Later'));
-      when(() => mocks.api.validateFilters(any()))
-          .thenAnswer((_) async => const {});
+      when(
+        () => mocks.api.validateFilters(any()),
+      ).thenAnswer((_) async => const {});
       checked.complete(const {});
       await _expectClosesWithoutIssues(tester);
 
-      expect(proxyGroups.value.map((group) => group.name), ['Later']);
+      expect(groups.value.map((group) => group.name), ['Later']);
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -991,8 +978,9 @@ void main() {
     ];
     final mocks = coreMocks();
     registerFallbackValue(<String>[]);
-    when(() => mocks.api.validateFilters(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateFilters(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1263,8 +1251,9 @@ void main() {
     final proxies = RecordingCustomProxies();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) => validated.future);
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) => validated.future);
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1367,8 +1356,9 @@ void main() {
     _setViewport(tester);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {0: 'missing server'});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {0: 'missing server'});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1422,8 +1412,9 @@ void main() {
     _setViewport(tester);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => throw Exception('core down'));
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => throw Exception('core down'));
     final proxies = RecordingCustomProxies();
     final container = ProviderContainer(
       overrides: [
@@ -1481,8 +1472,9 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1584,8 +1576,9 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1652,8 +1645,9 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1768,8 +1762,9 @@ void main() {
     ]);
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1840,8 +1835,9 @@ void main() {
     final action = RecordingClashProvidersAction();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -1889,8 +1885,9 @@ void main() {
     final action = RecordingClashProvidersAction();
     final mocks = coreMocks();
     registerFallbackValue(<Map<String, dynamic>>[]);
-    when(() => mocks.api.validateProxies(any()))
-        .thenAnswer((_) async => const {});
+    when(
+      () => mocks.api.validateProxies(any()),
+    ).thenAnswer((_) async => const {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(mocks.controller),
@@ -2035,8 +2032,9 @@ void main() {
         profilesProvider.overrideWith(() => TestProfiles([profile])),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         proxyGroupsProvider.overrideWith2((_) => _TestProxyGroups(const [])),
-        customProfileDataProvider(profile.id)
-            .overrideWithValue(const CustomProfileData()),
+        customProfileDataProvider(
+          profile.id,
+        ).overrideWithValue(const CustomProfileData()),
       ],
     );
     addTearDown(container.dispose);
@@ -2059,7 +2057,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byTooltip('Add'));
+    await _tapGroupAction(tester, currentAppLocalizations.add);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip(currentAppLocalizations.quickEdit));
     await tester.pump();

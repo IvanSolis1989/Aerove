@@ -2,6 +2,8 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
+import 'package:aerove_concord/ui/icons/icons.dart';
+import 'package:aerove_concord/views/dashboard/widgets/network_controls.dart';
 import 'package:aerove_concord/views/dashboard/widgets/outbound_mode.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/services.dart';
@@ -38,7 +40,11 @@ void main() {
     );
   }
 
-  Future<void> pumpDashboard(WidgetTester tester) async {
+  Future<void> pumpDashboard(
+    WidgetTester tester, {
+    Widget controls = const OutboundModeCard(),
+    bool glass = false,
+  }) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -58,7 +64,13 @@ void main() {
                     Row(
                       children: [
                         Expanded(child: neighbor('left')),
-                        const Expanded(child: OutboundModeCard()),
+                        Expanded(
+                          child: LiquidGlassScope(
+                            enabled: glass,
+                            foregroundEnabled: glass,
+                            child: controls,
+                          ),
+                        ),
                         Expanded(child: neighbor('right')),
                       ],
                     ),
@@ -82,10 +94,13 @@ void main() {
     final texts = find
         .descendant(
           of: find.byWidget(context.widget),
-          matching: find.byType(Text),
+          matching: find.byWidgetPredicate((widget) => widget is Text),
         )
         .evaluate()
-        .map((element) => (element.widget as Text).data)
+        .map((element) {
+          final text = element.widget as Text;
+          return text.data ?? text.textSpan?.toPlainText();
+        })
         .whereType<String>()
         .toList();
     if (texts.isEmpty) {
@@ -189,4 +204,100 @@ void main() {
 
     expect(container.read(patchClashConfigProvider).mode, Mode.global);
   });
+
+  testWidgets('the keyboard-selected mode keeps its ink on the painted fill', (
+    tester,
+  ) async {
+    await pumpDashboard(tester, glass: true);
+    await focusNeighbor(tester, 'left');
+    expect(await walk(tester, LogicalKeyboardKey.arrowRight, steps: 2), [
+      'Rule',
+      'Global',
+    ]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(container.read(patchClashConfigProvider).mode, Mode.global);
+
+    final label = find.text('Global');
+    final selected = find.ancestor(
+      of: label,
+      matching: find.byType(PressRegion),
+    );
+    final fill = find
+        .ancestor(of: selected, matching: find.byType(Container))
+        .first;
+    final element = tester.element(label);
+    final scheme = element.colorScheme;
+    expect(
+      (tester.widget<Container>(fill).decoration! as ShapeDecoration).color,
+      scheme.primary,
+    );
+    expect(tester.widget<Text>(label).style?.color, scheme.onPrimary);
+    final glyph = find.descendant(
+      of: selected,
+      matching: find.byType(GlyphIcon),
+    );
+    expect(tester.widget<GlyphIcon>(glyph).color, scheme.onPrimary);
+    expect(LiquidGlassScope.foregroundOf(element), isFalse);
+    expect(
+      LiquidGlassScope.foregroundOf(tester.element(find.text('Rule'))),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'Android capsules traverse independently and retain direct selection',
+    (tester) async {
+      await pumpDashboard(
+        tester,
+        controls: const DashboardNetworkControls(
+          members: {
+            DashboardWidget.outboundMode,
+            DashboardWidget.vpnButton,
+            DashboardWidget.intranetIp,
+          },
+        ),
+      );
+      await focusNeighbor(tester, 'left');
+      expect(await walk(tester, LogicalKeyboardKey.arrowRight, steps: 4), [
+        'Rule',
+        'VPN',
+        'Allow LAN',
+        'right',
+      ]);
+      expect(container.read(patchClashConfigProvider).mode, Mode.rule);
+
+      expect(await walk(tester, LogicalKeyboardKey.arrowLeft, steps: 3), [
+        'Allow LAN',
+        'VPN',
+        'Rule',
+      ]);
+      for (final (mode, label) in [
+        (Mode.global, 'Global'),
+        (Mode.direct, 'Direct'),
+        (Mode.rule, 'Rule'),
+      ]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(container.read(patchClashConfigProvider).mode, mode);
+        expect(focusedLabel(), label);
+      }
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      final menu = find.byType(PopupMenu);
+      expect(menu, findsOneWidget);
+      Finder item(String label) =>
+          find.descendant(of: menu, matching: find.text(label));
+      for (final label in ['Rule', 'Global', 'Direct']) {
+        expect(item(label), findsOneWidget);
+      }
+      await focusNeighbor(tester, 'Direct');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(container.read(patchClashConfigProvider).mode, Mode.direct);
+      expect(focusedLabel(), 'Direct');
+    },
+  );
 }

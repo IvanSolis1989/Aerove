@@ -4,6 +4,8 @@ import 'dart:ui' show clampDouble, lerpDouble;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card.dart';
 import 'package:prism_ui/card_surface.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/hct/hct.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -51,6 +53,7 @@ class ButtonStyle {
     this.backgroundLayer,
     this.pressLook,
     this.ringStandsOff,
+    this.adaptLabelContrast,
   });
 
   /// Leaves an unset disabled color to the theme and the defaults.
@@ -119,6 +122,9 @@ class ButtonStyle {
   final PressLook? pressLook;
   final bool? ringStandsOff;
 
+  /// Allows this theme-provided label and fill to adapt as a pair.
+  final bool? adaptLabelContrast;
+
   /// This style, taking from [other] what it leaves unset.
   ButtonStyle merge(ButtonStyle? other) {
     if (other == null) {
@@ -140,6 +146,11 @@ class ButtonStyle {
       backgroundLayer: backgroundLayer ?? other.backgroundLayer,
       pressLook: pressLook ?? other.pressLook,
       ringStandsOff: ringStandsOff ?? other.ringStandsOff,
+      adaptLabelContrast:
+          adaptLabelContrast ??
+          ((foregroundColor ?? backgroundColor) == null
+              ? other.adaptLabelContrast
+              : null),
     );
   }
 }
@@ -382,12 +393,15 @@ abstract class _LabelButton extends StatelessWidget {
       tapTargetSize: theme.tapTargetSize,
       pressLook: PressLook.tint,
       ringStandsOff: colors.ringStandsOff,
+      adaptLabelContrast: true,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    var content = child;
+    final child = this.child;
+    final label = _ButtonLabel(child: child);
+    Widget content = label;
     if (icon case final icon?) {
       final scale =
           clampDouble(
@@ -404,7 +418,7 @@ abstract class _LabelButton extends StatelessWidget {
         spacing: lerpDouble(8, 4, scale)!,
         children: [
           icon,
-          Flexible(child: child),
+          Flexible(child: label),
         ],
       );
     }
@@ -415,6 +429,10 @@ abstract class _LabelButton extends StatelessWidget {
       onPressed: onPressed,
       selected: false,
       tooltip: null,
+      tintOnlyFill:
+          child is Text &&
+          (child.runtimeType == Text || child is GlassText) &&
+          actionLabelInheritsColor(child),
       child: content,
     );
   }
@@ -583,6 +601,7 @@ class _StyledButton extends StatefulWidget {
     required this.onPressed,
     required this.selected,
     required this.tooltip,
+    this.tintOnlyFill = false,
     required this.child,
   });
 
@@ -593,6 +612,7 @@ class _StyledButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final bool selected;
   final String? tooltip;
+  final bool tintOnlyFill;
   final Widget child;
 
   @override
@@ -642,6 +662,10 @@ class _StyledButtonState extends State<_StyledButton> {
         property(widget.themeStyle)?.resolve(states) ??
         property(widget.defaults)?.resolve(states);
   }
+
+  bool _hasOwnColors(ButtonStyle? style) =>
+      style?.foregroundColor?.resolve(_states.value) != null ||
+      style?.backgroundColor?.resolve(_states.value) != null;
 
   bool get _stylesHover {
     final hovered = {..._states.value, WidgetState.hovered};
@@ -700,12 +724,50 @@ class _StyledButtonState extends State<_StyledButton> {
     final fill = overlay == null || overlay.a == 0
         ? background ?? Colors.transparent
         : Color.alphaBlend(overlay, background ?? Colors.transparent);
+    final source = _resolveFor((style) => style?.foregroundColor);
+    final themeAdaptsLabel = widget.themeStyle?.adaptLabelContrast;
+    final adaptLabel =
+        source != null &&
+        source.a == 1 &&
+        widget.onPressed != null &&
+        layer == null &&
+        widget.defaults.adaptLabelContrast == true &&
+        !_hasOwnColors(widget.style) &&
+        (themeAdaptsLabel ?? !_hasOwnColors(widget.themeStyle));
+    final foreground = !adaptLabel
+        ? source
+        : fill.a == 1
+        ? _readableOn(source, fill)
+        : _readableWithoutBackdrop(
+            source,
+            colorScheme.brightness,
+            tinted: themeAdaptsLabel == true,
+          );
+    final look = _resolve((style) => style?.pressLook)!;
+    final protectLabelOnPress =
+        adaptLabel &&
+        widget.tintOnlyFill &&
+        look == PressLook.tint &&
+        widget.style?.pressLook == null &&
+        widget.themeStyle?.pressLook == null;
     // Laid out inside the surface as a Material button lays it out inside its
     // ink, so a background and the tooltip's hover span the button.
     Widget content = Padding(
       padding: padding,
       child: Align(widthFactor: 1, heightFactor: 1, child: widget.child),
     );
+    if (adaptLabel) {
+      content = _ButtonLabelContrast(
+        source: source,
+        background:
+            protectLabelOnPress &&
+                fill.a == 0 &&
+                _states.value.contains(WidgetState.pressed)
+            ? foreground!.withValues(alpha: PressSurface.inkAlpha)
+            : fill,
+        child: content,
+      );
+    }
     if (layer != null) {
       content = layer.builder(context, _states.value, content);
     }
@@ -715,11 +777,11 @@ class _StyledButtonState extends State<_StyledButton> {
     return PressSurface(
       fill: fill,
       shape: _resolve((style) => style?.shape)!,
-      look: _resolve((style) => style?.pressLook)!,
+      look: protectLabelOnPress ? PressLook.tintFill : look,
       side: _resolveFor((style) => style?.side) ?? BorderSide.none,
       ringColor: focusRingSide(colorScheme, fill: filled).color,
       ringStandsOff: _resolve((style) => style?.ringStandsOff)!,
-      foreground: _resolveFor((style) => style?.foregroundColor),
+      foreground: foreground,
       iconSize: _resolve((style) => style?.iconSize),
       textStyle: _resolve((style) => style?.textStyle),
       minimum: _constraintsOf(),
@@ -732,6 +794,84 @@ class _StyledButtonState extends State<_StyledButton> {
       childFills: true,
       clipsChild: layer != null,
       child: content,
+    );
+  }
+}
+
+const _buttonTextContrast = 4.7;
+
+Color _readableOn(Color source, Color background) {
+  final light = background.computeLuminance();
+  double contrast(Color color) {
+    final ink = color.computeLuminance();
+    return (math.max(ink, light) + 0.05) / (math.min(ink, light) + 0.05);
+  }
+
+  if (contrast(source) >= _buttonTextContrast) {
+    return source;
+  }
+  final pole = contrast(Colors.black) > contrast(Colors.white)
+      ? Colors.black
+      : Colors.white;
+  var lower = 0.0;
+  var upper = 1.0;
+  for (var step = 0; step < 10; step++) {
+    final amount = (lower + upper) / 2;
+    if (contrast(Color.lerp(source, pole, amount)!) >= _buttonTextContrast) {
+      upper = amount;
+    } else {
+      lower = amount;
+    }
+  }
+  return Color.lerp(source, pole, upper)!;
+}
+
+Color _readableWithoutBackdrop(
+  Color source,
+  Brightness brightness, {
+  required bool tinted,
+}) {
+  // Use a readable tone in the same hue until a backdrop can be sampled.
+  final hct = Hct.fromInt(source.toARGB32());
+  final tone = brightness == Brightness.light
+      ? math.min(hct.tone, tinted ? 24.0 : 38.0)
+      : math.max(hct.tone, tinted ? 88.0 : 75.0);
+  return tone == hct.tone
+      ? source
+      : Color(Hct.from(hct.hue, hct.chroma, tone).toInt());
+}
+
+class _ButtonLabelContrast extends InheritedWidget {
+  const _ButtonLabelContrast({
+    required this.source,
+    required this.background,
+    required super.child,
+  });
+
+  final Color source;
+  final Color background;
+
+  @override
+  bool updateShouldNotify(_ButtonLabelContrast oldWidget) =>
+      source != oldWidget.source || background != oldWidget.background;
+}
+
+class _ButtonLabel extends StatelessWidget {
+  const _ButtonLabel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final contrast = context
+        .dependOnInheritedWidgetOfExactType<_ButtonLabelContrast>();
+    if (contrast == null) {
+      return child;
+    }
+    return GlassActionLabel(
+      source: contrast.source,
+      fill: contrast.background,
+      child: child,
     );
   }
 }

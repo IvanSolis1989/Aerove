@@ -791,9 +791,6 @@ class LiquidGlassGlow {
 /// under it would show through. Without Impeller's shader filters it frosts
 /// but does not bend.
 class LiquidGlass extends StatelessWidget {
-  @visibleForTesting
-  static bool get debugShaderReady => _GlassProgram._program != null;
-
   const LiquidGlass({
     super.key,
     required this.style,
@@ -1313,28 +1310,6 @@ class LiquidGlassPane {
   LiquidGlassPane(this.onReady);
 
   final VoidCallback onReady;
-
-  @visibleForTesting
-  int get debugCornerCurveComputations =>
-      _layer.layer?._cornerComputations ?? 0;
-
-  @visibleForTesting
-  Map<String, int> get debugUniformWork => {
-    'floatWrites': _layer.layer?._debugFloatWrites ?? 0,
-    'unchangedFloatWrites': _layer.layer?._debugUnchangedFloatWrites ?? 0,
-    'samplerWrites': _layer.layer?._debugSamplerWrites ?? 0,
-    'unchangedSamplerWrites': _layer.layer?._debugUnchangedSamplerWrites ?? 0,
-    'shaderCreations': _layer.layer?._debugShaderCreations ?? 0,
-    'uniformCount': _layer.layer?._debugUniformCount ?? 0,
-    'lookComputations': _layer.layer?._debugLookComputations ?? 0,
-    'uniformPasses': _layer.layer?._debugUniformPasses ?? 0,
-    'lookValuesPacked': _layer.layer?._debugLookValuesPacked ?? 0,
-    'lookValuesCompared': _layer.layer?._debugLookValuesCompared ?? 0,
-    'rimComputations': _layer.layer?._debugRimComputations ?? 0,
-    'cachedLookValues': _layer.layer?._lookValues.length ?? 0,
-    'cachedProfileValues': _layer.layer?._lookProfile.length ?? 0,
-  };
-
   final _layer = LayerHandle<_LiquidGlassLayer>();
   final _rimLayer = LayerHandle<_LiquidGlassDecorationLayer>();
   Path? _profiled;
@@ -1387,7 +1362,7 @@ class LiquidGlassPane {
         assert(shadows.isEmpty, 'An outlined pane casts none');
         if (!identical(path, _profiled)) {
           _profiled = path;
-          _profile = liquidGlassProfile(path, rect.size.center(Offset.zero));
+          _profile = _glassProfile(path, rect.size.center(Offset.zero));
         }
         pane
           ..corners = BorderRadius.zero
@@ -1559,30 +1534,6 @@ class _LiquidGlassDecorationLayer extends OffsetLayer {
   }
 }
 
-class _UniformComparisonList extends ListBase<double> {
-  _UniformComparisonList(this.values, this.lookStart, this.onLookValue);
-
-  final List<double> values;
-  final int lookStart;
-  final VoidCallback onLookValue;
-
-  @override
-  int get length => values.length;
-
-  @override
-  set length(int value) => throw UnsupportedError('Read-only uniform view');
-
-  @override
-  double operator [](int index) {
-    if (index >= lookStart) onLookValue();
-    return values[index];
-  }
-
-  @override
-  void operator []=(int index, double value) =>
-      throw UnsupportedError('Read-only uniform view');
-}
-
 class _CaptureUniforms extends ListBase<double> {
   _CaptureUniforms(this.prefix, this.look);
 
@@ -1624,20 +1575,6 @@ class _LiquidGlassLayer extends Layer {
   LiquidGlassRim? rim;
   bool contentBackdrop = false;
   bool _simpleBlur = false;
-  int _cornerComputations = 0;
-  int _debugFloatWrites = 0;
-  int _debugUnchangedFloatWrites = 0;
-  int _debugSamplerWrites = 0;
-  int _debugUnchangedSamplerWrites = 0;
-  int _debugShaderCreations = 0;
-  int _debugUniformCount = 0;
-  int _debugLookComputations = 0;
-  int _debugUniformPasses = 0;
-  int _debugLookValuesPacked = 0;
-  int _debugLookValuesCompared = 0;
-  int _debugRimComputations = 0;
-  List<double> _debugWrittenFloats = const [];
-  ui.Image? _debugWrittenSampler;
   (Size, BorderRadius)? _cornerKey;
   List<double> _curves = const [];
   (
@@ -1659,10 +1596,6 @@ class _LiquidGlassLayer extends Layer {
   List<double> _cornerCurves() {
     final key = (rect.size, corners);
     if (_cornerKey == key) return _curves;
-    assert(() {
-      _cornerComputations++;
-      return true;
-    }());
     _curves = liquidGlassCornerCurves(rect.size, corners);
     _cornerKey = key;
     return _curves;
@@ -1703,7 +1636,6 @@ class _LiquidGlassLayer extends Layer {
   (Rect, BorderRadius, Path?, List<double>, Color)? _plainKey;
   List<Object?>? _coveredKey;
   int _coveredRecordings = 0;
-  final _featherBands = <({Rect rect, int surfaces})>[];
   ui.Image? _frozenImage;
   ui.Picture? _frozenPicture;
   (
@@ -1786,7 +1718,6 @@ class _LiquidGlassLayer extends Layer {
     _coveredKey = null;
     _plainKey = null;
     _capturedPass = pass;
-    _featherBands.clear();
     if (_showingFrozen) return;
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawPicture(_frozenPicture!);
@@ -1880,7 +1811,6 @@ class _LiquidGlassLayer extends Layer {
       return;
     }
     _capturedPass = pass;
-    _featherBands.clear();
     _plainKey = null;
     final key = <Object?>[
       rect,
@@ -1943,7 +1873,8 @@ class _LiquidGlassLayer extends Layer {
     if (_skipped > 0) {
       return;
     }
-    if (_capturedPass == _LiquidGlassHostLayer._activePass) {
+    final pass = _LiquidGlassHostLayer._activePass;
+    if (_capturedPass == pass) {
       if (_captured case final picture?) {
         assert(() {
           if (_captureKey != null && !_showingFrozen) {
@@ -1961,6 +1892,8 @@ class _LiquidGlassLayer extends Layer {
       }
       return;
     }
+    // A host that skipped the enclosing clip has no scene work for this pane.
+    if (pass != null) return;
     _dropCaptured();
     _addFrost(builder);
   }
@@ -1985,9 +1918,7 @@ class _LiquidGlassLayer extends Layer {
       return _lookValues;
     }
     assert(() {
-      _debugLookComputations++;
       LiquidGlassDebug.lookRecomputes++;
-      if (rim != null) _debugRimComputations++;
       return true;
     }());
     final inner = outline == null && skipRim
@@ -2092,14 +2023,6 @@ class _LiquidGlassLayer extends Layer {
         identical(previous.look, values.look)) {
       return listEquals(previous.prefix, values.prefix);
     }
-    assert(() {
-      if (!_simpleBlur && !identical(previous, values)) {
-        values = _UniformComparisonList(values, lookStart, () {
-          _debugLookValuesCompared++;
-        });
-      }
-      return true;
-    }());
     return listEquals(previous, values);
   }
 
@@ -2158,18 +2081,10 @@ class _LiquidGlassLayer extends Layer {
       // NaN must keep the original element-wise comparison and rewrite behavior.
       if (_lookHasNaN) {
         uniforms = prefix..addAll(look);
-        assert(() {
-          _debugLookValuesPacked += uniforms.length - 6 - mapping.length;
-          return true;
-        }());
       } else {
         uniforms = _CaptureUniforms(prefix, look);
       }
     }
-    assert(() {
-      _debugUniformPasses++;
-      return true;
-    }());
     if (_captureKey
         case (
               final image,
@@ -2206,12 +2121,6 @@ class _LiquidGlassLayer extends Layer {
       _captureUniforms = const [];
       _captureSampler = null;
       _contrastSampler = null;
-      assert(() {
-        _debugShaderCreations++;
-        _debugWrittenFloats = const [];
-        _debugWrittenSampler = null;
-        return true;
-      }());
     }
     final shader = program == null
         ? null
@@ -2220,14 +2129,6 @@ class _LiquidGlassLayer extends Layer {
       if (!identical(_captureSampler, atlas)) {
         shader.setImageSampler(0, atlas, filterQuality: FilterQuality.low);
         _captureSampler = atlas;
-        assert(() {
-          _debugSamplerWrites++;
-          if (identical(_debugWrittenSampler, atlas)) {
-            _debugUnchangedSamplerWrites++;
-          }
-          _debugWrittenSampler = atlas;
-          return true;
-        }());
       }
       final colorSource = contrast ?? atlas;
       if (!identical(_contrastSampler, colorSource)) {
@@ -2247,31 +2148,12 @@ class _LiquidGlassLayer extends Layer {
           ? uniforms.prefix
           : uniforms;
       for (final (index, value) in compared.indexed) {
-        assert(() {
-          if (index >= lookOffset && _captureUniforms.length > index) {
-            _debugLookValuesCompared++;
-          }
-          return true;
-        }());
         if (_captureUniforms.length <= index ||
             _captureUniforms[index] != value) {
           shader.setFloat(index, value);
-          assert(() {
-            _debugFloatWrites++;
-            if (_debugWrittenFloats.length > index &&
-                _debugWrittenFloats[index] == value) {
-              _debugUnchangedFloatWrites++;
-            }
-            return true;
-          }());
         }
       }
       _captureUniforms = uniforms;
-      assert(() {
-        _debugUniformCount = uniforms.length;
-        _debugWrittenFloats = uniforms;
-        return true;
-      }());
     }
     void paintLive(Canvas canvas) {
       if (shader == null) {
@@ -2315,7 +2197,6 @@ class _LiquidGlassLayer extends Layer {
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    _featherBands.clear();
     if (visible != null &&
         feathers.isNotEmpty &&
         (_frozenPicture != null ||
@@ -2430,7 +2311,6 @@ class _LiquidGlassLayer extends Layer {
             covered,
             strip,
           ).getBounds().isEmpty;
-      _featherBands.add((rect: bounds, surfaces: simple ? 3 : 5));
       canvas
         ..save()
         ..clipPath(strip, doAntiAlias: false)
@@ -2560,7 +2440,6 @@ class _LiquidGlassLayer extends Layer {
     _coveredKey = null;
     _plainKey = null;
     _showingFrozen = false;
-    _featherBands.clear();
     _hold(null);
     _freezeBody?.dispose();
     _freezeBody = null;
@@ -2575,11 +2454,6 @@ class _LiquidGlassLayer extends Layer {
     _lookValues = const [];
     _lookProfile = const [];
     _lookHasNaN = false;
-    assert(() {
-      _debugWrittenFloats = const [];
-      _debugWrittenSampler = null;
-      return true;
-    }());
   }
 
   void _hold(ui.Picture? captured) {
@@ -2680,8 +2554,7 @@ Rect liquidGlassInner(
 
 /// How far [outline] reaches from [center] along [_profileTurns] even turns,
 /// the first toward +x and the rest toward +y, as the shader reads it.
-@visibleForTesting
-List<double> liquidGlassProfile(Path outline, Offset center) {
+List<double> _glassProfile(Path outline, Offset center) {
   const step = 2 * math.pi / _profileTurns;
   final profile = List<double>.filled(_profileTurns, 0);
   void cross(Offset from, Offset to) {

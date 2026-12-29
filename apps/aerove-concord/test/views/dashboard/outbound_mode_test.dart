@@ -101,6 +101,38 @@ void main() {
     expect(container.read(patchClashConfigProvider).mode, Mode.direct);
   });
 
+  testWidgets('a glass capsule releases its press when editing disables it', (
+    tester,
+  ) async {
+    Widget capsule({required bool enabled}) => LiquidGlassScope(
+      enabled: true,
+      child: DashboardNetworkControls(
+        members: const {DashboardWidget.vpnButton},
+        enabled: enabled,
+      ),
+    );
+    final vpn = find.byKey(const ValueKey('dashboard-control-vpnButton'));
+    final pane = find.descendant(of: vpn, matching: find.byType(LiquidGlass));
+    final selected = container.read(vpnSettingProvider).enable;
+    await pump(tester, capsule(enabled: true));
+
+    final press = await tester.startGesture(tester.getCenter(vpn));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(tester.widget<LiquidGlass>(pane).pressed, isTrue);
+
+    await pump(tester, capsule(enabled: false));
+    expect(tester.widget<LiquidGlass>(pane).pressed, isFalse);
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(container.read(vpnSettingProvider).enable, selected);
+
+    await pump(tester, capsule(enabled: true));
+    await tester.tap(vpn);
+    await tester.pumpAndSettle();
+    expect(container.read(vpnSettingProvider).enable, !selected);
+    expect(tester.widget<LiquidGlass>(pane).pressed, isFalse);
+  });
+
   testWidgets('the card shows every mode with its own glyph', (tester) async {
     await pump(tester, const OutboundModeCard());
 
@@ -120,8 +152,9 @@ void main() {
     tester,
   ) async {
     await pump(tester, const OutboundModeCard());
-    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
-        .colorScheme;
+    final colorScheme = Theme.of(
+      tester.element(find.byType(OutboundModeCard)),
+    ).colorScheme;
     expect(decorationOf(tester, Mode.rule).color, colorScheme.primary);
     final innerRadius = startRadiusOf(tester, Mode.direct);
 
@@ -139,8 +172,9 @@ void main() {
       tester,
       const LiquidGlassScope(enabled: true, child: OutboundModeCard()),
     );
-    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
-        .colorScheme;
+    final colorScheme = Theme.of(
+      tester.element(find.byType(OutboundModeCard)),
+    ).colorScheme;
 
     final pane = find.byType(LiquidGlass);
     expect(pane, findsOneWidget);
@@ -159,8 +193,9 @@ void main() {
     tester,
   ) async {
     await pump(tester, const OutboundModeCard());
-    final colorScheme = Theme.of(tester.element(find.byType(OutboundModeCard)))
-        .colorScheme;
+    final colorScheme = Theme.of(
+      tester.element(find.byType(OutboundModeCard)),
+    ).colorScheme;
     double swellOf(Mode mode) {
       final box = tester.renderObject<RenderBox>(buttonOf(mode));
       return ElasticPress.paintBoundsOf(box).width / box.size.width;

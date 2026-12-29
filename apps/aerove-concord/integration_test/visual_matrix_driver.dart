@@ -10,8 +10,12 @@ Future<void> main() async {
   }
   final screenshots = Directory('$path/screenshots');
   final pages = Directory('$path/supplementary');
+  final interactions = Directory('$path/interactions');
+  final controls = Directory('$path/interaction-controls');
   await screenshots.create(recursive: true);
   await pages.create(recursive: true);
+  await interactions.create(recursive: true);
+  await controls.create(recursive: true);
   final names = <String>{};
   await integrationDriver(
     onScreenshot: (name, bytes, [_]) async {
@@ -21,10 +25,23 @@ Future<void> main() async {
       final isPage = RegExp(
         r'^(proxies|tools|profiles)-(standard|ultra)-aurora-dark$',
       ).hasMatch(name);
-      if ((!isDashboard && !isPage) || !names.add(name)) {
+      final isInteraction = RegExp(
+        r'^(press-dashboard-edit|scroll-proxies|scroll-tools)-(none|standard|ultra)-aurora-dark$',
+      ).hasMatch(name);
+      final isControl = RegExp(
+        r'^idle-dashboard-edit-(none|standard|ultra)-aurora-dark$',
+      ).hasMatch(name);
+      if ((!isDashboard && !isPage && !isInteraction && !isControl) ||
+          !names.add(name)) {
         return false;
       }
-      final directory = isDashboard ? screenshots : pages;
+      final directory = isDashboard
+          ? screenshots
+          : isPage
+          ? pages
+          : isInteraction
+          ? interactions
+          : controls;
       await File('${directory.path}/$name.png').writeAsBytes(bytes);
       return true;
     },
@@ -34,6 +51,12 @@ Future<void> main() async {
       );
       await File('$path/page-frames.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert(data?['pageFrames']),
+      );
+      await File('$path/interaction-frames.json').writeAsString(
+        const JsonEncoder.withIndent('  ').convert(data?['interactionFrames']),
+      );
+      await File('$path/performance.json').writeAsString(
+        const JsonEncoder.withIndent('  ').convert(data?['performance']),
       );
     },
     writeResponseOnFailure: true,

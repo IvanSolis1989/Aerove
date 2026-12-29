@@ -1,37 +1,93 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:aerove_concord/common/app_localizations.dart';
 import 'package:aerove_concord/common/app_ports.dart';
 import 'package:aerove_concord/common/aurora_rotation.dart';
+import 'package:aerove_concord/core/service_probe.dart' show routedOutbound;
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/l10n/l10n.dart';
 import 'package:aerove_concord/manager/theme_manager.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/pages/home.dart';
+import 'package:aerove_concord/providers/ip_quality.dart';
+import 'package:aerove_concord/providers/outbound_ip.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/providers/routed_probe.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/appearance.dart';
 import 'package:aerove_concord/ui/aurora_wallpaper.dart';
+import 'package:aerove_concord/ui/icons/icons.dart' show GlyphIcon;
 import 'package:aerove_concord/ui/ui.dart';
 import 'package:aerove_concord/views/dashboard/dashboard.dart';
+import 'package:aerove_concord/views/dashboard/widgets/current_outbound.dart';
 import 'package:aerove_concord/views/dashboard/widgets/status_card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
 import 'package:aerove_concord/views/navigation.dart';
 import 'package:aerove_concord/views/views.dart'
     show ProfilesView, ProxiesView, ToolsView;
 import 'package:aerove_concord/widgets/appearance.dart';
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:prism_ui/header_blur.dart';
 
 import '../test/helpers/core_mocks.dart';
 import '../test/helpers/mitm_fakes.dart';
 import '../test/helpers/test_profiles.dart';
 
+part 'visual_matrix_interactions.dart';
+part 'visual_matrix_performance.dart';
+
 const _locale = Locale('zh', 'CN');
+const _offlineIp = '192.0.2.25';
+const _offlineCountry = 'GB';
+const _offlineOrganization = '示例国际网络研究与质量验证中心联合接入及跨区域传输实验室（离线样本）';
+const _offlineOutboundRecord = {
+  'source': 'offline-synthetic-documentation-address',
+  'ip': _offlineIp,
+  'countryCode': _offlineCountry,
+  'organization': _offlineOrganization,
+};
+const _offlineQuality = IpQuality(
+  ip: _offlineIp,
+  type: IpType.residential,
+  organization: _offlineOrganization,
+  reports: [
+    IpSourceReport(
+      source: IpQualitySource.ipLocate,
+      vpn: false,
+      proxy: false,
+      tor: false,
+      abuser: false,
+    ),
+  ],
+);
+
+class _OfflineOutboundProbe extends OutboundIpProbe {
+  @override
+  RoutedProbeState<String, IpInfo> build() => const RoutedProbeState({
+    routedOutbound: ProbeEntry(
+      phase: ProbePhase.fresh,
+      value: IpInfo(ip: _offlineIp, countryCode: _offlineCountry),
+    ),
+  });
+
+  @override
+  void watch(String target) {}
+
+  @override
+  void unwatch(String target) {}
+
+  @override
+  void refresh(Iterable<String> targets) {}
+}
+
 const _sampleProfile = Profile(
   id: 1,
   label: '演示配置',
@@ -73,7 +129,14 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final frames = <String, Object?>{};
   final pageFrames = <String, Object?>{};
-  binding.reportData = {'dashboardFrames': frames, 'pageFrames': pageFrames};
+  final interactionFrames = <String, Object?>{};
+  final performance = <String, Object?>{};
+  binding.reportData = {
+    'dashboardFrames': frames,
+    'pageFrames': pageFrames,
+    'interactionFrames': interactionFrames,
+    'performance': performance,
+  };
   setUpAll(GlassInk.prepare);
 
   for (final dark in [false, true]) {
@@ -99,6 +162,7 @@ void main() {
           await _drawFrames(tester);
           expect(find.byType(DashboardView), findsOneWidget);
           expect(find.byType(StatusCard), findsOneWidget);
+          _expectOfflineOutbound(tester);
           expect(
             tester
                 .widget<NavigationDock>(find.byType(NavigationDock))
@@ -149,7 +213,12 @@ void main() {
             before,
             aurora: aurora,
           );
-          await binding.takeScreenshot(name);
+          final captureWindow = await _captureFrame(
+            binding,
+            tester,
+            name,
+            material,
+          );
           frames[name] = {
             'capture': 'Android integration_test FlutterSurface',
             'route': 'HomeRoute',
@@ -159,12 +228,14 @@ void main() {
             'devicePixelRatio': view.devicePixelRatio,
             'auroraSeed': theme.auroraSeed,
             'dockSelection': 'dashboard',
+            'offlineOutbound': _offlineOutboundRecord,
             'maskedTrafficStrokes': inkedCharts ? 2 : 0,
             'maskedTrafficReadings': aurora,
             'trafficKiB': [
               for (final (up, down) in _traffic) [up, down],
             ],
             ...optics,
+            'captureWindow': captureWindow,
           };
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
@@ -215,18 +286,28 @@ void main() {
           aurora: true,
         );
         final name = '${label.name}-${material.name}-aurora-dark';
-        await binding.takeScreenshot(name);
+        final captureWindow = await _captureFrame(
+          binding,
+          tester,
+          name,
+          material,
+        );
         final physicalSize = tester.view.physicalSize;
         pageFrames[name] = {
           'page': label.name,
           'dockSelection': label.name,
           'physicalSize': [physicalSize.width, physicalSize.height],
           ...optics,
+          'captureWindow': captureWindow,
         };
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
+  }
+  _registerInteractionCaptures(binding, interactionFrames);
+  if (_enablePerformanceProbe) {
+    _registerPerformanceProbe(binding, performance);
   }
 }
 
@@ -234,23 +315,42 @@ Future<ProviderContainer> _mountFixture(
   WidgetTester tester,
   ThemeProps theme, {
   bool demoProfiles = false,
+  bool scrollableProxies = false,
+  bool enableAnimations = false,
 }) async {
+  final groups = scrollableProxies
+      ? [
+          _sampleGroups.single.copyWith(
+            all: [
+              ..._sampleGroups.single.all,
+              for (var number = 1; number <= 40; number++)
+                Proxy(name: '演示节点 $number', type: 'Direct'),
+            ],
+          ),
+        ]
+      : _sampleGroups;
   final previousNavigation = navigationPort;
   navigationPort = navigation;
   addTearDown(() => navigationPort = previousNavigation);
   final container = ProviderContainer(
     overrides: [
       noMitmCertificate,
+      outboundIpProbeProvider.overrideWith(_OfflineOutboundProbe.new),
+      ipQualityProvider.overrideWith((_, _) async => _offlineQuality),
       profilesProvider.overrideWith(
         () => TestProfiles([if (demoProfiles) _sampleProfile]),
       ),
       if (demoProfiles) ...[
         currentProfileIdProvider.overrideWithBuild((_, _) => _sampleProfile.id),
-        groupsProvider.overrideWithValue(_sampleGroups),
+        groupsProvider.overrideWithValue(groups),
         currentGroupsStateProvider.overrideWithValue(
-          const GroupsState(value: _sampleGroups),
+          GroupsState(value: groups),
         ),
       ],
+      if (scrollableProxies)
+        proxiesStyleSettingProvider.overrideWithBuild(
+          (_, _) => const ProxiesStyleProps(type: ProxiesType.list),
+        ),
       coreHandlerProvider.overrideWithValue(coreMocks().controller),
       coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.disconnected),
       initProvider.overrideWithBuild((_, _) => true),
@@ -275,7 +375,13 @@ Future<ProviderContainer> _mountFixture(
   for (final (up, down) in _traffic) {
     traffic.addTraffic(Traffic(up: up * 1024, down: down * 1024));
   }
-  await tester.pumpWidget(_DashboardApp(container: container, theme: theme));
+  await tester.pumpWidget(
+    _DashboardApp(
+      container: container,
+      theme: theme,
+      enableAnimations: enableAnimations,
+    ),
+  );
   return container;
 }
 
@@ -288,6 +394,33 @@ Future<void> _drawFrames(WidgetTester tester) async {
   expect(find.byType(ErrorWidget), findsNothing);
   expect(find.byType(HomePage), findsOneWidget);
   expect(find.byType(LiquidGlassHost), findsOneWidget);
+}
+
+void _expectOfflineOutbound(WidgetTester tester) {
+  final card = find.byType(StatusCard);
+  expect(
+    find.descendant(of: card, matching: find.byType(StatusCardHeader)),
+    findsOneWidget,
+  );
+  final outbound = find.descendant(
+    of: card,
+    matching: find.byType(ExitStatusContent),
+  );
+  expect(outbound, findsOneWidget);
+  expect(
+    find.descendant(of: outbound, matching: find.text(_offlineIp)),
+    findsOneWidget,
+  );
+  final organization = find.descendant(
+    of: outbound,
+    matching: find.text(_offlineOrganization),
+  );
+  expect(organization, findsOneWidget);
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: organization, matching: find.byType(RichText)),
+  );
+  expect(paragraph.overflow, TextOverflow.ellipsis);
+  expect(paragraph.didExceedMaxLines, isTrue);
 }
 
 typedef _DrawCounts = ({
@@ -305,6 +438,46 @@ _DrawCounts _drawCounts() => (
   blur: LiquidGlassDebug.standardBlurDraws,
   ink: LiquidGlassDebug.inkFilterDraws,
 );
+
+Future<Map<String, int>> _captureFrame(
+  IntegrationTestWidgetsFlutterBinding binding,
+  WidgetTester tester,
+  String name,
+  LiquidGlassMode material,
+) async {
+  final before = _drawCounts();
+  // Submit the already warmed pane again in the same window as the PNG readback.
+  for (final pane in find.byType(LiquidGlass).evaluate()) {
+    pane.findRenderObject()?.markNeedsPaint();
+  }
+  await tester.pump();
+  await binding.takeScreenshot(name);
+  final after = _drawCounts();
+  final displaced = after.displaced - before.displaced;
+  final fallback = after.fallback - before.fallback;
+  final blurred = after.blur - before.blur;
+  if (material == LiquidGlassMode.ultra) {
+    expect(
+      displaced,
+      greaterThan(0),
+      reason: '$name did not submit a refracting draw during capture',
+    );
+    expect(fallback, 0, reason: '$name fell back during screenshot capture');
+  }
+  if (material == LiquidGlassMode.standard) {
+    expect(
+      blurred,
+      greaterThan(0),
+      reason: '$name did not submit a frosted draw during capture',
+    );
+  }
+  return {
+    'displacedDraws': displaced,
+    'refractionFallbackDraws': fallback,
+    'standardBlurDraws': blurred,
+    'inkFilterDraws': after.ink - before.ink,
+  };
+}
 
 Map<String, Object?> _checkOptics(
   BuildContext context,
@@ -340,7 +513,7 @@ Map<String, Object?> _checkOptics(
       expect(blurred, greaterThan(0));
     case LiquidGlassMode.ultra:
       expect(ui.ImageFilter.isShaderFilterSupported, isTrue);
-      expect(LiquidGlass.debugShaderReady, isTrue);
+      expect(LiquidGlassDebug.shaderReady, isTrue);
       expect(refractions.any((value) => value != 0), isTrue);
       expect(captures, greaterThan(0));
       expect(displaced, greaterThan(0));
@@ -359,10 +532,15 @@ Map<String, Object?> _checkOptics(
 }
 
 class _DashboardApp extends StatelessWidget {
-  const _DashboardApp({required this.container, required this.theme});
+  const _DashboardApp({
+    required this.container,
+    required this.theme,
+    required this.enableAnimations,
+  });
 
   final ProviderContainer container;
   final ThemeProps theme;
+  final bool enableAnimations;
 
   @override
   Widget build(BuildContext context) {
@@ -387,9 +565,10 @@ class _DashboardApp extends StatelessWidget {
           builder: (_, child) => ThemeManager(child: child!),
           surfaceBuilder: (child) => Builder(
             builder: (context) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(disableAnimations: true, highContrast: false),
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: !enableAnimations,
+                highContrast: false,
+              ),
               child: AeroApplicationSurface(child: child),
             ),
           ),

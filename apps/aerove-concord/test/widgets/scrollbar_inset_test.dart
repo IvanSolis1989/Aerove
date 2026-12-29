@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:aerove_concord/ui/ui.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +29,26 @@ Widget _sheet(Widget body) {
 
 double _trackTop(WidgetTester tester) =>
     scrollbarPainter(tester).padding.resolve(TextDirection.ltr).top;
+
+Future<Color?> _paintedColorAt(WidgetTester tester, Offset point) =>
+    tester.runAsync(() async {
+      final root = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final origin = Offset(point.dx.floorToDouble(), point.dy.floorToDouble());
+      final image = await root.toImage(origin & const Size(1, 1));
+      try {
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        return Color.fromARGB(
+          bytes.getUint8(3),
+          bytes.getUint8(0),
+          bytes.getUint8(1),
+          bytes.getUint8(2),
+        );
+      } finally {
+        image.dispose();
+      }
+    });
 
 final _desktop = TargetPlatformVariant.only(TargetPlatform.macOS);
 const _everyPlatform = TargetPlatformVariant({
@@ -188,23 +211,49 @@ void main() {
   testWidgets('a sheet header lets what scrolls under it read through', (
     tester,
   ) async {
-    await tester.pumpWidget(_sheet(_list()));
+    const marker = Color(0xffff4050);
+    setTestView(tester, const Size(400, 800));
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _sheet(
+        Builder(
+          builder: (context) => ListView(
+            controller: scroll,
+            padding: EdgeInsets.only(top: context.contentTopPadding),
+            children: const [
+              SizedBox(height: 40, child: Text('0')),
+              SizedBox(
+                height: 40,
+                child: ColoredBox(color: marker, child: Text('1')),
+              ),
+              SizedBox(height: 900),
+            ],
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    final cover = tester.widget<DecoratedBox>(
-      find
-          .descendant(
-            of: find.ancestor(
-              of: find.byType(SheetToolBar),
-              matching: find.byType(FloatingHeader),
-            ),
-            matching: find.byType(DecoratedBox),
-          )
-          .first,
+    final header = find.byType(SheetToolBar);
+    final bounds = tester.getRect(header);
+    expect(tester.getTopLeft(find.text('0')).dy, bounds.bottom);
+    scroll.jumpTo(60);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(header), bounds);
+    final overlap = tester.getRect(find.text('1')).intersect(bounds);
+    expect(overlap.isEmpty, isFalse);
+    expect(
+      await _paintedColorAt(
+        tester,
+        Offset(overlap.right - 24, overlap.center.dy),
+      ),
+      marker,
     );
-    final gradient = (cover.decoration as BoxDecoration).gradient;
-    expect(gradient, isA<LinearGradient>());
-    expect(gradient!.colors.map((color) => color.a), everyElement(lessThan(1)));
+    expect(
+      find.ancestor(of: header, matching: find.byType(FloatingHeader)),
+      findsNothing,
+    );
   });
 
   for (final type in [null, SheetType.page, SheetType.sideSheet]) {
@@ -228,7 +277,7 @@ void main() {
             of: find.byType(AppBar),
             matching: find.byType(FloatingHeader),
           ),
-          findsOneWidget,
+          type == SheetType.sideSheet ? findsNothing : findsOneWidget,
         );
         final barBottom = tester.getRect(find.byType(AppBar)).bottom;
         expect(tester.getRect(find.text('0')).top, barBottom);

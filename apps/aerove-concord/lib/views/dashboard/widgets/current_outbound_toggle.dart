@@ -5,15 +5,21 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/common/surface_material.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/ui/appearance.dart';
+import 'package:aerove_concord/ui/aurora_wallpaper.dart';
+import 'package:aerove_concord/ui/frame_pacer.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderOffstage, RenderOpacity, RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart';
 import 'package:prism_ui/shapes/shapes.dart' hide Cubic;
 
 import 'card.dart';
+
+part 'outbound_droplet.dart';
 
 const outboundMorphDuration = Duration(milliseconds: 450);
 const _stateDuration = Duration(milliseconds: 150);
@@ -24,48 +30,6 @@ Path _morphPath(double progress) => _startMorph.toPath(progress: progress);
 
 double _morphTurn(double progress) => progress * 2 * math.pi / 9;
 
-// The Aerove start control uses the previous radial droplet outline.
-Path _dropletPath(double progress) {
-  const segments = 24;
-  const step = 2 * math.pi / segments;
-  final base = 0.41 + 0.025 * progress;
-  final squeeze = 0.168 * progress * (1 - progress);
-  final phase = progress * 1.2;
-
-  (Offset, Offset) sample(double angle) {
-    final tilt = 2 * angle + 1.1 + phase;
-    final lobe = 3 * angle + 0.6 - 0.7 * phase;
-    final reach =
-        base *
-        (1 +
-            squeeze * math.cos(2 * angle) +
-            0.025 * math.cos(tilt) +
-            0.03 * math.cos(lobe));
-    final rise =
-        -base *
-        (2 * squeeze * math.sin(2 * angle) +
-            0.05 * math.sin(tilt) +
-            0.09 * math.sin(lobe));
-    final axis = Offset(math.cos(angle), math.sin(angle));
-    return (
-      const Offset(0.5, 0.5) + axis * reach,
-      axis * rise + Offset(-axis.dy, axis.dx) * reach,
-    );
-  }
-
-  var (point, tangent) = sample(0);
-  final path = Path()..moveTo(point.dx, point.dy);
-  for (var index = 1; index <= segments; index++) {
-    final (end, endTangent) = sample(index * step);
-    final out = point + tangent * (step / 3);
-    final into = end - endTangent * (step / 3);
-    path.cubicTo(out.dx, out.dy, into.dx, into.dy, end.dx, end.dy);
-    point = end;
-    tangent = endTangent;
-  }
-  return path..close();
-}
-
 /// What the start buttons share: the tap, the name they announce, and the M3
 /// state layer, which each paints inside its shape: the card's decoration
 /// covers the button, so ink on the card would never show.
@@ -73,11 +37,13 @@ class _StartPress extends ConsumerStatefulWidget {
   const _StartPress({
     required this.running,
     required this.suspended,
+    this.elastic = true,
     required this.builder,
   });
 
   final bool running;
   final bool suspended;
+  final bool elastic;
   final Widget Function(double overlay, BorderSide? ring, bool pressed) builder;
 
   @override
@@ -110,6 +76,11 @@ class _StartPressState extends ConsumerState<_StartPress> {
         : requested
         ? appLocalizations.stop
         : appLocalizations.start;
+    final feedback = TweenAnimationBuilder<double>(
+      tween: Tween(end: _overlay),
+      duration: context.motionDuration(_stateDuration),
+      builder: (_, overlay, _) => widget.builder(overlay, ring, _pressed),
+    );
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -121,14 +92,7 @@ class _StartPressState extends ConsumerState<_StartPress> {
           onHover: (value) => setState(() => _hovered = value),
           onFocusChange: (value) => setState(() => _focused = value),
           onPressChange: (value) => setState(() => _pressed = value),
-          child: ElasticPress(
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: _overlay),
-              duration: context.motionDuration(_stateDuration),
-              builder: (_, overlay, _) =>
-                  widget.builder(overlay, ring, _pressed),
-            ),
-          ),
+          child: widget.elastic ? ElasticPress(child: feedback) : feedback,
         ),
       ),
     );
@@ -164,21 +128,33 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
   );
   late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
-    curve: Curves.easeOutBack,
-    reverseCurve: Curves.easeInCubic,
+    curve: widget.droplet ? _dropletSpring : Curves.easeOutBack,
+    reverseCurve: widget.droplet ? _dropletFall : Curves.easeInCubic,
   );
+
+  bool get _stillDroplet => widget.droplet && _dropletMotionReduced(context);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _controller.duration = context.motionDuration(outboundMorphDuration);
+    if (_stillDroplet) _controller.value = widget.running ? 1 : 0;
   }
 
   @override
   void didUpdateWidget(OutboundStartToggle oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.droplet != widget.droplet) {
+      _progress
+        ..curve = widget.droplet ? _dropletSpring : Curves.easeOutBack
+        ..reverseCurve = widget.droplet ? _dropletFall : Curves.easeInCubic;
+    }
     if (oldWidget.running != widget.running) {
-      widget.running ? _controller.forward() : _controller.reverse();
+      if (_stillDroplet) {
+        _controller.value = widget.running ? 1 : 0;
+      } else {
+        widget.running ? _controller.forward() : _controller.reverse();
+      }
     }
   }
 
@@ -195,6 +171,8 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
     final size = widget.size;
     final material = AeroAppearance.materialOf(context);
     final glass = widget.droplet && material != LiquidGlassMode.none;
+    final highlight =
+        widget.droplet && !glass && !MediaQuery.highContrastOf(context);
     final fill = colorScheme.primary;
     final ink = glass ? colorScheme.onSurfaceVariant : colorScheme.onPrimary;
     final glyph = SizedBox.square(
@@ -209,7 +187,9 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
               )
             : TweenAnimationBuilder<double>(
                 tween: Tween(end: widget.running ? 1 : 0),
-                duration: context.motionDuration(outboundMorphDuration),
+                duration: _stillDroplet
+                    ? Duration.zero
+                    : context.motionDuration(outboundMorphDuration),
                 curve: Curves.easeOutBack,
                 builder: (_, progress, _) => GlyphIcon(
                   AppGlyphs.playPause(progress),
@@ -225,12 +205,19 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
           ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.15)
           : Colors.transparent,
     );
-    return _StartPress(
-      running: widget.running,
-      suspended: widget.suspended,
-      builder: (overlay, ring, pressed) => AnimatedBuilder(
-        animation: _progress,
-        builder: (_, child) => CustomPaint(
+    Widget face(
+      double overlay,
+      BorderSide? ring,
+      bool pressed,
+      Widget? child, {
+      ({ValueListenable<double> drift, double press})? skin,
+    }) => AnimatedBuilder(
+      animation: _progress,
+      builder: (_, child) {
+        final droplet = skin == null
+            ? null
+            : _DropletShape(_progress.value, skin.press, skin.drift);
+        return CustomPaint(
           painter: _MorphPainter(
             progress: _progress.value,
             color: glass
@@ -243,46 +230,61 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
               _ => colorScheme.primary.withValues(alpha: 0.3),
             },
             ring: ring,
-            droplet: widget.droplet,
+            droplet: droplet,
+            highlight: highlight,
           ),
           child: glass
               ? LiquidGlass(
                   style: pane,
-                  clipper: _DropletClipper(_progress.value),
+                  clipper: _DropletClipper(droplet!),
                   pressed: pressed,
                   child: child,
                 )
               : child,
-        ),
-        child: glass ? glyph : SolidDashboardInk(child: glyph),
-      ),
+        );
+      },
+      child: child,
+    );
+    final visibleGlyph = glass ? glyph : SolidDashboardInk(child: glyph);
+    return _StartPress(
+      running: widget.running,
+      suspended: widget.suspended,
+      elastic: !widget.droplet,
+      builder: (overlay, ring, pressed) => widget.droplet
+          ? _DropletDrift(
+              moving: widget.running && !widget.suspended,
+              builder: (drift) => TweenAnimationBuilder<double>(
+                tween: Tween(end: pressed ? 1 : 0),
+                duration: _stillDroplet
+                    ? Duration.zero
+                    : pressed
+                    ? _dropletPressDuration
+                    : _dropletReleaseDuration,
+                curve: pressed ? Curves.easeOutCubic : _dropletSpring,
+                builder: (_, press, child) => face(
+                  overlay,
+                  ring,
+                  pressed,
+                  child,
+                  skin: (drift: drift, press: press),
+                ),
+                child: visibleGlyph,
+              ),
+            )
+          : face(overlay, ring, pressed, visibleGlyph),
     );
   }
 }
 
-class _DropletClipper extends CustomClipper<Path> {
-  const _DropletClipper(this.progress);
-
-  final double progress;
-
-  @override
-  Path getClip(Size size) => _dropletPath(
-    progress,
-  ).transform(Matrix4.diagonal3Values(size.width, size.height, 1).storage);
-
-  @override
-  bool shouldReclip(_DropletClipper oldClipper) =>
-      oldClipper.progress != progress;
-}
-
 class _MorphPainter extends CustomPainter {
-  const _MorphPainter({
+  _MorphPainter({
     required this.progress,
     required this.color,
     required this.shadow,
     required this.ring,
     required this.droplet,
-  });
+    required this.highlight,
+  }) : super(repaint: droplet?.drift);
 
   static const _shadowOffset = Offset(0, 6);
   static const _shadowBlur = 14.0;
@@ -291,15 +293,16 @@ class _MorphPainter extends CustomPainter {
   final Color? color;
   final Color shadow;
   final BorderSide? ring;
-  final bool droplet;
+  final _DropletShape? droplet;
+  final bool highlight;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = droplet ? _dropletPath(progress) : _morphPath(progress);
+    final path = droplet?.outline ?? _morphPath(progress);
     canvas
       ..save()
       ..translate(size.width / 2, size.height / 2)
-      ..rotate(droplet ? 0 : _morphTurn(progress))
+      ..rotate(droplet == null ? _morphTurn(progress) : 0)
       ..scale(size.width, size.height)
       ..translate(-0.5, -0.5);
     if (shadow.a > 0) {
@@ -322,6 +325,9 @@ class _MorphPainter extends CustomPainter {
     }
     if (color case final fill?) {
       canvas.drawPath(path, Paint()..color = fill);
+      if (highlight) {
+        canvas.drawPath(path, Paint()..shader = _solidDropletHighlight);
+      }
     }
     if (ring case final ring?) {
       strokeUnitShape(canvas, path, size.width, ring);
@@ -335,7 +341,8 @@ class _MorphPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.shadow != shadow ||
       oldDelegate.ring != ring ||
-      oldDelegate.droplet != droplet;
+      oldDelegate.highlight != highlight ||
+      !(droplet?.matches(oldDelegate.droplet) ?? oldDelegate.droplet == null);
 }
 
 const _bloomSpan = Duration(milliseconds: 500);

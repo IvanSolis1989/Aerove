@@ -11,12 +11,12 @@ mixin TrafficBeatMixin<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   var _hasShown = false;
   VoidCallback? _pending;
+  VoidCallback? _cancelBeat;
   Timer? _lapseTimer;
 
   @override
   void initState() {
     super.initState();
-    ref.listenManual(trafficsProvider, (_, _) => _showPending());
     ref.listenManual(runTimeProvider.select((runTime) => runTime == null), (
       _,
       stopped,
@@ -33,7 +33,11 @@ mixin TrafficBeatMixin<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       return;
     }
     _pending = show;
-    _lapseTimer ??= Timer(_lapse, _showPending);
+    if (_lapseTimer != null) return;
+    _cancelBeat = ref
+        .listenManual(trafficsProvider, (_, _) => _showPending())
+        .close;
+    _lapseTimer = Timer(_lapse, _showPending);
   }
 
   void _showPending() {
@@ -44,9 +48,7 @@ mixin TrafficBeatMixin<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   void _show(VoidCallback show) {
-    _pending = null;
-    _lapseTimer?.cancel();
-    _lapseTimer = null;
+    _clearBeat();
     if (!mounted) {
       return;
     }
@@ -54,9 +56,17 @@ mixin TrafficBeatMixin<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     show();
   }
 
+  void _clearBeat() {
+    _pending = null;
+    _cancelBeat?.call();
+    _cancelBeat = null;
+    _lapseTimer?.cancel();
+    _lapseTimer = null;
+  }
+
   @override
   void dispose() {
-    _lapseTimer?.cancel();
+    _clearBeat();
     super.dispose();
   }
 }

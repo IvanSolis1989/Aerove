@@ -234,6 +234,7 @@ class _InkCounters {
 final _inkCounters = Expando<_InkCounters>();
 
 class LiquidGlassInkLayer extends OffsetLayer {
+  int _capturePass = -1;
   Size size = Size.zero;
   Rect paintBounds = Rect.zero;
   double strength = 1;
@@ -355,10 +356,6 @@ class LiquidGlassInkLayer extends OffsetLayer {
     return changed;
   }
 
-  @visibleForTesting
-  (ui.Image, Size, Matrix4)? get debugField =>
-      _field == null ? null : (_field!, _fieldSize, _mapping.clone());
-
   Rect get maskRect => Offset.zero & size;
 
   ui.Picture? get coveragePicture {
@@ -432,6 +429,8 @@ class LiquidGlassInkLayer extends OffsetLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
+    final pass = _LiquidGlassHostLayer._activePass;
+    if (pass != null && _capturePass != pass) return;
     final effect = inkShader;
     if (effect == null) {
       super.addToScene(builder);
@@ -514,6 +513,7 @@ class _BackdropBox extends RenderBox {
 }
 
 class LiquidGlassBackdropLayer extends OffsetLayer {
+  int _capturePass = -1;
   Size size = Size.zero;
   ui.Picture? backdropPicture;
   ui.Image? _field;
@@ -569,7 +569,9 @@ class LiquidGlassBackdropLayer extends OffsetLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    if (_LiquidGlassHostLayer._activePass == null && _field != null) {
+    final pass = _LiquidGlassHostLayer._activePass;
+    if (pass != null && _capturePass != pass) return;
+    if (pass == null && _field != null) {
       _publishField(null, Size.zero, Matrix4.zero());
     }
     engineLayer = builder.pushOffset(
@@ -590,55 +592,15 @@ class LiquidGlassBackdropLayer extends OffsetLayer {
 }
 
 extension _InkCapture on _LiquidGlassHostLayer {
-  void _captureInk() {
+  _Wallpaper? _captureInk(_GlassScan scan) {
     _InkCounters? debugWork;
     assert(() {
       debugWork = _inkCounters[this] ??= _InkCounters();
       return true;
     }());
-    (_ColorFieldLayer, Matrix4)? field;
-    final inks = <(LiquidGlassInkLayer, Matrix4, bool)>[];
-    final backdrops = <(LiquidGlassBackdropLayer, Matrix4, bool)>[];
-    final covers = <_GlassCoverage>[];
-    void visit(
-      ContainerLayer layer,
-      Matrix4 matrix,
-      bool opaque,
-      _GlassVisibility visibility,
-    ) {
-      for (Layer? child = layer.firstChild; child != null;) {
-        if (child is ContainerLayer &&
-            (child is! _LiquidGlassHostLayer || !child.wallpaperOnly)) {
-          final next = _within(child, matrix);
-          final visible = visibility.through(child, next);
-          final solid =
-              opaque && (child is! OpacityLayer || child.alpha == 255);
-          if (child is _LiquidGlassOcclusionLayer && solid) {
-            covers.add(_GlassCoverage(child, next, inks.length));
-          }
-          if (child is _ColorFieldLayer) field = (child, next);
-          if (child is LiquidGlassInkLayer) {
-            inks.add((child, next, visible.shows(child.paintBounds, next)));
-          }
-          if (child is LiquidGlassBackdropLayer) {
-            backdrops.add((
-              child,
-              next,
-              visible.shows(Offset.zero & child.size, next),
-            ));
-          }
-          visit(child, next, solid, visible);
-        }
-        child = child.nextSibling;
-      }
-    }
-
-    visit(
-      this,
-      Matrix4.identity(),
-      true,
-      _GlassVisibility(bounds, 1 / devicePixelRatio),
-    );
+    final inks = scan.inks;
+    final backdrops = scan.backdrops;
+    final covers = scan.coverage;
     final updating = <(LiquidGlassInkLayer, Matrix4)>[];
     final covered = <LiquidGlassInkLayer>{};
     for (final (index, entry) in inks.indexed) {
@@ -651,7 +613,9 @@ extension _InkCapture on _LiquidGlassHostLayer {
       final bounds = MatrixUtils.transformRect(matrix, ink.maskRect);
       var hidden = false;
       for (final cover in covers) {
-        if (index >= cover.before || !bounds.overlaps(cover.bounds)) continue;
+        if (index >= cover.beforeInk || !bounds.overlaps(cover.bounds)) {
+          continue;
+        }
         if (cover.layer.geometry?.$1 is RoundedSuperellipseBorder &&
             [
               bounds.topLeft,
@@ -680,22 +644,31 @@ extension _InkCapture on _LiquidGlassHostLayer {
       }
       if (!ink.inkFrozen) updating.add((ink, matrix));
     }
-    final needsField =
-        updating.isNotEmpty || backdrops.any((entry) => entry.$3);
-    final viewport = field;
-    final selected = !needsField || viewport == null
-        ? null
-        : viewport.$1.source(viewport.$2, debugWork);
+    final needsInk = updating.isNotEmpty || backdrops.any((entry) => entry.$3);
+    final needsWallpaper = wallpaperOnly && scan.found.isNotEmpty;
+    final viewport = scan.field;
+    final selected = (needsInk || needsWallpaper) && viewport != null
+        ? viewport.$1.source(viewport.$2, needsInk ? debugWork : null)
+        : null;
+    final needsField = needsInk || needsWallpaper;
     final snapshot = needsField ? selected?.$1 ?? viewport?.$1 : null;
     final toHost = needsField ? selected?.$2 ?? viewport?.$2 : null;
+    assert(() {
+      if (needsWallpaper && !needsInk && viewport != null) {
+        _bodySourceSearches++;
+      }
+      return true;
+    }());
     final before = snapshot?._image;
     final image = snapshot?.capture();
-    if (image != null) {
+    if (image != null && needsInk) {
       viewport?.$1.select(image);
     }
-    final inverse = toHost == null ? null : Matrix4.tryInvert(toHost);
+    final inverse = needsInk && toHost != null
+        ? Matrix4.tryInvert(toHost)
+        : null;
     assert(() {
-      if (toHost != null) debugWork!.sourceMappingInversions++;
+      if (needsInk && toHost != null) debugWork!.sourceMappingInversions++;
       return true;
     }());
     for (final (backdrop, matrix, visible) in backdrops) {
@@ -729,7 +702,7 @@ extension _InkCapture on _LiquidGlassHostLayer {
     }
     assert(() {
       final counters = _inkCounters[this] ??= _InkCounters();
-      if (image != null && !identical(before, image)) {
+      if (needsInk && image != null && !identical(before, image)) {
         if (selected == null) {
           counters.fallbackCaptures++;
         } else {
@@ -737,7 +710,7 @@ extension _InkCapture on _LiquidGlassHostLayer {
         }
       }
       counters.filterUpdates += updates;
-      LiquidGlassHost.debugLastInkCapture = (
+      LiquidGlassDebug.lastInkCapture = (
         sourceSearches: counters.sourceSearches,
         sourceLayerVisits: counters.sourceLayerVisits,
         sourceMappingInversions: counters.sourceMappingInversions,
@@ -763,5 +736,13 @@ extension _InkCapture on _LiquidGlassHostLayer {
       );
       return true;
     }());
+    return needsWallpaper && image != null
+        ? (
+            image: image,
+            size: snapshot!.size,
+            toHost: toHost!,
+            staticSource: selected != null,
+          )
+        : null;
   }
 }

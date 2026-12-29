@@ -219,25 +219,25 @@ void main() {
             IconButtonData(glyph: AppGlyphs.sync, onPressed: _noop),
             IconButtonData(glyph: AppGlyphs.sort, onPressed: _noop),
           ],
-          body: SizedBox(),
+          body: SingleChildScrollView(
+            child: SizedBox(width: double.infinity, height: 1400),
+          ),
         ),
       ),
     );
-
+    final panes = find.byType(LiquidGlass);
+    expect(panes, findsNothing);
+    await tester.drag(find.byType(Scrollable), const Offset(0, -72));
+    await tester.pumpAndSettle();
     for (final button in [find.byType(TonalButtonGroup), _back]) {
-      expect(
-        find.descendant(of: button, matching: find.byType(LiquidGlass)),
-        findsOneWidget,
-      );
+      expect(find.descendant(of: button, matching: panes), findsOneWidget);
     }
-
     final gesture = await tester.startGesture(tester.getCenter(_back));
     await tester.pumpAndSettle();
     await gesture.up();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
-
   testWidgets('a pointer marks the button of a group under it and slides the '
       'mark to the next', (tester) async {
     await _pumpBar(

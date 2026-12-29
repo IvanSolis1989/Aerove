@@ -159,8 +159,10 @@ void main() {
         await tester.pump();
       }
       expect(target, findsOneWidget);
-      await tester.ensureVisible(target);
-      await tester.pump();
+      // A row aligned to the scroll origin sits under the floating app bar.
+      await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(target.hitTestable(), findsOneWidget);
       await tester.tap(target);
       await tester.pumpAndSettle();
 
