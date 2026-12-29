@@ -160,7 +160,10 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: |
           set -euo pipefail
-          xvfb-run -a -s '-screen 0 1080x2400x24 -nolisten tcp' bash -euo pipefail <<'SCRIPT'
+          capture_script=$(mktemp "$RUNNER_TEMP/aerove-visual-capture.XXXXXX.sh")
+          cat > "$capture_script" <<'SCRIPT'
+          set -Eeuo pipefail
+          trap 'status=$?; printf "Visual capture failed at line %s (exit %s)\n" "$LINENO" "$status" >&2; exit "$status"' ERR
           unset AEROVE_CONCORD_KEYSTORE AEROVE_CONCORD_STORE_PASSWORD AEROVE_CONCORD_KEY_ALIAS AEROVE_CONCORD_KEY_PASSWORD
           test ! -e android/app/aerove-concord-release.jks
           glxinfo -B > "$VISUAL_EVIDENCE_DIR/host-glxinfo.txt"
@@ -170,7 +173,7 @@ jobs:
           grep -E 'version 37\.3\.10(\.0)? \(build_id 16970787\)' "$VISUAL_EVIDENCE_DIR/emulator-version.txt"
           ANDROID_HOME="$EMULATOR_SDK" ANDROID_SDK_ROOT="$EMULATOR_SDK" "$emulator" \
             -avd visual -port 5554 -accel on -no-window -gpu host -feature -Vulkan \
-            -no-snapshot -noaudio -no-boot-anim > "$VISUAL_EVIDENCE_DIR/emulator.log" 2>&1 &
+            -no-snapshot -noaudio -no-boot-anim </dev/null > "$VISUAL_EVIDENCE_DIR/emulator.log" 2>&1 &
           owned_emulator=$!
           redact_vm_service() {
             sed -uE 's@(https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):[0-9]+/)[^ /]+@\1[redacted]@g'
@@ -184,19 +187,19 @@ jobs:
 
           timeout 120 adb -s "$CI_DEVICE" wait-for-device
           for ((attempt = 0; attempt < 90; attempt++)); do
-            boot=$(timeout 5 adb -s "$CI_DEVICE" shell getprop sys.boot_completed | tr -d '\r')
+            boot=$(timeout 5 adb -s "$CI_DEVICE" shell -n getprop sys.boot_completed | tr -d '\r')
             [[ $boot != 1 ]] || break
             kill -0 "$owned_emulator"
             sleep 2
           done
           test "$boot" = 1
-          test "$(adb -s "$CI_DEVICE" shell getprop ro.build.version.sdk | tr -d '\r')" = 33
-          test "$(adb -s "$CI_DEVICE" shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
-          adb -s "$CI_DEVICE" shell getprop ro.build.fingerprint > "$VISUAL_EVIDENCE_DIR/device-fingerprint.txt"
-          adb -s "$CI_DEVICE" shell wm size > "$VISUAL_EVIDENCE_DIR/device-size.txt"
-          adb -s "$CI_DEVICE" shell wm density > "$VISUAL_EVIDENCE_DIR/device-density.txt"
-          adb -s "$CI_DEVICE" shell input keyevent 82
-          adb -s "$CI_DEVICE" shell dumpsys SurfaceFlinger > "$VISUAL_EVIDENCE_DIR/surfaceflinger.txt"
+          test "$(adb -s "$CI_DEVICE" shell -n getprop ro.build.version.sdk | tr -d '\r')" = 33
+          test "$(adb -s "$CI_DEVICE" shell -n getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+          adb -s "$CI_DEVICE" shell -n getprop ro.build.fingerprint > "$VISUAL_EVIDENCE_DIR/device-fingerprint.txt"
+          adb -s "$CI_DEVICE" shell -n wm size > "$VISUAL_EVIDENCE_DIR/device-size.txt"
+          adb -s "$CI_DEVICE" shell -n wm density > "$VISUAL_EVIDENCE_DIR/device-density.txt"
+          adb -s "$CI_DEVICE" shell -n input keyevent 82
+          adb -s "$CI_DEVICE" shell -n dumpsys SurfaceFlinger > "$VISUAL_EVIDENCE_DIR/surfaceflinger.txt"
           grep -E 'gles_mode_selected:host\b' "$VISUAL_EVIDENCE_DIR/emulator.log"
           grep -Ei '^[[:space:]]*GLES:.*llvmpipe' "$VISUAL_EVIDENCE_DIR/surfaceflinger.txt"
           if grep -Ei '^[[:space:]]*GLES:.*\b(ANGLE|SwiftShader)\b' "$VISUAL_EVIDENCE_DIR/surfaceflinger.txt"; then
@@ -207,7 +210,13 @@ jobs:
             --driver integration_test/visual_matrix_driver.dart \
             --target integration_test/visual_matrix_test.dart 2>&1 |
             redact_vm_service | tee "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
+          test -s "$VISUAL_EVIDENCE_DIR/flutter-drive.txt"
+          test -s "$VISUAL_EVIDENCE_DIR/frames.json"
+          test -s "$VISUAL_EVIDENCE_DIR/page-frames.json"
+          printf 'flutter-drive-completed\n' > "$VISUAL_EVIDENCE_DIR/capture-completed.txt"
           SCRIPT
+          xvfb-run -a -s '-screen 0 1080x2400x24 -nolisten tcp' bash "$capture_script" </dev/null
+          grep -Fx flutter-drive-completed "$VISUAL_EVIDENCE_DIR/capture-completed.txt"
 
       - name: Verify renderer, captured frames and debug APK identity
         working-directory: apps/aerove-concord
