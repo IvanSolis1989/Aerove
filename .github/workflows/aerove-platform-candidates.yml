@@ -141,7 +141,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libsecret-1-dev \
-            libayatana-appindicator3-dev rpm patchelf rpm2cpio cpio squashfs-tools binutils
+            libayatana-appindicator3-dev rpm patchelf rpm2cpio cpio squashfs-tools binutils libarchive-tools
 
       - name: Install NASM for the Windows x64 build
         if: matrix.group == 'windows-amd64'

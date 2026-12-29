@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
 import '../../tool/src/package/context.dart';
+import '../../tool/src/package/macos.dart';
+import '../../tool/src/package/steps.dart';
 import '../../tool/src/package/windows.dart';
 
 String _read(String path) => File(path).readAsStringSync();
@@ -64,14 +66,56 @@ void main() {
     final appInfo = _read(
       'macos/Runner/Configs/AppInfo.xcconfig',
     ).split(RegExp(r'\r?\n'));
-    expect(appInfo, contains('PRODUCT_NAME = $appName'));
-    expect(appInfo, contains('PRODUCT_BUNDLE_IDENTIFIER = $packageName'));
+    expect(appInfo, contains('AEROVE_MACOS_PRODUCT_NAME = $appName'));
+    expect(appInfo, contains(r'PRODUCT_NAME = $(AEROVE_MACOS_PRODUCT_NAME)'));
+    expect(appInfo, contains('AEROVE_MACOS_BUNDLE_ID = $packageName'));
+    expect(
+      appInfo,
+      contains(r'PRODUCT_BUNDLE_IDENTIFIER = $(AEROVE_MACOS_BUNDLE_ID)'),
+    );
+    expect(appInfo, contains('AEROVE_MACOS_DISPLAY_NAME = $appDisplayName'));
+    expect(appInfo, contains('AEROVE_MACOS_INFO_PLIST = Runner/Info.plist'));
+    expect(
+      appInfo,
+      contains(r'AEROVE_MACOS_MARKETING_VERSION = $(FLUTTER_BUILD_NAME)'),
+    );
     final project = _read('macos/Runner.xcodeproj/project.pbxproj');
     expect(
-      'INFOPLIST_KEY_CFBundleDisplayName = "$appDisplayName";'
+      RegExp(
+        r'baseConfigurationReference = [A-Z0-9]+ /\* AppInfo\.xcconfig \*/;',
+      ).allMatches(project).length,
+      3,
+    );
+    expect(
+      r'INFOPLIST_KEY_CFBundleDisplayName = "$(AEROVE_MACOS_DISPLAY_NAME)";'
           .allMatches(project)
           .length,
       3,
+    );
+    expect(
+      r'INFOPLIST_FILE = "$(AEROVE_MACOS_INFO_PLIST)";'
+          .allMatches(project)
+          .length,
+      3,
+    );
+    final info = _read('macos/Runner/Info.plist');
+    expect(
+      info,
+      matches(
+        RegExp(
+          r'<key>CFBundleIdentifier</key>\s*'
+          r'<string>\$\(PRODUCT_BUNDLE_IDENTIFIER\)</string>',
+        ),
+      ),
+    );
+    expect(
+      info,
+      matches(
+        RegExp(
+          r'<key>CFBundleShortVersionString</key>\s*'
+          r'<string>\$\(AEROVE_MACOS_MARKETING_VERSION\)</string>',
+        ),
+      ),
     );
     expect(project, contains('path = "$bundle";'));
     expect(
@@ -87,8 +131,12 @@ void main() {
     final dmg = _yaml('macos/packaging/dmg/make_config.yaml');
     expect(dmg['title'], appDisplayName);
     expect(
-      (dmg['contents'] as YamlList).map((item) => item['path']),
-      contains(bundle),
+      (dmg['contents'] as YamlList)
+          .where(
+            (item) => item['type'] == 'file' && item['path'].endsWith('.app'),
+          )
+          .map((item) => item['path']),
+      [bundle],
     );
     final cask = _read('.github/homebrew_cask_template.rb');
     const caskToken = 'aerove-concord';
@@ -112,6 +160,68 @@ void main() {
       contains(
         '.github/homebrew_cask_template.rb > ./brew/Casks/$caskToken.rb',
       ),
+    );
+  });
+
+  test('macOS preview picks a different Runner and staged app bundle', () {
+    final root = Directory.systemTemp.createTempSync('aerove-macos-identity-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    const configPath = 'macos/packaging/dmg/make_config.yaml';
+    final configFile = File.fromUri(root.uri.resolve(configPath));
+    configFile.parent.createSync(recursive: true);
+    File(configPath).copySync(configFile.path);
+
+    PackageContext context({required bool preview}) => PackageContext(
+      root: root.path,
+      os: ReleaseOs.macos,
+      arch: ReleaseArch.arm64,
+      version: '0.2.1-pre.1.2026122903',
+      channel: 'pre',
+      commit: '0000000000000000000000000000000000000000',
+      pubspecVersion: '0.2.1-pre.1+2026122903',
+      description: appDisplayName,
+      outputDirectory: 'dist',
+      desktopPreview: preview,
+    );
+
+    final baseline = context(preview: false);
+    final preview = context(preview: true);
+    expect(macosBuildEnvironment(baseline), {
+      'FLUTTER_XCODE_ARCHS': 'arm64',
+      'FLUTTER_MACOS_ARM64_ONLY': 'false',
+    });
+    expect(prepareMacosPreview(baseline), isNull);
+    final settings = macosBuildEnvironment(preview);
+    expect(settings['AEROVE_DESKTOP_PREVIEW'], 'true');
+    expect(
+      settings['FLUTTER_XCODE_AEROVE_MACOS_PRODUCT_NAME'],
+      '$appName Preview',
+    );
+    expect(
+      settings['FLUTTER_XCODE_AEROVE_MACOS_BUNDLE_ID'],
+      '$packageName.preview',
+    );
+    expect(
+      settings['FLUTTER_XCODE_AEROVE_MACOS_DISPLAY_NAME'],
+      '$appDisplayName Preview',
+    );
+    expect(settings['FLUTTER_XCODE_AEROVE_MACOS_MARKETING_VERSION'], '0.2.1');
+    expect(prepareMacosPreview(preview), isNotNull);
+
+    final ordinaryApp = Directory.fromUri(
+      root.uri.resolve('$macosProductsPath/$appName.app/'),
+    )..createSync(recursive: true);
+    expect(
+      FileSystemEntity.identicalSync(macosAppPath(baseline), ordinaryApp.path),
+      isTrue,
+    );
+    expect(() => macosAppPath(preview), throwsA(isA<PackageError>()));
+    final previewApp = Directory.fromUri(
+      root.uri.resolve('$macosProductsPath/$appName Preview.app/'),
+    )..createSync();
+    expect(
+      FileSystemEntity.identicalSync(macosAppPath(preview), previewApp.path),
+      isTrue,
     );
   });
 

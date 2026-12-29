@@ -68,6 +68,8 @@ void main() {
       expect(rpm, contains('aerove-concord-preview-helper.service'));
       expect(rpm, isNot(contains('aerove-concord-helper.service')));
       expect(rpm, contains('dev.aerove.concord.preview.desktop'));
+      expect(rpm, contains('%{_datadir}/pixmaps/%{name}.png'));
+      expect(rpm, isNot(contains('.appdata.xml')));
 
       final stableDeb = debFiles(stable, stable.makeConfig('deb'));
       expect(

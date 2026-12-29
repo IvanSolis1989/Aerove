@@ -94,11 +94,14 @@ case $format in
       fail "wrong RPM package or architecture"
     [[ $rpm_version == "$native_version" && ( $rpm_release == "$build_number" || $rpm_release == "$build_number".* ) ]] ||
       fail "wrong RPM version or build number"
-    rpm2cpio "$artifact" | (cd "$expanded" && cpio -idm --no-absolute-filenames --quiet)
+    # Jammy's cpio can fail while restoring the RPM's launcher symlink.
+    # libarchive extracts the RPM directly and retains its installed target.
+    bsdtar -x -f "$artifact" -C "$expanded" --no-same-owner
     uninstall=$(rpm -qp --nosignature --scripts "$artifact")
     [[ $(readlink -- "$expanded/usr/bin/$name") == "/usr/share/$name/$name" ]] ||
       fail "RPM launcher is not preview-specific"
     [[ ! -e "$expanded/usr/share/aerove-concord" ]] || fail "RPM owns the stable app directory"
+    [[ -s "$expanded/usr/share/pixmaps/$name.png" ]] || fail "RPM desktop icon is missing"
     bundle="$expanded/usr/share/$name"
     desktop="$expanded/usr/share/applications/$app_id.desktop"
     ;;

@@ -40,6 +40,30 @@ function Read-PeMachine([string] $Path) {
     }
 }
 
+function Find-VisualStudioDumpbin {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+        throw 'Visual Studio Installer is required to find dumpbin for Windows import verification'
+    }
+    $tools = @(& $vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe')
+    if ($LASTEXITCODE -ne 0 -or $tools.Count -eq 0) {
+        throw 'Visual Studio dumpbin is required to verify Windows CRT imports'
+    }
+    return $tools[0]
+}
+
+function Get-MsvcCrtImports([string] $Dumpbin, [string] $Path) {
+    $report = & $Dumpbin /NOLOGO /IMPORTS $Path
+    if ($LASTEXITCODE -ne 0) {
+        throw "dumpbin could not inspect imports for $Path"
+    }
+    foreach ($line in $report) {
+        if ($line -imatch '^\s+((?:msvcp|msvcr|msvcm|vcruntime|vccorlib|vcomp|concrt|mfc|mfcm|atl)[0-9][0-9a-z_]*\.dll|ucrtbased\.dll)\s*$') {
+            $Matches[1].ToLowerInvariant()
+        }
+    }
+}
+
 function Read-WindowsAotMachine([string] $Path) {
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
     try {
@@ -117,6 +141,7 @@ if ($package.Length -ne $entry.size -or (Get-Sha256 $package.FullName) -cne $ent
 $bundle = (Get-Item -LiteralPath $BuildDirectory).FullName
 $helperName = 'AEROVEConcordPreviewHelperService'
 $bundleHashes = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+$peFiles = [Collections.Generic.List[IO.FileInfo]]::new()
 $expectedMachine = if ($Architecture -eq 'arm64') { 0xAA64 } else { 0x8664 }
 $expectedAotMachine = if ($Architecture -eq 'arm64') { 0xB7 } else { 0x3E }
 foreach ($file in Get-ChildItem -LiteralPath $bundle -File -Recurse) {
@@ -137,6 +162,8 @@ foreach ($file in Get-ChildItem -LiteralPath $bundle -File -Recurse) {
         }
     } elseif ($machine -ne $expectedMachine) {
         throw ('Wrong PE architecture in {0}: 0x{1:X4}, expected 0x{2:X4}' -f $relative, $machine, $expectedMachine)
+    } else {
+        $peFiles.Add($file)
     }
 }
 foreach ($required in @('FlClash.exe', 'FlClashCore.exe', "$helperName.exe", 'flutter_windows.dll',
@@ -146,6 +173,16 @@ foreach ($required in @('FlClash.exe', 'FlClashCore.exe', "$helperName.exe", 'fl
 }
 if ($bundleHashes.ContainsKey('AEROVEConcordHelperService.exe')) {
     throw 'Preview build contains the production Windows Helper'
+}
+$dumpbin = Find-VisualStudioDumpbin
+$crtImports = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($file in $peFiles) {
+    foreach ($import in Get-MsvcCrtImports $dumpbin $file.FullName) {
+        if (-not $bundleHashes.ContainsKey($import)) {
+            throw "$($file.Name) imports $import, but the $Architecture bundle lacks that app-local CRT"
+        }
+        [void]$crtImports.Add($import)
+    }
 }
 $helperImage = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $bundle "$helperName.exe")))
 if (-not $helperImage.Contains($helperName, [StringComparison]::Ordinal)) {
@@ -205,4 +242,5 @@ if ($Format -eq 'zip') {
     form = $form
     product = $launcherVersion.ProductName
     buildVersion = $launcherVersion.ProductVersion
+    msvcRuntimeImports = @($crtImports | Sort-Object)
 } | ConvertTo-Json -Compress

@@ -203,13 +203,11 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
       'mkdir -p %{buildroot}%{_bindir}',
       'mkdir -p %{buildroot}%{_datadir}/%{name}',
       'mkdir -p %{buildroot}%{_datadir}/applications',
-      'mkdir -p %{buildroot}%{_datadir}/metainfo',
       'mkdir -p %{buildroot}%{_datadir}/pixmaps',
       'cp -r $binary/* %{buildroot}%{_datadir}/%{name}',
       'ln -s %{_datadir}/%{name}/$binary %{buildroot}%{_bindir}/%{name}',
       'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/$appId.desktop',
       'cp -r $binary.png %{buildroot}%{_datadir}/pixmaps/%{name}.png',
-      'cp -r $binary*.xml %{buildroot}%{_datadir}/metainfo/%{name}.appdata.xml || :',
     ].join('\n'),
     '%post': [
       'update-mime-database %{_datadir}/mime &> /dev/null || :',
@@ -223,7 +221,6 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
       '%{_bindir}/%{name}',
       '%{_datadir}/%{name}',
       '%{_datadir}/applications/$appId.desktop',
-      '%{_datadir}/metainfo',
     ].join('\n'),
   };
   final macros = stringList(config['spec_macros']);
