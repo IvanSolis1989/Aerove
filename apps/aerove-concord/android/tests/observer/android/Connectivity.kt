@@ -25,6 +25,7 @@ data class LinkAddress(val address: InetAddress, val prefixLength: Int, val flag
 class LinkProperties(
     val dnsServers: List<InetAddress> = emptyList(),
     val linkAddresses: List<LinkAddress> = emptyList(),
+    val mtu: Int = 0,
 )
 
 class ConnectivityManager {
@@ -41,6 +42,7 @@ class ConnectivityManager {
     private var preferred: Network? = null
     private var all: NetworkCallback? = null
     val primary get() = listeners.first()
+    val registeredCallbacks get() = listeners.size
 
     val candidates = object : NetworkCallback() {
         override fun onAvailable(network: Network) {

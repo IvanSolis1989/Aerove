@@ -520,11 +520,18 @@ class CoreClientTest {
         }
         val messages = mutableListOf<String>()
         var lost = 0
-        val watch = CoreClient(core).watchTunFault({ lost++ }) { messages.add(it) }
+        var states = 0
+        val watch = CoreClient(core).watchTunFault(
+            onLost = { lost++ },
+            onFault = { messages.add(it) },
+            onState = { states++ },
+        )
         assertEquals(listOf("read"), messages)
+        assertEquals(1, states)
         val updates = """[{"state":"running"},{"faults":[{"service":"dns","message":"dns"},{"service":"tun","message":"wait"}]}]"""
         core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":$updates}}""")
         assertEquals(listOf("read", "wait"), messages)
+        assertEquals(2, states)
         core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":2,"resync":true}}""")
         assertEquals(1, lost)
         watch.close()

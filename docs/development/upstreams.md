@@ -40,6 +40,12 @@
 - [fluttercommunity/plus_plugins](https://github.com/fluttercommunity/plus_plugins) 的 [device_info_plus 13.3.0](https://pub.dev/packages/device_info_plus/versions/13.3.0)，BSD-3-Clause。该版本由旧版 `packages/aerove_client/pubspec.lock` 固定。当前仅参考旧首次外观推荐对 Android 低内存信号的处理，核对 `AndroidDeviceInfo.isLowRamDevice`。现行实现由 Android 宿主取得信号。
 - [eitanliu/emoji_regex](https://github.com/eitanliu/emoji_regex) 的 [emoji_regex 0.0.5](https://pub.dev/packages/emoji_regex/versions/0.0.5)，MIT。Prism UI 使用该包辨识完整 emoji 序列，使局部前景取色保留彩色 emoji 的原有绘制。版本由应用的 `pubspec.lock` 固定。
 
+### Android 后台服务
+
+- **通知生命周期。** 以 [FlClash v0.9.7 的通知模块](https://github.com/concord-net/FlClash/blob/d488ab617865816df06690b39a98f5a14c9b7f46/android/service/src/main/java/com/follow/clash/service/modules/NotificationModule.kt)为基线，参考[本仓历史实现](https://github.com/IvanSolis1989/Aerove/blob/d54e6cded9a87db4ce51ebac3682c8c9a69f8808/apps/aerove/android/service/src/main/java/com/follow/clash/service/modules/NotificationModule.kt)对首条通知去重，协调通知更新和服务停止。
+- **熄屏流量订阅。** 检索 `ServiceNotification`、`ACTION_SCREEN_OFF` 和 `bandwidth`，参考 [shadowsocks/shadowsocks-android](https://github.com/shadowsocks/shadowsocks-android) 的 [ServiceNotification.kt](https://github.com/shadowsocks/shadowsocks-android/blob/ae28fd91931fe4d2d5aab044de9ceaf9ed07ad56/core/src/main/java/com/github/shadowsocks/bg/ServiceNotification.kt)（`ae28fd91`，GPL-3.0-or-later）。仅借鉴关屏时取消带宽回调并保留前台通知的做法。AEROVE 使用自身的 Concord 流量订阅和服务状态，未移植该文件。
+- **系统生命周期。** 对照 Android 的 [VPN 授权与撤销](https://developer.android.com/develop/connectivity/vpn)、[用户停止前台服务](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)与 [Doze 和应用待机](https://developer.android.com/training/monitoring-device-state/doze-standby)说明。通知与界面停止采样时，用户已启用的代理仍由原生服务管理。
+
 ### Android 模拟器渲染
 
 - 现行[视觉矩阵工作流](../../.github/workflows/aerove-visual-matrix.yaml)参考本仓诊断提交 `d78c055bb4f6667a3c7c97d83085ebee60ae5474` 中的 `.github/workflows/lite-4763-render-diagnostic.yml` 与 `.github/diagnostics/lite_4763_render_diagnostic.py`。运行环境采用 [Android Emulator](https://developer.android.com/studio/run/emulator-commandline) 37.3.10 build 16970787、Google APIs API 33 x86_64 r17 系统镜像、Ubuntu 24.04 的 [Xvfb](https://packages.ubuntu.com/noble/xvfb) 和 [Mesa LLVMpipe](https://docs.mesa3d.org/drivers/llvmpipe.html)。固定归档及哈希按工作流读回。

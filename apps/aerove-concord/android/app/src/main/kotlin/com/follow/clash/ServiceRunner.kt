@@ -58,7 +58,11 @@ internal class ServiceRunner(
     val bindingIdentity: Any? get() = bound
 
     suspend fun retire() {
-        if (bound?.lost == true) release() else stop()
+        try {
+            tearDown(bound)
+        } finally {
+            release(unbind = false)
+        }
     }
 
     suspend fun start(
@@ -92,11 +96,6 @@ internal class ServiceRunner(
     fun holds(run: RunId): Boolean =
         bound?.takeUnless { it.lost }?.binding?.connectedService()?.holds(run) == true
 
-    suspend fun stop() {
-        tearDown(bound)
-        release(unbind = false)
-    }
-
     private suspend fun bindFor(mode: ServiceMode, retired: Bound?): Bound? {
         if (retired != null) {
             tearDown(retired)
@@ -126,19 +125,40 @@ internal class ServiceRunner(
     // A service the system started itself — always-on VPN, or the sticky restart
     // after the process was killed — outlives every binding this process holds, so
     // unbinding alone leaves the tunnel up while the app reports it stopped.
-    private suspend fun tearDown(target: Bound?) {
-        target?.binding?.let { binding ->
-            runCatching { binding.service().stop() }
-                .onFailure { log("Unable to stop background service: $it") }
-            binding.unbind()
+    private fun tearDown(target: Bound?) {
+        try {
+            target?.binding?.let { binding ->
+                try {
+                    cleanUp("Unable to stop background service") {
+                        binding.connectedService()?.stop()
+                    }
+                } finally {
+                    cleanUp("Unable to unbind background service", binding::unbind)
+                }
+            }
+        } finally {
+            cleanUp("Unable to stop Android services", system::stopServices)
         }
-        system.stopServices()
     }
 
     // The Core listens exactly while a run exists, so every path that ends one closes it.
     private fun release(unbind: Boolean = true) {
-        if (unbind) bound?.binding?.unbind()
-        system.stopListener()
-        bound = null
+        try {
+            try {
+                if (unbind) cleanUp("Unable to unbind background service") { bound?.binding?.unbind() }
+            } finally {
+                cleanUp("Unable to stop the background listener", system::stopListener)
+            }
+        } finally {
+            bound = null
+        }
+    }
+
+    private inline fun cleanUp(message: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (error: Exception) {
+            log("$message: $error")
+        }
     }
 }

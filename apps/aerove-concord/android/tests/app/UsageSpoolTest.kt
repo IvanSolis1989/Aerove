@@ -1132,11 +1132,98 @@ class UsageCollectorTest {
         startCollector()
 
         state.value = RunState.STARTED
+        runCurrent()
+        assertEquals(0, screen.subscriptionCount.value)
+        turnScreen(false)
         advanceTimeBy(2 * QUARTER)
+        assertEquals(0, screen.subscriptionCount.value)
         state.value = RunState.STOPPED
         advanceTimeBy(MINUTE)
 
         assertEquals(0, source.takes)
+    }
+
+    @Test
+    fun `a running collector wakes for the switch and sleeps after the final batches`() = runTest {
+        startOn = false
+        state.value = RunState.STARTED
+        startCollector()
+        runCurrent()
+        assertEquals(0, screen.subscriptionCount.value)
+
+        val opened = spool.accept(true)
+        spool.applySwitches()
+        opened.await()
+        runCurrent()
+        assertEquals(1, screen.subscriptionCount.value)
+        assertEquals(1, source.takes)
+        source.moved[7] = listOf(entry("minute", 5, 0))
+        source.traffic(7)
+
+        advanceTimeBy(MINUTE)
+        assertEquals(1, source.takes)
+        runCurrent()
+        assertEquals(listOf(7L), source.acked)
+        source.takenAtMillis = QUARTER
+        source.moved[8] = listOf(entry("closing", 3, 2))
+        source.traffic(8)
+
+        val closed = spool.accept(false)
+        spool.applySwitches()
+        closed.await()
+        runCurrent()
+        assertEquals(listOf(7L, 8L), source.acked)
+        assertEquals(1, source.stops)
+        assertEquals(4, source.takes)
+        assertEquals(0, screen.subscriptionCount.value)
+
+        val kept = spool.kept()
+        assertEquals(listOf("7.json", "8.json"), kept)
+        val hosts = kept.flatMap { file ->
+            JsonParser.parseString(spool.read(file)).asJsonObject.getAsJsonArray("entries").map {
+                it.asJsonObject.get("host").asString
+            }
+        }
+        assertEquals(listOf("minute", "closing"), hosts)
+        kept.forEach(spool::discard)
+        assertTrue(spool.kept().isEmpty())
+
+        state.value = RunState.STOPPED
+        runCurrent()
+        state.value = RunState.STARTED
+        runCurrent()
+        turnScreen(false)
+        advanceTimeBy(2 * QUARTER)
+        assertEquals(4, source.takes)
+        assertEquals(0, screen.subscriptionCount.value)
+    }
+
+    @Test
+    fun `a failed opening leaves work until the collector retries`() = runTest {
+        startOn = false
+        state.value = RunState.STARTED
+        startCollector()
+        runCurrent()
+        source.onTake = { error("temporarily unavailable") }
+
+        val opened = spool.accept(true)
+        assertThrows(IllegalStateException::class.java) { spool.applySwitches() }
+        assertTrue(opened.isCancelled)
+        runCurrent()
+        assertEquals(1, screen.subscriptionCount.value)
+        assertEquals(1, source.takes)
+
+        source.onTake = {}
+        source.traffic(7)
+        advanceTimeBy(MINUTE)
+        runCurrent()
+        assertEquals(2, source.takes)
+        assertEquals(listOf(7L), source.acked)
+        spool.accept(false)
+        spool.applySwitches()
+        runCurrent()
+        assertEquals(0, screen.subscriptionCount.value)
+        assertEquals(1, source.stops)
     }
 
     private companion object {

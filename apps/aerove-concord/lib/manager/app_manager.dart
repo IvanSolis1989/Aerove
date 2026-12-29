@@ -6,6 +6,7 @@ import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/mitm.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/providers/ui_sampling.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/ui.dart';
 import 'package:aerove_concord/widgets/icon.dart';
@@ -96,6 +97,10 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
   }
 
   void _updateVisible(AppLifecycleState? state) {
+    if (system.isAndroid) {
+      ref.read(uiSamplingProvider.notifier).interactive =
+          state == null || state == AppLifecycleState.resumed;
+    }
     ref.read(appVisibleProvider.notifier).shown = switch (state) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       AppLifecycleState.hidden ||

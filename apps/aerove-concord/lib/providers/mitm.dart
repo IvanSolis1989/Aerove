@@ -26,6 +26,7 @@ import 'config.dart';
 import 'core.dart';
 import 'database.dart';
 import 'state.dart';
+import 'ui_sampling.dart';
 
 part 'generated/mitm.g.dart';
 
@@ -231,10 +232,7 @@ Future<MitmExchangeList> mitmExchanges(Ref ref, int connectionId) async {
       .getMitmExchanges(connectionId);
   final settled =
       list.closed && !list.exchanges.any((exchange) => exchange.pending);
-  if (!settled && ref.mounted) {
-    final timer = Timer(_exchangesRefreshInterval, ref.invalidateSelf);
-    ref.onDispose(timer.cancel);
-  }
+  if (!settled && ref.mounted) _refreshPendingExchange(ref);
   return list;
 }
 
@@ -242,10 +240,23 @@ Future<MitmExchangeList> mitmExchanges(Ref ref, int connectionId) async {
 Future<MitmExchange?> mitmExchange(Ref ref, int id) async {
   final exchange = await ref.read(coreHandlerProvider).api.getMitmExchange(id);
   if (exchange != null && exchange.pending && ref.mounted) {
-    final timer = Timer(_exchangesRefreshInterval, ref.invalidateSelf);
-    ref.onDispose(timer.cancel);
+    _refreshPendingExchange(ref);
   }
   return exchange;
+}
+
+void _refreshPendingExchange(Ref ref) {
+  final timer = ref.read(uiSamplingProvider)
+      ? Timer(_exchangesRefreshInterval, ref.invalidateSelf)
+      : null;
+  ref.onDispose(() => timer?.cancel());
+  ref.listen(uiSamplingProvider, (_, visible) {
+    if (visible) {
+      ref.invalidateSelf();
+    } else {
+      timer?.cancel();
+    }
+  });
 }
 
 @riverpod
@@ -566,9 +577,9 @@ Future<List<MitmNetworkChangeState>> mitmModuleNetworkChanges(
         )
       : null;
   final changes =
-      (await ref.watch(mitmModuleContentProvider(id).future))
-          ?.network
-          .changes ??
+      (await ref.watch(
+        mitmModuleContentProvider(id).future,
+      ))?.network.changes ??
       const [];
   if (changes.isEmpty) {
     return const [];
@@ -639,8 +650,9 @@ Future<MitmTakeover> mitmTakeover(Ref ref) async {
 
 @riverpod
 Future<MitmNetwork> mitmModuleNetwork(Ref ref) async => MitmNetwork.merge(
-  (await ref.watch(enabledMitmModulesProvider.future))
-      .map((module) => module.details.network),
+  (await ref.watch(
+    enabledMitmModulesProvider.future,
+  )).map((module) => module.details.network),
 );
 
 /// The modules in force by the names the profile gives them.

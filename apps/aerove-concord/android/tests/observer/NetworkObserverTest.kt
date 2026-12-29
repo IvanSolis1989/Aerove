@@ -5,6 +5,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.Network.MOBILE
 import android.net.Network.WIFI
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.follow.clash.common.GlobalState
@@ -34,10 +35,13 @@ abstract class NetworkReplay {
         selections += "${Looper.currentTimeMillis() - start}ms=${NetworkObserver.physical?.network}"
     }
 
-    protected fun properties(dns: String, ip: String = "192.0.2.1") = LinkProperties(
+    protected fun properties(dns: String, ip: String = "192.0.2.1", mtu: Int = 1500) = LinkProperties(
         dnsServers = listOf(InetAddress.getByName(dns)),
         linkAddresses = listOf(LinkAddress(InetAddress.getByName(ip), 24)),
+        mtu = mtu,
     )
+
+    protected fun detachAppWatcher() = watcher.stop()
 
     protected fun available(network: Network, dns: String) {
         candidates.onAvailable(network)
@@ -76,6 +80,7 @@ abstract class NetworkReplay {
         NetworkObserver.removeListener(onSelection)
         watcher.stop()
         Mobile.refuseNextReset = false
+        Mobile.refuseNetworkUpdates = false
     }
 
     protected fun moveToMobile() {
@@ -129,6 +134,127 @@ class NetworkControlsTest : NetworkReplay() {
         assertEquals(MOBILE, NetworkObserver.physical?.network)
         assertEquals(1, reports.size)
         assertEquals("$mobileDns:53", Mobile.updates.first().params["dnsServers"].asJsonArray.single().asString)
+        expectResets(1)
+    }
+}
+
+class NetworkSchedulingTest : NetworkReplay() {
+    @Test
+    fun `unchanged network storm adds no observer timers or JNI calls`() {
+        val scheduled = Looper.scheduledTasks
+        val executed = Looper.executedTasks
+        val callbacks = connectivity.registeredCallbacks
+        Handler(Looper.getMainLooper()).post {
+            repeat(100) { index ->
+                NetworkObserver.start()
+                connectivity.primary.onLinkPropertiesChanged(WIFI, properties(wifiDns, mtu = 1400 + index))
+            }
+        }
+        Looper.advanceBy(2_000)
+        assertEquals(callbacks, connectivity.registeredCallbacks)
+        assertEquals(1, Looper.scheduledTasks - scheduled)
+        assertEquals(1, Looper.executedTasks - executed)
+        assertTrue(Mobile.updates.isEmpty())
+        assertTrue(reports.isEmpty())
+    }
+
+    @Test
+    fun `irrelevant link churn does not delay new DNS or change its preference order`() {
+        val first = InetAddress.getByName("192.0.2.55")
+        val second = InetAddress.getByName("192.0.2.54")
+        repeat(5) { index ->
+            connectivity.primary.onLinkPropertiesChanged(
+                WIFI,
+                LinkProperties(
+                    dnsServers = listOf(first, second, first),
+                    linkAddresses = properties(wifiDns).linkAddresses,
+                    mtu = 1492 + index,
+                ),
+            )
+            Looper.advanceBy(40)
+        }
+        val dns = Mobile.updates.single().params["dnsServers"].asJsonArray.map { it.asString }
+        assertEquals(listOf("192.0.2.55:53", "192.0.2.54:53"), dns)
+        expectResets(0)
+    }
+
+    @Test
+    fun `loss clears DNS and regaining the same link does not reset connections without an app watcher`() {
+        detachAppWatcher()
+        candidates.onLost(WIFI)
+        Looper.advanceBy(200)
+        val clear = Mobile.updates.single().params
+        assertTrue(clear["dnsServers"].asJsonArray.isEmpty)
+        assertEquals(null, NetworkObserver.physical)
+        connectivity.best.onLinkPropertiesChanged(WIFI, properties(wifiDns))
+        Looper.advanceBy(200)
+        assertEquals(WIFI, NetworkObserver.physical?.network)
+        assertEquals("$wifiDns:53", Mobile.updates.last().params["dnsServers"].asJsonArray.single().asString)
+        assertTrue(reports.isEmpty())
+        expectResets(0)
+    }
+
+    @Test
+    fun `same listener registered again does not receive the pending observation of its old registration`() {
+        var observed = 0
+        val listener: () -> Unit = { observed++ }
+        NetworkObserver.addListener(listener)
+        try {
+            moveToMobile()
+            Looper.advanceBy(0)
+            Handler(Looper.getMainLooper()).postDelayed({
+                NetworkObserver.removeListener(listener)
+                NetworkObserver.addListener(listener)
+            }, 200)
+            Looper.advanceBy(200)
+            assertEquals(0, observed)
+
+            connectivity.best.onLinkPropertiesChanged(WIFI, properties(wifiDns))
+            Looper.advanceBy(200)
+            assertEquals(1, observed)
+        } finally {
+            NetworkObserver.removeListener(listener)
+        }
+    }
+
+    @Test
+    fun `retries back off while parked and new DNS supersedes the rejected snapshot`() {
+        detachAppWatcher()
+        val start = Looper.currentTimeMillis()
+        Mobile.refuseNetworkUpdates = true
+        moveToMobile()
+        Looper.advanceBy(60_000)
+        assertEquals(
+            listOf(200L, 1_200L, 3_200L, 7_200L, 15_200L, 23_200L, 31_200L, 39_200L, 47_200L, 55_200L),
+            Mobile.updates.map { it.at - start },
+        )
+        assertTrue(Mobile.updates.none { it.accepted })
+
+        Mobile.refuseNetworkUpdates = false
+        connectivity.best.onLinkPropertiesChanged(MOBILE, properties("192.0.2.55"))
+        Looper.advanceBy(200)
+        val accepted = Mobile.updates.single { it.accepted }
+        assertEquals(60_200L, accepted.at - start)
+        assertEquals("192.0.2.55:53", accepted.params["dnsServers"].asJsonArray.single().asString)
+        Looper.advanceBy(30_000)
+        assertEquals(11, Mobile.updates.size)
+        assertTrue(reports.isEmpty())
+        expectResets(1)
+    }
+
+    @Test
+    fun `unchanged link callbacks cannot cut short Core reopen delay`() {
+        val start = Looper.currentTimeMillis()
+        Mobile.refuseNextReset = true
+        moveToMobile()
+        Looper.advanceBy(400)
+        repeat(4) { index ->
+            connectivity.primary.onLinkPropertiesChanged(MOBILE, properties(mobileDns, mtu = 1492 + index))
+            Looper.advanceBy(150)
+        }
+        assertEquals(listOf(200L), Mobile.updates.map { it.at - start })
+        Looper.advanceBy(200)
+        assertEquals(listOf(200L, 1_200L), Mobile.updates.map { it.at - start })
         expectResets(1)
     }
 }

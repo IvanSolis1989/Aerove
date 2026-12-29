@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/providers/ui_sampling.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
@@ -200,7 +201,7 @@ class _TrafficCurvesState extends State<_TrafficCurves> {
 }
 
 bool _trafficVisible(BuildContext context, WidgetRef ref) =>
-    ref.watch(appVisibleProvider) &&
+    ref.watch(uiSamplingProvider) &&
     isPageActiveOf(context) &&
     (ModalRoute.isCurrentOf(context) ?? true);
 

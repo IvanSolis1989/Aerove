@@ -13,6 +13,7 @@ object Mobile {
     val updates = mutableListOf<Sent>()
     var sessions = 0L
     var refuseNextReset = false
+    var refuseNetworkUpdates = false
 
     fun openSession(receiver: FrameReceiver): Long {
         this.receiver = receiver
@@ -25,12 +26,11 @@ object Mobile {
             "core.hello" -> """{"limits":{"maxMessage":65536}}"""
             "network.update" -> {
                 val params = request.getAsJsonObject("params")
-                val refuse = refuseNextReset && params["interfaceChanged"]?.asBoolean == true
-                updates += Sent(Looper.currentTimeMillis(), params, !refuse)
-                if (refuse) {
-                    refuseNextReset = false
-                    return false
-                }
+                val refuseReset = refuseNextReset && params["interfaceChanged"]?.asBoolean == true
+                if (refuseReset) refuseNextReset = false
+                val accepted = !refuseReset && !refuseNetworkUpdates
+                updates += Sent(Looper.currentTimeMillis(), params, accepted)
+                if (!accepted) return false
                 "{}"
             }
             else -> error("Unexpected method $method")

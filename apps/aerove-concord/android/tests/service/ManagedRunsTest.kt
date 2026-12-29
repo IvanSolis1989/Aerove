@@ -7,6 +7,7 @@ import com.follow.clash.service.models.VpnOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +31,7 @@ private val options = VpnOptions(
 private class Resources : RunResources {
     val events = mutableListOf<String>()
     var failAttach = false
+    var detachFailure: Exception? = null
     var duringOpen: () -> Unit = {}
 
     override fun startModules() {
@@ -54,6 +56,7 @@ private class Resources : RunResources {
 
             override fun detach() {
                 events += "detach"
+                detachFailure?.let { throw it }
             }
         }
     }
@@ -86,6 +89,50 @@ class ManagedRunsTest {
         assertFalse(runs.holds(RunId(1, 1)))
         assertNull(runs.end())
         assertEquals(listOf("modules up", "attach", "modules down", "detach"), resources.events)
+    }
+
+    @Test
+    fun `revocation still reports the invalidated run when release and service stop throw`() {
+        val releaseError = IllegalStateException("tunnel detach failed")
+        val stopError = SecurityException("stopSelf failed")
+        resources.detachFailure = releaseError
+        start(1)
+        val reported = mutableListOf<RunId>()
+        val failures = mutableListOf<Exception>()
+        var serviceStops = 0
+
+        runs.revoke(
+            stopService = {
+                serviceStops++
+                resources.detachFailure = null
+                start(2)
+                throw stopError
+            },
+            report = { reported.add(it) },
+            logFailure = { _, error -> failures.add(error) },
+        )
+
+        assertEquals(1, serviceStops)
+        assertEquals(listOf(RunId(1, 1)), reported)
+        assertFalse(runs.holds(RunId(1, 1)))
+        assertTrue(runs.holds(RunId(1, 2)))
+        assertEquals(2, failures.size)
+        assertSame(releaseError, failures[0])
+        assertSame(stopError, failures[1])
+        assertEquals(listOf("modules up", "attach", "modules down", "detach", "modules up", "attach"), resources.events)
+    }
+
+    @Test
+    fun `revocation with no run still stops the service and reports no run`() {
+        var serviceStopped = false
+
+        runs.revoke(
+            stopService = { serviceStopped = true },
+            report = { error("No run to report") },
+            logFailure = { _, error -> throw error },
+        )
+
+        assertTrue(serviceStopped)
     }
 
     @Test

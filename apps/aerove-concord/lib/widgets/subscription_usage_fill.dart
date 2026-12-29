@@ -184,8 +184,9 @@ class _SubscriptionUsageMotionState extends State<SubscriptionUsageMotion>
   double? get _pixels {
     final scroll = _scroll;
     final position = switch (scroll) {
-      ScrollController() when scroll.positions.length == 1 => scroll.position,
-      ScrollPosition() => scroll,
+      ScrollController controller when controller.positions.length == 1 =>
+        controller.position,
+      ScrollPosition position => position,
       _ => null,
     };
     return position != null &&

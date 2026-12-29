@@ -4,6 +4,7 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/providers/ui_sampling.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/widgets/current_outbound_toggle.dart';
@@ -141,6 +142,18 @@ void main() {
     addTraffic(const Traffic(up: 50));
     await tester.pump();
     expect(rate('50 B/s'), findsOneWidget);
+
+    final sampling = container.read(uiSamplingProvider.notifier);
+    sampling.interactive = false;
+    await tester.pump();
+    expect(container.read(appVisibleProvider), isTrue);
+    final inactive = tester.widget<Text>(rate('50 B/s'));
+    addTraffic(const Traffic(up: 60));
+    await tester.pump();
+    expect(tester.widget<Text>(rate('50 B/s')), same(inactive));
+    sampling.interactive = true;
+    await tester.pump();
+    expect(rate('60 B/s'), findsOneWidget);
 
     await teardownCard(tester);
   });

@@ -62,10 +62,40 @@ class ManagedRuns(private val resources: RunResources) {
 
     fun holds(id: RunId): Boolean = current.get()?.id == id
 
-    fun end(): RunId? {
+    fun end(): RunId? = end { }
+
+    private fun end(invalidated: (RunId) -> Unit): RunId? {
         val run = current.getAndSet(null) ?: return null
+        invalidated(run.id)
         synchronized(lock) { release(run) }
         return run.id
+    }
+
+    internal fun revoke(
+        stopService: () -> Unit,
+        report: (RunId) -> Unit,
+        logFailure: (String, Exception) -> Unit,
+    ) {
+        var revoked: RunId? = null
+        try {
+            end { revoked = it }
+        } catch (error: Exception) {
+            logFailure("Unable to release revoked VPN resources", error)
+        } finally {
+            try {
+                stopService()
+            } catch (error: Exception) {
+                logFailure("Unable to stop revoked VPN service", error)
+            } finally {
+                revoked?.let { run ->
+                    try {
+                        report(run)
+                    } catch (error: Exception) {
+                        logFailure("Unable to report VPN revocation", error)
+                    }
+                }
+            }
+        }
     }
 
     private fun release(run: Run) {

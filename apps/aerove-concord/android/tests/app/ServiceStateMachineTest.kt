@@ -2453,7 +2453,7 @@ class ServiceStateMachineTest {
         var opened = 0
         var closed = 0
         backgroundScope.launch {
-            host.machine.observeTunFaults { _, fail ->
+            host.machine.observeTunFaults { _, fail, _ ->
                 opened++
                 fail("poller failed")
                 AutoCloseable { closed++ }
@@ -2490,7 +2490,7 @@ class ServiceStateMachineTest {
         var closed = 0
         lateinit var fail: (String) -> Unit
         backgroundScope.launch {
-            machine.observeTunFaults { lost, report ->
+            machine.observeTunFaults { lost, report, _ ->
                 opened++
                 if (opened == 1) lost() else fail = report
                 AutoCloseable { closed++ }
@@ -2513,6 +2513,90 @@ class ServiceStateMachineTest {
         assertEquals(2, opened)
         assertEquals(RunState.STARTED, machine.runState.value)
         assertNull(machine.changes.value?.failure)
+    }
+
+    @Test
+    fun `consecutive VPN watch losses without state back off until an actual state is received`() = runTest {
+        val host = FakeHost(backgroundScope)
+        host.channel = host.commands
+        val machine = host.machine
+        var opened = 0
+        val pendingLosses = ArrayDeque<() -> Unit>()
+        backgroundScope.launch {
+            machine.observeTunFaults { lost, report, onState ->
+                when (++opened) {
+                    1 -> lost()
+                    6 -> {
+                        onState()
+                        lost()
+                    }
+                    7 -> report("TUN fault in the reopened snapshot")
+                    else -> pendingLosses.add(lost)
+                }
+                AutoCloseable { }
+            }
+        }
+        machine.sync(configuredState())
+        machine.startAsFlutter().await()
+        testScheduler.runCurrent()
+        assertEquals(1, opened)
+
+        for (delay in listOf(1_000L, 2_000L, 4_000L, 8_000L, 8_000L, 1_000L)) {
+            pendingLosses.removeFirstOrNull()?.invoke()
+            testScheduler.runCurrent()
+            val before = opened
+            testScheduler.advanceTimeBy(delay - 1)
+            testScheduler.runCurrent()
+            assertEquals(before, opened)
+            assertEquals(RunState.STARTED, machine.runState.value)
+            testScheduler.advanceTimeBy(1)
+            testScheduler.runCurrent()
+            assertEquals(before + 1, opened)
+        }
+
+        host.assertDown()
+        assertEquals(1, host.startCalls)
+        assertEquals("TUN fault in the reopened snapshot", machine.changes.value?.failureMessage)
+    }
+
+    @Test
+    fun `stopping cancels VPN watch retry and a late state cannot reset the next run`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        var opened = 0
+        lateinit var firstRunState: () -> Unit
+        backgroundScope.launch {
+            machine.observeTunFaults { lost, _, onState ->
+                when (++opened) {
+                    1 -> firstRunState = onState
+                    3 -> firstRunState()
+                }
+                lost()
+                AutoCloseable { }
+            }
+        }
+        machine.sync(configuredState())
+        machine.startAsFlutter().await()
+        val oldRun = requireNotNull(host.runtime).run
+        testScheduler.runCurrent()
+        machine.requestStop().await()
+        testScheduler.advanceTimeBy(20_000L)
+        testScheduler.runCurrent()
+        assertEquals(1, opened)
+
+        machine.requestStart(vpnOptions(), 2).await()
+        assertTrue(oldRun != host.runtime?.run)
+        testScheduler.runCurrent()
+        assertEquals(2, opened)
+        testScheduler.advanceTimeBy(1_001L)
+        testScheduler.runCurrent()
+        assertEquals(3, opened)
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertEquals(3, opened)
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertEquals(4, opened)
     }
 
     @Test

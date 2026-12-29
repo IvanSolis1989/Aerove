@@ -35,14 +35,29 @@ internal class UsageCollector(
             runState.map { it == RunState.STARTED }.distinctUntilChanged().collectLatest { running ->
                 if (running) {
                     ran = true
-                    screenOn.distinctUntilChanged().collectLatest { on ->
-                        while (true) {
-                            step(UsageSpool::collect)
-                            delay(nextDelayMillis(on, System.currentTimeMillis()))
-                        }
-                    }
-                } else if (ran) {
+                    collectWhileNeeded()
+                } else if (ran && spool.needsCollection()) {
                     step(UsageSpool::endRun)
+                }
+            }
+        }
+    }
+
+    private suspend fun collectWhileNeeded() {
+        var atRunStart = true
+        spool.collectionNeeded.collectLatest { needed ->
+            val takeAtStart = atRunStart
+            atRunStart = false
+            if (needed) {
+                var firstScreen = true
+                screenOn.distinctUntilChanged().collectLatest { on ->
+                    // A mid-run opening already takes from the switch command.
+                    if (!firstScreen || takeAtStart) step(UsageSpool::collect)
+                    firstScreen = false
+                    while (true) {
+                        delay(nextDelayMillis(on, System.currentTimeMillis()))
+                        step(UsageSpool::collect)
+                    }
                 }
             }
         }

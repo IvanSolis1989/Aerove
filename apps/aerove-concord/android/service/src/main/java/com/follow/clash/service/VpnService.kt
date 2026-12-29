@@ -92,14 +92,11 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         return super.onStartCommand(intent, flags, startId)
     }
 
-    override fun onRevoke() {
-        val revoked = try {
-            runs.end()
-        } finally {
-            stopSelf()
-        }
-        revoked?.let(::notifyVpnRevoked)
-    }
+    override fun onRevoke() = runs.revoke(
+        stopService = { stopSelf() },
+        report = ::notifyVpnRevoked,
+        logFailure = { message, error -> GlobalState.log("$message: $error") },
+    )
 
     override fun openTunnel(options: VpnOptions): Tunnel {
         val builder = Builder()

@@ -6,9 +6,12 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.io.File
 
 // The Core's SLOT_SECONDS.
@@ -54,33 +57,62 @@ internal class UsageSpool(
 
     val written: SharedFlow<Unit> = writes.asSharedFlow()
 
+    // Wakes re-read current demand so concurrent switches cannot publish stale state.
+    private val collectionChanges =
+        MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST).apply { tryEmit(Unit) }
+
+    val collectionNeeded: Flow<Boolean> = collectionChanges.map { needsCollection() }.distinctUntilChanged()
+
+    fun needsCollection(): Boolean = synchronized(switches) { enabled || switches.isNotEmpty() }
+
     // Called on the main thread in the order the switch commands arrive, so no I/O here.
     // A switch still queued with its answer given has failed with the head: a new one replaces it
     // behind a head that may be running, so no failure is handed out twice and the queue holds two.
-    fun accept(on: Boolean): Deferred<Unit> = synchronized(switches) {
-        val last = switches.lastOrNull()
-        when {
-            last != null && last.on == on && !last.done.isCompleted -> last.done
-            last == null && on == enabled -> CompletableDeferred(Unit)
-            else -> {
-                if (switches.size > 1 && last?.done?.isCompleted == true) switches.removeLast()
-                Switch(on).also(switches::addLast).done
+    fun accept(on: Boolean): Deferred<Unit> {
+        val (done, wake) = synchronized(switches) {
+            val last = switches.lastOrNull()
+            when {
+                last != null && last.on == on && !last.done.isCompleted -> last.done to false
+                last == null && on == enabled -> CompletableDeferred(Unit) to false
+                else -> {
+                    if (switches.size > 1 && last?.done?.isCompleted == true) switches.removeLast()
+                    Switch(on).also(switches::addLast).done to (last == null && !enabled)
+                }
             }
         }
+        if (wake) collectionChanges.tryEmit(Unit)
+        return done
     }
 
-    fun collect() = synchronized(lock) {
+    fun collect() = step {
         val opened = carryOut()
         if (enabled && !opened) keepIfRoom()
     }
 
-    fun applySwitches() {
-        synchronized(lock) { carryOut() }
+    fun applySwitches() = step {
+        carryOut()
     }
 
-    fun endRun() = synchronized(lock) {
+    fun endRun() = step {
         carryOut()
         if (enabled) repeat(LAST_TAKES) { keepLast() }
+    }
+
+    private fun step(work: () -> Unit) {
+        var demandChanged = false
+        try {
+            synchronized(lock) {
+                val needed = needsCollection()
+                try {
+                    work()
+                } finally {
+                    demandChanged = needed != needsCollection()
+                }
+            }
+        } finally {
+            // Flow collectors may resume immediately, so signal outside both locks.
+            if (demandChanged) collectionChanges.tryEmit(Unit)
+        }
     }
 
     // Oldest first. A listed file is the app's to store and drop, so it never changes again.

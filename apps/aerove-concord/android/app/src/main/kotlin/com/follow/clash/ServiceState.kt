@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 object ServiceState {
     internal val machine = ServiceStateMachine(AndroidServiceStateHost)
@@ -44,20 +45,32 @@ object ServiceState {
 
 // A new subscription includes the current fault even if the stack exited between attach and commit.
 internal suspend fun ServiceStateMachine.observeTunFaults(
-    watch: (onLost: () -> Unit, onFault: (String) -> Unit) -> AutoCloseable,
+    watch: (onLost: () -> Unit, onFault: (String) -> Unit, onState: () -> Unit) -> AutoCloseable,
 ) {
     changes.map { state -> state?.run?.takeIf { state.actual?.options?.enable == true } }
         .distinctUntilChanged()
         .collectLatest { run ->
             if (run == null) return@collectLatest
+            var retryDelay = SESSION_REOPEN_DELAY_MILLIS
             while (true) {
                 val fault = CompletableDeferred<String?>()
-                val reason = watch({ fault.complete(null) }, { fault.complete(it) }).use { fault.await() }
+                val receivedState = AtomicBoolean()
+                val subscription = watch(
+                    { fault.complete(null) },
+                    { fault.complete(it) },
+                    { receivedState.set(true) },
+                )
+                val reason = subscription.use { fault.await() }
                 if (reason != null) {
                     handleTunFault(run, reason)
                     return@collectLatest
                 }
-                delay(SESSION_REOPEN_DELAY_MILLIS)
+                val received = receivedState.get()
+                if (received) retryDelay = SESSION_REOPEN_DELAY_MILLIS
+                delay(retryDelay)
+                if (!received) retryDelay = (retryDelay * 2).coerceAtMost(MAX_TUN_WATCH_REOPEN_DELAY_MILLIS)
             }
         }
 }
+
+private const val MAX_TUN_WATCH_REOPEN_DELAY_MILLIS = 8_000L

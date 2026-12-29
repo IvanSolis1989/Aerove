@@ -14,6 +14,7 @@ final class _Watch<S, E> {
   bool _active = false;
   bool _paused = false;
   bool _resyncing = false;
+  bool _reopenPending = false;
   int _owed = 0;
   Timer? _reopen;
 
@@ -29,7 +30,7 @@ final class _Watch<S, E> {
     _controller = StreamController<WatchFrame<S, E>>(
       sync: true,
       onListen: _start,
-      onPause: () => _paused = true,
+      onPause: _pause,
       onResume: _resume,
       onCancel: _stop,
     );
@@ -49,6 +50,10 @@ final class _Watch<S, E> {
     try {
       await _client.ready();
       if (!_active) {
+        return;
+      }
+      if (_resyncing && _paused) {
+        _reopenPending = true;
         return;
       }
       final call = _client._begin<_Opened<S>>(
@@ -87,7 +92,8 @@ final class _Watch<S, E> {
     }
     _sub = opened.sub;
     _client._watchesBySub[opened.sub] = this as _Watch<Object?, Object?>;
-    _client._notify(r'$/credit', {'sub': opened.sub, 'n': _initialCredit});
+    _owed = _initialCredit;
+    _sendOwedCredit();
     final resynced = _resyncing;
     _resyncing = false;
     _controller.add(WatchFrame(snapshot: opened.snapshot, resynced: resynced));
@@ -138,7 +144,14 @@ final class _Watch<S, E> {
   void _onResync() {
     _detach();
     _resyncing = true;
+    _scheduleReopen();
+  }
+
+  void _scheduleReopen() {
+    _reopenPending = _paused;
+    if (_paused) return;
     _reopen = Timer(_resyncPause, () {
+      _reopen = null;
       if (_active) {
         unawaited(_open());
       }
@@ -172,25 +185,33 @@ final class _Watch<S, E> {
   }
 
   void _refill() {
-    final sub = _sub;
-    if (sub == null) {
-      return;
-    }
+    if (_sub == null) return;
     _owed++;
-    if (_paused || _owed < _initialCredit ~/ 2) {
-      return;
-    }
-    _client._notify(r'$/credit', {'sub': sub, 'n': _owed});
+    if (_owed >= _initialCredit ~/ 2) _sendOwedCredit();
+  }
+
+  void _sendOwedCredit() {
+    final sub = _sub;
+    if (_paused || sub == null || _owed == 0) return;
+    final credit = _owed;
     _owed = 0;
+    _client._notify(r'$/credit', {'sub': sub, 'n': credit});
+  }
+
+  void _pause() {
+    _paused = true;
+    final reopen = _reopen;
+    if (reopen == null) return;
+    reopen.cancel();
+    _reopen = null;
+    _reopenPending = true;
   }
 
   void _resume() {
     _paused = false;
-    final sub = _sub;
-    if (sub != null && _owed > 0) {
-      _client._notify(r'$/credit', {'sub': sub, 'n': _owed});
-      _owed = 0;
-    }
+    if (!_active) return;
+    if (_reopenPending) _scheduleReopen();
+    _sendOwedCredit();
   }
 
   void _detach() {

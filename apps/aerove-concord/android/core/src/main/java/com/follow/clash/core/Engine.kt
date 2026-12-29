@@ -14,9 +14,19 @@ internal fun CoreClient.startEngine(): Result<Unit> =
         if (!engineRunning()) call("engine.start")
     }
 
-internal fun CoreClient.watchTunFault(onLost: () -> Unit, onFault: (String) -> Unit): AutoCloseable {
+internal fun CoreClient.watchTunFault(onLost: () -> Unit, onFault: (String) -> Unit): AutoCloseable =
+    watchTunFault(onLost, onFault, onState = {})
+
+internal fun CoreClient.watchTunFault(
+    onLost: () -> Unit,
+    onFault: (String) -> Unit,
+    onState: () -> Unit,
+): AutoCloseable {
     fun inspect(status: JsonElement) {
-        val faults = status.asJsonObject.getAsJsonArray("faults") ?: return
+        val state = status.asJsonObject
+        val phase = state.get("state")
+        if (phase?.isJsonPrimitive == true && phase.asJsonPrimitive.isString) onState()
+        val faults = state.getAsJsonArray("faults") ?: return
         val tun = faults.firstOrNull { it.asJsonObject["service"].asString == "tun" } ?: return
         onFault(tun.asJsonObject["message"].asString)
     }

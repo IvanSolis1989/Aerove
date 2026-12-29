@@ -3,7 +3,10 @@ package com.follow.clash.service.modules
 import android.app.Notification.FOREGROUND_SERVICE_IMMEDIATE
 import android.app.Service
 import android.app.Service.STOP_FOREGROUND_REMOVE
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -13,74 +16,64 @@ import com.follow.clash.common.GlobalState
 import com.follow.clash.common.QuickAction
 import com.follow.clash.common.ensureNotificationChannel
 import com.follow.clash.common.quickIntent
-import com.follow.clash.common.receiveBroadcastFlow
+import com.follow.clash.common.registerReceiverCompat
 import com.follow.clash.common.startForeground
 import com.follow.clash.common.toPendingIntent
 import com.follow.clash.service.R
 import com.follow.clash.service.ServiceConfig
-import com.follow.clash.service.idleSpeedText
 import com.follow.clash.service.speedTexts
-import com.follow.clash.service.models.NotificationParams
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-private data class ExtendedNotificationParams(
-    val title: String,
-    val stopText: String,
-    val showStopAction: Boolean,
-    val contentText: String,
-)
-
-private fun NotificationParams.extended(speedText: String) = ExtendedNotificationParams(
-    title,
-    stopText,
-    showStopAction,
-    speedText,
-)
-
-@OptIn(ExperimentalCoroutinesApi::class)
 internal class NotificationModule(
     private val service: Service,
     private val scope: CoroutineScope,
 ) : ServiceModule {
+    private var updates: Job? = null
+    private val publication = NotificationPublication(::post, ::removeForeground)
+    private val power by lazy { service.getSystemService<PowerManager>() }
+
     override fun start() {
+        if (updates != null) return
         service.ensureNotificationChannel()
-        update(ServiceConfig.notificationParams.value.extended(idleSpeedText))
-        scope.launch {
-            // Some ROMs, vivo's among them, drop updates posted behind the
-            // keyguard, so unlocking restarts the loop to post once more.
-            // SystemUI, an app, sends USER_PRESENT, which a receiver that is
-            // not exported never gets; all three actions are protected.
-            service.receiveBroadcastFlow(exported = true) {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }.map { intent ->
-                intent.action != Intent.ACTION_SCREEN_OFF
-            }.onStart {
-                emit(isScreenOn())
-            }.collectLatest { screenOn ->
-                if (!screenOn) return@collectLatest
-                val params = ServiceConfig.notificationParams
-                params.map { it.onlyStatisticsProxy }
-                    .distinctUntilChanged()
-                    .flatMapLatest(::speedTexts)
-                    .combine(params) { speedText, current -> current.extended(speedText) }
-                    .distinctUntilChanged()
-                    .collect(::update)
+        val params = ServiceConfig.notificationParams
+        val run = publication.start(params.value)
+        updates = scope.launch {
+            val screens = notificationScreens({ power?.isInteractive }, ::registerScreenReceiver)
+                .stateIn(this, SharingStarted.Eagerly, NotificationScreen())
+            notificationUpdates(screens, params) { speedTexts(it) }.collect { update ->
+                if (params.value != update.params) return@collect
+                publication.update(run, update) {
+                    screens.value == update.screen && power?.isInteractive != false
+                }
             }
         }
     }
 
-    private fun isScreenOn() =
-        service.getSystemService<PowerManager>()?.isInteractive ?: true
+    private fun registerScreenReceiver(onSignal: (NotificationScreenSignal) -> Unit): AutoCloseable {
+        val context = service.applicationContext
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val signal = when (intent?.action) {
+                    Intent.ACTION_SCREEN_ON -> NotificationScreenSignal.ON
+                    Intent.ACTION_SCREEN_OFF -> NotificationScreenSignal.OFF
+                    Intent.ACTION_USER_PRESENT -> NotificationScreenSignal.UNLOCKED
+                    else -> return
+                }
+                onSignal(signal)
+            }
+        }
+        // SystemUI sends the protected unlock signal needed to repost on ROMs that drop keyguard updates.
+        context.registerReceiverCompat(receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, exported = true)
+        return AutoCloseable { context.unregisterReceiver(receiver) }
+    }
 
     private val notificationBuilder: NotificationCompat.Builder by lazy {
         val intent = Intent().setComponent(Components.mainActivity)
@@ -104,22 +97,26 @@ internal class NotificationModule(
 
     private val stopIntent by lazy { QuickAction.STOP.quickIntent.toPendingIntent }
 
-    private fun update(params: ExtendedNotificationParams) {
+    private fun post(content: NotificationContent) {
         service.startForeground(
             with(notificationBuilder) {
-                setContentTitle(params.title)
-                setContentText(params.contentText)
+                setContentTitle(content.title)
+                setContentText(content.speed)
                 clearActions()
-                if (params.showStopAction) {
-                    addAction(0, params.stopText, stopIntent)
-                }
+                content.stopText?.let { addAction(0, it, stopIntent) }
                 build()
             },
         )
     }
 
-    @Suppress("DEPRECATION")
     override fun stop() {
+        updates?.cancel()
+        updates = null
+        publication.stop()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun removeForeground() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             service.stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
