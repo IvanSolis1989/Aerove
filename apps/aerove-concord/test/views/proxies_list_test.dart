@@ -21,6 +21,7 @@ void main() {
     WidgetTester tester, {
     bool ready = false,
     int precedingGroups = 0,
+    String groupName = 'Selector',
   }) async {
     tester.view.physicalSize = const Size(500, 1000);
     tester.view.devicePixelRatio = 1;
@@ -28,12 +29,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final profile = Profile.normal().copyWith(
-      currentGroupName: 'Selector',
-      selectedMap: {'Selector': 'Proxy 1'},
-      unfoldSet: {'Selector'},
+      currentGroupName: groupName,
+      selectedMap: {groupName: 'Proxy 1'},
+      unfoldSet: {groupName},
     );
     final group = Group(
-      name: 'Selector',
+      name: groupName,
       type: GroupType.Selector,
       hidden: false,
       now: 'Proxy 1',
@@ -75,6 +76,43 @@ void main() {
     );
     return container;
   }
+
+  testWidgets(
+    'the group prefix moves into the icon without renaming the group',
+    (tester) async {
+      const fullName = '♻️ 全球自动';
+      final container = await pumpExpanded(
+        tester,
+        ready: true,
+        groupName: fullName,
+      );
+      await tester.pumpAndSettle();
+      final header = find.byType(ListHeader);
+      Finder inHeader(String text) => find.descendant(
+        of: header,
+        matching: find.text(text, findRichText: true),
+      );
+      for (final style in ProxiesIconStyle.values) {
+        container
+            .read(proxiesStyleSettingProvider.notifier)
+            .update((state) => state.copyWith(iconStyle: style));
+        await tester.pumpAndSettle();
+        if (style == ProxiesIconStyle.hidden) {
+          expect(inHeader(fullName), findsOneWidget);
+          expect(inHeader('♻️'), findsNothing);
+        } else {
+          expect(inHeader('全'), findsNothing);
+          expect(inHeader(fullName), findsNothing);
+          expect(
+            tester.getCenter(inHeader('♻️')).dx,
+            lessThan(tester.getTopLeft(inHeader('全球自动')).dx),
+          );
+        }
+        expect(inHeader('Proxy 1'), findsOneWidget);
+        expect(container.read(unfoldSetProvider), {fullName});
+      }
+    },
+  );
 
   testWidgets('clearing an empty search while the previous list fades '
       'keeps each scrollbar on its own list', (tester) async {

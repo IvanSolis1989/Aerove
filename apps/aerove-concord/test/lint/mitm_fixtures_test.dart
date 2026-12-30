@@ -20,9 +20,9 @@ const _concordManifest = 'assets/data/smart-config-kit-concord.source.json';
 const _concordSource = 'lib/database/bundled_concord_script.dart';
 const _concordTest = 'test/common/bundled_concord_script_test.dart';
 const _concordSha256 =
-    '796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6';
+    '52fea993ad5290b91b4cf4177c52dd8dd42334166d01bf611a6e9ec7d60ddee2';
 const _smartKit = 'IvanSolis1989/Smart-Config-Kit';
-const _concordRevision = 'c6a2254f7f9329c8afc94168130ebe52f5ceef31';
+const _concordRevision = 'd61f21be4f4f3b70406616876324f9d5442b1a4b';
 const _concordSourcePath =
     'Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
 const _concordUpdateUrl =
@@ -35,8 +35,8 @@ const _concordSourceUrls = {
 
 final _concordResourceUrl = RegExp(
   '^https://raw\\.githubusercontent\\.com/$_smartKit/main/'
-  r'(?:docs/assets/group-icons/[a-z0-9-]+\.svg|rulesets/generated/fused/'
-  r'mihomo/scki-fused-[a-z0-9-]+\.(?:mrs|yaml))\?scki=v6\.0\.36$',
+  r'rulesets/generated/fused/mihomo/scki-fused-[a-z0-9-]+\.(?:mrs|yaml)'
+  r'\?scki=v6\.0\.36$',
 );
 
 final _scoped = RegExp(r'(^|/)[^/]*(mitm|module)[^/]*$|/(mitm|modules?)/');
@@ -529,7 +529,7 @@ hostname = a.test, *.example.com, api.example.net, b.localhost
         ...utf8.encode('\n// ${_markers.first}'),
       ]);
       expect(
-        changed.any((problem) => problem.contains('group-icons/')),
+        changed.any((problem) => problem.contains('rulesets/generated/fused/')),
         isTrue,
       );
       expect(

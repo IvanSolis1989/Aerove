@@ -20,7 +20,7 @@ const _updateUrl =
     'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
 final _shortUpdateUrl = _updateUrl.replaceFirst('/refs/heads/main/', '/main/');
 const _sourceDigest =
-    '796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6';
+    '52fea993ad5290b91b4cf4177c52dd8dd42334166d01bf611a6e9ec7d60ddee2';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +49,7 @@ void main() {
       final bytes = await file.readAsBytes();
       expect(bundled.label, 'Smart-Config-Kit · Concord Smart');
       expect(bundled.url, _updateUrl);
-      expect(bytes.length, 191243);
+      expect(bytes.length, 183573);
       expect(sha256.convert(bytes).toString(), _sourceDigest);
       expect(installation.scriptId, bundled.id);
       expect(installation.requiresManualUpdate(bundled), isTrue);
@@ -61,8 +61,9 @@ void main() {
       );
 
       final existing = Profile.normal(label: 'no extension');
-      final selected = Profile.normal(label: 'manually selected')
-          .copyWith(scriptId: bundled.id);
+      final selected = Profile.normal(
+        label: 'manually selected',
+      ).copyWith(scriptId: bundled.id);
       await db.into(db.profiles).insert(existing.toCompanion());
       await db.into(db.profiles).insert(selected.toCompanion());
       const edit = 'function main(config) { return config }';
@@ -210,10 +211,10 @@ void main() {
           android: true,
         );
         final groups = (configuration['proxy-groups'] as List).cast<Map>();
-        expect(
-          groups.singleWhere((group) => group['name'] == '♻️ 全球自动')['type'],
-          'smart',
-        );
+        final auto = groups.singleWhere((group) => group['name'] == '♻️ 全球自动');
+        expect(auto['type'], 'smart');
+        expect(auto['proxies'], contains('US fixture'));
+        expect(auto['icon'], anyOf(isNull, isEmpty));
         expect(configuration['rules'], isNotEmpty);
         expect(configuration['rule-providers'], isNotEmpty);
       },

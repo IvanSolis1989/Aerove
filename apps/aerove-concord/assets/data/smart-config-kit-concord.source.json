@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/IvanSolis1989/Smart-Config-Kit",
-  "revision": "c6a2254f7f9329c8afc94168130ebe52f5ceef31",
+  "revision": "d61f21be4f4f3b70406616876324f9d5442b1a4b",
   "sourcePath": "Concord内核系/FlClash/FlClash(concord).js",
-  "gitBlob": "a7b8ff0d99e485f5ae7b9e01ddc54c470bdc952b",
-  "version": "v6.0.36-concord-js.2",
-  "sha256": "796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6",
+  "gitBlob": "82ae4639010f85a5d4f8e9baa1f3507236f91bfb",
+  "version": "v6.0.36-concord-js.3",
+  "sha256": "52fea993ad5290b91b4cf4177c52dd8dd42334166d01bf611a6e9ec7d60ddee2",
   "updateUrl": "https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js",
   "modifications": "None. Exact source Git blob bytes with LF line endings.",
-  "bytes": 191243,
-  "sourceUrl": "https://github.com/IvanSolis1989/Smart-Config-Kit/blob/c6a2254f7f9329c8afc94168130ebe52f5ceef31/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js",
-  "downloadUrl": "https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/c6a2254f7f9329c8afc94168130ebe52f5ceef31/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js"
+  "bytes": 183573,
+  "sourceUrl": "https://github.com/IvanSolis1989/Smart-Config-Kit/blob/d61f21be4f4f3b70406616876324f9d5442b1a4b/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js",
+  "downloadUrl": "https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/d61f21be4f4f3b70406616876324f9d5442b1a4b/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js"
 }

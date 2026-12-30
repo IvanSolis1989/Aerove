@@ -4,7 +4,9 @@ import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
+import 'package:aerove_concord/ui/ui.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
+import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/views/dashboard/widgets/card.dart';
 import 'package:aerove_concord/views/dashboard/widgets/proxy_groups.dart';
 import 'package:aerove_concord/views/proxies/proxies.dart';
@@ -273,6 +275,62 @@ void main() {
       expect(find.byType(GroupMonogram), findsNWidgets(2), reason: style.name);
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the stack prefers images, then leading emoji, then letters', (
+    tester,
+  ) async {
+    const png =
+        'data:image/png;base64,'
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    container.read(groupsProvider.notifier).value = [
+      _group('🇭🇰 香港节点', ['HK']),
+      _group('👩‍💻 工作', ['JP']),
+      _group('Auto 🚀', ['US']),
+      _group('🌍 全球节点', ['SG']).copyWith(icon: png),
+    ];
+    await pumpCard(
+      tester,
+      density: DashboardDensity.mobile,
+      card: const ProxyGroupsSummaryCard(),
+    );
+
+    expect(name('🇭🇰'), findsOneWidget);
+    expect(name('👩‍💻'), findsOneWidget);
+    expect(name('A'), findsOneWidget);
+    expect(name('🌍'), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  testWidgets('aurora covers all four sides of the stacked group rings', (
+    tester,
+  ) async {
+    container.read(groupsProvider.notifier).value = [
+      for (var i = 0; i < 53; i++) _group('G$i', ['N$i'], now: 'N$i'),
+    ];
+    await pumpCard(
+      tester,
+      density: DashboardDensity.mobile,
+      card: const LiquidGlassScope(
+        enabled: true,
+        foregroundEnabled: true,
+        child: ProxyGroupsSummaryCard(),
+      ),
+    );
+
+    expect(find.text('+49'), findsOneWidget);
+    final rings = find.byWidgetPredicate(
+      (widget) => widget is DashboardInk && widget.child is DecoratedBox,
+    );
+    expect(rings, findsNWidgets(5));
+    for (final ink in tester.widgetList<DashboardInk>(rings)) {
+      final box = ink.child as DecoratedBox;
+      final shape = (box.decoration as ShapeDecoration).shape as OutlinedBorder;
+      final paint = tester
+          .getRect(find.byWidget(box))
+          .inflate(shape.side.strokeOutset);
+      expect(tester.getRect(find.byWidget(ink)).intersect(paint), paint);
+    }
   });
 
   testWidgets('a narrow card lists its tiles in one column', (tester) async {

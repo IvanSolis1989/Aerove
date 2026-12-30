@@ -331,6 +331,16 @@ class ListHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groupName = group.name;
+    final iconStyle = ref.watch(
+      proxiesStyleSettingProvider.select((state) => state.iconStyle),
+    );
+    final emoji = iconStyle == ProxiesIconStyle.hidden
+        ? null
+        : GroupMonogram.leadingEmoji(groupName);
+    // Selection, folding and delay tests still use the full configuration key.
+    final title = emoji != null && group.icon.isEmpty
+        ? groupName.trimLeft().substring(emoji.length).trimLeft()
+        : groupName;
     final isDelayTesting = ref.watch(
       delayTestingGroupsProvider.select((state) => state.contains(groupName)),
     );
@@ -350,8 +360,19 @@ class ListHeader extends ConsumerWidget {
             Flexible(
               child: Row(
                 children: [
-                  _GroupIcon(src: group.icon, name: groupName),
-                  Flexible(child: _GroupSummary(groupName: groupName)),
+                  _GroupIcon(
+                    style: iconStyle,
+                    child: CommonTargetIcon(
+                      src: group.icon,
+                      fallback: GroupMonogram(groupName, emoji: emoji),
+                    ),
+                  ),
+                  Flexible(
+                    child: _GroupSummary(
+                      groupName: groupName,
+                      title: title.isEmpty ? groupName : title,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -384,18 +405,15 @@ class ListHeader extends ConsumerWidget {
   }
 }
 
-class _GroupIcon extends ConsumerWidget {
-  const _GroupIcon({required this.src, required this.name});
+class _GroupIcon extends StatelessWidget {
+  const _GroupIcon({required this.style, required this.child});
 
-  final String src;
-  final String name;
+  final ProxiesIconStyle style;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final iconStyle = ref.watch(
-      proxiesStyleSettingProvider.select((state) => state.iconStyle),
-    );
-    return switch (iconStyle) {
+  Widget build(BuildContext context) {
+    return switch (style) {
       ProxiesIconStyle.filled => LayoutBuilder(
         builder: (_, constraints) {
           return Container(
@@ -419,10 +437,7 @@ class _GroupIcon extends ConsumerWidget {
                     size: constraints.maxHeight - 12.ap(context),
                     color: context.colorScheme.onSurfaceVariant,
                   ),
-                  child: CommonTargetIcon(
-                    src: src,
-                    fallback: GroupMonogram(name),
-                  ),
+                  child: child,
                 ),
               ),
             ),
@@ -438,7 +453,7 @@ class _GroupIcon extends ConsumerWidget {
                 size: constraints.maxHeight,
                 color: context.colorScheme.primary,
               ),
-              child: CommonTargetIcon(src: src, fallback: GroupMonogram(name)),
+              child: child,
             );
           },
         ),
@@ -451,9 +466,10 @@ class _GroupIcon extends ConsumerWidget {
 }
 
 class _GroupSummary extends StatelessWidget {
-  const _GroupSummary({required this.groupName});
+  const _GroupSummary({required this.groupName, required this.title});
 
   final String groupName;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +478,7 @@ class _GroupSummary extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         EmojiText(
-          groupName,
+          title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTextStyle.callout.of(context, emphasized: true),

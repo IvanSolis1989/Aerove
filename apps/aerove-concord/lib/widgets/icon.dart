@@ -136,12 +136,15 @@ class _ImagePlaceholder extends StatelessWidget {
   }
 }
 
-/// Stands for a proxy group without an icon: the first letter or digit of
-/// its name, past any leading emoji the name already shows.
+/// Supply [emoji] when the title leaves its leading emoji to the icon.
 class GroupMonogram extends StatelessWidget {
   final String name;
+  final String? emoji;
 
-  const GroupMonogram(this.name, {super.key});
+  const GroupMonogram(this.name, {super.key, this.emoji});
+
+  static String? leadingEmoji(String name) =>
+      emojiPattern.matchAsPrefix(name.trimLeft())?.group(0);
 
   static final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
@@ -157,24 +160,26 @@ class GroupMonogram extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final size = iconTheme.size ?? 24;
-    final mark = _mark;
+    final mark = emoji ?? _mark;
     if (mark.isEmpty) {
       return const _ImagePlaceholder();
     }
+    final extent = size * (emoji == null ? 0.62 : 0.8);
+    final text = EmojiText(
+      mark,
+      maxLines: 1,
+      style: AppTextStyle.custom(
+        context,
+        size: extent,
+        leading: extent,
+        weight: FontWeight.w600,
+      ).copyWith(color: iconTheme.color),
+    );
     return SizedBox.square(
       dimension: size,
-      child: Center(
-        child: EmojiText(
-          mark,
-          maxLines: 1,
-          style: AppTextStyle.custom(
-            context,
-            size: size * 0.62,
-            leading: size * 0.62,
-            weight: FontWeight.w600,
-          ).copyWith(color: iconTheme.color),
-        ),
-      ),
+      child: emoji == null
+          ? Center(child: text)
+          : FittedBox(fit: BoxFit.scaleDown, child: text),
     );
   }
 }

@@ -46,13 +46,13 @@ class _GroupIcon extends StatelessWidget {
     required this.group,
     required this.size,
     required this.radius,
-    this.ring,
+    this.preferEmoji = false,
   });
 
   final Group group;
   final double size;
   final double radius;
-  final Color? ring;
+  final bool preferEmoji;
 
   static const _inset = 0.15;
 
@@ -60,10 +60,10 @@ class _GroupIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final inset = size * _inset;
+    final emoji = preferEmoji ? GroupMonogram.leadingEmoji(group.name) : null;
     return _AvatarSurface(
       size: size,
       radius: radius,
-      ring: ring,
       padding: EdgeInsets.all(inset),
       tone: DashboardColors.of(context).tone2,
       child: Center(
@@ -74,7 +74,7 @@ class _GroupIcon extends StatelessWidget {
           ),
           child: CommonTargetIcon(
             src: group.icon,
-            fallback: GroupMonogram(group.name),
+            fallback: GroupMonogram(group.name, emoji: emoji),
           ),
         ),
       ),
@@ -86,7 +86,6 @@ class _AvatarSurface extends StatelessWidget {
   const _AvatarSurface({
     required this.size,
     required this.radius,
-    required this.ring,
     required this.tone,
     required this.child,
     this.padding,
@@ -94,47 +93,20 @@ class _AvatarSurface extends StatelessWidget {
 
   final double size;
   final double radius;
-  final Color? ring;
   final Color tone;
   final Widget child;
   final EdgeInsetsGeometry? padding;
-  static const _ringWidth = 3.0;
 
   @override
   Widget build(BuildContext context) {
-    final shape = AppShape.all(radius);
     final fill = LiquidGlassScope.surfaceColorOf(context, tone);
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        children: [
-          if (ring case final ring?)
-            DashboardInk(
-              source: ring,
-              role: GlassInkRole.icon,
-              outset: _ringWidth,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: shape.copyWith(
-                    side: BorderSide(
-                      color: ring,
-                      width: _ringWidth,
-                      strokeAlign: BorderSide.strokeAlignOutside,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Container(
-            padding: padding,
-            clipBehavior: Clip.antiAlias,
-            decoration: ShapeDecoration(color: fill, shape: shape),
-            child: GlassInkBackground(color: fill, child: child),
-          ),
-        ],
-      ),
+    return Container(
+      width: size,
+      height: size,
+      padding: padding,
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(color: fill, shape: AppShape.all(radius)),
+      child: GlassInkBackground(color: fill, child: child),
     );
   }
 }
@@ -409,51 +381,97 @@ class _IconStack extends StatelessWidget {
   final Color ring;
 
   static const _overlap = 8.0;
+  static const _ringWidth = 3.0;
+  static const _outerRadius = DashboardCorner.badge + _ringWidth;
 
   @override
   Widget build(BuildContext context) {
     final shown = groups.take(_stackedIcons).toList();
     final rest = groups.length - shown.length;
-    final count = shown.length + (rest > 0 ? 1 : 0);
+    final avatars = [
+      for (final group in shown)
+        _GroupIcon(
+          group: group,
+          size: size,
+          radius: DashboardCorner.badge,
+          preferEmoji: true,
+        ),
+      if (rest > 0)
+        _AvatarSurface(
+          size: size,
+          radius: DashboardCorner.badge,
+          tone: DashboardColors.of(context).tone,
+          child: Center(
+            child: GlassText(
+              '+$rest',
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: true)
+                  .toTabular
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        ),
+    ];
+    final step = size - _overlap;
+    final direction = Directionality.of(context);
+    final next = Offset(direction == TextDirection.ltr ? step : -step, 0);
+    final outline = AppShape.all(_outerRadius).copyWith(
+      side: BorderSide(color: ring, width: _ringWidth),
+    );
+
+    Widget framed(int index, Widget avatar) {
+      // Keep the whole stroke inside the ink mask, including its top and left.
+      final frame = Stack(
+        children: [
+          Positioned.fill(
+            child: DashboardInk(
+              source: ring,
+              role: GlassInkRole.icon,
+              child: DecoratedBox(decoration: ShapeDecoration(shape: outline)),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.all(_ringWidth), child: avatar),
+        ],
+      );
+      if (index == avatars.length - 1 || !LiquidGlassScope.of(context)) {
+        return frame;
+      }
+      return ClipPath(clipper: _BehindAvatar(next), child: frame);
+    }
+
     return SizedBox(
-      width: count * size - (count - 1) * _overlap,
+      width: size + (avatars.length - 1) * step,
       height: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          for (final (index, group) in shown.indexed)
+          for (final (index, avatar) in avatars.indexed)
             PositionedDirectional(
-              start: index * (size - _overlap),
-              child: _GroupIcon(
-                group: group,
-                size: size,
-                radius: DashboardCorner.badge,
-                ring: ring,
-              ),
-            ),
-          if (rest > 0)
-            PositionedDirectional(
-              start: shown.length * (size - _overlap),
-              child: _AvatarSurface(
-                size: size,
-                radius: DashboardCorner.badge,
-                ring: ring,
-                tone: DashboardColors.of(context).tone,
-                child: Center(
-                  child: GlassText(
-                    '+$rest',
-                    style: AppTextStyle.caption1
-                        .of(context, emphasized: true)
-                        .toTabular
-                        .copyWith(color: context.colorScheme.onSurfaceVariant),
-                  ),
-                ),
-              ),
+              start: index * step - _ringWidth,
+              top: -_ringWidth,
+              child: framed(index, avatar),
             ),
         ],
       ),
     );
   }
+}
+
+/// Keep the previous outline from showing through the next translucent badge.
+class _BehindAvatar extends CustomClipper<Path> {
+  const _BehindAvatar(this.next);
+
+  final Offset next;
+
+  @override
+  Path getClip(Size size) => Path.combine(
+    PathOperation.difference,
+    Path()..addRect(Offset.zero & size),
+    AppShape.all(_IconStack._outerRadius).getOuterPath(next & size),
+  );
+
+  @override
+  bool shouldReclip(_BehindAvatar oldClipper) => next != oldClipper.next;
 }
 
 class _GroupTiles extends StatelessWidget {
