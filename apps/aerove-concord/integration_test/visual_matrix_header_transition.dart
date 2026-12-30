@@ -140,35 +140,79 @@ void _registerHeaderTransitionCaptures(
       final prefix = 'header-${material.name}';
       Future<_VisualPixels> capture(String stage) =>
           _readVisualPixels(binding, '$prefix-$stage', tester);
+      final referenceFrames = <String, Object?>{};
+      Future<_VisualPixels> captureSettled(
+        String stage, {
+        Finder? visiblePage,
+      }) async {
+        final color = Color.fromARGB(
+          255,
+          240,
+          (referenceFrames.length + 1) * 32,
+          0x73,
+        );
+        stamp.value = color;
+        final page = visiblePage ?? proxies;
+        expect(page, findsOneWidget);
+        final viewport = tester.renderObject(find.byType(PageView).first);
+        void repaintScene(RenderObject object) {
+          object.markNeedsPaint();
+          object.visitChildren(repaintScene);
+        }
+
+        // Submit the settled page itself, including its retained body layers.
+        for (var frame = 0; frame < 4; frame++) {
+          repaintScene(viewport);
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        final point = tester.getCenter(find.byKey(_frameStampKey));
+        final receipt = testBinding is LiveTestWidgetsFlutterBinding
+            ? _HeaderFrameReceipt(testBinding)
+            : null;
+        final int? rasterFinished;
+        try {
+          final requested = DateTime.now().microsecondsSinceEpoch;
+          repaintScene(viewport);
+          await tester.pump(const Duration(milliseconds: 16));
+          final submitted = DateTime.now().microsecondsSinceEpoch;
+          rasterFinished = await receipt?.waitFor(requested, submitted);
+        } finally {
+          receipt?.dispose();
+        }
+        final frame = await capture(stage);
+        referenceFrames[stage] = {
+          'stampCenterDp': [point.dx, point.dy],
+          'stampRgba': _headerFrameStamp(frame, point, color),
+          'rasterFinishWallTimeUs': ?rasterFinished,
+        };
+        return frame;
+      }
+
       final template = _HeaderGlyphTemplate(
-        await capture('uncovered'),
+        await captureSettled('uncovered'),
         uncoveredRegion,
       );
       position.jumpTo(coveredOffset);
       await _settleHeaderTestScroll(tester, position);
       expect(tester.getRect(marker).center.dy, closeTo(region.center.dy, 0.1));
-      final masked = template.visibility(await capture('masked'), region);
+      final masked = template.visibility(
+        await captureSettled('masked'),
+        region,
+      );
       final filter = tester.renderObject<RenderBackdropFilter>(
         find.descendant(of: header, matching: find.byType(BackdropFilter)),
       );
       final actualBlur = filter.filterConfig;
       const noBlur = ImageFilterConfig.blur(sigmaX: 0, sigmaY: 0);
       late final double unfiltered;
-      final controlReceipt = testBinding is LiveTestWidgetsFlutterBinding
-          ? _HeaderFrameReceipt(testBinding)
-          : null;
       try {
-        final requested = DateTime.now().microsecondsSinceEpoch;
         filter.filterConfig = noBlur;
-        await tester.pump();
-        await controlReceipt?.waitFor(
-          requested,
-          DateTime.now().microsecondsSinceEpoch,
+        unfiltered = template.visibility(
+          await captureSettled('unfiltered'),
+          region,
         );
-        unfiltered = template.visibility(await capture('unfiltered'), region);
         expect(filter.filterConfig, same(noBlur));
       } finally {
-        controlReceipt?.dispose();
         filter.filterConfig = actualBlur;
         await tester.pump();
       }
@@ -217,6 +261,7 @@ void _registerHeaderTransitionCaptures(
               stampCenter: point,
               stampRgba: _headerFrameStamp(frame, point, color),
               rasterFinished: rasterFinished,
+              body: _headerBodySamples(frame),
             );
           }
           throw StateError(
@@ -233,7 +278,11 @@ void _registerHeaderTransitionCaptures(
       await _settleHeaderTestTab(tester);
       expect(container.read(shownPageLabelProvider), PageLabel.dashboard);
       expect(controller.page, closeTo(dashboardIndex, 0.001));
-      final dashboard = template.visibility(await capture('dashboard'), region);
+      final dashboardFrame = await captureSettled(
+        'dashboard',
+        visiblePage: find.byType(DashboardView).hitTestable(),
+      );
+      final dashboard = template.visibility(dashboardFrame, region);
 
       final entering = await throughFade(entering: true);
       await _settleHeaderTestTab(tester);
@@ -241,8 +290,18 @@ void _registerHeaderTransitionCaptures(
       expect(controller.page, closeTo(proxiesIndex, 0.001));
       expect(position.pixels, closeTo(coveredOffset, 0.1));
       expect(tester.getRect(marker).center.dy, closeTo(region.center.dy, 0.1));
-      final returned = template.visibility(await capture('returned'), region);
+      final returnedFrame = await captureSettled('returned');
+      final returned = template.visibility(returnedFrame, region);
       expect(container.read(coreStatusProvider), CoreStatus.disconnected);
+      final dashboardChanges = _changedHeaderBodySamples(
+        exiting.body,
+        dashboardFrame,
+        minimumDifference: 36,
+      );
+      final returnedChanges = _changedHeaderBodySamples(
+        entering.body,
+        returnedFrame,
+      );
 
       evidence[material.name] = {
         'capture': 'Android integration_test FlutterSurface',
@@ -251,13 +310,28 @@ void _registerHeaderTransitionCaptures(
         'coveredScrollDp': coveredOffset,
         'devicePixelRatio': ratio,
         'uncoveredVisibility': 1,
+        'uncoveredEdgeEnergy': template.energy,
+        'uncoveredStrongEdges': template.strongEdges,
         'unfilteredVisibility': unfiltered,
         'maskedVisibility': masked,
         'dashboardVisibility': dashboard,
         'returnedVisibility': returned,
         'outgoing': exiting.toJson(),
         'incoming': entering.toJson(),
+        'referenceFrames': referenceFrames,
+        'dashboardBodySamplesChanged': dashboardChanges,
+        'returnedBodySamplesChanged': returnedChanges,
       };
+      expect(
+        dashboardChanges,
+        greaterThanOrEqualTo(10),
+        reason: 'The dashboard must replace the outgoing proxy body',
+      );
+      expect(
+        returnedChanges,
+        greaterThan(0),
+        reason: 'The returned proxy body must finish its fade',
+      );
       expect(
         unfiltered,
         greaterThan(0.5),
@@ -327,6 +401,7 @@ class _HeaderFadeSample {
     required this.stampCenter,
     required this.stampRgba,
     required this.rasterFinished,
+    required this.body,
   });
 
   final double exposure;
@@ -334,6 +409,7 @@ class _HeaderFadeSample {
   final Offset stampCenter;
   final int stampRgba;
   final int? rasterFinished;
+  final List<int> body;
 
   Map<String, Object?> toJson() => {
     'proxyExposure': exposure,
@@ -342,6 +418,36 @@ class _HeaderFadeSample {
     'stampRgba': stampRgba,
     'rasterFinishWallTimeUs': ?rasterFinished,
   };
+}
+
+List<int> _headerBodySamples(_VisualPixels pixels) {
+  final step = (10 * pixels.pixelRatio).round();
+  return [
+    for (var y = pixels.height ~/ 5; y < pixels.height * 3 ~/ 4; y += step)
+      for (var x = step * 2; x < pixels.width - step * 2; x += step)
+        _headerBrightness(pixels, x, y),
+  ];
+}
+
+int _changedHeaderBodySamples(
+  List<int> preceding,
+  _VisualPixels still, {
+  int minimumDifference = 1,
+}) {
+  final samples = _headerBodySamples(still);
+  expect(samples, hasLength(preceding.length));
+  var changed = 0;
+  for (var i = 0; i < samples.length; i++) {
+    if ((samples[i] - preceding[i]).abs() >= minimumDifference) changed++;
+  }
+  return changed;
+}
+
+int _headerBrightness(_VisualPixels pixels, int x, int y) {
+  final offset = (y * pixels.width + x) * 4;
+  return pixels.rgba.getUint8(offset) +
+      pixels.rgba.getUint8(offset + 1) +
+      pixels.rgba.getUint8(offset + 2);
 }
 
 int _headerFrameStamp(_VisualPixels pixels, Offset point, Color expected) {
@@ -404,16 +510,23 @@ class _HeaderFrameReceipt {
 class _HeaderGlyphTemplate {
   _HeaderGlyphTemplate(_VisualPixels pixels, Rect bounds)
     : _edges = _horizontalEdges(pixels, bounds) {
-    _energy = _edges.fold(0, (sum, value) => sum + value * value);
     expect(
-      _energy,
+      energy,
       greaterThan(0),
       reason: 'Uncovered glyph needs recognizable edges',
+    );
+    expect(
+      strongEdges,
+      greaterThanOrEqualTo(64),
+      reason: 'Uncovered glyph needs sustained detail from the letter strokes',
     );
   }
 
   final List<int> _edges;
-  late final int _energy;
+  late final int energy = _edges.fold(0, (sum, value) => sum + value * value);
+  late final int strongEdges = _edges
+      .where((value) => value.abs() >= 72)
+      .length;
 
   // Projection onto the same glyph's uncovered edges rejects smooth color shifts.
   double visibility(_VisualPixels pixels, Rect bounds) {
@@ -423,7 +536,7 @@ class _HeaderGlyphTemplate {
     for (var i = 0; i < edges.length; i++) {
       projection += edges[i] * _edges[i];
     }
-    return projection / _energy;
+    return projection / energy;
   }
 
   static List<int> _horizontalEdges(_VisualPixels pixels, Rect bounds) {
@@ -432,17 +545,11 @@ class _HeaderGlyphTemplate {
     final top = (bounds.top * ratio).ceil();
     final right = (bounds.right * ratio).floor();
     final bottom = (bounds.bottom * ratio).floor();
-    int brightness(int x, int y) {
-      final offset = (y * pixels.width + x) * 4;
-      return pixels.rgba.getUint8(offset) +
-          pixels.rgba.getUint8(offset + 1) +
-          pixels.rgba.getUint8(offset + 2);
-    }
-
     return [
       for (var y = top; y < bottom; y++)
         for (var x = left + 1; x < right - 1; x++)
-          brightness(x + 1, y) - brightness(x - 1, y),
+          _headerBrightness(pixels, x + 1, y) -
+              _headerBrightness(pixels, x - 1, y),
     ];
   }
 }
