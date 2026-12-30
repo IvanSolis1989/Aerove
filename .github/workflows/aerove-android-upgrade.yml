@@ -226,7 +226,8 @@ jobs:
           export ANDROID_ADB_SERVER_PORT=5038 ADB_SERVER_SOCKET=tcp:127.0.0.1:5038
           export LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=llvmpipe
           mkdir -p "$ANDROID_USER_HOME"
-          test -z "$(ss -H -ltn '( sport = :5038 or sport = :5580 or sport = :5581 )')"
+          occupied=$(ss -H -ltn '( sport = :5038 or sport = :5580 or sport = :5581 )')
+          test -z "$occupied"
           adb_bin="$ANDROID_HOME/platform-tools/adb"
           adb=("$adb_bin" -H 127.0.0.1 -P 5038)
           emulator="$ANDROID_HOME/emulator/emulator"
@@ -308,7 +309,7 @@ jobs:
               package = (output / f'{stage}-package.txt').read_text()
               codes = set(re.findall(r'^\s*versionCode=([0-9]+)\b', package, re.M))
               versions = set(re.findall(r'^\s*versionName=([^\r\n]+)', package, re.M))
-              dates = set(re.findall(r'^\s*firstInstallTime=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})', package, re.M))
+              dates = set(re.findall(r'^\s*firstInstallTime=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*$', package, re.M))
               if uid is None or codes != {code} or versions != {version} or len(dates) != 1:
                   raise SystemExit(f'Unexpected {stage} installed package identity or first install time')
               return {'applicationId': application, 'versionCode': int(code), 'versionName': version,
