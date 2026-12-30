@@ -1,0 +1,89 @@
+name: Transfer verified AEROVE 0.2.1 assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Copy the verified originals to the matching release phase
+        type: choice
+        required: true
+        options: [android, desktop]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: aerove-021-asset-transfer
+
+jobs:
+  transfer:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PHASE: ${{ inputs.phase }}
+      SOURCE: 281f7468758c6a924a4fa340e96a3b0f67fde5cd
+      ARCHIVE: c14fe75fe83231cecd901d3a9440a4862ef0654701e6687245e37f2de9624be9
+      RELEASE_ID: '503752426'
+    steps:
+      - name: Retrieve the original verified set without rebuilding
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/52718307735" | jq -e --arg sha "$SOURCE" '
+            .head_sha == $sha and .head_branch == "main" and .run_attempt == 1 and
+            .event == "workflow_dispatch" and .workflow_id == 472699293 and .conclusion == "success"'
+          gh api "$api/artifacts/18231450699" | jq -e --arg sha "$SOURCE" --arg digest "sha256:$ARCHIVE" '
+            .name == ("aerove-platform-set-" + $sha + "-52718307735-a1") and
+            .workflow_run.id == 52718307735 and .workflow_run.head_sha == $sha and
+            .digest == $digest and .expired == false'
+          gh api "$api/artifacts/18231450699/zip" > verified.zip
+          echo "$ARCHIVE  verified.zip" | sha256sum --check --strict
+          unzip -q verified.zip 'release-assets/*'
+          cd release-assets
+          jq -e --arg sha "$SOURCE" '
+            .commit == $sha and .runId == 52718307735 and .tag == "concord-v0.2.1" and
+            .channel == "stable" and .buildVersion == "0.2.1+2026123007" and
+            .applicationId == "dev.aerove.concord" and
+            .androidSignerSha256 == "ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6"' BUILD_INFO.json
+          sha256sum --check --strict AEROVE-Concord-0.2.1-SHA256SUMS
+
+      - name: Copy only missing files in this phase and compare GitHub digests
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          release="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+          android=(AEROVE-Concord-0.2.1-android-{arm64,armv7,amd64}.apk AEROVE-Concord-0.2.1-SHA256SUMS BUILD_INFO.json)
+          desktop=(AEROVE-Concord-0.2.1-windows-{arm64,amd64}-{portable.zip,setup.exe}
+                   AEROVE-Concord-0.2.1-macos-{arm64,amd64}.dmg
+                   AEROVE-Concord-0.2.1-linux-{arm64,amd64}.{AppImage,deb,rpm})
+          case "$PHASE" in
+            android) draft=true; files=("${android[@]}") ;;
+            desktop) draft=false; files=("${desktop[@]}") ;;
+            *) exit 1 ;;
+          esac
+          read_release() {
+            gh api "$release" > ../release.json
+            jq -e --arg sha "$SOURCE" --argjson draft "$draft" '
+              .target_commitish == $sha and .tag_name == "concord-v0.2.1" and
+              .prerelease == false and .draft == $draft' ../release.json
+          }
+          matches() {
+            local name="$1" hash
+            hash=$(sha256sum "$name" | cut -d' ' -f1)
+            jq -e --arg name "$name" --arg digest "sha256:$hash" '
+              any(.assets[]; .state == "uploaded" and .name == $name and .digest == $digest)' ../release.json >/dev/null
+          }
+          read_release
+          if [[ "$PHASE" == desktop ]]; then
+            for file in "${android[@]}"; do matches "$file"; done
+          fi
+          for file in "${files[@]}"; do
+            if matches "$file"; then continue; fi
+            curl -fsS -o ../receipt.json -X POST -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
+              "https://uploads.github.com/$release/assets?name=$file"
+          done
+          read_release
+          for file in "${files[@]}"; do matches "$file"; echo "Verified $file"; done
