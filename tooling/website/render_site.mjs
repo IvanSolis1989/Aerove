@@ -19,8 +19,8 @@ for (const page of pages) {
   const t = STRINGS[page.lang];
   const schema = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'AEROVE',
     description: t.description, url: siteUrl + page.path, inLanguage: page.locale,
-    applicationCategory: 'UtilitiesApplication', operatingSystem: 'Android', processorRequirements: 'ARM64',
-    softwareVersion: RELEASE.releaseVersion, downloadUrl: RELEASE.releaseApkUrl,
+    applicationCategory: 'UtilitiesApplication', operatingSystem: RELEASE.releasePlatforms,
+    softwareVersion: RELEASE.releaseVersion, downloadUrl: RELEASE.releaseDownloadsUrl,
     image: siteUrl + 'icon.png', license: `${repo}/blob/main/LICENSE`, sameAs: [repo] };
   const values = { ...t, ...RELEASE, ...page, repo, siteUrl, canonical: siteUrl + page.path,
     schema: JSON.stringify(schema).replace(/</g, '\\u003c') };

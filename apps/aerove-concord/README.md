@@ -4,11 +4,13 @@
 
 This directory is the application build root for AEROVE. It contains the FlClash v0.9.7-derived client with AEROVE's custom interface. The root repository pins the `concord` core as a submodule and tracks the Prism UI source in `plugins/prism_ui`. See [sources and acknowledgements](../../docs/development/upstreams.md#开源来源与鸣谢) and the [GPL-3.0 application license](LICENSE).
 
-## Android ARM64 release
+<a id="android-arm64-release"></a>
 
-See the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) for `0.2.0+2026122902` and the [installation, migration and verification details](../../docs/aerove-concord/README.md#verification-and-release). Physical-device testing and the complete Android visual review are still pending.
+## Stable release
 
-The planned next release is `0.2.1+2026123007`; builds and acceptance are still in progress. Until it is published, the stable Android ARM64 release above remains the download entry point. Trusted previews are planned to share the production app ID and signer for upgrades with increasing version codes. Existing temporarily signed `.dev` builds require configuration export and manual migration; the stable channel does not automatically install previews. See the [version and release policy](../../docs/development/VERSIONING.md).
+Choose an Android, Windows, macOS or Linux package for `0.2.1+2026123007` on the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.1). See the [installation, migration and verification details](../../docs/aerove-concord/README.md#verification-and-release). Physical-device testing and the complete Android visual review are still pending.
+
+Trusted previews are planned to share the production app ID and signer for upgrades with increasing version codes. Existing temporarily signed `.dev` builds require configuration export and manual migration. The stable channel does not automatically install previews. See the [version and release policy](../../docs/development/VERSIONING.md).
 
 ## Build from source
 

@@ -2,12 +2,17 @@
 globalThis.AeroveSite = (() => {
   'use strict';
   const releaseBase = 'https://github.com/IvanSolis1989/Aerove/releases';
-  const releaseTag = 'concord-v0.2.0';
+  const releaseVersion = '0.2.1';
+  const releaseTag = `concord-v${releaseVersion}`;
+  const releaseAssets = `${releaseBase}/download/${releaseTag}`;
+  const releasePlatforms = ['Android', 'Windows', 'macOS', 'Linux'];
   const RELEASE = {
-    releaseVersion: '0.2.0',
-    releaseApkUrl: `${releaseBase}/download/${releaseTag}/AEROVE-Concord-0.2.0-android-arm64.apk`,
-    releaseChecksumsUrl: `${releaseBase}/download/${releaseTag}/AEROVE-Concord-0.2.0-SHA256SUMS`,
-    releaseNotesUrl: `${releaseBase}/tag/${releaseTag}`,
+    releaseVersion,
+    releasePlatform: releasePlatforms.join(' · '),
+    releasePlatforms,
+    releaseDownloadsUrl: `${releaseBase}/tag/${releaseTag}`,
+    releaseChecksumsUrl: `${releaseAssets}/AEROVE-Concord-${releaseVersion}-SHA256SUMS`,
+    releaseBuildInfoUrl: `${releaseAssets}/BUILD_INFO.json`,
   };
 
   const STRINGS = {
@@ -23,13 +28,12 @@ globalThis.AeroveSite = (() => {
       feature2: 'Your network, your rules', feature2Text: 'Use profiles, proxy groups and rule-based routing to control where traffic goes.',
       feature3: 'Powered by Concord', feature3Text: 'Concord, a proxy core written in Rust, runs the connection.',
       releaseStatus: 'Download AEROVE',
-      releasePlatform: 'Android ARM64 release',
-      releaseMigration: 'Installs separately from earlier versions. Manually import your configuration file or subscription link.',
+      releaseMigration: 'Android 0.2.0 supports an in-place upgrade. Manually import configurations when moving from an earlier edition or a temporary development build.',
       releaseValidation: 'Physical-device testing and the complete Android visual review are still pending.',
-      releaseApkLabel: 'Download Android ARM64 APK',
-      releaseChecksumsLabel: 'SHA-256 checksums', releaseNotesLabel: 'Release notes',
+      releaseDownloadsLabel: 'Choose a package',
+      releaseChecksumsLabel: 'SHA-256 checksums', releaseBuildInfoLabel: 'Build information',
       startTitle: 'From install to connected.', startLead: 'Use your own proxy configuration or subscription.',
-      step1: 'Download and install', step1Text: 'Verify the Android ARM64 APK against the SHA-256 checksums before installing it.',
+      step1: 'Download and install', step1Text: 'Choose the package for your device and verify its SHA-256 checksum before installing it.',
       step2: 'Import a profile', step2Text: 'Open Profiles and import a configuration file or a subscription link.',
       step3: 'Choose an outbound and connect', step3Text: 'Select a profile, node and outbound mode. On Android, allow the VPN request when connecting for the first time.',
       docsTitle: 'Documentation', docsIndex: 'All documentation',
@@ -54,13 +58,12 @@ globalThis.AeroveSite = (() => {
       feature2: '按自己的规则连接', feature2Text: '通过配置、代理组和规则分流决定流量的去向。',
       feature3: 'Concord 内核', feature3Text: '由 Rust 编写的 Concord 负责处理代理连接。',
       releaseStatus: '下载 AEROVE',
-      releasePlatform: 'Android ARM64 正式版',
-      releaseMigration: '与旧版独立安装，需手动导入配置或订阅。',
+      releaseMigration: 'Android 0.2.0 正式版可直接覆盖升级。使用早期版本或临时开发包的用户需手动导入配置。',
       releaseValidation: '真机测试与完整的 Android 视觉验收仍待完成。',
-      releaseApkLabel: '下载 Android ARM64 APK',
-      releaseChecksumsLabel: 'SHA-256 校验清单', releaseNotesLabel: '发行说明',
+      releaseDownloadsLabel: '选择安装包',
+      releaseChecksumsLabel: 'SHA-256 校验清单', releaseBuildInfoLabel: '构建信息',
       startTitle: '从安装到连接。', startLead: '请准备自己的代理配置或订阅。',
-      step1: '下载并安装', step1Text: '安装前，请用 SHA-256 清单核对 Android ARM64 安装包。',
+      step1: '下载并安装', step1Text: '请选择适合设备的安装包，安装前核对 SHA-256 校验值。',
       step2: '导入配置', step2Text: '打开配置页面，导入配置文件或订阅链接。',
       step3: '选择出口并连接', step3Text: '选择配置、节点与出站模式后启动连接。Android 首次连接时，按系统提示授权 VPN。',
       docsTitle: '使用文档', docsIndex: '完整文档导航',

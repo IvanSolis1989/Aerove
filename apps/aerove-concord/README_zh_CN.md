@@ -4,11 +4,13 @@
 
 本目录是 AEROVE 应用构建根。Flutter 客户端基于 FlClash v0.9.7 并采用 AEROVE 自定义界面。`concord` 内核使用固定子模块，`plugins/prism_ui` 源码由根仓库直接跟踪。参见[开源来源与鸣谢](../../docs/development/upstreams.md#开源来源与鸣谢)及[应用 GPL-3.0 许可证](LICENSE)。
 
-## Android ARM64 发行
+<a id="android-arm64-发行"></a>
 
-`0.2.0+2026122902` 见[固定标签发行页](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0)。旧版配置需手动导入，真机测试和完整的 Android 视觉验收仍待完成。参见[安装迁移与验证](../../docs/aerove-concord/README.md#验证与发行状态)。
+## 正式版发行
 
-下一正式版本计划为 `0.2.1+2026123007`，构建和验收仍在进行。新版本发布前，正式 Android ARM64 安装包仍以上述固定标签发行页为下载入口。受信预览计划与正式应用使用相同包名和签名，以递增版本码覆盖升级。现有临时签名的 `.dev` 安装需先导出配置并手动迁移；稳定渠道不会自动安装预览版。参见[版本与发行规范](../../docs/development/VERSIONING.md)。
+在[固定标签发行页](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.1)选择 `0.2.1+2026123007` 的 Android、Windows、macOS 或 Linux 安装包。真机测试和完整的 Android 视觉验收仍待完成。参见[安装迁移与验证](../../docs/aerove-concord/README.md#验证与发行状态)。
+
+受信预览计划与正式应用使用相同包名和签名，以递增版本码覆盖升级。现有临时签名的 `.dev` 安装需先导出配置并手动迁移。稳定渠道不会自动安装预览版。参见[版本与发行规范](../../docs/development/VERSIONING.md)。
 
 ## 从源码构建
 
