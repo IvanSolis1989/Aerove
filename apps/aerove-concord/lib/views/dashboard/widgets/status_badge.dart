@@ -36,7 +36,11 @@ class DashboardChip extends StatelessWidget {
     };
     final fill = LiquidGlassScope.surfaceColorOf(context, background);
     final ink = semantic
-        ? _semanticChipInk(foreground, Color.alphaBlend(fill, colors.card))
+        ? readableDashboardInk(
+            foreground,
+            Color.alphaBlend(fill, colors.card),
+            minimumContrast: 4.5,
+          )
         : foreground;
     final style = AppTextStyle.caption1
         .of(context, emphasized: true)
@@ -87,10 +91,16 @@ class DashboardChip extends StatelessWidget {
   }
 }
 
-Color _semanticChipInk(Color preferred, Color background) {
+Color readableDashboardInk(
+  Color preferred,
+  Color background, {
+  required double minimumContrast,
+}) {
   final ink = preferred.computeLuminance() + 0.05;
   final fill = background.computeLuminance() + 0.05;
-  if (math.max(ink, fill) / math.min(ink, fill) >= 4.5) return preferred;
+  if (math.max(ink, fill) / math.min(ink, fill) >= minimumContrast) {
+    return preferred;
+  }
   return fill / 0.05 >= 1.05 / fill ? Colors.black : Colors.white;
 }
 

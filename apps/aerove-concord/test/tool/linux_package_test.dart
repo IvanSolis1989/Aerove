@@ -14,10 +14,10 @@ PackageContext _linux({
   root: Directory.current.path,
   os: ReleaseOs.linux,
   arch: arch,
-  version: preview ? '0.2.1-pre.3.2026123002' : '0.2.0',
+  version: preview ? '0.2.1-pre.4.2026123003' : '0.2.0',
   channel: preview ? 'pre' : 'stable',
   commit: '0' * 40,
-  pubspecVersion: preview ? '0.2.1-pre.3+2026123002' : '0.2.0+2026122902',
+  pubspecVersion: preview ? '0.2.1-pre.4+2026123003' : '0.2.0+2026122902',
   description: 'AEROVE',
   outputDirectory: 'dist',
   desktopPreview: preview,
@@ -39,7 +39,7 @@ void main() {
       );
       expect(
         deb['DEBIAN/control'],
-        contains('Version: 0.2.1~pre.3+2026123002\n'),
+        contains('Version: 0.2.1~pre.4+2026123003\n'),
       );
       expect(deb['DEBIAN/control'], contains('Architecture: arm64\n'));
       expect(deb['DEBIAN/postinst'], contains('/opt/aerove-concord-preview/'));
@@ -63,7 +63,7 @@ void main() {
 
       final rpm = rpmSpec(preview, preview.makeConfig('rpm'));
       expect(rpm, contains('Name: aerove-concord-preview\n'));
-      expect(rpm, contains('Version: 0.2.1~pre.3+2026123002\n'));
+      expect(rpm, contains('Version: 0.2.1~pre.4+2026123003\n'));
       expect(rpm, contains('BuildArch: aarch64\n'));
       expect(rpm, contains('aerove-concord-preview-helper.service'));
       expect(rpm, isNot(contains('aerove-concord-helper.service')));
@@ -94,7 +94,7 @@ void main() {
       final expectedArch = arch == ReleaseArch.amd64 ? 'x86_64' : 'aarch64';
       expect(
         plan.artifacts.single.name,
-        'AEROVE-Concord-0.2.1-pre.3.2026123002-linux-${arch.name}.AppImage',
+        'AEROVE-Concord-0.2.1-pre.4.2026123003-linux-${arch.name}.AppImage',
       );
       final pack = plan.steps.whereType<Command>().last;
       expect(pack.executable, endsWith('appimagetool-$expectedArch.AppImage'));
@@ -110,7 +110,7 @@ void main() {
       expect(desktop, contains('StartupWMClass=dev.aerove.concord.preview'));
       expect(
         desktop,
-        contains('X-AEROVE-Build-Version=0.2.1-pre.3+2026123002'),
+        contains('X-AEROVE-Build-Version=0.2.1-pre.4+2026123003'),
       );
       expect(
         appImageAppRun('aerove-concord-preview'),

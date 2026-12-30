@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'card.dart';
 import 'outbound_mode.dart';
+import 'status_badge.dart';
 
 /// The three independently saved controls share a row on Android.
 class DashboardNetworkControls extends ConsumerStatefulWidget {
@@ -353,11 +354,29 @@ class _ControlState extends State<_Control> {
     required bool glass,
   }) {
     final colors = context.colorScheme;
+    late final resting = DashboardColors.of(context).tone;
+    late final flatFill = Color.lerp(resting, colors.primary, selection)!;
+    final opticalFill =
+        !glass && selection > 0 && GlassControlFill.enabledOf(context);
+    late final pressTint = colors.onSurface.withValues(
+      alpha: PressSurface.inkAlpha,
+    );
+    late final flatInk = Color.lerp(
+      colors.onSurfaceVariant,
+      colors.onPrimary,
+      selection,
+    )!;
     final ink = glass
         ? selected
               ? colors.onSurface
               : colors.onSurfaceVariant
-        : Color.lerp(colors.onSurfaceVariant, colors.onPrimary, selection)!;
+        : opticalFill
+        ? flatInk
+        : readableDashboardInk(
+            flatInk,
+            _pressed ? Color.alphaBlend(pressTint, flatFill) : flatFill,
+            minimumContrast: 4.7,
+          );
     final foreground = widget.onTap == null ? ink.withValues(alpha: 0.74) : ink;
     final minimum = (mobile ? 52 : 56) * DashboardDensityScope.scaleOf(context);
     final button = PressSurface(
@@ -394,8 +413,7 @@ class _ControlState extends State<_Control> {
       ),
     );
     if (!glass) {
-      final resting = DashboardColors.of(context).tone;
-      if (selection > 0 && GlassControlFill.enabledOf(context)) {
+      if (opticalFill) {
         return DecoratedBox(
           decoration: ShapeDecoration(color: resting, shape: AppShape.full),
           child: Stack(
@@ -418,25 +436,31 @@ class _ControlState extends State<_Control> {
           ),
         );
       }
-      final fill = Color.lerp(resting, colors.primary, selection);
       return DecoratedBox(
-        decoration: ShapeDecoration(color: fill, shape: AppShape.full),
+        decoration: ShapeDecoration(color: flatFill, shape: AppShape.full),
         child: selected ? SolidDashboardInk(child: button) : button,
       );
     }
-    final chosen = LiquidGlassScope.foregroundOf(context)
+    final adaptive = LiquidGlassScope.foregroundOf(context);
+    final chosen = adaptive
         ? glassFillOf(colors).withValues(alpha: 0.20)
         : glassChosenFillOf(colors);
+    final paneTint = chosen.withValues(alpha: chosen.a * selection);
     return LiquidGlass(
-      style: LiquidGlassStyle.regular(
-        colors,
-      ).copyWith(tint: chosen.withValues(alpha: chosen.a * selection), blur: 0),
+      style: LiquidGlassStyle.regular(colors).copyWith(tint: paneTint, blur: 0),
       clipper: ShapeBorderClipper(
         shape: AppShape.full,
         textDirection: Directionality.of(context),
       ),
       pressed: _pressed,
-      child: button,
+      child: adaptive
+          ? GlassInkBackground(
+              color: _pressed
+                  ? Color.alphaBlend(pressTint, paneTint)
+                  : paneTint,
+              child: glassFlatLabel(context, button),
+            )
+          : button,
     );
   }
 }
