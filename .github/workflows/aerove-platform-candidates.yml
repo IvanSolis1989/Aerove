@@ -13,7 +13,7 @@ on:
         options: [stable, preview]
         default: stable
       preview_version:
-        description: For trusted preview only, e.g. 0.2.1-pre.7+2026123007
+        description: For trusted preview only, e.g. 0.2.2-pre.1+2026123007
         required: false
         type: string
 
@@ -123,9 +123,6 @@ jobs:
                   if match is None:
                       raise SystemExit('Trusted preview needs X.Y.Z-pre.N+build')
                   preview_core = tuple(int(part) for part in match.groups()[:3])
-                  stable_core = tuple(int(part) for part in env['STABLE_VERSION'].split('+', 1)[0].split('.'))
-                  if preview_core <= stable_core:
-                      raise SystemExit('Trusted preview version must sort after the configured stable version')
                   channel, mode = 'preview', 'preview'
                   file_version, tag = build_version.replace('+', '.'), f'concord-v{build_version}'
               else:
@@ -148,12 +145,13 @@ jobs:
 
           # Read all published official stable and prerelease AEROVE releases. A missing or
           # unverifiable concord BUILD_INFO is a blocker because its versionCode may be installed.
-          pages = json.loads(subprocess.check_output([
+          pages = [] if mode == 'pre' else json.loads(subprocess.check_output([
               'gh', 'api', '--paginate', '--slurp',
               f'repos/{repo}/releases?per_page=100',
           ]))
           highest = 2026122902
           cert = env['ANDROID_PRODUCTION_CERT_SHA256']
+          stable_floor = tuple(map(int, env['STABLE_FILE_VERSION'].split('.')))
           for page in pages:
               for release in page:
                   release_tag = release.get('tag_name', '')
@@ -179,6 +177,9 @@ jobs:
                       raise SystemExit(f'{release_tag}: published package has no verifiable Android signer')
                   if signer != cert:
                       continue
+                  stable_tag = re.fullmatch(r'concord-v([0-9]+)\.([0-9]+)\.([0-9]+)', release_tag)
+                  if stable_tag and not release.get('prerelease'):
+                      stable_floor = max(stable_floor, tuple(map(int, stable_tag.groups())))
                   code = info.get('versionCode')
                   if isinstance(code, str) and code.isdecimal():
                       code = int(code)
@@ -186,8 +187,10 @@ jobs:
                       raise SystemExit(f'{release_tag}: published Android versionCode is invalid')
                   highest = max(highest, code)
 
+          if mode == 'preview' and preview_core <= stable_floor:
+              raise SystemExit('Trusted preview must sort after the latest signed stable release')
           requested_code = int(build_version.rsplit('+', 1)[1])
-          if requested_code <= highest:
+          if mode != 'pre' and requested_code <= highest:
               raise SystemExit(f'Android versionCode {requested_code} is not greater than last distributed {highest}')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               print(f'mode={mode}', file=output)
@@ -196,7 +199,7 @@ jobs:
               print(f'file_version={file_version}', file=output)
               print(f'tag={tag}', file=output)
               print(f'last_distributed_version_code={highest}', file=output)
-              print(f'minimum_release_version={env["STABLE_FILE_VERSION"]}', file=output)
+              print('minimum_release_version=' + '.'.join(map(str, stable_floor)), file=output)
               rows = [
                   {'group': 'windows-amd64', 'platform': 'windows', 'runner': 'windows-2022', 'arch': 'amd64', 'formats': 'exe,zip', 'flutter-channel': 'master', 'rust-targets': 'x86_64-pc-windows-msvc'},
                   {'group': 'windows-arm64', 'platform': 'windows', 'runner': 'windows-11-arm', 'arch': 'arm64', 'formats': 'exe,zip', 'flutter-channel': 'master', 'rust-targets': 'aarch64-pc-windows-msvc'},
@@ -208,7 +211,9 @@ jobs:
               if mode == 'preview':
                   rows = []
               print('matrix=' + json.dumps({'include': rows}, separators=(',', ':')), file=output)
-          print(f'Planned {mode}/{channel} for {tag}; Android code {requested_code} > published floor {highest}')
+          print(f'Planned {mode}/{channel} for {tag}')
+          if mode != 'pre':
+              print(f'Android code {requested_code} > published floor {highest}')
           PY
 
   build:

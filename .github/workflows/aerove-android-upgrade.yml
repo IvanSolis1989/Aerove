@@ -1,0 +1,334 @@
+name: AEROVE Android stable upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Official stable build run on main for this exact commit
+        required: true
+        type: string
+      android_artifact_id:
+        description: Verified signed Android group artifact from that run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OLD_APK: AEROVE-Concord-0.2.0-android-arm64.apk
+      NEW_APK: AEROVE-Concord-0.2.1-android-arm64.apk
+      OLD_SHA256: 8cce585e1077feeea4d1789fe97ea5b701c976c4f120cbbff95dedc0f8877e60
+      SIGNER_SHA256: ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6
+      APPLICATION_ID: dev.aerove.concord
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+
+      - name: Verify the build run and signed Android group
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          ANDROID_ARTIFACT_ID: ${{ inputs.android_artifact_id }}
+        run: |
+          set -euo pipefail
+          export UPGRADE_WORK="$RUNNER_TEMP/aerove-android-upgrade"
+          printf 'UPGRADE_WORK=%s\n' "$UPGRADE_WORK" >> "$GITHUB_ENV"
+          mkdir -p "$UPGRADE_WORK/evidence"
+          printf 'unverified: package or emulator checks incomplete\n' > "$UPGRADE_WORK/evidence/result.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$BUILD_RUN_ID" =~ ^[1-9][0-9]{0,18}$ && "$ANDROID_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$BUILD_RUN_ID" > "$UPGRADE_WORK/run.json"
+          gh api "$api/artifacts/$ANDROID_ARTIFACT_ID" > "$UPGRADE_WORK/artifact.json"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          env = os.environ
+          work = Path(env['UPGRADE_WORK'])
+          run = json.loads((work / 'run.json').read_text())
+          artifact = json.loads((work / 'artifact.json').read_text())
+          repository = env['GITHUB_REPOSITORY']
+          repository_id = int(env['GITHUB_REPOSITORY_ID'])
+          run_id = int(env['BUILD_RUN_ID'])
+          artifact_id = int(env['ANDROID_ARTIFACT_ID'])
+          sha = env['GITHUB_SHA']
+          if (run['id'], run['repository']['full_name'], run['head_repository']['full_name'],
+              run['head_branch'], run['head_sha'], run['event'], run['name'], run['path']) != (
+              run_id, repository, repository, 'main', sha, 'workflow_dispatch',
+              'AEROVE platform candidates', '.github/workflows/aerove-platform-candidates.yml'):
+              raise SystemExit('Build run does not match the trusted workflow, repository, branch and commit')
+          origin = artifact['workflow_run']
+          if (artifact['id'], artifact['expired'], origin['id'], origin['repository_id'],
+              origin['head_repository_id'], origin['head_branch'], origin['head_sha']) != (
+              artifact_id, False, run_id, repository_id, repository_id, 'main', sha):
+              raise SystemExit('Android artifact does not belong to the exact build run and commit')
+          group = re.fullmatch(rf'aerove-platform-{sha}-{run_id}-android-a([1-9][0-9]*)', artifact['name'])
+          digest = re.fullmatch(r'sha256:([0-9a-f]{64})', artifact.get('digest') or '')
+          if not group or not digest or int(group[1]) > run['run_attempt']:
+              raise SystemExit('Invalid Android group name, attempt or archive digest')
+          (work / 'attempt').write_text(group[1])
+          (work / 'archive-sha256').write_text(digest[1])
+          (work / 'evidence' / 'origin.json').write_text(json.dumps({
+              'repository': repository, 'source': sha, 'runId': run_id, 'runAttempt': int(group[1]),
+              'workflow': run['path'], 'artifactId': artifact_id, 'artifactName': artifact['name'],
+              'archiveSha256': digest[1],
+          }, indent=2) + '\n')
+          PY
+          attempt=$(cat "$UPGRADE_WORK/attempt")
+          gh api "$api/runs/$BUILD_RUN_ID/attempts/$attempt/jobs?per_page=100" |
+            jq -e 'any(.jobs[]; .name == "Signed Android · stable" and .status == "completed" and .conclusion == "success")' >/dev/null
+          gh api "$api/artifacts/$ANDROID_ARTIFACT_ID/zip" > "$UPGRADE_WORK/android.zip"
+          printf '%s  %s\n' "$(cat "$UPGRADE_WORK/archive-sha256")" "$UPGRADE_WORK/android.zip" | sha256sum --check --strict
+          python3 - <<'PY'
+          import hashlib, json, os, runpy, subprocess, zipfile
+          from pathlib import Path
+          from types import SimpleNamespace
+
+          api = runpy.run_path('.github/scripts/verify-platform-candidates.py')
+          work = Path(os.environ['UPGRADE_WORK'])
+          identity = json.loads((work / 'evidence' / 'origin.json').read_text())
+          sha = identity['source']
+          def rev_parse(ref):
+              return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
+
+          args = SimpleNamespace(
+              commit=sha, run_id=identity['runId'], version='0.2.1', build_version='0.2.1+2026123006',
+              channel='stable', release_tag='concord-v0.2.1', expected_android_signer=os.environ['SIGNER_SHA256'],
+              source_tree=rev_parse(f'{sha}^{{tree}}'), concord_sha=rev_parse(f'{sha}:apps/aerove-concord/concord'),
+          )
+          origin = api['Origin'](identity['artifactName'], identity['artifactId'], identity['archiveSha256'], 'android', identity['runAttempt'])
+          with zipfile.ZipFile(work / 'android.zip') as archive:
+              expected = api['expected_assets'](args.version, android_only=True)['android']
+              entries, _, report, _ = api['read_release_group'](
+                  archive, origin, expected, 'AEROVE-Concord-0.2.1-SHA256SUMS', args, '2026123006')
+              args.last_distributed_version_code = int(api['read_json'](report)['lastDistributedVersionCode'])
+              if not 2026122902 <= args.last_distributed_version_code < 2026123006:
+                  raise SystemExit('Unexpected versionCode floor in the Android build verification')
+              apks = {name: archive.read(name) for name in entries}
+              for name, payload in apks.items():
+                  if hashlib.sha256(payload).hexdigest() != entries[name]['sha256']:
+                      raise SystemExit(f'APK SHA-256 does not match the verified manifest: {name}')
+              api['verify_android_report'](report, entries, apks, args, '2026123006')
+              filename = os.environ['NEW_APK']
+              (work / filename).write_bytes(apks[filename])
+              (work / 'evidence' / 'new-apk-sha256.txt').write_text(entries[filename]['sha256'] + '\n')
+          PY
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools platforms;android-37 build-tools;37.0.0
+          cmdline-tools-version: '16111833'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Check both original ARM64 APKs with Android SDK tools
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 2 --max-time 180 \
+            "https://github.com/IvanSolis1989/Aerove/releases/download/concord-v0.2.0/$OLD_APK" \
+            -o "$UPGRADE_WORK/$OLD_APK"
+          printf '%s  %s\n' "$OLD_SHA256" "$UPGRADE_WORK/$OLD_APK" | sha256sum --check --strict
+          python3 - <<'PY'
+          import os, re, runpy
+          from pathlib import Path
+
+          api = runpy.run_path('.github/scripts/verify-platform-android.py')
+          env = os.environ
+          work = Path(env['UPGRADE_WORK'])
+          sdk = Path(env['ANDROID_HOME']) / 'build-tools/37.0.0'
+          for stage, filename, code, version in [
+              ('old', env['OLD_APK'], '2026122902', '0.2.0'),
+              ('new', env['NEW_APK'], '2026123006', '0.2.1'),
+          ]:
+              apk = work / filename
+              badging = api['run_text'](sdk / 'aapt2', 'dump', 'badging', apk)
+              signature = api['run_text'](sdk / 'apksigner', 'verify', '--verbose', '--print-certs', apk)
+              abi = {abi for line in badging.splitlines() if line.startswith(('native-code:', 'alt-native-code:'))
+                     for abi in re.findall(r"'([^']+)'", line)}
+              if (api['application_tuple'](badging) != (env['APPLICATION_ID'], code, version)
+                  or api['signer_digest'](signature) != env['SIGNER_SHA256'] or abi != {'arm64-v8a'}):
+                  raise SystemExit(f'Unexpected {stage} APK package, version, ABI or signer')
+              (work / 'evidence' / f'{stage}-badging.txt').write_text(badging)
+              (work / 'evidence' / f'{stage}-signer.txt').write_text(signature)
+          PY
+
+      - name: Prepare the pinned Android 13 Google APIs emulator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq acl xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          cd "$UPGRADE_WORK"
+          # Same emulator build and Google APIs image as aerove-visual-matrix.yaml.
+          curl -fLsS --retry 2 --max-time 300 https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip -o emulator.zip
+          curl -fLsS --retry 2 --max-time 300 https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip -o image.zip
+          test "$(stat -c %s emulator.zip)" = 350068887
+          test "$(stat -c %s image.zip)" = 1707857511
+          echo 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum --check --strict | tee evidence/emulator-archive-check.txt
+          echo '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum --check --strict | tee evidence/system-image-archive-check.txt
+          image=sdk/system-images/android-33/google_apis/x86_64
+          mkdir -p "$(dirname "$image")" avd/upgrade.avd home
+          unzip -q emulator.zip -d sdk
+          unzip -q image.zip
+          mv x86_64 "$image"
+          grep -E '^Pkg\.Revision[[:space:]]*=[[:space:]]*17[[:space:]]*$' "$image/source.properties"
+          cp "$image/source.properties" evidence/system-image-source.properties
+          ln -s "$ANDROID_HOME/platform-tools" sdk/platform-tools
+          cat > avd/upgrade.ini <<AVD
+          avd.ini.encoding=UTF-8
+          path=$UPGRADE_WORK/avd/upgrade.avd
+          target=android-33
+          AVD
+          cat > avd/upgrade.avd/config.ini <<'AVD'
+          AvdId=upgrade
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.lcd.density=420
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          AVD
+          rm -- emulator.zip image.zip
+
+      - name: Install the old version and replace it in place
+        run: |
+          set -euo pipefail
+          script="$UPGRADE_WORK/upgrade.sh"
+          cat > "$script" <<'BASH'
+          set -Eeuo pipefail
+          work="$UPGRADE_WORK"
+          evidence="$work/evidence"
+          export HOME="$work/home" ANDROID_USER_HOME="$work/home/.android"
+          export ANDROID_HOME="$work/sdk" ANDROID_SDK_ROOT="$work/sdk" ANDROID_AVD_HOME="$work/avd"
+          export ANDROID_ADB_SERVER_PORT=5038 ADB_SERVER_SOCKET=tcp:127.0.0.1:5038
+          export LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=llvmpipe
+          mkdir -p "$ANDROID_USER_HOME"
+          test -z "$(ss -H -ltn '( sport = :5038 or sport = :5580 or sport = :5581 )')"
+          adb_bin="$ANDROID_HOME/platform-tools/adb"
+          adb=("$adb_bin" -H 127.0.0.1 -P 5038)
+          emulator="$ANDROID_HOME/emulator/emulator"
+          cleanup() {
+            for pid in "${emulator_pid:-}" "${adb_pid:-}"; do
+              if [[ -n "$pid" ]]; then
+                kill "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+              fi
+            done
+          }
+          trap cleanup EXIT
+          unverified() {
+            printf 'unverified: %s\n' "$1" | tee "$evidence/result.txt"
+            echo "::error::$1"
+            exit 1
+          }
+          "$emulator" -no-window -version > "$evidence/emulator-version.txt" 2>&1
+          grep -E 'version 37\.3\.10(\.0)? \(build_id 16970787\)' "$evidence/emulator-version.txt"
+          env -u ADB_SERVER_SOCKET -u ANDROID_ADB_SERVER_PORT "$adb_bin" -L tcp:127.0.0.1:5038 nodaemon server \
+            </dev/null > "$evidence/adb-server.txt" 2>&1 &
+          adb_pid=$!
+          "$emulator" -avd upgrade -port 5580 -accel on -no-window -gpu host -feature -Vulkan \
+            -no-snapshot -noaudio -no-boot-anim </dev/null > "$evidence/emulator.txt" 2>&1 &
+          emulator_pid=$!
+          boot=''
+          for ((attempt = 0; attempt < 90; attempt++)); do
+            kill -0 "$adb_pid" "$emulator_pid"
+            if ! timeout 5 "${adb[@]}" -s emulator-5580 get-state >/dev/null 2>&1; then
+              timeout 5 "${adb[@]}" connect 127.0.0.1:5581 >/dev/null 2>&1 || true
+            fi
+            for serial in emulator-5580 127.0.0.1:5581; do
+              device=("${adb[@]}" -s "$serial")
+              boot=$(timeout 5 "${device[@]}" shell -n getprop sys.boot_completed 2>/dev/null | tr -d '\r') || boot=''
+              [[ "$boot" != 1 ]] || break 2
+            done
+            sleep 2
+          done
+          test "$boot" = 1
+          property() { "${device[@]}" shell -n getprop "$1" | tr -d '\r'; }
+          test "$(property ro.build.version.sdk)" = 33
+          test "$(property ro.product.cpu.abi)" = x86_64
+          abilist=$(property ro.product.cpu.abilist)
+          bridge=$(property ro.dalvik.vm.native.bridge)
+          printf 'fingerprint=%s\nabilist=%s\nnativeBridge=%s\n' "$(property ro.build.fingerprint)" "$abilist" "$bridge" > "$evidence/device.txt"
+          if [[ ",$abilist," != *,arm64-v8a,* || -z "$bridge" || "$bridge" == 0 ]]; then
+            unverified 'The pinned emulator does not advertise ARM64 translation. Neither APK was installed.'
+          fi
+          packages() { "${device[@]}" shell -n pm list packages -U --user 0 "$APPLICATION_ID" | tr -d '\r'; }
+          existing=$(packages)
+          test -z "$existing"
+          capture_package() {
+            packages > "$evidence/$1-uid.txt"
+            "${device[@]}" shell -n dumpsys package "$APPLICATION_ID" | tr -d '\r' > "$evidence/$1-package.txt"
+          }
+          install() {
+            local stage="$1"
+            shift
+            if ! timeout 120 "${device[@]}" install "$@" > "$evidence/$stage-install.txt" 2>&1; then
+              cat "$evidence/$stage-install.txt" >&2
+              if grep -q 'INSTALL_FAILED_NO_MATCHING_ABIS' "$evidence/$stage-install.txt"; then
+                unverified 'Android Package Manager rejected ARM64 on this emulator.'
+              fi
+              return 1
+            fi
+            grep -Fx Success "$evidence/$stage-install.txt"
+          }
+          install old --no-incremental "$work/$OLD_APK"
+          capture_package before
+          install upgrade -r --no-incremental "$work/$NEW_APK"
+          capture_package after
+          python3 - "$evidence" "$APPLICATION_ID" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+
+          output, application = Path(sys.argv[1]), sys.argv[2]
+          def read(stage, code, version):
+              uid = re.fullmatch(rf'package:{re.escape(application)} uid:([0-9]+)', (output / f'{stage}-uid.txt').read_text().strip())
+              package = (output / f'{stage}-package.txt').read_text()
+              codes = set(re.findall(r'^\s*versionCode=([0-9]+)\b', package, re.M))
+              versions = set(re.findall(r'^\s*versionName=([^\r\n]+)', package, re.M))
+              dates = set(re.findall(r'^\s*firstInstallTime=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})', package, re.M))
+              if uid is None or codes != {code} or versions != {version} or len(dates) != 1:
+                  raise SystemExit(f'Unexpected {stage} installed package identity or first install time')
+              return {'applicationId': application, 'versionCode': int(code), 'versionName': version,
+                      'uid': int(uid[1]), 'firstInstallTime': dates.pop()}
+
+          before, after = read('before', '2026122902', '0.2.0'), read('after', '2026123006', '0.2.1')
+          for field in ('uid', 'firstInstallTime'):
+              if before[field] != after[field]:
+                  raise SystemExit(f'Overwrite installation changed {field}')
+          (output / 'installation.json').write_text(json.dumps({'before': before, 'after': after}, indent=2) + '\n')
+          PY
+          printf 'verified: ARM64 upgrade kept the app UID and firstInstallTime\n' | tee "$evidence/result.txt"
+          BASH
+          xvfb-run -a bash "$script"
+
+      - name: Retain upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aerove-android-upgrade-${{ github.sha }}-a${{ github.run_attempt }}
+          path: ${{ env.UPGRADE_WORK }}/evidence
+          if-no-files-found: error
+          retention-days: 7
