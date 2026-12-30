@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Official stable build run on main for this exact commit
+        description: Official stable build on main with identical release sources
         required: true
         type: string
       android_artifact_id:
@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
           submodules: false
 
@@ -50,24 +51,33 @@ jobs:
           [[ "$BUILD_RUN_ID" =~ ^[1-9][0-9]{0,18}$ && "$ANDROID_ARTIFACT_ID" =~ ^[1-9][0-9]{0,18}$ ]]
           api="repos/$GITHUB_REPOSITORY/actions"
           gh api "$api/runs/$BUILD_RUN_ID" > "$UPGRADE_WORK/run.json"
+          gh api "$api/workflows/aerove-platform-candidates.yml" > "$UPGRADE_WORK/workflow.json"
           gh api "$api/artifacts/$ANDROID_ARTIFACT_ID" > "$UPGRADE_WORK/artifact.json"
           python3 - <<'PY'
-          import json, os, re
+          import json, os, re, subprocess
           from pathlib import Path
 
           env = os.environ
           work = Path(env['UPGRADE_WORK'])
           run = json.loads((work / 'run.json').read_text())
+          workflow = json.loads((work / 'workflow.json').read_text())
           artifact = json.loads((work / 'artifact.json').read_text())
           repository = env['GITHUB_REPOSITORY']
           repository_id = int(env['GITHUB_REPOSITORY_ID'])
           run_id = int(env['BUILD_RUN_ID'])
           artifact_id = int(env['ANDROID_ARTIFACT_ID'])
-          sha = env['GITHUB_SHA']
+          sha = run['head_sha']
+          if sha != env['GITHUB_SHA']:
+              lineage = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], text=True)
+              if lineage.split() != [env['GITHUB_SHA'], sha]:
+                  raise SystemExit('The verifier must directly follow the exact build commit')
+              changed = subprocess.check_output(['git', 'diff', '--name-only', sha, 'HEAD'], text=True)
+              if changed.splitlines() != ['.github/workflows/aerove-android-upgrade.yml']:
+                  raise SystemExit('Release sources differ from the trusted build')
           if (run['id'], run['repository']['full_name'], run['head_repository']['full_name'],
-              run['head_branch'], run['head_sha'], run['event'], run['name'], run['path']) != (
-              run_id, repository, repository, 'main', sha, 'workflow_dispatch',
-              'AEROVE platform candidates', '.github/workflows/aerove-platform-candidates.yml'):
+              run['head_branch'], run['event'], run['workflow_id'], run['path']) != (
+              run_id, repository, repository, 'main', 'workflow_dispatch',
+              workflow['id'], '.github/workflows/aerove-platform-candidates.yml'):
               raise SystemExit('Build run does not match the trusted workflow, repository, branch and commit')
           origin = artifact['workflow_run']
           if (artifact['id'], artifact['expired'], origin['id'], origin['repository_id'],
@@ -82,7 +92,8 @@ jobs:
           (work / 'archive-sha256').write_text(digest[1])
           (work / 'evidence' / 'origin.json').write_text(json.dumps({
               'repository': repository, 'source': sha, 'runId': run_id, 'runAttempt': int(group[1]),
-              'workflow': run['path'], 'artifactId': artifact_id, 'artifactName': artifact['name'],
+              'workflow': run['path'], 'verificationCommit': env['GITHUB_SHA'],
+              'artifactId': artifact_id, 'artifactName': artifact['name'],
               'archiveSha256': digest[1],
           }, indent=2) + '\n')
           PY
