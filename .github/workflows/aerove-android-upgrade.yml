@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
           submodules: false
 
@@ -67,13 +67,16 @@ jobs:
           run_id = int(env['BUILD_RUN_ID'])
           artifact_id = int(env['ANDROID_ARTIFACT_ID'])
           sha = run['head_sha']
-          if sha != env['GITHUB_SHA']:
-              lineage = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], text=True)
-              if lineage.split() != [env['GITHUB_SHA'], sha]:
-                  raise SystemExit('The verifier must directly follow the exact build commit')
-              changed = subprocess.check_output(['git', 'diff', '--name-only', sha, 'HEAD'], text=True)
+          current = env['GITHUB_SHA']
+          while sha != current:
+              lineage = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', current], text=True).split()
+              if len(lineage) != 2 or lineage[0] != current:
+                  raise SystemExit('The verifier must descend directly from the exact build commit')
+              parent = lineage[1]
+              changed = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', parent, current], text=True)
               if changed.splitlines() != ['.github/workflows/aerove-android-upgrade.yml']:
                   raise SystemExit('Release sources differ from the trusted build')
+              current = parent
           if (run['id'], run['repository']['full_name'], run['head_repository']['full_name'],
               run['head_branch'], run['event'], run['workflow_id'], run['path']) != (
               run_id, repository, repository, 'main', 'workflow_dispatch',
@@ -234,13 +237,14 @@ jobs:
           evidence="$work/evidence"
           export HOME="$work/home" ANDROID_USER_HOME="$work/home/.android"
           export ANDROID_HOME="$work/sdk" ANDROID_SDK_ROOT="$work/sdk" ANDROID_AVD_HOME="$work/avd"
-          export ANDROID_ADB_SERVER_PORT=5038 ADB_SERVER_SOCKET=tcp:127.0.0.1:5038
+          unset ADB_SERVER_SOCKET ANDROID_ADB_SERVER_ADDRESS
+          export ANDROID_ADB_SERVER_PORT=5038
           export LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=llvmpipe
           mkdir -p "$ANDROID_USER_HOME"
           occupied=$(ss -H -ltn '( sport = :5038 or sport = :5580 or sport = :5581 )')
           test -z "$occupied"
           adb_bin="$ANDROID_HOME/platform-tools/adb"
-          adb=("$adb_bin" -H 127.0.0.1 -P 5038)
+          adb=("$adb_bin" -P 5038)
           emulator="$ANDROID_HOME/emulator/emulator"
           cleanup() {
             for pid in "${emulator_pid:-}" "${adb_pid:-}"; do
@@ -258,7 +262,7 @@ jobs:
           }
           "$emulator" -no-window -version > "$evidence/emulator-version.txt" 2>&1
           grep -E 'version 37\.3\.10(\.0)? \(build_id 16970787\)' "$evidence/emulator-version.txt"
-          env -u ADB_SERVER_SOCKET -u ANDROID_ADB_SERVER_PORT "$adb_bin" -L tcp:127.0.0.1:5038 nodaemon server \
+          "${adb[@]}" nodaemon server \
             </dev/null > "$evidence/adb-server.txt" 2>&1 &
           adb_pid=$!
           "$emulator" -avd upgrade -port 5580 -accel on -no-window -gpu host -feature -Vulkan \
@@ -266,7 +270,8 @@ jobs:
           emulator_pid=$!
           boot=''
           for ((attempt = 0; attempt < 90; attempt++)); do
-            kill -0 "$adb_pid" "$emulator_pid"
+            kill -0 "$adb_pid" || unverified 'The local ADB server exited during boot.'
+            kill -0 "$emulator_pid" || unverified 'The emulator exited during boot.'
             if ! timeout 5 "${adb[@]}" -s emulator-5580 get-state >/dev/null 2>&1; then
               timeout 5 "${adb[@]}" connect 127.0.0.1:5581 >/dev/null 2>&1 || true
             fi
