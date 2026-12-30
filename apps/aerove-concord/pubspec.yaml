@@ -1,7 +1,7 @@
 name: aerove_concord
 description: AEROVE, the open-source client built on the Concord core.
 publish_to: 'none'
-version: 0.2.1-pre.4+2026123003
+version: 0.2.1-pre.5+2026123004
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'

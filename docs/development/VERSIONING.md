@@ -6,7 +6,7 @@
 
 The current stable release is `0.2.0+2026122902`. The tag is [`concord-v0.2.0`](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) and the release target is Android ARM64. The assets are `AEROVE-Concord-0.2.0-android-arm64.apk` and `AEROVE-Concord-0.2.0-SHA256SUMS`. The prior development candidate retains its original version `0.2.0-alpha.2+2026122901`.
 
-The optical and interface restoration branch uses development candidate `0.2.1-pre.4+2026123003` in [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml). This work is for branch validation with no release. The stable Android ARM64 release and its assets remain the download entry point.
+The optical and interface restoration branch uses development candidate `0.2.1-pre.5+2026123004` in [pubspec.yaml](../../apps/aerove-concord/pubspec.yaml). This work is for branch validation with no release. The stable Android ARM64 release and its assets remain the download entry point.
 
 Use a major version for a breaking product change, a minor version for backward-compatible functionality, and a patch version for a backward-compatible fix. Use a prerelease suffix for a development or preview build. The Android install number must increase beyond the highest published number for the same application ID and signing identity.
 

@@ -6,6 +6,8 @@ import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/views/dashboard/layout.dart';
 import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -354,35 +356,125 @@ class _ControlState extends State<_Control> {
     required bool glass,
   }) {
     final colors = context.colorScheme;
-    late final resting = DashboardColors.of(context).tone;
+    final adaptive = GlassForeground.enabledOf(context);
+    late final dashboard = DashboardColors.of(context);
+    late final resting = dashboard.tone;
     late final flatFill = Color.lerp(resting, colors.primary, selection)!;
     final opticalFill =
         !glass && selection > 0 && GlassControlFill.enabledOf(context);
-    late final pressTint = colors.onSurface.withValues(
-      alpha: PressSurface.inkAlpha,
-    );
     late final flatInk = Color.lerp(
       colors.onSurfaceVariant,
       colors.onPrimary,
       selection,
     )!;
+    late final flatGround = flatFill.a == 1 || !mobile
+        ? flatFill
+        : Color.alphaBlend(flatFill, dashboard.card);
+    late final steadyInk = readableDashboardInk(
+      flatInk,
+      flatGround,
+      minimumContrast: 4.7,
+    );
+    final pressColor =
+        glass || opticalFill || defaultTargetPlatform != TargetPlatform.android
+        ? colors.onSurface
+        : _readablePressColor(colors.onSurface, steadyInk, flatGround);
+    late final pressTint = pressColor.withValues(alpha: PressSurface.inkAlpha);
+    late final effectiveFlatGround = _pressed
+        ? Color.alphaBlend(pressTint, flatGround)
+        : flatGround;
     final ink = glass
         ? selected
               ? colors.onSurface
               : colors.onSurfaceVariant
         : opticalFill
         ? flatInk
-        : readableDashboardInk(
+        : _pressed
+        ? readableDashboardInk(
             flatInk,
-            _pressed ? Color.alphaBlend(pressTint, flatFill) : flatFill,
+            effectiveFlatGround,
             minimumContrast: 4.7,
-          );
+          )
+        : steadyInk;
+    final button = _button(
+      context,
+      selected: selected,
+      mobile: mobile,
+      ink: ink,
+      pressColor: pressColor,
+    );
+    if (!glass) {
+      if (opticalFill) {
+        return DecoratedBox(
+          decoration: ShapeDecoration(color: resting, shape: AppShape.full),
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: GlassControlFill(
+                  source: colors.primary,
+                  mark: ink,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: colors.primary.withValues(alpha: selection),
+                      shape: AppShape.full,
+                    ),
+                  ),
+                ),
+              ),
+              SolidDashboardInk(child: button),
+            ],
+          ),
+        );
+      }
+      return DecoratedBox(
+        decoration: ShapeDecoration(color: flatFill, shape: AppShape.full),
+        child: selected
+            ? SolidDashboardInk(child: button)
+            : adaptive
+            ? GlassInkBackground(color: effectiveFlatGround, child: button)
+            : button,
+      );
+    }
+    final chosen = adaptive
+        ? glassFillOf(colors).withValues(alpha: 0.20)
+        : glassChosenFillOf(colors);
+    final paneTint = chosen.withValues(alpha: chosen.a * selection);
+    late final paneGround = mobile
+        ? Color.alphaBlend(paneTint, LiquidGlassStyle.card(context).tint)
+        : paneTint;
+    return LiquidGlass(
+      style: LiquidGlassStyle.regular(colors).copyWith(tint: paneTint, blur: 0),
+      clipper: ShapeBorderClipper(
+        shape: AppShape.full,
+        textDirection: Directionality.of(context),
+      ),
+      pressed: _pressed,
+      child: adaptive
+          ? GlassInkBackground(
+              color: _pressed
+                  ? Color.alphaBlend(pressTint, paneGround)
+                  : paneGround,
+              child: glassFlatLabel(context, button),
+            )
+          : button,
+    );
+  }
+
+  Widget _button(
+    BuildContext context, {
+    required bool selected,
+    required bool mobile,
+    required Color ink,
+    required Color pressColor,
+  }) {
     final foreground = widget.onTap == null ? ink.withValues(alpha: 0.74) : ink;
     final minimum = (mobile ? 52 : 56) * DashboardDensityScope.scaleOf(context);
-    final button = PressSurface(
+    return PressSurface(
       fill: Colors.transparent,
       shape: AppShape.full,
       onPressed: widget.onTap,
+      inkColor: pressColor,
       statesController: _states,
       childFills: true,
       minimum: BoxConstraints(minHeight: minimum),
@@ -412,55 +504,21 @@ class _ControlState extends State<_Control> {
         ),
       ),
     );
-    if (!glass) {
-      if (opticalFill) {
-        return DecoratedBox(
-          decoration: ShapeDecoration(color: resting, shape: AppShape.full),
-          child: Stack(
-            fit: StackFit.passthrough,
-            children: [
-              Positioned.fill(
-                child: GlassControlFill(
-                  source: colors.primary,
-                  mark: ink,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: colors.primary.withValues(alpha: selection),
-                      shape: AppShape.full,
-                    ),
-                  ),
-                ),
-              ),
-              SolidDashboardInk(child: button),
-            ],
-          ),
-        );
-      }
-      return DecoratedBox(
-        decoration: ShapeDecoration(color: flatFill, shape: AppShape.full),
-        child: selected ? SolidDashboardInk(child: button) : button,
-      );
-    }
-    final adaptive = LiquidGlassScope.foregroundOf(context);
-    final chosen = adaptive
-        ? glassFillOf(colors).withValues(alpha: 0.20)
-        : glassChosenFillOf(colors);
-    final paneTint = chosen.withValues(alpha: chosen.a * selection);
-    return LiquidGlass(
-      style: LiquidGlassStyle.regular(colors).copyWith(tint: paneTint, blur: 0),
-      clipper: ShapeBorderClipper(
-        shape: AppShape.full,
-        textDirection: Directionality.of(context),
-      ),
-      pressed: _pressed,
-      child: adaptive
-          ? GlassInkBackground(
-              color: _pressed
-                  ? Color.alphaBlend(pressTint, paneTint)
-                  : paneTint,
-              child: glassFlatLabel(context, button),
-            )
-          : button,
-    );
   }
+}
+
+Color _readablePressColor(Color preferred, Color ink, Color fill) {
+  const alpha = PressSurface.inkAlpha;
+  // At peak Android draws both the ink layer and the wave over the fill.
+  final held = Color.alphaBlend(
+    preferred.withValues(alpha: 1 - (1 - alpha) * (1 - alpha)),
+    fill,
+  );
+  if (readableDashboardInk(ink, held, minimumContrast: 4.7) == ink) {
+    return preferred;
+  }
+  final pole = ink.computeLuminance() < fill.computeLuminance()
+      ? Colors.white
+      : Colors.black;
+  return Color.lerp(fill, pole, 0.2)!;
 }

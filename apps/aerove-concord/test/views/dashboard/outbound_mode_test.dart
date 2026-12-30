@@ -87,177 +87,198 @@ void main() {
     return (shape.borderRadius as BorderRadius).topLeft.x;
   }
 
-  testWidgets('VPN label stays readable across the dashboard materials', (
-    tester,
-  ) async {
-    await tester.runAsync(GlassInk.prepare);
-    final fixture = ProviderContainer(
-      overrides: [
-        coreHandlerProvider.overrideWithValue(coreMocks().controller),
-        profilesProvider.overrideWith(TestProfiles.new),
-      ],
-    );
-    globalState.container = fixture;
-    addTearDown(fixture.dispose);
-    const frameKey = ValueKey('network contrast frame');
-    const vpnKey = ValueKey('dashboard-control-vpnButton');
-    const screenRatio = 2.625;
-    tester.view.devicePixelRatio = screenRatio;
-    tester.view.physicalSize = const Size(1080, 2400);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final ratios = <String, double>{};
-    final label = find.text('VPN');
-    final control = find.byKey(vpnKey);
-    final surface = find.descendant(
-      of: control,
-      matching: find.byType(PressSurface),
-    );
+  testWidgets(
+    'VPN label stays readable across the dashboard materials',
+    (tester) async {
+      await tester.runAsync(GlassInk.prepare);
+      final fixture = ProviderContainer(
+        overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
+          profilesProvider.overrideWith(TestProfiles.new),
+        ],
+      );
+      globalState.container = fixture;
+      addTearDown(fixture.dispose);
+      const frameKey = ValueKey('network contrast frame');
+      const vpnKey = ValueKey('dashboard-control-vpnButton');
+      const screenRatio = 2.625;
+      tester.view.devicePixelRatio = screenRatio;
+      tester.view.physicalSize = const Size(1080, 2400);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final ratios = <String, double>{};
+      final label = find.text('VPN');
+      final control = find.byKey(vpnKey);
+      final surface = find.descendant(
+        of: control,
+        matching: find.byType(PressSurface),
+      );
 
-    Future<double> measure() async {
-      final frame = find.byKey(frameKey);
-      final origin = tester.getTopLeft(frame);
-      final center = tester.getCenter(label) - origin;
-      final ground =
-          tester.getRect(label).topRight - origin + const Offset(6, 8);
-      return (await tester.runAsync(() async {
-        final image = await tester
-            .renderObject<RenderRepaintBoundary>(frame)
-            .toImage(pixelRatio: screenRatio);
-        try {
-          final data = (await image.toByteData())!;
-          double luminance(Offset point) {
-            final x = (point.dx * screenRatio).floor();
-            final y = (point.dy * screenRatio).floor();
-            final index = (y * image.width + x) * 4;
-            return Color.fromARGB(
-              255,
-              data.getUint8(index),
-              data.getUint8(index + 1),
-              data.getUint8(index + 2),
-            ).computeLuminance();
+      Future<double> measure() async {
+        final frame = find.byKey(frameKey);
+        final origin = tester.getTopLeft(frame);
+        final center = tester.getCenter(label) - origin;
+        final ground =
+            tester.getRect(label).topRight - origin + const Offset(6, 8);
+        return (await tester.runAsync(() async {
+          final image = await tester
+              .renderObject<RenderRepaintBoundary>(frame)
+              .toImage(pixelRatio: screenRatio);
+          try {
+            final data = (await image.toByteData())!;
+            double luminance(Offset point) {
+              final x = (point.dx * screenRatio).floor();
+              final y = (point.dy * screenRatio).floor();
+              final index = (y * image.width + x) * 4;
+              return Color.fromARGB(
+                255,
+                data.getUint8(index),
+                data.getUint8(index + 1),
+                data.getUint8(index + 2),
+              ).computeLuminance();
+            }
+
+            final ink = luminance(center);
+            final fill = luminance(ground);
+            return (math.max(ink, fill) + 0.05) / (math.min(ink, fill) + 0.05);
+          } finally {
+            image.dispose();
           }
+        }))!;
+      }
 
-          final ink = luminance(center);
-          final fill = luminance(ground);
-          return (math.max(ink, fill) + 0.05) / (math.min(ink, fill) + 0.05);
-        } finally {
-          image.dispose();
-        }
-      }))!;
-    }
-
-    for (final brightness in Brightness.values) {
-      for (final aurora in [false, true]) {
-        for (final material in LiquidGlassMode.values) {
-          final tag =
-              '${brightness.name}/${aurora ? 'aurora' : 'classic'}/'
-              '${material.name}';
-          final theme = ThemeData(
-            colorScheme: seededColorScheme(
-              seedColor: Color(
-                aurora ? 0xff808080 : defaultThemeProps.primaryColor!,
+      for (final brightness in Brightness.values) {
+        for (final (aurora, palette, monochrome) in [
+          (false, 'classic', null),
+          (true, 'aurora', null),
+          if (brightness == Brightness.dark) ...[
+            (true, 'aurora-white', Colors.white),
+            (true, 'aurora-black', Colors.black),
+          ],
+        ]) {
+          for (final material in LiquidGlassMode.values) {
+            final tag = '${brightness.name}/$palette/${material.name}';
+            final theme = ThemeData(
+              colorScheme: seededColorScheme(
+                seedColor: Color(
+                  aurora ? 0xff808080 : defaultThemeProps.primaryColor!,
+                ),
+                style: aurora
+                    ? ColorStyle.monochrome
+                    : defaultThemeProps.colorStyle,
+                brightness: brightness,
               ),
-              style: aurora
-                  ? ColorStyle.monochrome
-                  : defaultThemeProps.colorStyle,
-              brightness: brightness,
-            ),
-          );
-          final glass = material != LiquidGlassMode.none;
-          fixture
-              .read(vpnSettingProvider.notifier)
-              .update((setting) => setting.copyWith(enable: false));
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: fixture,
-              child: TestApp(
-                theme: theme,
-                darkTheme: theme,
-                themeMode: brightness == Brightness.dark
-                    ? ThemeMode.dark
-                    : ThemeMode.light,
-                child: RepaintBoundary(
-                  key: frameKey,
-                  child: AeroAppearance(
-                    material: material,
-                    child: LiquidGlassScope(
-                      enabled: glass,
-                      foregroundEnabled: aurora,
-                      quality: material == LiquidGlassMode.ultra
-                          ? LiquidGlassQuality.ultra
-                          : LiquidGlassQuality.standard,
-                      child: LiquidGlassHost(
-                        enabled: aurora || glass,
-                        wallpaperOnly: true,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            LiquidGlassColorField(
-                              child: ColoredBox(
-                                color: theme.scaffoldBackgroundColor,
-                                child: aurora
-                                    ? SeededAuroraWallpaper(
-                                        colors: [
-                                          for (final color
-                                              in defaultThemeProps.auroraColors)
-                                            Color(color),
-                                        ],
-                                        seed: defaultThemeProps.auroraSeed,
-                                        brightness: brightness,
-                                        pureBlack: defaultThemeProps.pureBlack,
-                                        motion: false,
-                                      )
-                                    : null,
+            );
+            final glass = material != LiquidGlassMode.none;
+            fixture
+                .read(vpnSettingProvider.notifier)
+                .update((setting) => setting.copyWith(enable: false));
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: fixture,
+                child: TestApp(
+                  theme: theme,
+                  darkTheme: theme,
+                  themeMode: brightness == Brightness.dark
+                      ? ThemeMode.dark
+                      : ThemeMode.light,
+                  child: RepaintBoundary(
+                    key: frameKey,
+                    child: AeroAppearance(
+                      material: material,
+                      child: LiquidGlassScope(
+                        enabled: glass,
+                        foregroundEnabled: aurora,
+                        quality: material == LiquidGlassMode.ultra
+                            ? LiquidGlassQuality.ultra
+                            : LiquidGlassQuality.standard,
+                        child: LiquidGlassHost(
+                          enabled: aurora || glass,
+                          wallpaperOnly: true,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              LiquidGlassColorField(
+                                child: ColoredBox(
+                                  color: theme.scaffoldBackgroundColor,
+                                  child: aurora
+                                      ? SeededAuroraWallpaper(
+                                          colors: monochrome == null
+                                              ? [
+                                                  for (final color
+                                                      in defaultThemeProps
+                                                          .auroraColors)
+                                                    Color(color),
+                                                ]
+                                              : [monochrome],
+                                          seed: monochrome == null
+                                              ? defaultThemeProps.auroraSeed
+                                              : 21,
+                                          brightness: brightness,
+                                          pureBlack:
+                                              defaultThemeProps.pureBlack,
+                                          motion: false,
+                                        )
+                                      : null,
+                                ),
                               ),
-                            ),
-                            const Positioned(
-                              top: 304,
-                              left: 16,
-                              right: 16,
-                              child: DashboardNetworkControls(
-                                members: {
-                                  DashboardWidget.outboundMode,
-                                  DashboardWidget.vpnButton,
-                                  DashboardWidget.intranetIp,
-                                },
+                              const Positioned(
+                                top: 304,
+                                left: 16,
+                                right: 16,
+                                child: DashboardNetworkControls(
+                                  members: {
+                                    DashboardWidget.outboundMode,
+                                    DashboardWidget.vpnButton,
+                                    DashboardWidget.intranetIp,
+                                  },
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          ratios['$tag/rest'] = await measure();
-          await tester.tap(control);
-          await tester.pumpAndSettle();
-          expect(fixture.read(vpnSettingProvider).enable, isTrue);
-          ratios['$tag/selected'] = await measure();
-          final held = await tester.startGesture(tester.getCenter(control));
-          await tester.pump(const Duration(milliseconds: 220));
-          await tester.pumpAndSettle();
-          expect(
-            tester.widget<PressSurface>(surface).statesController!.value,
-            contains(WidgetState.pressed),
-          );
-          ratios['$tag/pressed'] = await measure();
-          await held.cancel();
-          await tester.pumpAndSettle();
-          expect(fixture.read(vpnSettingProvider).enable, isTrue);
+            );
+            await tester.pumpAndSettle();
+            ratios['$tag/rest'] = await measure();
+            await tester.tap(control);
+            await tester.pumpAndSettle();
+            expect(fixture.read(vpnSettingProvider).enable, isTrue);
+            ratios['$tag/selected'] = await measure();
+            final held = await tester.startGesture(tester.getCenter(control));
+            for (var frame = 0; frame < 11; frame++) {
+              await tester.pump(const Duration(milliseconds: 32));
+            }
+            final renderedSurface = tester.widget<CardSurface>(
+              find.descendant(of: surface, matching: find.byType(CardSurface)),
+            );
+            expect(renderedSurface.sparkles?.isEmpty, isFalse);
+            ratios['$tag/ripple'] = await measure();
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<PressSurface>(surface).statesController!.value,
+              contains(WidgetState.pressed),
+            );
+            ratios['$tag/pressed'] = await measure();
+            await held.cancel();
+            await tester.pumpAndSettle();
+            expect(fixture.read(vpnSettingProvider).enable, isTrue);
+          }
         }
       }
-    }
-    expect(
-      ratios.entries.where((entry) => entry.value <= 4.5),
-      isEmpty,
-      reason: ratios.toString(),
-    );
-  }, skip: !ui.ImageFilter.isShaderFilterSupported);
+      expect(
+        ratios.entries.where((entry) => entry.value <= 4.5),
+        isEmpty,
+        reason: ratios.toString(),
+      );
+    },
+    skip: !ui.ImageFilter.isShaderFilterSupported,
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets('the dashboard capsule cycles modes and opens direct selection', (
     tester,
