@@ -321,12 +321,8 @@ class _MemoryRows {
       ? null
       : ListItem(
           leading: icon == null ? null : GlyphIcon(icon),
-          title: GlassText(name),
-          trailing: DefaultTextStyle(
-            style: _style,
-            textAlign: TextAlign.end,
-            child: GlassText(value),
-          ),
+          title: Text(name),
+          trailing: Text(value, style: _style, textAlign: TextAlign.end),
         );
 
   List<Widget> _section(String title, List<Widget> rows) =>

@@ -918,7 +918,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the fade tab switch cross-fades the pages in place', (
+  testWidgets('the fade tab switch keeps the two pages from overlapping', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(500, 800);
@@ -982,10 +982,7 @@ void main() {
     expect(tester.getTopLeft(find.text('page:dashboard')).dx, start);
     expect(tester.getTopLeft(find.text('page:tools')).dx, start);
     expect(opacityOf('page:dashboard'), inExclusiveRange(0, 1));
-    expect(
-      opacityOf('page:dashboard') + opacityOf('page:tools'),
-      moreOrLessEquals(1),
-    );
+    expect(opacityOf('page:tools'), 0);
     expect(
       find.ancestor(
         of: find
@@ -1025,6 +1022,9 @@ void main() {
       walkLayers(boundary.renderObject!.debugLayer);
     }
     expect(opacityLayers, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(opacityOf('page:dashboard'), 0);
+    expect(opacityOf('page:tools'), inExclusiveRange(0, 1));
 
     await tester.pumpAndSettle();
     expect(container.read(currentPageLabelProvider), PageLabel.tools);
@@ -1085,9 +1085,9 @@ void main() {
       }
 
       Future<int> centerRed() async {
-        final boundary = tester.renderObject(
-          find.byKey(boundaryKey),
-        ) as RenderRepaintBoundary;
+        final boundary =
+            tester.renderObject(find.byKey(boundaryKey))
+                as RenderRepaintBoundary;
         return (await tester.runAsync(() async {
           final image = await boundary.toImage();
           try {

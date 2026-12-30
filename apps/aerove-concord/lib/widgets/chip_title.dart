@@ -31,12 +31,15 @@ class ExpireChip extends StatelessWidget {
         ),
         child: Padding(
           padding: _padding,
-          child: GlassText(
-            expire.show,
-            maxLines: 1,
-            style: AppTextStyle.caption1
-                .of(context, emphasized: true)
-                .copyWith(color: color),
+          child: ListRow.glassTextOf(
+            context,
+            Text(
+              expire.show,
+              maxLines: 1,
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: true)
+                  .copyWith(color: color),
+            ),
           ),
         ),
       ),
