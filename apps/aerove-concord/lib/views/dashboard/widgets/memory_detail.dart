@@ -151,12 +151,14 @@ class _MemoryDetailSheetState extends ConsumerState<MemoryDetailSheet>
               ),
             CoreStatus.connecting => [
               generateGroup([
-                ListItem(title: Text(appLocalizations.coreStarting)),
+                ListItem(title: GlassText(appLocalizations.coreStarting)),
               ]),
             ],
             CoreStatus.disconnected => [
               generateGroup([
-                ListItem(title: Text(appLocalizations.memoryCoreNotRunning)),
+                ListItem(
+                  title: GlassText(appLocalizations.memoryCoreNotRunning),
+                ),
               ]),
             ],
           },
@@ -185,12 +187,13 @@ class _MemoryOverview extends StatelessWidget {
     final total = bytes?.traffic;
     final desktop = DashboardDensity.of(MediaQuery.sizeOf(context)).isDesktop;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.listInsets.leading)
-          .copyWith(top: infoSectionContentGap),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.listInsets.leading,
+      ).copyWith(top: infoSectionContentGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          GlassText(
             appLocalizations.total,
             style: AppTextStyle.headline
                 .of(context)
@@ -201,7 +204,7 @@ class _MemoryOverview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
+              GlassText(
                 total?.value ?? _pendingValue,
                 style: AppTextStyle.title1
                     .of(context, emphasized: true)
@@ -209,7 +212,7 @@ class _MemoryOverview extends StatelessWidget {
               ),
               if (total != null) ...[
                 const SizedBox(width: 6),
-                Text(
+                GlassText(
                   total.unit,
                   style: AppTextStyle.headline
                       .of(context)
@@ -226,7 +229,7 @@ class _MemoryOverview extends StatelessWidget {
             const SizedBox(height: 16),
             _memoryBar(parts),
             const SizedBox(height: infoSectionContentGap),
-            Text(
+            GlassText(
               appLocalizations.memoryEstimateDesc,
               style: AppTextStyle.footnote
                   .of(context)
@@ -318,11 +321,11 @@ class _MemoryRows {
       ? null
       : ListItem(
           leading: icon == null ? null : GlyphIcon(icon),
-          title: Text(name),
+          title: GlassText(name),
           trailing: DefaultTextStyle(
             style: _style,
             textAlign: TextAlign.end,
-            child: Text(value),
+            child: GlassText(value),
           ),
         );
 
@@ -436,7 +439,7 @@ class _MemoryRows {
         generateGroup([
           ListItem(
             leading: const GlyphIcon(AppGlyphs.cpu),
-            title: Text(_l.memoryDiagnostics),
+            title: GlassText(_l.memoryDiagnostics),
             trailing: GlyphIcon(
               expanded ? AppGlyphs.chevronUp : AppGlyphs.chevronDown,
             ),

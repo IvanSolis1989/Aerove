@@ -188,3 +188,41 @@ abstract final class DashboardText {
   static TextStyle rowTitle(BuildContext context) =>
       AppTextStyle.subheadline.of(context, emphasized: true);
 }
+
+/// Colors a composite monochrome mark once, using its actual surface for contrast.
+class DashboardInk extends StatelessWidget {
+  const DashboardInk({
+    super.key,
+    this.source,
+    this.background,
+    this.role = GlassInkRole.action,
+    this.outset = 0,
+    required this.child,
+  });
+
+  final Color? source;
+  final Color? background;
+  final GlassInkRole role;
+  final double outset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!GlassForeground.enabledOf(context)) return child;
+    final ink = GlassInk(
+      source: source ?? context.colorScheme.onSurface,
+      role: role,
+      outset: outset,
+      child: LiquidGlassScope(
+        enabled: LiquidGlassScope.of(context),
+        quality: LiquidGlassScope.qualityOf(context),
+        foregroundEnabled: false,
+        child: child,
+      ),
+    );
+    if (background case final color?) {
+      return GlassInkBackground(color: color, child: ink);
+    }
+    return ink;
+  }
+}

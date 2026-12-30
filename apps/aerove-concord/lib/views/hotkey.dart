@@ -473,7 +473,7 @@ class _HotKeyRecorderState extends ConsumerState<HotKeyRecorder> {
     }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Text(
+      child: GlassText(
         text,
         style: AppTextStyle.subheadline.of(context).copyWith(color: color),
       ),

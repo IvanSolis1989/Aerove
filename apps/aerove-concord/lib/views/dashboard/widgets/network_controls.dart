@@ -357,11 +357,16 @@ class _ControlState extends State<_Control> {
   }) {
     final colors = context.colorScheme;
     final adaptive = GlassForeground.enabledOf(context);
+    final darkOptical =
+        glass && adaptive && colors.brightness == Brightness.dark;
+    final glow =
+        darkOptical &&
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
     late final dashboard = DashboardColors.of(context);
     late final resting = dashboard.tone;
     late final flatFill = Color.lerp(resting, colors.primary, selection)!;
     final opticalFill =
-        !glass && selection > 0 && GlassControlFill.enabledOf(context);
+        !glass && selection >= 1 && GlassControlFill.enabledOf(context);
     late final flatInk = Color.lerp(
       colors.onSurfaceVariant,
       colors.onPrimary,
@@ -375,8 +380,13 @@ class _ControlState extends State<_Control> {
       flatGround,
       minimumContrast: 4.7,
     );
-    final pressColor =
-        glass || opticalFill || defaultTargetPlatform != TargetPlatform.android
+    final pressColor = glow
+        ? colors.surface
+        : darkOptical
+        ? Color.lerp(colors.surface, colors.onSurface, 0.5)!
+        : glass ||
+              opticalFill ||
+              defaultTargetPlatform != TargetPlatform.android
         ? colors.onSurface
         : _readablePressColor(colors.onSurface, steadyInk, flatGround);
     late final pressTint = pressColor.withValues(alpha: PressSurface.inkAlpha);
@@ -422,22 +432,41 @@ class _ControlState extends State<_Control> {
                   ),
                 ),
               ),
-              SolidDashboardInk(child: button),
+              GlassControlInk(fill: colors.primary, mark: ink, child: button),
             ],
           ),
         );
       }
       return DecoratedBox(
         decoration: ShapeDecoration(color: flatFill, shape: AppShape.full),
-        child: selected
-            ? SolidDashboardInk(child: button)
-            : adaptive
+        child: adaptive
             ? GlassInkBackground(color: effectiveFlatGround, child: button)
             : button,
       );
     }
+    return _glassSurface(
+      context,
+      selection: selection,
+      mobile: mobile,
+      pressTint: pressTint,
+      child: button,
+    );
+  }
+
+  Widget _glassSurface(
+    BuildContext context, {
+    required double selection,
+    required bool mobile,
+    required Color pressTint,
+    required Widget child,
+  }) {
+    final colors = context.colorScheme;
+    final adaptive = GlassForeground.enabledOf(context);
+    final quality = LiquidGlassScope.qualityOf(context);
     final chosen = adaptive
-        ? glassFillOf(colors).withValues(alpha: 0.20)
+        ? glassFillOf(colors).withValues(
+            alpha: colors.brightness == Brightness.dark ? 0.10 : 0.20,
+          )
         : glassChosenFillOf(colors);
     final paneTint = chosen.withValues(alpha: chosen.a * selection);
     late final paneGround = mobile
@@ -453,11 +482,16 @@ class _ControlState extends State<_Control> {
       child: adaptive
           ? GlassInkBackground(
               color: _pressed
-                  ? Color.alphaBlend(pressTint, paneGround)
+                  ? _glassPressGround(
+                      pressTint,
+                      paneGround,
+                      quality,
+                      colors.brightness,
+                    )
                   : paneGround,
-              child: glassFlatLabel(context, button),
+              child: glassFlatLabel(context, child),
             )
-          : button,
+          : child,
     );
   }
 
@@ -480,31 +514,48 @@ class _ControlState extends State<_Control> {
       minimum: BoxConstraints(minHeight: minimum),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: ExcludeSemantics(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 2,
-          children: [
-            GlyphIcon(
-              widget.glyph,
-              size: 18,
-              color: foreground,
-              fill: selected && !mobile ? 1 : 0,
-            ),
-            GlassText(
-              widget.label,
-              style: AppTextStyle.footnote
-                  .of(context, emphasized: selected)
-                  .copyWith(color: foreground),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-            ),
-          ],
+        child: DashboardInk(
+          source: foreground,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 2,
+            children: [
+              GlyphIcon(
+                widget.glyph,
+                size: 18,
+                color: foreground,
+                fill: selected && !mobile ? 1 : 0,
+              ),
+              GlassText(
+                widget.label,
+                style: AppTextStyle.footnote
+                    .of(context, emphasized: selected)
+                    .copyWith(color: foreground),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+Color _glassPressGround(
+  Color tint,
+  Color ground,
+  LiquidGlassQuality quality,
+  Brightness brightness,
+) {
+  final coated = Color.alphaBlend(tint, ground);
+  if (quality != LiquidGlassQuality.ultra) return coated;
+  final glow = brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.16)
+      : tint;
+  return Color.alphaBlend(glow, coated);
 }
 
 Color _readablePressColor(Color preferred, Color ink, Color fill) {

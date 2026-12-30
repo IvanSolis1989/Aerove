@@ -12,6 +12,7 @@ import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/lens_content.dart';
@@ -26,7 +27,6 @@ import 'liquid_glass.dart';
 
 const double _barHeight = 62;
 const double _clearBackdropBlur = 3.2;
-const double _clearLensBlur = 4.6;
 const double _compactBarHeight = 56;
 const double _compactItemExtent = 56;
 const double _barPadding = 4;
@@ -1692,14 +1692,13 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     final frosted =
         LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard;
     final adaptive =
-        LiquidGlassScope.foregroundOf(context) &&
+        GlassForeground.enabledOf(context) &&
         ImageFilter.isShaderFilterSupported;
     final bar = _DockSurface(
       glass: glass,
-      // Soften the clear sample just enough to suppress the page's glyphs.
       style: pill.copyWith(
         blur: frosted ? pill.hazeBlur : _clearBackdropBlur,
-        haze: frosted ? 0 : pill.haze,
+        haze: 0,
         rim: math.max(0.28, pill.rim),
         rimWidth: 1.2,
         rimTail: 0.17,
@@ -1949,8 +1948,10 @@ class _GlassLens extends StatelessWidget {
         child: LiquidGlass(
           contentBackdrop: !frosted,
           style: LiquidGlassStyle.lens(colorScheme).copyWith(
-            tint: frosted ? glassFillOf(colorScheme) : Colors.transparent,
-            blur: frosted ? 0 : _clearLensBlur,
+            tint: frosted
+                ? glassFillOf(colorScheme)
+                : colorScheme.surface.withValues(alpha: 0.15),
+            blur: frosted ? 0 : _clearBackdropBlur,
             rim: colorScheme.brightness == Brightness.dark ? 0.38 : 0.67,
             rimWidth: 1.4,
             rimTail: 0.16,
@@ -2033,10 +2034,21 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
     final color = colorScheme.onSurfaceVariant;
     final glass = LiquidGlassScope.of(context);
     final adaptive =
-        glass &&
-        LiquidGlassScope.foregroundOf(context) &&
+        GlassForeground.enabledOf(context) &&
         ImageFilter.isShaderFilterSupported;
     final visibility = widget.labelVisibility;
+    // A retained opacity layer migrates to the second lens clip, losing neighbouring labels.
+    final label = visibility > 0
+        ? GlassText(
+            widget.destination.label,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: widget.labelStyle?.copyWith(
+              color: color.withValues(alpha: color.a * visibility),
+            ),
+          )
+        : null;
     final content = _LensTint(
       part: widget.part,
       lens: widget.lens,
@@ -2058,7 +2070,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             widget.icon,
-            if (visibility > 0) ...[
+            if (label != null) ...[
               SizedBox(height: _labelGap * visibility),
               SizedBox(
                 height: widget.labelHeight * visibility,
@@ -2066,19 +2078,9 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
                   minHeight: widget.labelHeight,
                   maxHeight: widget.labelHeight,
                   child: Center(
-                    child: Opacity(
-                      opacity: visibility,
-                      child: Transform.scale(
-                        scale: visibility,
-                        child: GlassText(
-                          widget.destination.label,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: widget.labelStyle?.copyWith(color: color),
-                        ),
-                      ),
-                    ),
+                    child: visibility == 1
+                        ? label
+                        : Transform.scale(scale: visibility, child: label),
                   ),
                 ),
               ),
@@ -2088,10 +2090,20 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
       ),
     );
     if (widget.part == _LensPart.inside) {
-      return glass &&
-              LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard
-          ? GlassInkBackground(color: glassFillOf(colorScheme), child: content)
-          : content;
+      if (glass &&
+          LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.standard) {
+        return GlassInkBackground(
+          color: glassFillOf(colorScheme),
+          child: content,
+        );
+      }
+      if (!glass && adaptive) {
+        return GlassInkBackground(
+          color: SurfaceLevel.floatingOf(colorScheme).next.colorOf(colorScheme),
+          child: content,
+        );
+      }
+      return content;
     }
     return FocusableActionDetector(
       actions: _actions,

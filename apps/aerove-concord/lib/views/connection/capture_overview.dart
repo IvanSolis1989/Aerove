@@ -273,7 +273,7 @@ class _Metric extends StatelessWidget {
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
+                child: GlassText(
                   value,
                   style: DashboardText.figure(
                     context,
@@ -349,7 +349,7 @@ class _Throughput extends ConsumerWidget {
                   scalesDown: true,
                   trailing: [
                     if (latest != null)
-                      Text(
+                      GlassText(
                         l.trafficPeak('${dashboardTraffic(peak)}/s'),
                         style: style,
                       ),
@@ -357,7 +357,7 @@ class _Throughput extends ConsumerWidget {
                 ),
                 FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text.rich(
+                  child: GlassText.rich(
                     TextSpan(
                       text: speed?.value ?? '—',
                       style: DashboardText.figure(
@@ -384,7 +384,7 @@ class _Throughput extends ConsumerWidget {
                         size: 13,
                         color: context.colorScheme.primary,
                       ),
-                      Text(
+                      GlassText(
                         l.trafficTotal(
                           latest == null ? '—' : dashboardTraffic(total),
                         ),
@@ -396,7 +396,7 @@ class _Throughput extends ConsumerWidget {
                         size: 13,
                         color: context.colorScheme.onSurfaceVariant,
                       ),
-                      Text(
+                      GlassText(
                         latest == null
                             ? '—'
                             : '${dashboardTraffic(latest.up)}/s',
@@ -443,7 +443,7 @@ class _Routing extends StatelessWidget {
             title: l.captureQuality,
             scalesDown: true,
             trailing: [
-              Text(
+              GlassText(
                 available ? l.captureRecent(recent.count) : l.noData,
                 style: style,
               ),
@@ -486,7 +486,7 @@ class _Routing extends StatelessWidget {
                         ),
                         child: const SizedBox.square(dimension: 7),
                       ),
-                      Text(
+                      GlassText(
                         available ? '$label $count' : '$label —',
                         style: style,
                       ),

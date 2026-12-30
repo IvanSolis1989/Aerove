@@ -36,7 +36,7 @@ class VerifyAndroidTest(unittest.TestCase):
             asset: f"pinned bytes for {asset}".encode()
             for asset in sorted(verify.REQUIRED_PRODUCTION_ASSETS | {"assets/data/additional.asset"})
         }
-        self.expected_identity = ("dev.aerove.concord", "2026123006", "0.2.1")
+        self.expected_identity = ("dev.aerove.concord", "2026123007", "0.2.1")
         self.reported_code = None
         self.reported_abi = {}
         self.apk_signer = SIGNER
@@ -132,7 +132,7 @@ class VerifyAndroidTest(unittest.TestCase):
             self.assertEqual(report["targets"][entry["arch"]]["bundledAssetSha256"], hashes)
 
     def test_production_rejects_the_preview_installation_identity(self):
-        self.expected_identity = ("dev.aerove.concord.dev", "2026123006", "0.2.1")
+        self.expected_identity = ("dev.aerove.concord.dev", "2026123007", "0.2.1")
         self.assert_rejected("arm64", "Wrong application ID or version")
 
     def test_production_rejects_an_unpinned_certificate(self):
@@ -178,38 +178,38 @@ class VerifyAndroidTest(unittest.TestCase):
         self.assertTrue(all(item["channel"] == "pre" for item in manifest["artifacts"]))
 
     def test_distributed_preview_reuses_production_identity_and_prerelease_metadata(self):
-        self.expected_identity = ("dev.aerove.concord", "2026123007", "0.2.2-pre.1")
-        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123006"), 0)
+        self.expected_identity = ("dev.aerove.concord", "2026123008", "0.2.2-pre.1")
+        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123007"), 0)
         manifest = self.read_json("manifest.json")
         report = self.read_json("android-verification.json")
         self.assertEqual((report["applicationId"], report["appEnv"]), ("dev.aerove.concord", "pre"))
-        self.assertEqual(report["tag"], "concord-v0.2.2-pre.1+2026123007")
+        self.assertEqual(report["tag"], "concord-v0.2.2-pre.1+2026123008")
         self.assertEqual(report["minimumReleaseVersion"], "0.2.1")
         self.assertEqual({item["signerSha256"] for item in manifest["artifacts"]}, {SIGNER})
         self.assertEqual({item["channel"] for item in manifest["artifacts"]}, {"preview"})
-        self.assertEqual(manifest["checksums"], "AEROVE-Concord-0.2.2-pre.1.2026123007-SHA256SUMS")
+        self.assertEqual(manifest["checksums"], "AEROVE-Concord-0.2.2-pre.1.2026123008-SHA256SUMS")
 
     def test_distributed_preview_rejects_reusing_an_install_number(self):
-        self.expected_identity = ("dev.aerove.concord", "2026123007", "0.2.2-pre.1")
-        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123007"), 1)
+        self.expected_identity = ("dev.aerove.concord", "2026123008", "0.2.2-pre.1")
+        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123008"), 1)
         self.assertEqual({file.name for file in self.output.iterdir()}, {"android-verification.json"})
 
     def test_distributed_preview_with_same_stable_core_cannot_outrank_stable(self):
-        self.expected_identity = ("dev.aerove.concord", "2026123007", "0.2.1-pre.9")
-        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123006"), 1)
+        self.expected_identity = ("dev.aerove.concord", "2026123008", "0.2.1-pre.9")
+        self.assertEqual(self.verify_bundle(channel="preview", last_distributed="2026123007"), 1)
         self.assertEqual({file.name for file in self.output.iterdir()}, {"android-verification.json"})
 
     def test_distributed_preview_requires_a_newer_core_than_the_verified_stable_version(self):
-        self.expected_identity = ("dev.aerove.concord", "2026123009", "0.2.9-pre.1")
+        self.expected_identity = ("dev.aerove.concord", "2026123010", "0.2.9-pre.1")
         self.assertEqual(
             self.verify_bundle(
-                channel="preview", last_distributed="2026123008", minimum_release_version="0.2.10",
+                channel="preview", last_distributed="2026123009", minimum_release_version="0.2.10",
             ), 1,
         )
         self.assertEqual({file.name for file in self.output.iterdir()}, {"android-verification.json"})
 
     def test_stable_cannot_downgrade_previously_released_preview(self):
-        self.assertEqual(self.verify_bundle(last_distributed="2026123007"), 1)
+        self.assertEqual(self.verify_bundle(last_distributed="2026123008"), 1)
         self.assertEqual({file.name for file in self.output.iterdir()}, {"android-verification.json"})
 
 

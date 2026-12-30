@@ -502,9 +502,9 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
 
 const _restingDelta = 0.001;
 
-/// Cancels the page view's slide so a tab switch cross-fades in place, and
+/// Cancels the page view's slide so a tab switch fades through the backdrop, and
 /// wraps every page even when off so switching the setting keeps their state.
-/// Pages without a live backdrop can cross-fade from snapshots.
+/// Only pages without live optics can fade from snapshots.
 class _FadeTabPage extends StatefulWidget {
   const _FadeTabPage({
     super.key,
@@ -627,7 +627,9 @@ class _FadeTabPageState extends State<_FadeTabPage> {
   @override
   Widget build(BuildContext context) {
     final liveBackdrop =
-        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
+        (LiquidGlassScope.of(context) ||
+            LiquidGlassScope.foregroundOf(context)) &&
+        !MediaQuery.highContrastOf(context);
     return AnimatedBuilder(
       animation: Listenable.merge([widget.controller, widget.switching]),
       builder: (_, child) {
@@ -636,7 +638,7 @@ class _FadeTabPageState extends State<_FadeTabPage> {
             !liveBackdrop &&
             (widget.switching.value || offset.abs() > _restingDelta);
         final delta = widget.enabled ? offset : 0.0;
-        _painter.opacity = 1 - delta.abs();
+        _painter.opacity = (1 - 2 * delta.abs()).clamp(0.0, 1.0);
         return FractionalTranslation(
           translation: Offset(-delta, 0),
           child: child,

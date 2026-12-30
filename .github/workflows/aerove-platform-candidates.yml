@@ -13,7 +13,7 @@ on:
         options: [stable, preview]
         default: stable
       preview_version:
-        description: For trusted preview only, e.g. 0.2.2-pre.1+2026123007
+        description: For trusted preview only, e.g. 0.2.2-pre.1+2026123008
         required: false
         type: string
 
@@ -29,7 +29,7 @@ env:
   CANDIDATE_VERSION: '0.2.1-pre.6+2026123005'
   CANDIDATE_TAG: concord-v0.2.1-pre.6+2026123005
   CANDIDATE_FILE_VERSION: '0.2.1-pre.6.2026123005'
-  STABLE_VERSION: '0.2.1+2026123006'
+  STABLE_VERSION: '0.2.1+2026123007'
   STABLE_TAG: concord-v0.2.1
   STABLE_FILE_VERSION: '0.2.1'
   ANDROID_PRODUCTION_CERT_SHA256: ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6

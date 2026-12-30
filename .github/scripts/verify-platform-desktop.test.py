@@ -47,17 +47,17 @@ class DesktopVerificationArgumentsTest(unittest.TestCase):
 
     def test_stable_linux_uses_tag_version_not_build_in_filename(self):
         output = self.verify(
-            'verify-platform-linux.sh', '.', 'arm64', '0.2.1', SOURCE, 'rpm', 'stable', '2026123006',
+            'verify-platform-linux.sh', '.', 'arm64', '0.2.1', SOURCE, 'rpm', 'stable', '2026123007',
         )
         self.assertIn('missing package AEROVE-Concord-0.2.1-linux-arm64.rpm', output)
 
     def test_linux_rejects_wrong_channel_version_or_build(self):
         cases = [
             (('0.2.1', 'pre'), 'expected a prerelease'),
-            (('0.2.1-pre.6.2026123005', 'stable', '2026123006'), 'expected a stable'),
+            (('0.2.1-pre.6.2026123005', 'stable', '2026123007'), 'expected a stable'),
             (('0.2.1', 'stable'), 'stable needs a numeric build number'),
             (('0.2.1', 'stable', 'oops'), 'stable needs a numeric build number'),
-            (('0.2.1-pre.6.2026123005', 'pre', '2026123006'), 'build number does not match'),
+            (('0.2.1-pre.6.2026123005', 'pre', '2026123007'), 'build number does not match'),
             (('0.2.1', 'other'), 'unsupported release channel'),
         ]
         for tail, expected in cases:
@@ -67,7 +67,7 @@ class DesktopVerificationArgumentsTest(unittest.TestCase):
                 self.assertIn(expected, output)
 
     def test_macos_rejects_cross_channel_bundle_ids_before_platform_checks(self):
-        common = ('--arch', 'arm64', '--version', '0.2.1', '--build-number', '2026123006')
+        common = ('--arch', 'arm64', '--version', '0.2.1', '--build-number', '2026123007')
         self.assertIn(
             'expected the preview bundle identifier',
             self.verify('verify-platform-macos.sh', *common, '--bundle-id', 'dev.aerove.concord'),
@@ -139,8 +139,8 @@ else:
         self.name = 'aerove-concord-preview' if preview else 'aerove-concord'
         self.app_id = 'dev.aerove.concord.preview' if preview else 'dev.aerove.concord'
         self.version = '0.2.1-pre.6.2026123005' if preview else '0.2.1'
-        self.build = '2026123005' if preview else '2026123006'
-        native = '0.2.1~pre.6+2026123005' if preview else '0.2.1+2026123006'
+        self.build = '2026123005' if preview else '2026123007'
+        native = '0.2.1~pre.6+2026123005' if preview else '0.2.1+2026123007'
         mime = 'x-scheme-handler/aerove-concord-preview;' if preview else 'x-scheme-handler/clash;x-scheme-handler/clashmeta;x-scheme-handler/flclash;'
         unit = self.name + '-helper.service'
         bundle = self.payload / 'opt' / self.name

@@ -123,7 +123,7 @@ class _List extends StatelessWidget {
           title: scope,
           trailing: total == null
               ? null
-              : Text(
+              : GlassText(
                   dashboardTraffic(total.total),
                   style: context.listCaptionStyle.toTabular,
                 ),

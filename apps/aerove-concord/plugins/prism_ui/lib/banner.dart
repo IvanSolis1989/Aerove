@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -655,7 +656,7 @@ class _BannerContent extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
-        child: Text(
+        child: GlassText(
           message.text,
           maxLines: 3,
           style: AppTextStyle.subheadline

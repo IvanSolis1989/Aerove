@@ -129,6 +129,7 @@ class TailnetScene extends StatelessWidget {
     );
     final on = colorScheme.primary;
     final off = colorScheme.outlineVariant;
+    final adaptive = GlassForeground.enabledOf(context);
     final colors = switch (phase) {
       TailnetPhase.idle when stopped => [off, off, null, off, off],
       TailnetPhase.off || TailnetPhase.idle => [off, off, off, off, off],
@@ -150,11 +151,42 @@ class TailnetScene extends StatelessWidget {
                   width: _computerSize.width,
                   height: _computerSize.height,
                 ),
-                child: CustomPaint(painter: computer),
+                child: adaptive
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CustomPaint(
+                            painter: _ComputerPainter(fill: computer.fill),
+                          ),
+                          DashboardInk(
+                            source: computer.line,
+                            background: computer.fill,
+                            role: GlassInkRole.icon,
+                            child: CustomPaint(
+                              painter: _ComputerPainter(line: computer.line),
+                            ),
+                          ),
+                        ],
+                      )
+                    : CustomPaint(painter: computer),
               ),
             Positioned.fill(
               child: RepaintBoundary(
-                child: _Trail(colors: colors, animate: animate),
+                child: DashboardInk(
+                  source: on,
+                  role: GlassInkRole.icon,
+                  child: _Trail(
+                    colors: adaptive
+                        ? [
+                            for (final color in colors)
+                              color == off
+                                  ? off.withValues(alpha: 0.45)
+                                  : color,
+                          ]
+                        : colors,
+                    animate: animate,
+                  ),
+                ),
               ),
             ),
             if (stopped || phase != TailnetPhase.idle)
@@ -348,7 +380,7 @@ class _TailnetHeroState extends ConsumerState<TailnetHero>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      GlassText(
                         title,
                         style: AppTextStyle.title2.of(
                           context,
@@ -356,7 +388,7 @@ class _TailnetHeroState extends ConsumerState<TailnetHero>
                         ),
                       ),
                       if (name.isNotEmpty)
-                        Text(
+                        GlassText(
                           name,
                           style: AppTextStyle.subheadline
                               .of(context)
@@ -414,10 +446,10 @@ class _TailnetHeroState extends ConsumerState<TailnetHero>
 
 /// A screen and its base line, centered on the screen.
 class _ComputerPainter extends CustomPainter {
-  const _ComputerPainter({required this.fill, required this.line});
+  const _ComputerPainter({this.fill, this.line});
 
-  final Color fill;
-  final Color line;
+  final Color? fill;
+  final Color? line;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -425,13 +457,17 @@ class _ComputerPainter extends CustomPainter {
     final screen = AppRadius.all(
       9.5,
     ).toRSuperellipse(Rect.fromCenter(center: center, width: 68, height: 47.5));
+    if (fill case final fill?) {
+      canvas.drawRSuperellipse(screen, Paint()..color = fill);
+    }
+    final line = this.line;
+    if (line == null) return;
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4.2
       ..strokeCap = StrokeCap.round
       ..color = line;
     canvas
-      ..drawRSuperellipse(screen, Paint()..color = fill)
       ..drawRSuperellipse(screen, stroke)
       ..drawLine(
         center + const Offset(-13.3, 37),

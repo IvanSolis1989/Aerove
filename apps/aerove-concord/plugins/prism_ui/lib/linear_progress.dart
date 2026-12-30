@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/theme_data.dart';
 
 /// A pill that fills with [value], or runs two lines along itself while [value]
 /// is null.
@@ -58,21 +60,37 @@ class _LinearProgressIndicatorState extends State<LinearProgressIndicator>
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final value = widget.value;
+    final tint = GlassControlFill.enabledOf(context);
+    final fill = colorScheme.primary;
+    final background = widget.backgroundColor;
+    final progress = CustomPaint(
+      painter: _LinearProgressPainter(
+        track: !tint
+            ? background ?? colorScheme.secondaryContainer
+            : background == null
+            ? fill.withValues(alpha: 0.20)
+            : Colors.transparent,
+        fill: fill,
+        value: value?.clamp(0.0, 1.0),
+        textDirection: Directionality.of(context),
+        progress: _controller,
+      ),
+    );
     Widget indicator = ConstrainedBox(
       constraints: BoxConstraints(
         minWidth: double.infinity,
         minHeight: widget.minHeight,
       ),
-      child: CustomPaint(
-        painter: _LinearProgressPainter(
-          track: widget.backgroundColor ?? colorScheme.secondaryContainer,
-          fill: colorScheme.primary,
-          value: value?.clamp(0.0, 1.0),
-          textDirection: Directionality.of(context),
-          progress: _controller,
-        ),
-      ),
+      child: tint
+          ? GlassInk(source: fill, role: GlassInkRole.icon, child: progress)
+          : progress,
     );
+    if (tint && background != null) {
+      indicator = DecoratedBox(
+        decoration: ShapeDecoration(shape: AppShape.full, color: background),
+        child: indicator,
+      );
+    }
     if (value == null) {
       indicator = ClipRSuperellipse(
         borderRadius: AppRadius.full,

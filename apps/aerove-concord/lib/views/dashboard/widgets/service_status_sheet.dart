@@ -194,14 +194,14 @@ class _ServiceManageItem extends StatelessWidget {
               radius: _rowBadgeRadius,
               enabled: enabled,
             ),
-            title: Text(
+            title: GlassText(
               target.label,
               style: enabled
                   ? null
                   : TextStyle(color: context.colorScheme.onSurfaceVariant),
             ),
             subtitle: shown
-                ? Text(context.appLocalizations.serviceShownOnDashboard)
+                ? GlassText(context.appLocalizations.serviceShownOnDashboard)
                 : null,
             trailing: Switch(value: enabled, onChanged: onChanged),
           ),
@@ -266,7 +266,7 @@ class _OutboundIpLine extends StatelessWidget {
       spacing: 4,
       children: [
         if (flag != null)
-          Text(
+          GlassText(
             flag.countryFlagEmoji,
             style: style?.copyWith(fontFamily: FontFamily.twEmoji.value),
           ),
@@ -278,7 +278,7 @@ class _OutboundIpLine extends StatelessWidget {
           Flexible(child: SkeletonText(width: 88, style: style))
         else if (fallback != null)
           Flexible(
-            child: Text(
+            child: GlassText(
               fallback,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -308,7 +308,7 @@ class _NoValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ExcludeSemantics(
-      child: Text(
+      child: GlassText(
         '—',
         style: style?.copyWith(color: context.colorScheme.onSurfaceVariant),
       ),

@@ -72,6 +72,11 @@ class Checkbox extends StatelessWidget {
                     if (!opticalFill || t == 0) {
                       return check;
                     }
+                    final adaptiveCheck = GlassInk(
+                      source: mark,
+                      role: GlassInkRole.icon,
+                      child: check,
+                    );
                     return Stack(
                       children: [
                         Positioned.fill(
@@ -86,7 +91,16 @@ class Checkbox extends StatelessWidget {
                             ),
                           ),
                         ),
-                        check,
+                        t == 1
+                            ? GlassControlInk(
+                                fill: active,
+                                mark: mark,
+                                child: adaptiveCheck,
+                              )
+                            : GlassInkBackground(
+                                color: active.withValues(alpha: t),
+                                child: adaptiveCheck,
+                              ),
                       ],
                     );
                   },

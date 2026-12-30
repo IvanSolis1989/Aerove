@@ -38,6 +38,7 @@ class PrismApp extends StatefulWidget {
     this.theme,
     this.darkTheme,
     this.themeMode = ThemeMode.system,
+    this.themeLayoutKey,
     this.locale,
     this.localizationsDelegates,
     this.supportedLocales = const [Locale('en', 'US')],
@@ -67,6 +68,9 @@ class PrismApp extends StatefulWidget {
   final ThemeData? theme;
   final ThemeData? darkTheme;
   final ThemeMode themeMode;
+
+  /// Set when an appearance choice changes the child layout or selection marks.
+  final Object? themeLayoutKey;
   final Locale? locale;
   final Iterable<LocalizationsDelegate<dynamic>>? localizationsDelegates;
   final Iterable<Locale> supportedLocales;
@@ -157,6 +161,7 @@ class _PrismAppState extends State<PrismApp> {
         selectionColor: textSelectionColorOf(theme.colorScheme),
         cursorColor: theme.colorScheme.primary,
         child: ThemeCrossFade(
+          layoutKey: (widget.themeMode, widget.themeLayoutKey),
           child: _TextScale(
             scale: widget.textScale,
             min: widget.minTextScale,

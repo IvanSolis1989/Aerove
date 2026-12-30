@@ -45,7 +45,7 @@ case "$channel" in
     if [[ "$channel" == stable ]]; then
       version=${ANDROID_STABLE_VERSION:?ANDROID_STABLE_VERSION is required}
       tag=${ANDROID_STABLE_TAG:?ANDROID_STABLE_TAG is required}
-      if [[ "$version" != 0.2.1+2026123006 || "$tag" != concord-v0.2.1 ]]; then
+      if [[ "$version" != 0.2.1+2026123007 || "$tag" != concord-v0.2.1 ]]; then
         echo 'The Android stable version or tag does not match its authorization.' >&2
         exit 2
       fi

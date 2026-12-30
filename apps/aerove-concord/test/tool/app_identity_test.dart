@@ -23,7 +23,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appDisplayName));
-    expect(pubspec['version'], '0.2.1+2026123006');
+    expect(pubspec['version'], '0.2.1+2026123007');
   });
 
   test('build config keeps the Concord Core product identity', () {
@@ -317,7 +317,7 @@ void main() {
     final output = await Directory.systemTemp.createTemp('aerove-win-setup-');
     addTearDown(() => output.delete(recursive: true));
     const commit = 'bf01cca0dc1b45dab6f9e66a6887159078dd0e24';
-    const appVersion = '0.2.1+2026123006';
+    const appVersion = '0.2.1+2026123007';
     for (final (arch, installArch) in [
       (ReleaseArch.amd64, 'x64'),
       (ReleaseArch.arm64, 'arm64'),

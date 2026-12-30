@@ -31,7 +31,7 @@ class ExpireChip extends StatelessWidget {
         ),
         child: Padding(
           padding: _padding,
-          child: Text(
+          child: GlassText(
             expire.show,
             maxLines: 1,
             style: AppTextStyle.caption1

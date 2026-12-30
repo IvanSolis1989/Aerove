@@ -20,9 +20,6 @@ Glyph outboundModeGlyphOf(Mode mode) => switch (mode) {
 bool _hasNoProfile(WidgetRef ref) =>
     ref.watch(currentProfileProvider.select((profile) => profile == null));
 
-Widget _modeInk(bool selected, Widget child) =>
-    selected ? SolidDashboardInk(child: child) : child;
-
 /// With no profile there are no rules or proxies, so every mode goes direct.
 class _NoProfileNote extends StatelessWidget {
   const _NoProfileNote({required this.style, required this.maxLines});
@@ -93,9 +90,9 @@ class OutboundModeCard extends ConsumerWidget {
                       background: tone,
                       semanticLabel: item.label,
                       onTap: () => changeOutboundMode(ref, item),
-                      builder: (foreground) => _modeInk(
-                        item == mode,
-                        SizedBox(
+                      builder: (foreground) => DashboardInk(
+                        source: foreground,
+                        child: SizedBox(
                           height: 52,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -189,9 +186,9 @@ class OutboundModeBar extends ConsumerWidget {
                               background: DashboardColors.of(context).tone,
                               semanticLabel: item.label,
                               onTap: () => changeOutboundMode(ref, item),
-                              builder: (foreground) => _modeInk(
-                                item == mode,
-                                Row(
+                              builder: (foreground) => DashboardInk(
+                                source: foreground,
+                                child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   spacing: 6,
                                   children: [

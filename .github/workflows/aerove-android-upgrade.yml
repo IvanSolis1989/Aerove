@@ -104,7 +104,7 @@ jobs:
               return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
 
           args = SimpleNamespace(
-              commit=sha, run_id=identity['runId'], version='0.2.1', build_version='0.2.1+2026123006',
+              commit=sha, run_id=identity['runId'], version='0.2.1', build_version='0.2.1+2026123007',
               channel='stable', release_tag='concord-v0.2.1', expected_android_signer=os.environ['SIGNER_SHA256'],
               source_tree=rev_parse(f'{sha}^{{tree}}'), concord_sha=rev_parse(f'{sha}:apps/aerove-concord/concord'),
           )
@@ -112,15 +112,15 @@ jobs:
           with zipfile.ZipFile(work / 'android.zip') as archive:
               expected = api['expected_assets'](args.version, android_only=True)['android']
               entries, _, report, _ = api['read_release_group'](
-                  archive, origin, expected, 'AEROVE-Concord-0.2.1-SHA256SUMS', args, '2026123006')
+                  archive, origin, expected, 'AEROVE-Concord-0.2.1-SHA256SUMS', args, '2026123007')
               args.last_distributed_version_code = int(api['read_json'](report)['lastDistributedVersionCode'])
-              if not 2026122902 <= args.last_distributed_version_code < 2026123006:
+              if not 2026122902 <= args.last_distributed_version_code < 2026123007:
                   raise SystemExit('Unexpected versionCode floor in the Android build verification')
               apks = {name: archive.read(name) for name in entries}
               for name, payload in apks.items():
                   if hashlib.sha256(payload).hexdigest() != entries[name]['sha256']:
                       raise SystemExit(f'APK SHA-256 does not match the verified manifest: {name}')
-              api['verify_android_report'](report, entries, apks, args, '2026123006')
+              api['verify_android_report'](report, entries, apks, args, '2026123007')
               filename = os.environ['NEW_APK']
               (work / filename).write_bytes(apks[filename])
               (work / 'evidence' / 'new-apk-sha256.txt').write_text(entries[filename]['sha256'] + '\n')
@@ -153,7 +153,7 @@ jobs:
           sdk = Path(env['ANDROID_HOME']) / 'build-tools/37.0.0'
           for stage, filename, code, version in [
               ('old', env['OLD_APK'], '2026122902', '0.2.0'),
-              ('new', env['NEW_APK'], '2026123006', '0.2.1'),
+              ('new', env['NEW_APK'], '2026123007', '0.2.1'),
           ]:
               apk = work / filename
               badging = api['run_text'](sdk / 'aapt2', 'dump', 'badging', apk)
@@ -315,7 +315,7 @@ jobs:
               return {'applicationId': application, 'versionCode': int(code), 'versionName': version,
                       'uid': int(uid[1]), 'firstInstallTime': dates.pop()}
 
-          before, after = read('before', '2026122902', '0.2.0'), read('after', '2026123006', '0.2.1')
+          before, after = read('before', '2026122902', '0.2.0'), read('after', '2026123007', '0.2.1')
           for field in ('uid', 'firstInstallTime'):
               if before[field] != after[field]:
                   raise SystemExit(f'Overwrite installation changed {field}')

@@ -55,7 +55,7 @@ void main() {
 
       expect(GlassForeground.colorsInk(context, colors.onSurface), isTrue);
       expect(GlassForeground.colorsInk(context, colors.primary), isTrue);
-      expect(GlassForeground.colorsInk(context, colors.onPrimary), isFalse);
+      expect(GlassForeground.colorsInk(context, colors.onPrimary), isTrue);
       expect(GlassForeground.colorsInk(context, colors.error), isFalse);
       expect(
         GlassForeground.colorsInk(context, const Color(0xFF00AA4F)),
@@ -71,7 +71,7 @@ void main() {
           colors.onSurface.withValues(alpha: 0.38),
           icon: true,
         ),
-        isFalse,
+        isTrue,
       );
 
       await tester.pumpWidget(_foreground(child, highContrast: true));
@@ -107,19 +107,25 @@ void main() {
       );
       expect(find.text('Normal text'), findsOneWidget);
       expect(find.text('Emoji 🟢'), findsOneWidget);
-      expect(find.text('Colored mark', findRichText: true), findsOneWidget);
+      final colored = find.byWidgetPredicate(
+        (widget) =>
+            widget is GlassText &&
+            widget.textSpan?.toPlainText() == 'Colored mark',
+      );
+      expect(colored, findsOneWidget);
       final ink = find.byType(GlassInk);
+      final supported = ui.ImageFilter.isShaderFilterSupported;
       expect(
         find.descendant(of: find.text('Normal text'), matching: ink),
-        ui.ImageFilter.isShaderFilterSupported ? findsOneWidget : findsNothing,
+        supported ? findsOneWidget : findsNothing,
       );
       expect(
         find.descendant(of: find.text('Emoji 🟢'), matching: ink),
-        findsNothing,
+        supported ? findsOneWidget : findsNothing,
       );
       expect(
-        find.descendant(of: find.text('Colored mark'), matching: ink),
-        findsNothing,
+        find.descendant(of: colored, matching: ink),
+        supported ? findsOneWidget : findsNothing,
       );
       expect(
         find.descendant(of: find.byType(GlyphIcon), matching: ink),
@@ -128,6 +134,93 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('one mixed label adapts its text and preserves brand pixels', (
+    tester,
+  ) async {
+    const frame = ValueKey('mixed ink frame');
+    const label = ValueKey('mixed ink label');
+    const wallpaper = Color(0xFFF2BAA0);
+    const brand = Color(0xFFDC3020);
+    Future<(Color, Color)> sample(bool enabled) async {
+      await tester.pumpWidget(
+        _foreground(
+          const RepaintBoundary(
+            key: frame,
+            child: SizedBox(
+              width: 160,
+              height: 60,
+              child: LiquidGlassHost(
+                enabled: true,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    LiquidGlassColorField(child: ColoredBox(color: wallpaper)),
+                    Center(
+                      child: GlassText.rich(
+                        key: label,
+                        TextSpan(
+                          text: 'AB',
+                          children: [
+                            TextSpan(
+                              text: 'CD',
+                              style: TextStyle(color: brand),
+                            ),
+                          ],
+                        ),
+                        style: TextStyle(
+                          color: Colors.black,
+                          fontFamily: 'Ahem',
+                          fontSize: 20,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          enabled: enabled,
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.descendant(of: find.byKey(label), matching: find.byType(GlassInk)),
+        enabled ? findsOneWidget : findsNothing,
+      );
+      final offset = tester.getTopLeft(find.byKey(frame));
+      final rect = tester.getRect(find.byKey(label)).shift(-offset);
+      return (await tester.runAsync(() async {
+        final image = await tester
+            .renderObject<RenderRepaintBoundary>(find.byKey(frame))
+            .toImage();
+        try {
+          final bytes = (await image.toByteData())!;
+          Color pixel(double x) {
+            final index =
+                (rect.center.dy.floor() * image.width + x.floor()) * 4;
+            return Color.fromARGB(
+              255,
+              bytes.getUint8(index),
+              bytes.getUint8(index + 1),
+              bytes.getUint8(index + 2),
+            );
+          }
+
+          return (pixel(rect.left + 10), pixel(rect.right - 10));
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    await tester.runAsync(GlassInk.prepare);
+    expect(await sample(false), (Colors.black, brand));
+    final (ink, literal) = await sample(true);
+    expect(literal, brand);
+    expect(ink.r, isNot(ink.b));
+    expect(_contrast(ink, wallpaper), greaterThanOrEqualTo(4.5));
+  }, skip: !ui.ImageFilter.isShaderFilterSupported);
 
   testWidgets('a single ink mask stays readable over different local pixels', (
     tester,
@@ -244,7 +337,10 @@ void main() {
                   FilledButton(
                     onPressed: () {},
                     style: const ButtonStyle(minimumSize: Size(140, 40)),
-                    child: const Text('Apply'),
+                    child: const Text(
+                      'Apply',
+                      style: TextStyle(fontFamily: 'Ahem'),
+                    ),
                   ),
                   const Row(
                     children: [
@@ -259,7 +355,15 @@ void main() {
         ),
       ),
     );
-    Future<((Color, Color), (Color, Color), (Color, Color), (Color, Color))>
+    Future<
+      (
+        (Color, Color),
+        (Color, Color),
+        (Color, Color),
+        (Color, Color),
+        (Color, Color),
+      )
+    >
     sample({
       required bool enabled,
       bool highContrast = false,
@@ -283,6 +387,7 @@ void main() {
       final origin = tester.getTopLeft(find.byKey(boundary));
       final label = tester.getCenter(find.text('HHHHHH')) - origin;
       final fill = tester.getCenter(find.byType(FilledButton)) - origin;
+      final fillLabel = tester.getRect(find.text('Apply')).shift(-origin);
       final checks = find.byType(SelectionCheck);
       final leftCheck = tester.getTopLeft(checks.first) - origin;
       final rightCheck = tester.getTopLeft(checks.last) - origin;
@@ -314,6 +419,10 @@ void main() {
               pixel(leftCheck.dx + 14, leftCheck.dy + 12),
               pixel(rightCheck.dx + 14, rightCheck.dy + 12),
             ),
+            (
+              pixel(fillLabel.left + 8, fillLabel.center.dy),
+              pixel(fillLabel.right - 8, fillLabel.center.dy),
+            ),
           );
         } finally {
           image.dispose();
@@ -324,18 +433,27 @@ void main() {
     }
 
     await tester.runAsync(GlassInk.prepare);
-    final ((leftLabel, rightLabel), (leftFill, rightFill), _, (left, right)) =
-        await sample(enabled: true);
+    final (
+      (leftLabel, rightLabel),
+      (leftFill, rightFill),
+      _,
+      (left, right),
+      (leftFilledLabel, rightFilledLabel),
+    ) = await sample(
+      enabled: true,
+    );
     expect(leftLabel, isNot(rightLabel));
     expect(_contrast(leftLabel, warm), greaterThanOrEqualTo(4.5));
     expect(_contrast(rightLabel, cool), greaterThanOrEqualTo(4.5));
     expect(leftFill, isNot(rightFill));
-    expect(_contrast(scheme.onPrimary, leftFill), greaterThanOrEqualTo(4.5));
-    expect(_contrast(scheme.onPrimary, rightFill), greaterThanOrEqualTo(4.5));
+    expect(leftFilledLabel.r, isNot(leftFilledLabel.b));
+    expect(rightFilledLabel.r, isNot(rightFilledLabel.b));
+    expect(_contrast(leftFilledLabel, leftFill), greaterThanOrEqualTo(4.5));
+    expect(_contrast(rightFilledLabel, rightFill), greaterThanOrEqualTo(4.5));
     expect(left, isNot(right));
     expect(_contrast(left, warm), greaterThanOrEqualTo(3));
     expect(_contrast(right, cool), greaterThanOrEqualTo(3));
-    final ((heldLeft, heldRight), _, (heldWarm, heldCool), _) = await sample(
+    final ((heldLeft, heldRight), _, (heldWarm, heldCool), _, _) = await sample(
       enabled: true,
       pressed: 'HHHHHH',
     );
@@ -344,20 +462,20 @@ void main() {
     expect(heldCool, isNot(cool));
     expect(_contrast(heldLeft, heldWarm), greaterThanOrEqualTo(4.5));
     expect(_contrast(heldRight, heldCool), greaterThanOrEqualTo(4.5));
-    final (_, (heldLeftFill, heldRightFill), _, _) = await sample(
+    final (
+      _,
+      (heldLeftFill, heldRightFill),
+      _,
+      _,
+      (heldLeftLabel, heldRightLabel),
+    ) = await sample(
       enabled: true,
       pressed: 'Apply',
     );
     expect(heldLeftFill, isNot(leftFill));
     expect(heldRightFill, isNot(rightFill));
-    expect(
-      _contrast(scheme.onPrimary, heldLeftFill),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      _contrast(scheme.onPrimary, heldRightFill),
-      greaterThanOrEqualTo(4.5),
-    );
+    expect(_contrast(heldLeftLabel, heldLeftFill), greaterThanOrEqualTo(4.5));
+    expect(_contrast(heldRightLabel, heldRightFill), greaterThanOrEqualTo(4.5));
     final classic = await sample(enabled: false);
     final highContrast = await sample(enabled: true, highContrast: true);
     expect(classic.$1.$1, classic.$1.$2);

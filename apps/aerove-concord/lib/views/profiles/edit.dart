@@ -549,7 +549,7 @@ class _AutoUpdateIntervalField extends StatelessWidget {
               onChanged: onChanged,
             ),
           ),
-          Text(
+          GlassText(
             appLocalizations.minutes,
             style: AppTextStyle.subheadline.of(context),
           ),
@@ -616,7 +616,7 @@ class _ProfileFileItem extends StatelessWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
+                        GlassText(
                           fileInfo.size.traffic.show,
                           style: context.listCaptionStyle,
                         ),

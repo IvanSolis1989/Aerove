@@ -214,8 +214,7 @@ void main() {
     final adjustment = find.descendant(
       of: badge,
       matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is GlassInk && widget.role == GlassInkRole.actionContrast,
+        (widget) => widget is GlassInk && widget.role == GlassInkRole.action,
       ),
     );
     for (final material in [LiquidGlassMode.standard, LiquidGlassMode.ultra]) {
@@ -259,8 +258,8 @@ void main() {
       }
 
       expect(markGround.r, greaterThan(markGround.g));
-      expect((mark.r - mark.g).abs(), lessThan(0.03));
-      expect((count.r - count.g).abs(), lessThan(0.03));
+      expect((mark.r - mark.g).abs(), greaterThan(0.03));
+      expect((count.r - count.g).abs(), greaterThan(0.03));
       expect(contrast(mark, markGround), greaterThanOrEqualTo(4.5));
       expect(contrast(count, countGround), greaterThanOrEqualTo(4.5));
       expect(adjustment, findsOneWidget);
@@ -273,6 +272,6 @@ void main() {
       IconTheme.of(glyphContext).color,
       glyphContext.colorScheme.onErrorFill,
     );
-    expect(LiquidGlassScope.foregroundOf(glyphContext), isFalse);
+    expect(GlassForeground.enabledOf(glyphContext), isFalse);
   }, skip: !ui.ImageFilter.isShaderFilterSupported);
 }

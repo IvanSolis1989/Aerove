@@ -247,12 +247,14 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
     _loaded =
         _loaded ||
         (ref.watch(
-              customProfileDataProvider(profileId)
-                  .select((state) => state != null),
+              customProfileDataProvider(
+                profileId,
+              ).select((state) => state != null),
             ) &&
             !ref.watch(
-              profileRulesProvider(profileId)
-                  .select((state) => state.isLoading),
+              profileRulesProvider(
+                profileId,
+              ).select((state) => state.isLoading),
             ));
     if (_loaded) {
       _loadedInputs ??= _inputs;
@@ -577,7 +579,7 @@ class _CountText extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = this.count?.toString() ?? '';
     if (issueCount == 0) {
-      return Text(count);
+      return GlassText(count);
     }
     return Text(
       '$issueCount / $count',
@@ -596,7 +598,7 @@ class _StatusText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    return Text(
+    return GlassText(
       text,
       style: TextStyle(
         color: invalid

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
@@ -363,12 +364,14 @@ class _UsageMeter extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               spacing: _rowGap,
               children: [
-                GlassText.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: usage.share.percentText, style: percent),
-                      if (showUnit) TextSpan(text: used, style: unit),
-                    ],
+                DashboardInk(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: usage.share.percentText, style: percent),
+                        if (showUnit) TextSpan(text: used, style: unit),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(
@@ -385,17 +388,38 @@ class _UsageMeter extends StatelessWidget {
           },
         ),
         SizedBox(height: gap),
-        SizedBox(
-          height: 12,
-          child: CustomPaint(
-            painter: _WavyProgressPainter(
-              value: usage.share,
-              active: usage.share >= _nearlyUsedShare
-                  ? DashboardColors.of(context).warn
-                  : context.colorScheme.primary,
-              track: DashboardColors.of(context).tone2,
-            ),
-          ),
+        SizedBox(height: 12, child: _progress(context)),
+      ],
+    );
+  }
+
+  Widget _progress(BuildContext context) {
+    final colors = DashboardColors.of(context);
+    final active = usage.share >= _nearlyUsedShare
+        ? colors.warn
+        : context.colorScheme.primary;
+    final track = colors.tone2;
+    Widget wave({Color? active, Color? track}) => CustomPaint(
+      painter: _WavyProgressPainter(
+        value: usage.share,
+        active: active,
+        track: track,
+      ),
+    );
+    if (!GlassForeground.enabledOf(context) ||
+        !ImageFilter.isShaderFilterSupported) {
+      return wave(active: active, track: track);
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(
+          opacity: track.a.clamp(0.18, 0.35),
+          child: DashboardInk(child: wave(track: track.withValues(alpha: 1))),
+        ),
+        DashboardInk(
+          source: active,
+          child: wave(active: active),
         ),
       ],
     );
@@ -405,11 +429,7 @@ class _UsageMeter extends StatelessWidget {
 /// The M3 Expressive wavy linear indicator: a wave up to [value], a gap,
 /// then a flat track ending in a stop dot.
 class _WavyProgressPainter extends CustomPainter {
-  const _WavyProgressPainter({
-    required this.value,
-    required this.active,
-    required this.track,
-  });
+  const _WavyProgressPainter({required this.value, this.active, this.track});
 
   static const _stroke = 4.0;
   static const _amplitude = 3.0;
@@ -418,8 +438,8 @@ class _WavyProgressPainter extends CustomPainter {
   static const _stop = 4.0;
 
   final double value;
-  final Color active;
-  final Color track;
+  final Color? active;
+  final Color? track;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -431,7 +451,9 @@ class _WavyProgressPainter extends CustomPainter {
       ..strokeWidth = _stroke
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
-    if (value > 0) {
+    final active = this.active;
+    final track = this.track;
+    if (value > 0 && active != null) {
       final wave = Path()..moveTo(start, mid);
       for (var x = start; x <= split; x += 1) {
         wave.lineTo(
@@ -442,14 +464,14 @@ class _WavyProgressPainter extends CustomPainter {
       canvas.drawPath(wave, paint..color = active);
     }
     final trackStart = value > 0 ? split + _gap + _stroke : start;
-    if (trackStart < end - _stop) {
+    if (track != null && trackStart < end - _stop) {
       canvas.drawLine(
         Offset(trackStart, mid),
         Offset(end - _stop - _gap, mid),
         paint..color = track,
       );
     }
-    if (value < 1) {
+    if (value < 1 && active != null) {
       canvas.drawCircle(
         Offset(end - _stop / 2, mid),
         _stop / 2,

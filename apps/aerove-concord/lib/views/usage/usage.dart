@@ -319,7 +319,7 @@ class _Ranking extends StatelessWidget {
           title: usageDimensionTitle(context, dimension),
           trailing: note == null
               ? null
-              : Text(note, style: context.listCaptionStyle),
+              : GlassText(note, style: context.listCaptionStyle),
         ),
         generateGroup([
           for (final row in rows)
@@ -358,7 +358,7 @@ class _Ranking extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
-          Text('${top.count}', style: context.listValueStyle.toTabular),
+          GlassText('${top.count}', style: context.listValueStyle.toTabular),
           GlyphIcon(
             AppGlyphs.chevronForward,
             size: 16,
@@ -421,6 +421,7 @@ class UsageRankRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final total = rank.up + rank.down;
     final name = usageItemName(context, ref, dimension, rank.name);
+    final colors = context.colorScheme;
     // The names folded together have no one item to open.
     final folded = rank.name.isEmpty && dimension != UsageDimension.app;
     final mark = dimension == UsageDimension.app
@@ -440,16 +441,14 @@ class UsageRankRow extends ConsumerWidget {
         spacing: 12,
         children: [
           Expanded(
-            child: Text(
+            child: GlassText(
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: folded
-                  ? TextStyle(color: context.colorScheme.onSurfaceVariant)
-                  : null,
+              style: folded ? TextStyle(color: colors.onSurfaceVariant) : null,
             ),
           ),
-          Text(
+          GlassText(
             dashboardTraffic(total),
             style: context.listValueStyle.toTabular,
           ),
@@ -462,11 +461,15 @@ class UsageRankRow extends ConsumerWidget {
           child: SizedBox(
             height: 4,
             child: ColoredBox(
-              color: SurfaceLevel.inset.colorOf(context.colorScheme),
+              color: SurfaceLevel.inset.colorOf(colors),
               child: FractionallySizedBox(
                 alignment: AlignmentDirectional.centerStart,
                 widthFactor: (total / largest).clamp(0.02, 1),
-                child: ColoredBox(color: context.colorScheme.primary),
+                child: GlassInk(
+                  source: colors.primary,
+                  role: GlassInkRole.icon,
+                  child: ColoredBox(color: colors.primary),
+                ),
               ),
             ),
           ),

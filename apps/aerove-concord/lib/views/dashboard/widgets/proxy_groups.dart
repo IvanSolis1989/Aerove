@@ -59,28 +59,13 @@ class _GroupIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final ring = this.ring;
     final inset = size * _inset;
-    return Container(
-      width: size,
-      height: size,
+    return _AvatarSurface(
+      size: size,
+      radius: radius,
+      ring: ring,
       padding: EdgeInsets.all(inset),
-      clipBehavior: Clip.antiAlias,
-      decoration: ShapeDecoration(
-        color: LiquidGlassScope.surfaceColorOf(
-          context,
-          DashboardColors.of(context).tone2,
-        ),
-        shape: AppShape.all(radius).copyWith(
-          side: ring == null
-              ? BorderSide.none
-              : BorderSide(
-                  color: ring,
-                  width: 3,
-                  strokeAlign: BorderSide.strokeAlignOutside,
-                ),
-        ),
-      ),
+      tone: DashboardColors.of(context).tone2,
       child: Center(
         child: IconTheme.merge(
           data: IconThemeData(
@@ -92,6 +77,63 @@ class _GroupIcon extends StatelessWidget {
             fallback: GroupMonogram(group.name),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AvatarSurface extends StatelessWidget {
+  const _AvatarSurface({
+    required this.size,
+    required this.radius,
+    required this.ring,
+    required this.tone,
+    required this.child,
+    this.padding,
+  });
+
+  final double size;
+  final double radius;
+  final Color? ring;
+  final Color tone;
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  static const _ringWidth = 3.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = AppShape.all(radius);
+    final fill = LiquidGlassScope.surfaceColorOf(context, tone);
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          if (ring case final ring?)
+            DashboardInk(
+              source: ring,
+              role: GlassInkRole.icon,
+              outset: _ringWidth,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: shape.copyWith(
+                    side: BorderSide(
+                      color: ring,
+                      width: _ringWidth,
+                      strokeAlign: BorderSide.strokeAlignOutside,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Container(
+            padding: padding,
+            clipBehavior: Clip.antiAlias,
+            decoration: ShapeDecoration(color: fill, shape: shape),
+            child: GlassInkBackground(color: fill, child: child),
+          ),
+        ],
       ),
     );
   }
@@ -327,20 +369,22 @@ class _GroupsFigure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final count = GlassText.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '${groups.length}',
-            style: DashboardText.figure(context, metrics.style),
-          ),
-          TextSpan(
-            text: ' ${context.appLocalizations.groupCountUnit}',
-            style: DashboardText.unit(context),
-          ),
-        ],
+    final count = DashboardInk(
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '${groups.length}',
+              style: DashboardText.figure(context, metrics.style),
+            ),
+            TextSpan(
+              text: ' ${context.appLocalizations.groupCountUnit}',
+              style: DashboardText.unit(context),
+            ),
+          ],
+        ),
+        maxLines: 1,
       ),
-      maxLines: 1,
     );
     return DashboardCappedRow(
       start: count,
@@ -390,22 +434,11 @@ class _IconStack extends StatelessWidget {
           if (rest > 0)
             PositionedDirectional(
               start: shown.length * (size - _overlap),
-              child: Container(
-                width: size,
-                height: size,
-                decoration: ShapeDecoration(
-                  color: LiquidGlassScope.surfaceColorOf(
-                    context,
-                    DashboardColors.of(context).tone,
-                  ),
-                  shape: AppShape.all(DashboardCorner.badge).copyWith(
-                    side: BorderSide(
-                      color: ring,
-                      width: 3,
-                      strokeAlign: BorderSide.strokeAlignOutside,
-                    ),
-                  ),
-                ),
+              child: _AvatarSurface(
+                size: size,
+                radius: DashboardCorner.badge,
+                ring: ring,
+                tone: DashboardColors.of(context).tone,
                 child: Center(
                   child: GlassText(
                     '+$rest',

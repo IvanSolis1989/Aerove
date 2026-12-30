@@ -226,7 +226,7 @@ def authorized_version(channel, version, code, file_version, tag, last_distribut
     if not (2026122902 <= int(last_distributed) < int(code) <= 2147483647):
         return False
     if channel == "stable":
-        return (version, code, file_version, tag) == ("0.2.1", "2026123006", "0.2.1", "concord-v0.2.1")
+        return (version, code, file_version, tag) == ("0.2.1", "2026123007", "0.2.1", "concord-v0.2.1")
     return (
         preview_above_stable(version, minimum_release_version)
         and file_version == f"{version}.{code}"

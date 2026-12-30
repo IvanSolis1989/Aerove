@@ -172,6 +172,7 @@ class ApplicationState extends ConsumerState<Application> {
           locale: getLocaleForString(locale),
           supportedLocales: AppLocalizations.supportedLocales,
           themeMode: themeProps.themeMode,
+          themeLayoutKey: (themeProps.auroraEnabled, themeProps.liquidGlass),
           theme: watchAppTheme(ref, Brightness.light),
           darkTheme: watchAppTheme(ref, Brightness.dark),
           textScale: textScale.enable ? textScale.scale : null,

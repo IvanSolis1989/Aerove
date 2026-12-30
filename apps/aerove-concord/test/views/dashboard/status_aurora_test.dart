@@ -15,6 +15,9 @@ void main() {
   testWidgets('the quality chip keeps its status fill and readable ink', (
     tester,
   ) async {
+    if (ui.ImageFilter.isShaderFilterSupported) {
+      await tester.runAsync(GlassInk.prepare);
+    }
     const good = '优';
     const badge = Key('quality badge');
     for (final (aurora, glass, highContrast, style) in [
@@ -58,7 +61,10 @@ void main() {
       expect(fill, colors.successFill.withValues(alpha: glass ? 0.24 : 1));
       final text = tester.widget<Text>(find.text(good));
       expect(text, isNot(isA<GlassText>()));
-      expect(find.byType(GlassInk), findsNothing);
+      expect(
+        find.byType(GlassInk),
+        aurora && !highContrast ? findsOneWidget : findsNothing,
+      );
       final backdrop = SurfaceLevel.card.colorOf(colors);
       final background =
           Color.alphaBlend(fill, backdrop).computeLuminance() + 0.05;
@@ -149,7 +155,7 @@ void main() {
     };
     expect(find.byType(GlassInk), findsNWidgets(labels.length));
     for (final ink in tester.widgetList<GlassInk>(find.byType(GlassInk))) {
-      expect(ink.role, GlassInkRole.actionContrast);
+      expect(ink.role, GlassInkRole.action);
     }
     final ratios = await tester.runAsync(() async {
       final image = await tester
@@ -157,23 +163,25 @@ void main() {
           .toImage(pixelRatio: 2);
       try {
         final pixels = (await image.toByteData())!;
-        double at(int x, int y) {
+        Color at(int x, int y) {
           final byte = (y * image.width + x) * 4;
           return Color.fromARGB(
-                255,
-                pixels.getUint8(byte),
-                pixels.getUint8(byte + 1),
-                pixels.getUint8(byte + 2),
-              ).computeLuminance() +
-              0.05;
+            255,
+            pixels.getUint8(byte),
+            pixels.getUint8(byte + 1),
+            pixels.getUint8(byte + 2),
+          );
         }
 
         return bounds.map((tone, rect) {
-          final fill = at(
-            (rect.left * 2).round() + 14,
-            (rect.center.dy * 2).round(),
-          );
+          final fill =
+              at(
+                (rect.left * 2).round() + 14,
+                (rect.center.dy * 2).round(),
+              ).computeLuminance() +
+              0.05;
           var strongest = 1.0;
+          var colored = false;
           for (
             var y = (rect.top * 2).round() + 8;
             y < (rect.bottom * 2).round() - 8;
@@ -184,19 +192,28 @@ void main() {
               x < (rect.right * 2).round() - 20;
               x++
             ) {
-              final text = at(x, y);
+              final ink = at(x, y);
+              final text = ink.computeLuminance() + 0.05;
               final contrast = text > fill ? text / fill : fill / text;
-              if (contrast > strongest) strongest = contrast;
+              if (contrast > strongest) {
+                strongest = contrast;
+                colored = ink.r != ink.g || ink.r != ink.b;
+              }
             }
           }
-          return MapEntry(tone, strongest);
+          return MapEntry(tone, (contrast: strongest, colored: colored));
         });
       } finally {
         image.dispose();
       }
     });
     for (final entry in ratios!.entries) {
-      expect(entry.value, greaterThanOrEqualTo(4.5), reason: entry.key.name);
+      expect(
+        entry.value.contrast,
+        greaterThanOrEqualTo(4.5),
+        reason: entry.key.name,
+      );
+      expect(entry.value.colored, isTrue, reason: entry.key.name);
     }
   });
 

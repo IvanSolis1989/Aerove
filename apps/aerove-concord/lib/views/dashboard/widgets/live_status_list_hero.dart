@@ -75,7 +75,7 @@ class LiveStatusListHero extends StatelessWidget {
                     children: [
                       _glyph(),
                       Expanded(
-                        child: Text(
+                        child: GlassText(
                           item.text,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -87,7 +87,7 @@ class LiveStatusListHero extends StatelessWidget {
                           constraints: const BoxConstraints(
                             maxWidth: _detailWidth,
                           ),
-                          child: Text(
+                          child: GlassText(
                             item.detail,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -135,12 +135,12 @@ class LiveStatusListHero extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 2,
                   children: [
-                    Text(
+                    GlassText(
                       item.text,
                       style: AppTextStyle.subheadline.of(context),
                     ),
                     if (alone && item.detail.isNotEmpty)
-                      Text(item.detail, style: detailStyle),
+                      GlassText(item.detail, style: detailStyle),
                   ],
                 ),
               ),
@@ -180,7 +180,7 @@ class LiveStatusListHero extends StatelessWidget {
                     12,
                     ends ? 9 : 1,
                   ),
-                  child: Text(lines[i][line], style: detailStyle),
+                  child: GlassText(lines[i][line], style: detailStyle),
                 ),
         ),
       );

@@ -118,6 +118,72 @@ void main() {
     expect(await pixel(tester), isColor(_green));
   });
 
+  testWidgets('explicit mode changes show only the new theme at once', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final light = ThemeData(scaffoldBackgroundColor: _blue);
+    final dark = ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: _red,
+    );
+    Widget app(ThemeMode mode) => RepaintBoundary(
+      key: shotKey,
+      child: PrismApp(
+        debugShowCheckedModeBanner: false,
+        theme: light,
+        darkTheme: dark,
+        themeMode: mode,
+        home: Builder(
+          builder: (context) =>
+              ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app(ThemeMode.dark));
+    expect(await pixel(tester), isColor(_red));
+    await tester.pumpWidget(app(ThemeMode.system));
+    expect(await pixel(tester), isColor(_blue));
+    await tester.pumpWidget(app(ThemeMode.dark));
+    expect(await pixel(tester), isColor(_red));
+  });
+
+  testWidgets('a new appearance layout drops any previous fade immediately', (
+    tester,
+  ) async {
+    Widget app(Color color, {required Object layout}) => RepaintBoundary(
+      key: shotKey,
+      child: PrismApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(scaffoldBackgroundColor: color),
+        themeLayoutKey: layout,
+        home: Builder(
+          builder: (context) =>
+              ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+        ),
+      ),
+    );
+    const classic = (false, LiquidGlassQuality.standard);
+    const aurora = (true, LiquidGlassQuality.standard);
+
+    await tester.pumpWidget(app(_red, layout: classic));
+    await tester.pumpWidget(app(_blue, layout: classic));
+    expect(await pixel(tester), isColor(_red));
+    await tester.pumpWidget(app(_green, layout: aurora));
+    expect(await pixel(tester), isColor(_green));
+    await tester.pumpWidget(app(_red, layout: classic));
+    expect(await pixel(tester), isColor(_red));
+
+    await tester.pumpWidget(app(_blue, layout: classic));
+    expect(await pixel(tester), isColor(_red));
+    await tester.pumpWidget(
+      app(_blue, layout: (false, LiquidGlassQuality.ultra)),
+    );
+    expect(await pixel(tester), isColor(_blue));
+  });
+
   testWidgets('switches at once when animations are disabled', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);

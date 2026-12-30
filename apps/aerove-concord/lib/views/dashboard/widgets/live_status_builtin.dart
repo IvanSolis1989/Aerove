@@ -9,6 +9,7 @@ import 'package:aerove_concord/providers/providers.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
 import 'package:aerove_concord/ui/percent_ring.dart';
+import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -267,8 +268,11 @@ class _PillProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = IconTheme.of(context).color ?? context.colorScheme.onPrimary;
-    return CustomPaint(
-      painter: _RingPainter(value: value, color: color),
+    return DashboardInk(
+      source: color,
+      child: CustomPaint(
+        painter: _RingPainter(value: value, color: color),
+      ),
     );
   }
 }
@@ -343,7 +347,11 @@ class _CoreHero extends StatelessWidget {
       CoreStatus.disconnected => SizedBox(
         width: _linkWidth,
         height: 2,
-        child: CustomPaint(painter: _DashPainter(colorScheme.error)),
+        child: DashboardInk(
+          source: colorScheme.error,
+          role: GlassInkRole.icon,
+          child: CustomPaint(painter: _DashPainter(colorScheme.error)),
+        ),
       ),
       CoreStatus.connecting => const SizedBox(
         width: _linkWidth,
@@ -352,7 +360,11 @@ class _CoreHero extends StatelessWidget {
       CoreStatus.connected => SizedBox(
         width: _linkWidth,
         height: 2,
-        child: ColoredBox(color: colorScheme.success),
+        child: DashboardInk(
+          source: colorScheme.success,
+          role: GlassInkRole.icon,
+          child: ColoredBox(color: colorScheme.success),
+        ),
       ),
     };
     return Center(
@@ -417,16 +429,25 @@ class _Node extends StatelessWidget {
             dimension: size,
             child: DecoratedBox(
               decoration: ShapeDecoration(color: fill, shape: AppShape.circle),
-              child: Center(child: GlyphIcon(glyph, size: 22, color: color)),
+              child: Center(
+                child: DashboardInk(
+                  source: color,
+                  background: fill,
+                  child: GlyphIcon(glyph, size: 22, color: color),
+                ),
+              ),
             ),
           ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyle.caption1
-                .of(context, emphasized: emphasized)
-                .copyWith(color: labelColor),
+          DashboardInk(
+            source: labelColor,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: emphasized)
+                  .copyWith(color: labelColor),
+            ),
           ),
         ],
       ),
@@ -470,39 +491,48 @@ class _DownloadHero extends StatelessWidget {
     return Center(
       child: SizedBox.square(
         dimension: 132,
-        child: CustomPaint(
-          painter: PercentRingPainter(
-            value: value ?? 0,
-            on: colorScheme.primary,
-            off: colorScheme.primary.withValues(alpha: 0.22),
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  value == null
-                      ? download.received.traffic.show
-                      : '${(value * 100).floor()}%',
-                  style: AppTextStyle.title1
-                      .of(context, emphasized: true)
-                      .copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                        fontFeatures: tabular,
-                      ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DashboardInk(
+              source: colorScheme.primary,
+              role: GlassInkRole.icon,
+              child: CustomPaint(
+                painter: PercentRingPainter(
+                  value: value ?? 0,
+                  on: colorScheme.primary,
+                  off: colorScheme.primary.withValues(alpha: 0.22),
                 ),
-                Text(
-                  download.tag,
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                        fontFeatures: tabular,
-                      ),
-                ),
-              ],
+              ),
             ),
-          ),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlassText(
+                    value == null
+                        ? download.received.traffic.show
+                        : '${(value * 100).floor()}%',
+                    style: AppTextStyle.title1
+                        .of(context, emphasized: true)
+                        .copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontFeatures: tabular,
+                        ),
+                  ),
+                  GlassText(
+                    download.tag,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontFeatures: tabular,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -89,7 +89,7 @@ class MitmBodySection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 4,
       children: [
-        Text(
+        GlassText(
           content.bytes.length.traffic.show,
           style: context.listValueStyle.toTabular,
         ),
@@ -133,7 +133,7 @@ class MitmBodySection extends StatelessWidget {
                         .round(),
                 fit: BoxFit.contain,
                 errorBuilder: (context, _, _) =>
-                    Text(appLocalizations.binaryData),
+                    GlassText(appLocalizations.binaryData),
               ),
             ),
           ),
@@ -228,7 +228,7 @@ class _MitmHexView extends StatelessWidget {
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 12),
-                            child: Text(
+                            child: GlassText(
                               appLocalizations.httpBodyTruncated,
                               style: AppTextStyle.footnote
                                   .of(context)
@@ -242,7 +242,7 @@ class _MitmHexView extends StatelessWidget {
                         itemCount: (bytes.length + perLine - 1) ~/ perLine,
                         itemExtent: lineHeight + _hexLineGap,
                         addRepaintBoundaries: false,
-                        itemBuilder: (_, index) => Text(
+                        itemBuilder: (_, index) => GlassText(
                           mitmHexLine(bytes, index * perLine, perLine),
                           style: style,
                           maxLines: 1,

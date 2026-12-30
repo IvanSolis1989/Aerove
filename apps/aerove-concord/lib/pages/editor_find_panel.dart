@@ -102,16 +102,17 @@ class FindPanel extends StatelessWidget implements PreferredSizeWidget {
       children: [
         FilledButton(
           onPressed: hasMatches ? controller.replace : null,
-          child: Text(appLocalizations.replace),
+          child: GlassText(appLocalizations.replace),
         ),
         FilledButton(
           onPressed: hasMatches ? controller.replaceAll : null,
-          child: Text(appLocalizations.replaceAll),
+          child: GlassText(appLocalizations.replaceAll),
         ),
       ],
     );
-    final inlineMinWidth = MediaQuery.textScalerOf(context)
-        .scale(_findInlineMinWidth);
+    final inlineMinWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(_findInlineMinWidth);
     if (constraints.maxWidth < inlineMinWidth) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -190,7 +191,7 @@ class FindPanel extends StatelessWidget implements PreferredSizeWidget {
           if (result != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
-              child: Text(
+              child: GlassText(
                 result,
                 style: AppTextStyle.subheadline
                     .of(context)

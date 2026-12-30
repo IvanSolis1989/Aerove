@@ -238,12 +238,16 @@ class _MemoryGraphState extends ConsumerState<_MemoryGraph>
         ? l.minutesAgoShort(span.inMinutes)
         : l.secondsAgoShort(span.inSeconds);
     final graph = RepaintBoundary(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _MemoryTrend(
-          _animator,
-          context.colorScheme.primary,
-          dark: context.colorScheme.brightness == Brightness.dark,
+      child: DashboardInk(
+        source: context.colorScheme.primary,
+        role: GlassInkRole.icon,
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _MemoryTrend(
+            _animator,
+            context.colorScheme.primary,
+            dark: context.colorScheme.brightness == Brightness.dark,
+          ),
         ),
       ),
     );
@@ -270,8 +274,8 @@ class _MemoryGraphState extends ConsumerState<_MemoryGraph>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(child: Text(start, style: label, maxLines: 1)),
-                Flexible(child: Text(l.now, style: label, maxLines: 1)),
+                Flexible(child: GlassText(start, style: label, maxLines: 1)),
+                Flexible(child: GlassText(l.now, style: label, maxLines: 1)),
               ],
             ),
           ],

@@ -318,20 +318,25 @@ class SubscriptionUsageFill extends StatelessWidget {
     _SubscriptionUsageMotionState? motion,
   ) {
     final colors = context.colorScheme;
+    final fill = _UsageFillBackground(
+      level: 1.0 - share,
+      used: share,
+      color: share >= 0.9 ? colors.warning : colors.primary,
+      glass: glass,
+      dark: colors.brightness == Brightness.dark,
+      rtl: Directionality.of(context) == TextDirection.rtl,
+      motion: motion,
+    );
     return ClipRSuperellipse(
       borderRadius: AppRadius.xl,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
           Positioned.fill(
-            child: _UsageFillBackground(
-              level: 1.0 - share,
-              used: share,
-              color: share >= 0.9 ? colors.warning : colors.primary,
-              glass: glass,
-              dark: colors.brightness == Brightness.dark,
-              rtl: Directionality.of(context) == TextDirection.rtl,
-              motion: motion,
+            child: GlassInk(
+              source: colors.onSurface,
+              role: GlassInkRole.icon,
+              child: fill,
             ),
           ),
           child,

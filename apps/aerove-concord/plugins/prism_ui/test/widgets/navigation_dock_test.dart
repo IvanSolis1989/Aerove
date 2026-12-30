@@ -1,3 +1,6 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -6,6 +9,73 @@ import 'package:prism_ui/prism_ui.dart';
 import '../helpers/test_app.dart';
 
 void main() {
+  testWidgets('plain four-tab dock paints both neighbours of every selection', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(354, 519);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const labels = ['仪表盘', '代理', '配置', '工具'];
+    final frame = GlobalKey();
+    for (final selected in [1, 0, 3, 2]) {
+      await tester.pumpWidget(
+        TestApp(
+          child: RepaintBoundary(
+            key: frame,
+            child: Center(
+              child: NavigationDock(
+                destinations: [
+                  for (final label in labels)
+                    NavigationDockDestination(
+                      glyph: Glyphs.close,
+                      label: label,
+                    ),
+                ],
+                selectedIndex: selected,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(frame),
+      );
+      final image = await tester.runAsync(
+        () => boundary.toImage(pixelRatio: 2),
+      );
+      try {
+        final pixels = await tester.runAsync(() => image!.toByteData());
+        for (final label in labels) {
+          final box = tester.getRect(find.text(label).first);
+          var ink = 0;
+          for (
+            var y = (box.top * 2).ceil();
+            y < (box.bottom * 2).floor();
+            y++
+          ) {
+            for (
+              var x = (box.left * 2).ceil();
+              x < (box.right * 2).floor();
+              x++
+            ) {
+              final i = 4 * (y * image!.width + x);
+              if (pixels!.getUint8(i + 1) < 190) ink++;
+            }
+          }
+          expect(
+            ink,
+            greaterThan(12),
+            reason: 'active ${labels[selected]}, missing $label',
+          );
+        }
+      } finally {
+        image?.dispose();
+      }
+    }
+  });
+
   testWidgets('the dock protects labels while keeping its lifted optics', (
     tester,
   ) async {
@@ -39,8 +109,9 @@ void main() {
     final selection = panes().singleWhere((pane) => pane.style.refraction < 0);
     expect(base.contentBackdrop && selection.contentBackdrop, isTrue);
     expect(base.style.blur, greaterThan(0));
-    expect(base.style.haze, greaterThan(0));
-    expect(selection.style.blur, greaterThan(base.style.blur));
+    expect(base.style.haze, 0);
+    expect(selection.style.blur, base.style.blur);
+    expect(selection.style.haze, 0);
 
     final press = await tester.startGesture(
       tester.getCenter(find.text('First tab').first),
@@ -48,13 +119,197 @@ void main() {
     await tester.pumpAndSettle();
     expect(panes(), hasLength(3));
     final liftedInk = panes().singleWhere(
-      (pane) => pane.contentBackdrop && pane.style.blur == 0,
+      (pane) => pane.style.refraction > 0 && pane.style.blur == 0,
     );
-    expect(liftedInk.style.refraction, greaterThan(0));
+    expect(liftedInk.contentBackdrop, isTrue);
     await press.cancel();
     await tester.pumpAndSettle();
     expect(panes(), hasLength(2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the fixed bar reads page content in clear glass', (
+    tester,
+  ) async {
+    var selected = 0;
+    const destinations = [
+      NavigationDestination(icon: GlyphIcon(Glyphs.search), label: 'First tab'),
+      NavigationDestination(icon: GlyphIcon(Glyphs.close), label: 'Last tab'),
+    ];
+
+    Widget bar(LiquidGlassQuality quality) => TestApp(
+      liquidGlass: quality,
+      child: StatefulBuilder(
+        builder: (context, setState) => NavigationBar(
+          destinations: destinations,
+          selectedIndex: selected,
+          onDestinationSelected: (index) => setState(() => selected = index),
+        ),
+      ),
+    );
+
+    final glass = find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.byType(LiquidGlass),
+    );
+    final indicator = find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.byType(GlassInkBackground),
+    );
+
+    await tester.pumpWidget(bar(LiquidGlassQuality.ultra));
+    await tester.pumpAndSettle();
+    final clear = tester.widget<LiquidGlass>(glass);
+    expect(clear.contentBackdrop, isTrue);
+    expect(clear.style.tint.a, 0);
+    expect(clear.style.refraction, greaterThan(0));
+    expect(tester.widget<GlassInkBackground>(indicator).color.a, lessThan(1));
+    await tester.tap(find.text('Last tab'));
+    await tester.pumpAndSettle();
+    expect(selected, 1);
+
+    await tester.pumpWidget(bar(LiquidGlassQuality.standard));
+    await tester.pumpAndSettle();
+    final frosted = tester.widget<LiquidGlass>(glass);
+    expect(frosted.contentBackdrop, isFalse);
+    final frost = frosted.style.forQuality(LiquidGlassQuality.standard);
+    expect(frost.refraction, 0);
+    expect(frost.blur, greaterThan(0));
+    expect(tester.widget<GlassInkBackground>(indicator).color.a, 1);
+  });
+
+  testWidgets('plain Aurora retints the selected glyph and label', (
+    tester,
+  ) async {
+    if (!ImageFilter.isShaderFilterSupported) return;
+    await tester.runAsync(GlassInk.prepare);
+    tester.view.physicalSize = const Size(354, 520);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+
+    final frame = GlobalKey();
+    final theme = ThemeData(
+      colorScheme: seededColorScheme(
+        seedColor: const Color(0xff808080),
+        brightness: Brightness.light,
+        style: ColorStyle.monochrome,
+      ),
+    );
+    Future<({int icon, int label})> sample(
+      Color wallpaper, {
+      required bool floating,
+      bool aurora = true,
+      bool highContrast = false,
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(highContrast: highContrast);
+      await tester.pumpWidget(
+        TestApp(
+          theme: theme,
+          child: RepaintBoundary(
+            key: frame,
+            child: LiquidGlassScope(
+              enabled: false,
+              foregroundEnabled: aurora,
+              child: LiquidGlassHost(
+                enabled: aurora,
+                wallpaperOnly: true,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    LiquidGlassColorField(child: ColoredBox(color: wallpaper)),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: floating
+                          ? NavigationDock(
+                              destinations: const [
+                                NavigationDockDestination(
+                                  glyph: Glyphs.close,
+                                  label: 'First tab',
+                                ),
+                                NavigationDockDestination(
+                                  glyph: Glyphs.pin,
+                                  label: 'Last tab',
+                                ),
+                              ],
+                              selectedIndex: 0,
+                              onSelected: (_) {},
+                            )
+                          : NavigationBar(
+                              destinations: const [
+                                NavigationDestination(
+                                  icon: GlyphIcon(Glyphs.close),
+                                  label: 'First tab',
+                                ),
+                                NavigationDestination(
+                                  icon: GlyphIcon(Glyphs.pin),
+                                  label: 'Last tab',
+                                ),
+                              ],
+                              selectedIndex: 0,
+                              onDestinationSelected: (_) {},
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final icon = tester.getRect(
+        find
+            .byWidgetPredicate(
+              (widget) => widget is GlyphIcon && widget.glyph == Glyphs.close,
+            )
+            .first,
+      );
+      final label = tester.getRect(find.text('First tab').first);
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(frame),
+      );
+      final result = await tester.runAsync(() async {
+        final bitmap = await boundary.toImage();
+        try {
+          final data = (await bitmap.toByteData())!;
+          int redMinusBlue(Rect region) {
+            var chroma = 0;
+            for (var y = region.top.ceil(); y < region.bottom.floor(); y++) {
+              for (var x = region.left.ceil(); x < region.right.floor(); x++) {
+                final offset = 4 * (y * bitmap.width + x);
+                chroma += data.getUint8(offset) - data.getUint8(offset + 2);
+              }
+            }
+            return chroma;
+          }
+
+          return (icon: redMinusBlue(icon), label: redMinusBlue(label));
+        } finally {
+          bitmap.dispose();
+        }
+      });
+      return result!;
+    }
+
+    const red = Color(0xfff8c0c1);
+    const blue = Color(0xffbadcff);
+    for (final floating in [true, false]) {
+      final warm = await sample(red, floating: floating);
+      final cool = await sample(blue, floating: floating);
+      final placement = floating ? 'floating' : 'fixed';
+      expect(warm.icon, greaterThan(cool.icon), reason: '$placement glyph');
+      expect(warm.label, greaterThan(cool.label), reason: '$placement label');
+      expect(
+        await sample(red, floating: floating, aurora: false),
+        await sample(blue, floating: floating, aurora: false),
+      );
+      expect(
+        await sample(red, floating: floating, highContrast: true),
+        await sample(blue, floating: floating, highContrast: true),
+      );
+    }
   });
 
   testWidgets('the dock keeps committed glyphs while dragging and cancelling', (

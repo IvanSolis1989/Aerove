@@ -1,6 +1,9 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
@@ -43,7 +46,21 @@ class NavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final color = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
+    final glass = LiquidGlassScope.of(context);
+    final clear =
+        glass &&
+        LiquidGlassScope.qualityOf(context) == LiquidGlassQuality.ultra;
+    final adaptiveSelection =
+        !glass &&
+        GlassForeground.enabledOf(context) &&
+        ImageFilter.isShaderFilterSupported;
+    final floating = SurfaceLevel.floatingOf(colorScheme);
+    final color = floating.colorOf(colorScheme);
+    final indicator = clear
+        ? colorScheme.onSurface.withValues(
+            alpha: colorScheme.brightness == Brightness.dark ? 0.14 : 0.08,
+          )
+        : floating.next.colorOf(colorScheme);
     final bar = SafeArea(
       top: false,
       child: SizedBox(
@@ -55,6 +72,10 @@ class NavigationBar extends StatelessWidget {
                 child: _Destination(
                   destination: destination,
                   selected: index == selectedIndex,
+                  indicator: indicator,
+                  selectedLabel: adaptiveSelection
+                      ? colorScheme.primary
+                      : colorScheme.onSurface,
                   onTap: () => onDestinationSelected(index),
                 ),
               ),
@@ -62,10 +83,13 @@ class NavigationBar extends StatelessWidget {
         ),
       ),
     );
-    return LiquidGlassScope.of(context)
+    return glass
         ? LiquidGlass(
+            contentBackdrop: clear,
             borderRadius: BorderRadius.zero,
-            style: LiquidGlassStyle.tinted(colorScheme, color),
+            style: clear
+                ? LiquidGlassStyle.regular(colorScheme)
+                : LiquidGlassStyle.tinted(colorScheme, color),
             child: bar,
           )
         : Surface(color: color, child: bar);
@@ -76,11 +100,15 @@ class _Destination extends StatelessWidget {
   const _Destination({
     required this.destination,
     required this.selected,
+    required this.indicator,
+    required this.selectedLabel,
     required this.onTap,
   });
 
   final NavigationDestination destination;
   final bool selected;
+  final Color indicator;
+  final Color selectedLabel;
   final VoidCallback onTap;
 
   static const _indicator = Size(64, 32);
@@ -88,8 +116,6 @@ class _Destination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
-    final floating = SurfaceLevel.floatingOf(colorScheme);
-    final indicator = floating.next.colorOf(colorScheme);
     final icon = IconTheme.merge(
       data: IconThemeData(
         size: 24,
@@ -130,7 +156,7 @@ class _Destination extends StatelessWidget {
                   .of(context, emphasized: true)
                   .copyWith(
                     color: selected
-                        ? colorScheme.onSurface
+                        ? selectedLabel
                         : colorScheme.onSurfaceVariant,
                   ),
             ),

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:aerove_concord/database/usage.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/usage_period.dart';
@@ -151,14 +153,14 @@ void main() {
     }
   });
 
-  testWidgets('the legend keeps the ring’s proxy and direct tones distinct', (
+  testWidgets('the ring and legend keep distinct tones with solid Aurora', (
     tester,
   ) async {
     const sum = UsageSum(proxyDown: 80, directDown: 20);
     await tester.pumpWidget(
       const TestApp(
         child: LiquidGlassScope(
-          enabled: true,
+          enabled: false,
           foregroundEnabled: true,
           child: Column(
             children: [
@@ -171,6 +173,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final palette = usageChartColorsOf(
+      tester.element(find.byType(UsageFigures)),
+    );
+    expect(
+      palette.ink,
+      ImageFilter.isShaderFilterSupported ? isNotNull : isNull,
+    );
     final ring = tester
         .widgetList<CustomPaint>(
           find.descendant(

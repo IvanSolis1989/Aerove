@@ -48,6 +48,34 @@ Future<void> _pumpSecond(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('solid Aurora routes the fill alone through foreground ink', (
+    tester,
+  ) async {
+    const label = Key('usage-label');
+    await tester.pumpWidget(
+      const HostApp(
+        home: LiquidGlassScope(
+          enabled: false,
+          foregroundEnabled: true,
+          child: SubscriptionUsageFill(
+            info: SubscriptionInfo(upload: 160, total: 1000),
+            child: SizedBox(key: label, width: 300, height: 100),
+          ),
+        ),
+      ),
+    );
+    final fill = find.descendant(
+      of: find.byType(SubscriptionUsageFill),
+      matching: find.byType(GlassInk),
+    );
+    expect(fill, findsOneWidget);
+    expect(
+      find.descendant(of: fill, matching: find.byKey(label)),
+      findsNothing,
+    );
+    expect(find.byKey(label), findsOneWidget);
+  });
+
   testWidgets('a moving subscription fill repaints independently and pauses', (
     tester,
   ) async {

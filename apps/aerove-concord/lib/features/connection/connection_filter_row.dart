@@ -181,7 +181,7 @@ class _PickerButton extends StatelessWidget {
               spacing: 6,
               children: [
                 Flexible(
-                  child: Text(
+                  child: GlassText(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -191,7 +191,7 @@ class _PickerButton extends StatelessWidget {
                   ),
                 ),
                 if (detail != null)
-                  Text(
+                  GlassText(
                     detail,
                     maxLines: 1,
                     style: AppTextStyle.subheadline

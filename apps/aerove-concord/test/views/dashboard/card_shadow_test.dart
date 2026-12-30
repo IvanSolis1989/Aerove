@@ -92,11 +92,13 @@ void main() {
     expect(retries, 3);
   });
 
-  testWidgets('an opaque badge keeps its ink clear of Aurora sampling', (
+  testWidgets('a badge supplies its painted fill to Aurora ink', (
     tester,
   ) async {
     const opaque = Key('opaque');
     const translucent = Key('translucent');
+    const opaqueFill = Color(0xFFF44847);
+    const translucentFill = Color(0x24F44847);
     await tester.pumpWidget(
       TestApp(
         child: LiquidGlassScope(
@@ -105,13 +107,13 @@ void main() {
             children: [
               ShapeBadge(
                 shape: MaterialShapes.circle,
-                color: const Color(0xFFF44847),
+                color: opaqueFill,
                 size: 44,
                 child: const SizedBox(key: opaque),
               ),
               ShapeBadge(
                 shape: MaterialShapes.circle,
-                color: const Color(0x24F44847),
+                color: translucentFill,
                 size: 44,
                 child: const SizedBox(key: translucent),
               ),
@@ -120,14 +122,12 @@ void main() {
         ),
       ),
     );
-    expect(
-      LiquidGlassScope.foregroundOf(tester.element(find.byKey(opaque))),
-      false,
-    );
-    expect(
-      LiquidGlassScope.foregroundOf(tester.element(find.byKey(translucent))),
-      true,
-    );
+    final opaqueContext = tester.element(find.byKey(opaque));
+    final translucentContext = tester.element(find.byKey(translucent));
+    expect(LiquidGlassScope.foregroundOf(opaqueContext), isTrue);
+    expect(GlassInkBackground.of(opaqueContext), opaqueFill);
+    expect(LiquidGlassScope.foregroundOf(translucentContext), isTrue);
+    expect(GlassInkBackground.of(translucentContext), translucentFill);
   });
 
   testWidgets('glass cards use their optical rims without a solid shadow', (

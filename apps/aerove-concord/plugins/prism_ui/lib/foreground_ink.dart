@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/glass_foreground.dart';
@@ -9,8 +10,9 @@ import 'package:prism_ui/theme_data.dart';
 
 enum GlassInkRole {
   action(1),
-  actionContrast(0),
+  actionContrast(0.8),
   controlFill(1),
+  controlMark(-1),
   title(0.30),
   section(0.62),
   body(0.92),
@@ -66,13 +68,16 @@ class GlassText extends Text {
 
   @override
   Widget build(BuildContext context) {
-    final original = super.build(context);
-    if (!ui.ImageFilter.isShaderFilterSupported) {
+    late final original = super.build(context);
+    if (!ui.ImageFilter.isShaderFilterSupported ||
+        !GlassForeground.enabledOf(context)) {
       return original;
     }
     final action = context
         .dependOnInheritedWidgetOfExactType<_GlassActionLabelScope>();
-    if (action != null && _usesDefaultActionColor(context, this)) {
+    if (action != null &&
+        _ControlInkBackground.of(context) == null &&
+        _usesDefaultActionColor(context, this)) {
       return action.paint(context, original);
     }
     final resolved = DefaultTextStyle.of(context).style.merge(style);
@@ -82,9 +87,6 @@ class GlassText extends Text {
       text: data,
       span: textSpan,
     );
-    if (color == null) {
-      return original;
-    }
     final size = resolved.fontSize ?? 17;
     final role =
         inkRole ??
@@ -95,6 +97,9 @@ class GlassText extends Text {
             : (resolved.fontWeight?.value ?? 400) >= 600
             ? GlassInkRole.section
             : GlassInkRole.body);
+    if (color == null) {
+      return _mixedInk(context, resolved, role, action) ?? original;
+    }
     final outset =
         resolved.shadows?.fold<double>(
           0,
@@ -156,23 +161,241 @@ class GlassText extends Text {
       );
     }
 
-    return Text.rich(
-      span(textSpan ?? TextSpan(text: data)),
-      style: resolved,
-      strutStyle: strutStyle,
-      textAlign: textAlign,
-      textDirection: textDirection,
-      locale: locale,
-      softWrap: softWrap,
-      overflow: overflow,
-      textScaler: textScaler,
-      maxLines: maxLines,
-      semanticsLabel: semanticsLabel,
-      semanticsIdentifier: semanticsIdentifier,
-      textWidthBasis: textWidthBasis,
-      textHeightBehavior: textHeightBehavior,
-      selectionColor: selectionColor,
+    return _rich(span(textSpan ?? TextSpan(text: data)), resolved);
+  }
+
+  Widget? _mixedInk(
+    BuildContext context,
+    TextStyle resolved,
+    GlassInkRole role,
+    _GlassActionLabelScope? action,
+  ) {
+    final source = GlassForeground.baseTextSource(context, resolved);
+    if (source == null || resolved.shadows?.isNotEmpty == true) {
+      return null;
+    }
+    final parts = _splitInk(
+      context,
+      textSpan ?? TextSpan(text: data),
+      source,
+      source,
+      0,
     );
+    if (parts == null || !parts.hasInk || parts.selections.isEmpty) {
+      return null;
+    }
+    final glyphs = _LiteralExclusion(
+      selections: parts.selections,
+      child: Builder(builder: (context) => super.build(context)),
+    );
+    final ink =
+        action != null &&
+            _ControlInkBackground.of(context) == null &&
+            actionLabelInheritsColor(this)
+        ? action.paint(context, glyphs)
+        : GlassInk(source: source, role: role, child: glyphs);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        _rich(parts.literal, resolved).build(context),
+        ExcludeSemantics(
+          child: IgnorePointer(child: SelectionContainer.disabled(child: ink)),
+        ),
+      ],
+    );
+  }
+
+  Text _rich(InlineSpan span, TextStyle resolved) => Text.rich(
+    span,
+    style: resolved,
+    strutStyle: strutStyle,
+    textAlign: textAlign,
+    textDirection: textDirection,
+    locale: locale,
+    softWrap: softWrap,
+    overflow: overflow,
+    textScaler: textScaler,
+    maxLines: maxLines,
+    semanticsLabel: semanticsLabel,
+    semanticsIdentifier: semanticsIdentifier,
+    textWidthBasis: textWidthBasis,
+    textHeightBehavior: textHeightBehavior,
+    selectionColor: selectionColor,
+  );
+}
+
+typedef _InkParts = ({
+  TextSpan literal,
+  List<TextSelection> selections,
+  int end,
+  bool hasInk,
+});
+
+final _hiddenGlyph = TextStyle(
+  foreground: Paint()
+    ..color = Colors.transparent
+    ..blendMode = BlendMode.dst,
+  decorationColor: Colors.transparent,
+);
+
+// Both paragraphs keep every character, preserving shaping, bidi and wrapping.
+_InkParts? _splitInk(
+  BuildContext context,
+  InlineSpan span,
+  Color source,
+  Color inherited,
+  int start,
+) {
+  if (span is! TextSpan ||
+      span.recognizer != null ||
+      span.mouseCursor != MouseCursor.defer ||
+      span.onEnter != null ||
+      span.onExit != null ||
+      span.semanticsLabel != null ||
+      span.semanticsIdentifier != null) {
+    return null;
+  }
+  final style = span.style;
+  if (style?.foreground != null ||
+      style?.background != null ||
+      style?.backgroundColor != null ||
+      style?.shadows?.isNotEmpty == true) {
+    return null;
+  }
+  final color = style?.color ?? inherited;
+  final literal = <TextSpan>[];
+  final selections = <TextSelection>[];
+  var offset = start;
+  var hasInk = false;
+  void add(String text, bool adaptive) {
+    if (text.isEmpty) return;
+    literal.add(
+      TextSpan(
+        text: text,
+        style: adaptive ? _hiddenGlyph : null,
+        locale: span.locale,
+        spellOut: span.spellOut,
+      ),
+    );
+    final end = offset + text.length;
+    if (!adaptive) {
+      selections.add(TextSelection(baseOffset: offset, extentOffset: end));
+    }
+    offset = end;
+    hasInk = hasInk || adaptive && text.trim().isNotEmpty;
+  }
+
+  if (span.text case final text?) {
+    if (source == color || GlassForeground.colorsInk(context, color)) {
+      var end = 0;
+      for (final emoji in GlassForeground.emojiMatches(text)) {
+        add(text.substring(end, emoji.start), true);
+        add(text.substring(emoji.start, emoji.end), false);
+        end = emoji.end;
+      }
+      add(text.substring(end), true);
+    } else {
+      add(text, false);
+    }
+  }
+  for (final child in span.children ?? const []) {
+    final parts = _splitInk(context, child, source, color, offset);
+    if (parts == null) return null;
+    literal.add(parts.literal);
+    selections.addAll(parts.selections);
+    offset = parts.end;
+    hasInk |= parts.hasInk;
+  }
+  return (
+    literal: TextSpan(
+      style: style,
+      children: literal,
+      locale: span.locale,
+      spellOut: span.spellOut,
+    ),
+    selections: selections,
+    end: offset,
+    hasInk: hasInk,
+  );
+}
+
+class _LiteralExclusion extends SingleChildRenderObjectWidget {
+  const _LiteralExclusion({required this.selections, required super.child});
+
+  final List<TextSelection> selections;
+
+  @override
+  _RenderLiteralExclusion createRenderObject(BuildContext context) =>
+      _RenderLiteralExclusion(selections);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLiteralExclusion renderObject,
+  ) => renderObject.selections = selections;
+}
+
+class _RenderLiteralExclusion extends RenderProxyBox {
+  _RenderLiteralExclusion(this._selections);
+
+  List<TextSelection> _selections;
+  Path? _visibleInk;
+  final _clip = LayerHandle<ClipPathLayer>();
+
+  set selections(List<TextSelection> value) {
+    if (listEquals(value, _selections)) return;
+    _selections = value;
+    _visibleInk = null;
+    markNeedsPaint();
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    _visibleInk = null;
+  }
+
+  Path _textClip() {
+    final omitted = Path();
+    RenderObject? paragraph = child;
+    while (paragraph is RenderProxyBox) {
+      paragraph = paragraph.child;
+    }
+    if (paragraph is RenderParagraph) {
+      final transform = paragraph.getTransformTo(this);
+      for (final selection in _selections) {
+        for (final box in paragraph.getBoxesForSelection(selection)) {
+          final rect = MatrixUtils.transformRect(transform, box.toRect());
+          omitted.addRect(
+            Rect.fromLTRB(rect.left, rect.top - 2, rect.right, rect.bottom + 2),
+          );
+        }
+      }
+    }
+    return Path.combine(
+      PathOperation.difference,
+      Path()..addRect(paintBounds.inflate(2)),
+      omitted,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _clip.layer = context.pushClipPath(
+      needsCompositing,
+      offset,
+      paintBounds.inflate(2),
+      _visibleInk ??= _textClip(),
+      super.paint,
+      clipBehavior: Clip.hardEdge,
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
   }
 }
 
@@ -195,7 +418,8 @@ class GlassActionLabel extends StatelessWidget {
       fill,
       GlassInkBackground.of(context) ?? const Color(0x00000000),
     );
-    final samplesBackdrop = fill.a < 1;
+    final samplesBackdrop =
+        fill.a < 1 || _ControlInkBackground.of(context) != null;
     Widget label = child;
     if (samplesBackdrop &&
         label is Text &&
@@ -350,11 +574,48 @@ class GlassControlFill extends StatelessWidget {
   Widget build(BuildContext context) => GlassInkBackground(
     color: mark,
     child: GlassInk(
-      source: source,
+      source: source.withValues(alpha: 1),
       role: GlassInkRole.controlFill,
       child: child,
     ),
   );
+}
+
+/// Supplies the inputs of the opaque [GlassControlFill] under this content.
+/// The foreground shader samples the same pixel and reconstructs that fill.
+class GlassControlInk extends StatelessWidget {
+  const GlassControlInk({
+    super.key,
+    required this.fill,
+    required this.mark,
+    required this.child,
+  });
+
+  final Color fill;
+  final Color mark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      _ControlInkBackground(fill: fill, mark: mark, child: child);
+}
+
+class _ControlInkBackground extends InheritedWidget {
+  const _ControlInkBackground({
+    required this.fill,
+    required this.mark,
+    required super.child,
+  });
+
+  final Color fill;
+  final Color mark;
+
+  static _ControlInkBackground? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ControlInkBackground>();
+
+  @override
+  bool updateShouldNotify(_ControlInkBackground oldWidget) =>
+      fill != oldWidget.fill || mark != oldWidget.mark;
 }
 
 class GlassInk extends StatelessWidget {
@@ -378,7 +639,8 @@ class GlassInk extends StatelessWidget {
     final canInk = switch (role) {
       GlassInkRole.action ||
       GlassInkRole.actionContrast ||
-      GlassInkRole.controlFill => GlassForeground.enabledOf(context),
+      GlassInkRole.controlFill ||
+      GlassInkRole.controlMark => GlassForeground.enabledOf(context),
       _ => GlassForeground.colorsInk(
         context,
         source,
@@ -388,18 +650,21 @@ class GlassInk extends StatelessWidget {
     if (!canInk || !ui.ImageFilter.isShaderFilterSupported) {
       return child;
     }
+    final paired = role == GlassInkRole.controlFill
+        ? null
+        : _ControlInkBackground.of(context);
+    final effectiveRole = paired == null ? role : GlassInkRole.controlMark;
     return _InkBox(
-      role: role,
-      source: source,
+      role: effectiveRole,
+      source: paired?.mark.withValues(alpha: source.a) ?? source,
       outset: outset,
       dark: Theme.of(context).brightness == Brightness.dark,
       quality: LiquidGlassScope.qualityOf(context),
-      subtle: !LiquidGlassScope.of(context),
-      background:
-          GlassInkBackground.of(context) ??
-          (role == GlassInkRole.icon
-              ? GlassForeground.solidBackgroundOf(context, source)
-              : null),
+      subtle:
+          effectiveRole != GlassInkRole.controlFill &&
+          effectiveRole != GlassInkRole.controlMark &&
+          !LiquidGlassScope.of(context),
+      background: paired?.fill ?? GlassInkBackground.of(context),
       contrast: switch (role) {
         GlassInkRole.icon => 3.2,
         GlassInkRole.controlFill => 4.8,

@@ -75,7 +75,6 @@ TextStyle _secondary(BuildContext context) => AppTextStyle.footnote
   final scheme = context.colorScheme;
   final ink = scheme.onSurface;
   if (ImageFilter.isShaderFilterSupported &&
-      LiquidGlassScope.of(context) &&
       GlassForeground.colorsInk(context, ink, icon: true)) {
     // Keep the two series and the empty track distinct in the coverage mask.
     return (
@@ -413,7 +412,7 @@ class _Header extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              GlassText(
                 selected == null
                     ? title
                     : usageBarName(context, range, selected),
@@ -421,7 +420,7 @@ class _Header extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyle.headline.of(context),
               ),
-              Text(
+              GlassText(
                 subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -552,7 +551,7 @@ class _AxisLabel extends StatelessWidget {
       child: OverflowBox(
         minWidth: 0,
         maxWidth: 40,
-        child: Text(
+        child: GlassText(
           text,
           maxLines: 1,
           softWrap: false,

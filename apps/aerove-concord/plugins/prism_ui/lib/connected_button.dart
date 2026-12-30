@@ -3,6 +3,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/foreground_ink.dart';
+import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/navigation_dock.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
@@ -167,21 +169,21 @@ class ConnectedButton extends StatelessWidget {
                 right: Radius.circular(rtl ? start : end),
               ),
             );
+            final fill = Color.lerp(background, colorScheme.primary, amount)!;
             return FocusRing(
               shape: shape,
               standsOff: selected,
               fill: selected ? colorScheme.primary : null,
               child: Container(
                 clipBehavior: Clip.antiAlias,
-                decoration: ShapeDecoration(
-                  color: Color.lerp(background, colorScheme.primary, amount),
-                  shape: shape,
-                ),
+                decoration: ShapeDecoration(color: fill, shape: shape),
                 child: PressRegion(
                   shape: shape,
                   overlay: PressRegion.hoverOverlay,
                   onTap: onTap,
-                  child: child!,
+                  child: GlassForeground.enabledOf(context)
+                      ? GlassInkBackground(color: fill, child: child!)
+                      : child!,
                 ),
               ),
             );

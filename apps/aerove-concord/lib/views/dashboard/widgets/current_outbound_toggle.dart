@@ -208,6 +208,31 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
     super.dispose();
   }
 
+  Widget _glyph(Color ink) => SizedBox.square(
+    dimension: widget.size,
+    child: Center(
+      child: widget.suspended
+          ? GlyphIcon(
+              AppGlyphs.wifiOff,
+              size: widget.size * 0.34,
+              color: ink,
+              fill: 1,
+            )
+          : TweenAnimationBuilder<double>(
+              tween: Tween(end: widget.running ? 1 : 0),
+              duration: _stillDroplet
+                  ? Duration.zero
+                  : context.motionDuration(outboundMorphDuration),
+              curve: Curves.easeOutBack,
+              builder: (_, progress, _) => GlyphIcon(
+                AppGlyphs.playPause(progress),
+                size: widget.size * 0.34,
+                color: ink,
+                fill: 1,
+              ),
+            ),
+    ),
+  );
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
@@ -218,31 +243,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
         widget.droplet && !glass && !MediaQuery.highContrastOf(context);
     final fill = colorScheme.primary;
     final ink = glass ? colorScheme.onSurfaceVariant : colorScheme.onPrimary;
-    final glyph = SizedBox.square(
-      dimension: widget.size,
-      child: Center(
-        child: widget.suspended
-            ? GlyphIcon(
-                AppGlyphs.wifiOff,
-                size: widget.size * 0.34,
-                color: ink,
-                fill: 1,
-              )
-            : TweenAnimationBuilder<double>(
-                tween: Tween(end: widget.running ? 1 : 0),
-                duration: _stillDroplet
-                    ? Duration.zero
-                    : context.motionDuration(outboundMorphDuration),
-                curve: Curves.easeOutBack,
-                builder: (_, progress, _) => GlyphIcon(
-                  AppGlyphs.playPause(progress),
-                  size: widget.size * 0.34,
-                  color: ink,
-                  fill: 1,
-                ),
-              ),
-      ),
-    );
+    final glyph = _glyph(ink);
     final pane = LiquidGlassStyle.regular(colorScheme).copyWith(
       tint: material == LiquidGlassMode.standard
           ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.15)
@@ -269,7 +270,11 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
             ring: ring,
             droplet: droplet,
             highlight: highlight,
-            child: child!,
+            child: GlassControlInk(
+              fill: fill,
+              mark: ink,
+              child: DashboardInk(source: ink, child: child!),
+            ),
           );
         }
         return CustomPaint(
@@ -293,14 +298,24 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
                   style: pane,
                   clipper: _DropletClipper(droplet!),
                   pressed: pressed,
-                  child: child,
+                  child: DashboardInk(
+                    source: ink,
+                    background: pane.tint,
+                    child: child!,
+                  ),
                 )
-              : child,
+              : DashboardInk(
+                  source: ink,
+                  background: Color.alphaBlend(
+                    ink.withValues(alpha: overlay),
+                    fill,
+                  ),
+                  child: child!,
+                ),
         );
       },
       child: child,
     );
-    final visibleGlyph = glass ? glyph : SolidDashboardInk(child: glyph);
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
@@ -323,10 +338,10 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
                   child,
                   skin: (drift: drift, press: press),
                 ),
-                child: visibleGlyph,
+                child: glyph,
               ),
             )
-          : face(overlay, ring, pressed, visibleGlyph),
+          : face(overlay, ring, pressed, glyph),
     );
   }
 
@@ -534,10 +549,20 @@ class _BloomStartToggleState extends State<BloomStartToggle>
           final time = _controller.value;
           final cookie = _layerAt(time);
           final disc = _layerAt(time, _discDelay);
+          final cookieFill = Color.alphaBlend(
+            ink.withValues(alpha: overlay),
+            primary,
+          );
           final mark = SizedBox.square(
             dimension: size,
             child: Center(
-              child: SolidDashboardInk(
+              child: _BloomInk(
+                disc: disc,
+                sampled: sampleFill,
+                cookieFill: cookieFill,
+                discFill: card,
+                cookieMark: ink,
+                discMark: primary,
                 child: GlyphIcon(
                   glyph,
                   size: size * _glyphShare,
@@ -567,7 +592,7 @@ class _BloomStartToggleState extends State<BloomStartToggle>
             painter: _BloomPainter(
               cookie: cookie,
               disc: disc,
-              color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
+              color: cookieFill,
               discColor: card,
               discShadow: true,
               ring: ring,
@@ -617,6 +642,83 @@ class _BloomStartToggleState extends State<BloomStartToggle>
       child: child,
     );
   }
+}
+
+class _BloomInk extends StatelessWidget {
+  const _BloomInk({
+    required this.disc,
+    required this.sampled,
+    required this.cookieFill,
+    required this.discFill,
+    required this.cookieMark,
+    required this.discMark,
+    required this.child,
+  });
+
+  final double disc;
+  final bool sampled;
+  final Color cookieFill;
+  final Color discFill;
+  final Color cookieMark;
+  final Color discMark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!GlassForeground.enabledOf(context)) return child;
+    Widget ink(Color fill, Color mark) => sampled
+        ? GlassControlInk(
+            fill: fill,
+            mark: mark,
+            child: DashboardInk(source: mark, child: child),
+          )
+        : DashboardInk(source: mark, background: fill, child: child);
+    if (disc == 0) return ink(cookieFill, cookieMark);
+    if (disc >= _BloomStartToggleState._glyphOnDisc) {
+      return ink(discFill, discMark);
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        ClipPath(
+          clipper: _BloomInkClip(disc, inside: false),
+          child: ink(cookieFill, cookieMark),
+        ),
+        ClipPath(
+          clipper: _BloomInkClip(disc, inside: true),
+          child: ink(discFill, discMark),
+        ),
+      ],
+    );
+  }
+}
+
+class _BloomInkClip extends CustomClipper<Path> {
+  const _BloomInkClip(this.disc, {required this.inside});
+
+  final double disc;
+  final bool inside;
+
+  @override
+  Path getClip(Size size) {
+    final path = Path()..fillType = PathFillType.evenOdd;
+    if (!inside) path.addRect(Offset.zero & size);
+    path.addOval(
+      Rect.fromCircle(
+        center: size.center(Offset.zero),
+        radius:
+            _BloomPainter._discSize *
+            disc *
+            size.width /
+            (2 * _BloomStartToggleState._glyphShare),
+      ),
+    );
+    return path;
+  }
+
+  @override
+  bool shouldReclip(_BloomInkClip oldClipper) =>
+      oldClipper.disc != disc || oldClipper.inside != inside;
 }
 
 class _BloomPainter extends CustomPainter {

@@ -606,7 +606,7 @@ class _LevelChip extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Text(
+        child: GlassText(
           level.name,
           maxLines: 1,
           style: AppTextStyle.footnote
@@ -664,7 +664,7 @@ class _LogContent extends StatelessWidget {
       style: primary.copyWith(color: colorScheme.onSurface),
     );
     if (singleLine) {
-      return Text.rich(
+      return GlassText.rich(
         TextSpan(
           children: [
             destination,
@@ -686,7 +686,7 @@ class _LogContent extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: destination.style,
         ),
-        Text.rich(
+        GlassText.rich(
           TextSpan(children: routing),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

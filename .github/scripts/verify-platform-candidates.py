@@ -106,7 +106,7 @@ def stable_version_inputs(args):
     app_version = parsed["base"]
     build_number = parsed["build"]
     if args.channel == "stable":
-        require(args.version == app_version == "0.2.1" and args.build_version == "0.2.1+2026123006", "stable collector is pinned to AEROVE 0.2.1+2026123006")
+        require(args.version == app_version == "0.2.1" and args.build_version == "0.2.1+2026123007", "stable collector is pinned to AEROVE 0.2.1+2026123007")
         require(args.release_tag == "concord-v0.2.1", "stable release tag must be concord-v0.2.1")
         require(not args.android_only, "stable release requires the complete platform set")
     else:

@@ -238,7 +238,7 @@ class VerifyPlatformCandidatesTest(unittest.TestCase):
 
 class VerifyStableReleaseTest(unittest.TestCase):
     version = "0.2.1"
-    build_version = "0.2.1+2026123006"
+    build_version = "0.2.1+2026123007"
     tag = "concord-v0.2.1"
     commit = "c" * 40
     source_tree = "d" * 40
@@ -400,7 +400,7 @@ class VerifyStableReleaseTest(unittest.TestCase):
         self.assertEqual(build_info["applicationId"], "dev.aerove.concord")
         self.assertEqual(build_info["signerSha256"], self.signer)
         self.assertEqual(build_info["versionName"], "0.2.1")
-        self.assertEqual(build_info["versionCode"], 2026123006)
+        self.assertEqual(build_info["versionCode"], 2026123007)
         self.assertIs(type(build_info["versionCode"]), int)
         self.assertEqual(build_info["abi"], "arm64-v8a")
         self.assertEqual(build_info["originalBuildFilename"], "app-arm64-v8a-release.apk")
@@ -441,10 +441,10 @@ class VerifyStableReleaseTest(unittest.TestCase):
     def test_trusted_preview_requires_a_version_above_stable_and_keeps_android_only(self):
         self.channel = "preview"
         self.android_only = True
-        self.version = "0.2.2-pre.1.2026123007"
-        self.build_version = "0.2.2-pre.1+2026123007"
-        self.tag = "concord-v0.2.2-pre.1+2026123007"
-        self.last_distributed_code = 2026123006
+        self.version = "0.2.2-pre.1.2026123008"
+        self.build_version = "0.2.2-pre.1+2026123008"
+        self.tag = "concord-v0.2.2-pre.1+2026123008"
+        self.last_distributed_code = 2026123007
         self.release_artifact("android", channel="preview")
         self.run_release()
         releases = self.out / "release-assets"
@@ -455,10 +455,10 @@ class VerifyStableReleaseTest(unittest.TestCase):
     def test_rejects_preview_on_the_stable_version_line(self):
         self.channel = "preview"
         self.android_only = True
-        self.version = "0.2.1-pre.7.2026123007"
-        self.build_version = "0.2.1-pre.7+2026123007"
-        self.tag = "concord-v0.2.1-pre.7+2026123007"
-        self.last_distributed_code = 2026123006
+        self.version = "0.2.1-pre.7.2026123008"
+        self.build_version = "0.2.1-pre.7+2026123008"
+        self.tag = "concord-v0.2.1-pre.7+2026123008"
+        self.last_distributed_code = 2026123007
         self.release_artifact("android", channel="preview")
         self.run_release("trusted preview version must rank above the current stable release")
 

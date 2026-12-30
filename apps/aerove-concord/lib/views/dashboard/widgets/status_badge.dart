@@ -77,15 +77,8 @@ class DashboardChip extends StatelessWidget {
       height: large ? 28 : 24,
       padding: EdgeInsets.symmetric(horizontal: large ? 12 : 10),
       decoration: ShapeDecoration(color: fill, shape: AppShape.full),
-      child: semantic && fill.a < 1 && GlassForeground.enabledOf(context)
-          ? GlassInkBackground(
-              color: fill,
-              child: GlassInk(
-                source: ink,
-                role: GlassInkRole.actionContrast,
-                child: content,
-              ),
-            )
+      child: semantic
+          ? DashboardInk(source: ink, background: fill, child: content)
           : content,
     );
   }
@@ -153,7 +146,11 @@ ButtonStyle statusBadgeStyle(
             (context, states, child) {
               final content = semanticInk == null
                   ? child!
-                  : _fixedStatusInk(context, child!);
+                  : DashboardInk(
+                      source: semanticInk,
+                      background: background,
+                      child: child!,
+                    );
               return material == LiquidGlassMode.none
                   ? ElasticHover(child: content)
                   : content;
@@ -165,13 +162,6 @@ ButtonStyle statusBadgeStyle(
         : null,
   );
 }
-
-Widget _fixedStatusInk(BuildContext context, Widget child) => LiquidGlassScope(
-  enabled: LiquidGlassScope.of(context),
-  foregroundEnabled: false,
-  quality: LiquidGlassScope.qualityOf(context),
-  child: child,
-);
 
 ButtonLayerBuilder _glassBackground(
   LiquidGlassStyle style, {
@@ -186,13 +176,12 @@ ButtonLayerBuilder _glassBackground(
       pressed: states.contains(WidgetState.pressed),
       child: semanticInk == null
           ? child
-          : GlassInkBackground(
-              color: pane.forQuality(LiquidGlassScope.qualityOf(context)).tint,
-              child: GlassInk(
-                source: semanticInk,
-                role: GlassInkRole.actionContrast,
-                child: _fixedStatusInk(context, child!),
-              ),
+          : DashboardInk(
+              source: semanticInk,
+              background: pane
+                  .forQuality(LiquidGlassScope.qualityOf(context))
+                  .tint,
+              child: child!,
             ),
     ),
     child: child,

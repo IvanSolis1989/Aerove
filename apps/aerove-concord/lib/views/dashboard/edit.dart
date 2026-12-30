@@ -144,7 +144,7 @@ class DashboardEditSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-      child: Text(
+      child: GlassText(
         text,
         style: AppTextStyle.footnote
             .of(context, emphasized: true)
@@ -209,7 +209,7 @@ class DashboardEditRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  GlassText(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -219,7 +219,7 @@ class DashboardEditRow extends StatelessWidget {
                     ),
                   ),
                   if (description != null)
-                    Text(
+                    GlassText(
                       description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

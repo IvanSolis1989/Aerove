@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/pages/error.dart';
 import 'package:aerove_concord/providers/app.dart';
+import 'package:aerove_concord/providers/config.dart' show themeSettingProvider;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:native/native.dart';
+import 'package:prism_ui/foreground_ink.dart' show GlassInk;
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'application.dart';
@@ -43,7 +46,12 @@ void main() {
         await RustLib.init();
         final version = await system.init(() => app!.getDeviceInfo());
         final container = await bootstrap.init(version);
-        await FlClashHttpOverrides.trustCoreRoots();
+        await Future.wait([
+          FlClashHttpOverrides.trustCoreRoots(),
+          if (ImageFilter.isShaderFilterSupported &&
+              container.read(themeSettingProvider).auroraEnabled)
+            GlassInk.prepare(),
+        ]);
         HttpOverrides.global = FlClashHttpOverrides(container);
         request.attach(
           proxyFor: (uri) => FlClashHttpOverrides.findProxyFor(container, uri),

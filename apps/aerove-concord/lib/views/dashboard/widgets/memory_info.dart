@@ -329,21 +329,23 @@ class _MemorySummary extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
       children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: total?.value ?? _pendingValue,
-                style: DashboardText.figure(context, figure),
-              ),
-              if (total != null)
+        DashboardInk(
+          child: Text.rich(
+            TextSpan(
+              children: [
                 TextSpan(
-                  text: ' ${total.unit}',
-                  style: DashboardText.unit(context, AppTextStyle.footnote),
+                  text: total?.value ?? _pendingValue,
+                  style: DashboardText.figure(context, figure),
                 ),
-            ],
+                if (total != null)
+                  TextSpan(
+                    text: ' ${total.unit}',
+                    style: DashboardText.unit(context, AppTextStyle.footnote),
+                  ),
+              ],
+            ),
+            maxLines: 1,
           ),
-          maxLines: 1,
         ),
         if (parts case final parts?) ...[
           if (mobile) ...[
@@ -434,12 +436,12 @@ class _MemoryLegend extends StatelessWidget {
               Flexible(
                 child: IndexedStack(
                   index: part == null ? null : 0,
-                  children: [Text(name, style: label)],
+                  children: [GlassText(name, style: label)],
                 ),
               ),
               SizedBox(
                 width: valueWidth,
-                child: Text(
+                child: GlassText(
                   part == null ? '' : _size(part.bytes) ?? _pendingValue,
                   style: value,
                 ),

@@ -315,7 +315,10 @@ void main() {
     await pumpProfiles(tester, profiles: [profile], isActive: active);
     await tester.pumpAndSettle();
     final chip = find.byType(ExpireChip);
-    final label = find.descendant(of: chip, matching: find.byType(Text));
+    final label = find.descendant(
+      of: chip,
+      matching: find.byWidgetPredicate((widget) => widget is Text),
+    );
     final scheme = tester.element(chip).colorScheme;
     expect(tester.widget<Text>(label).style!.color, scheme.primary);
 

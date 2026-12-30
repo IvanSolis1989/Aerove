@@ -347,7 +347,7 @@ class _TrafficMeter extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        Text(
+        GlassText(
           '${used.traffic.show} / ${info.total.traffic.show}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

@@ -380,7 +380,7 @@ class _TabCount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return GlassText(
       dashboardCount(count),
       maxLines: 1,
       style: AppTextStyle.subheadline
@@ -418,7 +418,7 @@ class _FeedSegment extends StatelessWidget {
               style: TextStyle(color: foreground),
               child: count,
             ),
-            Text(
+            GlassText(
               label,
               maxLines: 1,
               style: AppTextStyle.footnote
@@ -538,7 +538,7 @@ class _TableState<T> extends ConsumerState<_Table<T>>
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 24),
-                        child: Text(
+                        child: GlassText(
                           context.appLocalizations.noData,
                           style: DashboardText.label(context),
                         ),
@@ -601,7 +601,7 @@ class _Muted extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(text, style: _muted(context));
+    return GlassText(text, style: _muted(context));
   }
 }
 
@@ -613,7 +613,7 @@ class _Number extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return GlassText(
       text,
       style: TextStyle(
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -642,7 +642,7 @@ class _Source extends StatelessWidget {
             shape: AppShape.all(7),
           ),
           child: Center(
-            child: Text(
+            child: GlassText(
               letter,
               style: AppTextStyle.caption2
                   .of(context, emphasized: true)
@@ -651,7 +651,7 @@ class _Source extends StatelessWidget {
           ),
         ),
         Flexible(
-          child: Text(
+          child: GlassText(
             name.isEmpty ? '—' : name,
             style: AppTextStyle.footnote.of(context, emphasized: true),
           ),
@@ -818,7 +818,7 @@ List<RecordColumn<DnsQuery>> _dnsColumns(BuildContext context) {
     ),
     RecordColumn(
       TableColumn('domain', appLocalizations.domain, flex: 1.3),
-      cell: (context, query) => Text(
+      cell: (context, query) => GlassText(
         query.domain,
         style: AppTextStyle.footnote.of(context, emphasized: true),
       ),
@@ -857,10 +857,10 @@ class _DnsResult extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     if (query.error.isNotEmpty) {
-      return Text(query.error, style: TextStyle(color: colorScheme.error));
+      return GlassText(query.error, style: TextStyle(color: colorScheme.error));
     }
     if (query.hasFailureRcode) {
-      return Text(
+      return GlassText(
         query.rcode,
         style: AppTextStyle.footnote
             .of(context, emphasized: true)
@@ -880,7 +880,7 @@ class _DnsResult extends StatelessWidget {
               shape: AppShape.full,
             ),
             child: Center(
-              child: Text(
+              child: GlassText(
                 context.appLocalizations.cache,
                 style: AppTextStyle.caption2
                     .of(context, emphasized: true)
@@ -889,7 +889,7 @@ class _DnsResult extends StatelessWidget {
             ),
           ),
         Flexible(
-          child: Text(
+          child: GlassText(
             answer,
             style: const TextStyle(
               fontFeatures: [FontFeature.tabularFigures()],

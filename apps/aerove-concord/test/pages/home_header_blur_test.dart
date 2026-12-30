@@ -122,9 +122,10 @@ void main() {
               child: child,
               builder: (_, enabled, child) => LiquidGlassScope(
                 enabled: enabled,
+                foregroundEnabled: true,
                 quality: LiquidGlassQuality.ultra,
                 child: LiquidGlassHost(
-                  enabled: enabled,
+                  enabled: true,
                   wallpaperOnly: true,
                   child: Stack(
                     fit: StackFit.expand,
@@ -180,6 +181,22 @@ void main() {
       glass.value = enabled;
       await tester.pumpAndSettle();
       expect(scroll.position, same(position));
+      selection.toPage(PageLabel.dashboard);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final pages = tester
+          .widgetList<SnapshotWidget>(find.byType(SnapshotWidget))
+          .where((page) => page.painter is FadeSnapshotPainter);
+      expect(pages, hasLength(2));
+      expect(pages.every((page) => !page.controller.allowSnapshotting), isTrue);
+      final visible = pages.where(
+        (page) => (page.painter as FadeSnapshotPainter).opacity > 0,
+      );
+      expect(visible, hasLength(1));
+      await tester.pumpAndSettle();
+      selection.toPage(PageLabel.tools);
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, 101);
     }
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

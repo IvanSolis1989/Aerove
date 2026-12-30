@@ -8,7 +8,6 @@ import 'package:prism_ui/context.dart';
 import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/glass_foreground.dart';
 import 'package:prism_ui/hct/hct.dart';
-import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -830,12 +829,7 @@ class _StyledButtonState extends State<_StyledButton> {
               ),
             ),
           ),
-          LiquidGlassScope(
-            enabled: LiquidGlassScope.of(context),
-            foregroundEnabled: false,
-            quality: LiquidGlassScope.qualityOf(context),
-            child: content,
-          ),
+          GlassControlInk(fill: background, mark: foreground, child: content),
         ],
       );
     }

@@ -126,7 +126,7 @@ class _PeerSheet extends ConsumerWidget {
     if (status == null || peer == null) {
       return DetailSheet(
         title: appLocalizations.meshDevices,
-        child: Center(child: Text(appLocalizations.tailnetPeerGone)),
+        child: Center(child: GlassText(appLocalizations.tailnetPeerGone)),
       );
     }
     final dnsName = peer.dnsName.endsWith('.')

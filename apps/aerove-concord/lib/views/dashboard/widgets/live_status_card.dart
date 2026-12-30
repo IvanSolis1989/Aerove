@@ -67,14 +67,14 @@ class LiveStatusDeckCard extends ConsumerWidget {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
+      GlassText(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: AppTextStyle.headline.of(context),
       ),
       const SizedBox(height: 2),
-      Text(
+      GlassText(
         body,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
@@ -109,7 +109,7 @@ class LiveStatusDeckCard extends ConsumerWidget {
         child: FilledButton(
           onPressed: onUnask,
           style: _buttonStyle(neutral, colorScheme.onSurface),
-          child: Text(appLocalizations.cancel),
+          child: GlassText(appLocalizations.cancel),
         ),
       ),
       Expanded(
@@ -119,7 +119,7 @@ class LiveStatusDeckCard extends ConsumerWidget {
             onUnask();
           },
           style: _buttonStyle(colorScheme.errorFill, colorScheme.onErrorFill),
-          child: Text(ask.label),
+          child: GlassText(ask.label),
         ),
       ),
     ],
@@ -193,7 +193,7 @@ class LiveStatusDeckCard extends ConsumerWidget {
             style: _buttonStyle(action.background, action.foreground),
             child: AnimatedSwitcher(
               duration: liveStatusLabelFade,
-              child: Text(action.label, key: ValueKey(action.label)),
+              child: GlassText(action.label, key: ValueKey(action.label)),
             ),
           );
     final askButtons = ask == null
@@ -382,7 +382,7 @@ class LiveStatusHeroChip extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        child: Text(
+        child: GlassText(
           text,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

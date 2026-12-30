@@ -71,7 +71,7 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
             color: level.next.colorOf(colorScheme),
             shape: AppShape.full,
           ),
-          child: Text(
+          child: GlassText(
             percent,
             style: AppTextStyle.subheadline
                 .of(context, emphasized: true)

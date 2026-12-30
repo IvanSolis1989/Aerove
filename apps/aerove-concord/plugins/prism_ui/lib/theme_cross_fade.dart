@@ -11,10 +11,14 @@ class ThemeCrossFade extends StatefulWidget {
   const ThemeCrossFade({
     super.key,
     this.duration = kThemeAnimationDuration,
+    this.layoutKey,
     required this.child,
   });
 
   final Duration duration;
+
+  /// Screens with different layout identities cannot share a fading snapshot.
+  final Object? layoutKey;
   final Widget child;
 
   @override
@@ -29,16 +33,22 @@ class _ThemeCrossFadeState extends State<ThemeCrossFade>
   )..addStatusListener(_handleStatus);
   final _fadeKey = GlobalKey();
   ThemeData? _theme;
+  Object? _layoutKey;
   ui.Image? _snapshot;
   Size? _snapshotSize;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _updateAppearance() {
     final theme = Theme.of(context);
     final previous = _theme;
+    final sameLayout = _layoutKey == widget.layoutKey;
     _theme = theme;
-    if (previous != null && previous != theme) {
+    _layoutKey = widget.layoutKey;
+    if (!sameLayout) {
+      if (_snapshot != null) {
+        _controller.stop();
+        _drop();
+      }
+    } else if (previous != null && previous != theme) {
       _capture();
     }
   }
@@ -89,6 +99,7 @@ class _ThemeCrossFadeState extends State<ThemeCrossFade>
 
   @override
   Widget build(BuildContext context) {
+    _updateAppearance();
     return _ThemeCrossFadeLayer(
       key: _fadeKey,
       snapshot: _snapshot,

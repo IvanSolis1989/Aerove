@@ -238,11 +238,18 @@ void main() {
       matching: find.byType(GlyphIcon),
     );
     expect(tester.widget<GlyphIcon>(glyph).color, scheme.onPrimary);
-    expect(LiquidGlassScope.foregroundOf(element), isFalse);
-    expect(
-      LiquidGlassScope.foregroundOf(tester.element(find.text('Rule'))),
-      isTrue,
+    final sampledInk = find.ancestor(
+      of: label,
+      matching: find.byType(GlassInk),
     );
+    expect(sampledInk, findsOneWidget);
+    expect(tester.widget<GlassInk>(sampledInk).role, GlassInkRole.action);
+    final unselectedInk = find.ancestor(
+      of: find.text('Rule'),
+      matching: find.byType(GlassInk),
+    );
+    expect(unselectedInk, findsOneWidget);
+    expect(tester.widget<GlassInk>(unselectedInk).role, GlassInkRole.action);
   });
 
   testWidgets(

@@ -24,31 +24,26 @@ abstract final class GlassForeground {
     Color color, {
     bool icon = false,
   }) {
-    if (!enabledOf(context) || color.a < 0.70) {
+    if (!enabledOf(context) || color.a == 0) {
       return false;
     }
     final colors = Theme.of(context).colorScheme;
-    if (!icon &&
-        !LiquidGlassScope.of(context) &&
-        _sameRgb(color, colors.onPrimary)) {
-      return false;
-    }
     if (_sameRgb(color, colors.error) ||
         _sameRgb(color, colors.onErrorContainer)) {
       return false;
     }
     return _sameRgb(color, colors.onSurface) ||
         _sameRgb(color, colors.onSurfaceVariant) ||
+        _sameRgb(color, colors.onPrimary) ||
+        _sameRgb(color, colors.onPrimaryContainer) ||
+        _sameRgb(color, colors.onSecondaryContainer) ||
+        _sameRgb(color, colors.onTertiaryContainer) ||
+        _sameRgb(color, colors.onInverseSurface) ||
         isAccent(colors, color) ||
         HSVColor.fromColor(color).saturation < 0.20;
   }
 
-  static Color? solidBackgroundOf(BuildContext context, Color source) {
-    final colors = Theme.of(context).colorScheme;
-    return !LiquidGlassScope.of(context) && _sameRgb(source, colors.onPrimary)
-        ? colors.primary
-        : null;
-  }
+  static Iterable<Match> emojiMatches(String text) => _emoji.allMatches(text);
 
   static Color iconColorOf(BuildContext context, Color color, double opacity) =>
       color.withValues(alpha: color.a * opacity);
@@ -60,34 +55,49 @@ abstract final class GlassForeground {
     String? text,
     InlineSpan? span,
   }) {
+    final color = baseTextSource(context, style);
+    if (color == null || !_plainSpan(context, span, color) || _hasEmoji(text)) {
+      return null;
+    }
+    return color;
+  }
+
+  static Color? baseTextSource(BuildContext context, TextStyle style) {
     if (style.foreground != null ||
         style.background != null ||
         style.backgroundColor != null) {
       return null;
     }
     final color = style.color ?? Theme.of(context).colorScheme.onSurface;
-    if (!colorsInk(context, color) ||
-        !_plainSpan(span, color) ||
-        _emoji.hasMatch(text ?? span?.toPlainText() ?? '')) {
-      return null;
-    }
-    return color;
+    return colorsInk(context, color) ? color : null;
   }
 
-  static bool _plainSpan(InlineSpan? span, Color source) {
+  static bool _hasEmoji(String? text) {
+    if (text == null) return false;
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) > 0x7F) return _emoji.hasMatch(text);
+    }
+    return false;
+  }
+
+  static bool _plainSpan(BuildContext context, InlineSpan? span, Color source) {
     if (span == null) {
       return true;
     }
     if (span is! TextSpan ||
         span.style?.foreground != null ||
         span.style?.background != null ||
-        span.style?.backgroundColor != null) {
+        span.style?.backgroundColor != null ||
+        _hasEmoji(span.text)) {
       return false;
     }
     final color = span.style?.color;
-    if (color != null && color != source) {
+    if (color != null && color != source && !colorsInk(context, color)) {
       return false;
     }
-    return span.children?.every((child) => _plainSpan(child, source)) ?? true;
+    return span.children?.every(
+          (child) => _plainSpan(context, child, source),
+        ) ??
+        true;
   }
 }

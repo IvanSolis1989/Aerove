@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/core/service_probe.dart';
 import 'package:aerove_concord/providers/routed_probe.dart';
+import 'package:aerove_concord/views/dashboard/style.dart';
 import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -173,14 +174,15 @@ class ServiceBadge extends StatelessWidget {
         (enabled
             ? colorScheme.onSurfaceVariant
             : colorScheme.onSurfaceVariant.opacity38);
+    final fill = LiquidGlassScope.surfaceColorOf(
+      context,
+      color ?? context.raisedSurfaceLevel.colorOf(colorScheme),
+      opacity: 0.08,
+    );
     return CustomPaint(
       size: Size.square(size),
       painter: _BadgePainter(
-        color: LiquidGlassScope.surfaceColorOf(
-          context,
-          color ?? context.raisedSurfaceLevel.colorOf(colorScheme),
-          opacity: 0.08,
-        ),
+        color: fill,
         radius: radius ?? AppCorner.fit(size),
         dot: dot,
         dotRadius: max(size / 10, 4),
@@ -189,9 +191,9 @@ class ServiceBadge extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child: Center(
-          child: GlassInk(
+          child: DashboardInk(
             source: foreground,
-            role: GlassInkRole.icon,
+            background: fill,
             child: SvgPicture.asset(
               'assets/images/services/${target.icon}.svg',
               width: size * _glyphShare,

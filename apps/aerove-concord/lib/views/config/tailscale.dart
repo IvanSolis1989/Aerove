@@ -191,7 +191,7 @@ class _StatusItem extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 4,
         children: [
-          Text(
+          GlassText(
             phase.label,
             style: context.listValueStyle.copyWith(color: color),
           ),

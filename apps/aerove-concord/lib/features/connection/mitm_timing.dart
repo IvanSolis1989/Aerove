@@ -27,7 +27,7 @@ class TimingCard extends StatelessWidget {
           decoration: ShapeDecoration(color: color, shape: AppShape.circle),
           child: const SizedBox.square(dimension: _timingDot),
         ),
-        Text('$label ${httpMillisText(milliseconds)}', style: caption),
+        GlassText('$label ${httpMillisText(milliseconds)}', style: caption),
       ],
     );
     return FigureCard(

@@ -382,8 +382,8 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
                 labels: labels,
                 restingInk: restingInk,
                 glassInk: colorScheme.onSurface,
+                flatFill: colorScheme.primary,
                 opticalLabels:
-                    _glass &&
                     GlassControlFill.enabledOf(context) &&
                     segments.every(
                       (segment) =>
@@ -408,10 +408,11 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
     required List<TextPainter> labels,
     required Color restingInk,
     required Color glassInk,
+    required Color flatFill,
     required bool opticalLabels,
     required bool shown,
   }) {
-    final lensLabels = shown
+    Widget? lensLabels = shown
         ? _bent(
             CustomPaint(
               painter: _LensLabels(
@@ -427,6 +428,16 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
             ),
           )
         : null;
+    if (opticalLabels && lensLabels != null) {
+      final ink = GlassInk(
+        source: restingInk,
+        role: GlassInkRole.section,
+        child: lensLabels,
+      );
+      lensLabels = _glass
+          ? ink
+          : GlassControlInk(fill: flatFill, mark: restingInk, child: ink);
+    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -467,17 +478,7 @@ class _SegmentedControlState<T> extends State<SegmentedControl<T>>
             },
           ),
         if (lensLabels != null)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: opticalLabels
-                  ? GlassInk(
-                      source: glassInk,
-                      role: GlassInkRole.section,
-                      child: lensLabels,
-                    )
-                  : lensLabels,
-            ),
-          ),
+          Positioned.fill(child: IgnorePointer(child: lensLabels)),
       ],
     );
   }

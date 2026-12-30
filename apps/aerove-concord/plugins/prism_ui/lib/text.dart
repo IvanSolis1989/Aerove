@@ -77,8 +77,10 @@ class _RenderCutReporter extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
     RenderObject? node = child;
-    while (node is RenderProxyBox) {
-      node = node.child;
+    while (node is RenderProxyBox || node is RenderStack) {
+      node = node is RenderProxyBox
+          ? node.child
+          : (node as RenderStack).firstChild;
     }
     final cut = node is RenderParagraph && node.didExceedMaxLines;
     if (cut != _cut) {

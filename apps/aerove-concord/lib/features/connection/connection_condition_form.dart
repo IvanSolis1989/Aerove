@@ -153,13 +153,13 @@ class _ConditionDialogState<T extends Object>
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(appLocalizations.cancel),
+          child: GlassText(appLocalizations.cancel),
         ),
         ListenableBuilder(
           listenable: _value,
           builder: (context, _) => TextButton(
             onPressed: _draft == null ? null : _submit,
-            child: Text(
+            child: GlassText(
               widget.editing == null
                   ? appLocalizations.add
                   : appLocalizations.save,
@@ -263,14 +263,14 @@ class _ConditionDialogState<T extends Object>
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 4,
             children: [
-              Text(
+              GlassText(
                 widget.controller.showsText(_grouped.format(shown)),
                 style: AppTextStyle.footnote
                     .of(context, emphasized: true)
                     .toTabular
                     .copyWith(color: colorScheme.onSurface),
               ),
-              Text(
+              GlassText(
                 widget.controller.conditionTip,
                 style: AppTextStyle.footnote
                     .of(context)
@@ -300,7 +300,7 @@ class _Section extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.only(start: _labelInset),
-          child: Text(
+          child: GlassText(
             label,
             style: AppTextStyle.footnote
                 .of(context)
@@ -368,7 +368,7 @@ class _Choice extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: _choiceInset),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
+              child: GlassText(
                 label,
                 maxLines: 1,
                 style: AppTextStyle.subheadline
@@ -416,14 +416,14 @@ class _Suggestion extends StatelessWidget {
           spacing: 6,
           children: [
             Flexible(
-              child: Text(
+              child: GlassText(
                 value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: style.copyWith(color: colorScheme.onSurface),
               ),
             ),
-            Text(
+            GlassText(
               count,
               style: style.toTabular.copyWith(
                 color: colorScheme.onSurfaceVariant,

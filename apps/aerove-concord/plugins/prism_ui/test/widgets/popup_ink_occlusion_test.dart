@@ -66,6 +66,29 @@ void main() {
     await tester.pumpWidget(scene(showMenu: false));
     expect(masks.map((mask) => mask.inkFrozen), [false, false]);
   });
+
+  testWidgets('a permissive snapshot keeps wallpaper ink in the scene', (
+    tester,
+  ) async {
+    final program = (await tester.runAsync(
+      () => ui.FragmentProgram.fromAsset('shaders/foreground_ink.frag'),
+    ))!;
+    final controller = SnapshotController(allowSnapshotting: true);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(),
+        child: SnapshotWidget(
+          controller: controller,
+          mode: SnapshotMode.permissive,
+          child: Center(child: _InkProbe(program)),
+        ),
+      ),
+    );
+
+    expect(tester.layers.whereType<LiquidGlassInkLayer>(), hasLength(1));
+  });
 }
 
 class _TrimMenuClip extends CustomClipper<Rect> {
@@ -80,7 +103,12 @@ class _TrimMenuClip extends CustomClipper<Rect> {
 
 class _InkProbe extends SingleChildRenderObjectWidget {
   const _InkProbe(this.program)
-    : super(child: const SizedBox.square(dimension: 8));
+    : super(
+        child: const ColoredBox(
+          color: Color(0xFF202020),
+          child: SizedBox.square(dimension: 8),
+        ),
+      );
 
   final ui.FragmentProgram program;
 

@@ -378,7 +378,7 @@ class _PillNumber extends StatelessWidget {
         children: [
           if (sizer case final sizer?)
             Opacity(opacity: 0, child: Text(sizer, style: style)),
-          Text(text, style: style),
+          GlassText(text, style: style),
         ],
       ),
     );

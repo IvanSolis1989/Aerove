@@ -422,15 +422,28 @@ class ShapeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = child;
     final painter = ShapePainter(path: shapePathOf(shape), color: color);
+    final mark = contrastMark;
+    final samplesFill = mark != null && GlassControlFill.enabledOf(context);
+    final background = GlassInkBackground.of(context);
     final foreground = content == null
         ? null
         : Center(
-            child: color.a == 1 ? SolidDashboardInk(child: content) : content,
+            child: samplesFill
+                ? GlassControlInk(
+                    fill: color,
+                    mark: mark,
+                    child: DashboardInk(source: mark, child: content),
+                  )
+                : GlassInkBackground(
+                    color: background == null
+                        ? color
+                        : Color.alphaBlend(color, background),
+                    child: content,
+                  ),
           );
-    final mark = contrastMark;
     return SizedBox.square(
       dimension: size,
-      child: mark != null && GlassControlFill.enabledOf(context)
+      child: samplesFill
           ? Stack(
               fit: StackFit.expand,
               children: [
@@ -443,24 +456,6 @@ class ShapeBadge extends StatelessWidget {
               ],
             )
           : CustomPaint(painter: painter, child: foreground),
-    );
-  }
-}
-
-/// Opaque controls use the foreground chosen for their painted fill.
-class SolidDashboardInk extends StatelessWidget {
-  const SolidDashboardInk({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!LiquidGlassScope.foregroundOf(context)) return child;
-    return LiquidGlassScope(
-      enabled: LiquidGlassScope.of(context),
-      quality: LiquidGlassScope.qualityOf(context),
-      foregroundEnabled: false,
-      child: child,
     );
   }
 }

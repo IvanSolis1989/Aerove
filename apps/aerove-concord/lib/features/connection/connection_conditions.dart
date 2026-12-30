@@ -152,7 +152,7 @@ class ConditionBlock<T extends Object> extends StatelessWidget {
                     spacing: 8,
                     children: [
                       Expanded(
-                        child: Text(
+                        child: GlassText(
                           appLocalizations.conditionRows,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -168,7 +168,7 @@ class ConditionBlock<T extends Object> extends StatelessWidget {
                           onPressed: controller.clearConditions,
                           child: Center(
                             widthFactor: 1,
-                            child: Text(
+                            child: GlassText(
                               appLocalizations.clearAll,
                               style: AppTextStyle.footnote
                                   .of(context)
@@ -222,7 +222,7 @@ class _ConditionRow<T extends Object> extends StatelessWidget {
             height: _chipHeight,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Text(title, maxLines: 1, style: titleStyle),
+              child: GlassText(title, maxLines: 1, style: titleStyle),
             ),
           ),
           Expanded(
@@ -233,7 +233,7 @@ class _ConditionRow<T extends Object> extends StatelessWidget {
               children: [
                 for (final (index, entry) in entries.indexed)
                   _orBefore(
-                    index > 0 ? Text(or, style: orStyle) : null,
+                    index > 0 ? GlassText(or, style: orStyle) : null,
                     _ConditionChip(
                       operator: entry.operator,
                       value: entry.value,
@@ -304,7 +304,7 @@ class _ConditionChip extends StatelessWidget {
           children: [
             const SizedBox(width: 12),
             Flexible(
-              child: Text.rich(
+              child: GlassText.rich(
                 TextSpan(
                   children: [
                     if (operator.isNotEmpty)

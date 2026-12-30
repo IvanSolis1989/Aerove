@@ -428,6 +428,13 @@ class LiquidGlassInkLayer extends OffsetLayer {
   }
 
   @override
+  bool supportsRasterization() {
+    // The host supplies the wallpaper during composition, after an isolated
+    // route snapshot would already have baked the original ink into its image.
+    return (size.isEmpty || !hasChildren) && super.supportsRasterization();
+  }
+
+  @override
   void addToScene(ui.SceneBuilder builder) {
     final pass = _LiquidGlassHostLayer._activePass;
     if (pass != null && _capturePass != pass) return;

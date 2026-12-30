@@ -104,7 +104,7 @@ class _CaptureHostsState extends State<CaptureHosts> {
       builder: (color) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Center(
-          child: Text(
+          child: GlassText(
             label,
             style: AppTextStyle.caption1
                 .of(context, emphasized: true)
@@ -178,7 +178,10 @@ class _CaptureHostsState extends State<CaptureHosts> {
               child: SizedBox(
                 height: 3 * rowHeight,
                 child: Center(
-                  child: Text(l.noData, style: DashboardText.label(context)),
+                  child: GlassText(
+                    l.noData,
+                    style: DashboardText.label(context),
+                  ),
                 ),
               ),
             )
@@ -374,7 +377,7 @@ class _HostRow extends StatelessWidget {
                   ),
                 Flexible(
                   child: TooltipText(
-                    text: Text(
+                    text: GlassText(
                       host,
                       style: AppTextStyle.footnote
                           .of(context, emphasized: true)
@@ -396,13 +399,16 @@ class _HostRow extends StatelessWidget {
                       horizontal: 5,
                       vertical: 2,
                     ),
-                    child: Text('MITM', style: DashboardText.label(context)),
+                    child: GlassText(
+                      'MITM',
+                      style: DashboardText.label(context),
+                    ),
                   ),
               ],
             ),
             if (columns.any((column) => column.id == 'exit'))
               TooltipText(
-                text: Text(
+                text: GlassText(
                   switch (item.exit) {
                     null => l.captureMixed,
                     '' => '—',
@@ -412,13 +418,13 @@ class _HostRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-            Text(dashboardCount(item.count)),
+            GlassText(dashboardCount(item.count)),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(dashboardTraffic(item.bytes)),
+              child: GlassText(dashboardTraffic(item.bytes)),
             ),
             if (columns.last.id == 'time')
-              Text(switch (item.handshakeMs) {
+              GlassText(switch (item.handshakeMs) {
                 null => '—',
                 final ms => httpMillisText(ms),
               }, style: DashboardText.label(context)),

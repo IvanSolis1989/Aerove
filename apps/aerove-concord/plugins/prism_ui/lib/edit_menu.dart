@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/divider.dart';
+import 'package:prism_ui/foreground_ink.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/liquid_glass.dart';
@@ -302,7 +303,7 @@ class _EditMenuState extends State<_EditMenu>
                           : const Color(0x00000000),
                     ),
                     alignment: Alignment.center,
-                    child: Text(
+                    child: GlassText(
                       items[i].label,
                       style: style,
                       maxLines: 1,
@@ -370,7 +371,7 @@ class _EditMenuState extends State<_EditMenu>
                           const SizedBox(width: iconGap),
                         ],
                         Expanded(
-                          child: Text(
+                          child: GlassText(
                             item.label,
                             style: style,
                             maxLines: 1,
