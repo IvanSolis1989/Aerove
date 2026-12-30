@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/models/common.dart';
@@ -27,11 +28,20 @@ class GroupTabs extends StatefulWidget {
 
 class _GroupTabsState extends State<GroupTabs> {
   static const _fadeExtent = 24.0;
+  static final _edgeBlur = ui.ImageFilter.blur(
+    sigmaX: _fadeExtent / 4,
+    sigmaY: _fadeExtent / 4,
+    tileMode: ui.TileMode.clamp,
+  );
 
   // A sheet's controller would hand the strip's drags to the sheet.
   final _scrollController = ScrollController();
   final _hasMore = ValueNotifier(false);
   final _fade = ValueNotifier(0.0);
+  late final _showBlur = Animation<double>.fromValueListenable(
+    _fade,
+    transformer: (extent) => extent > 0 ? 1 : 0,
+  );
   late final _selected = ValueNotifier(widget.controller.index);
   _TabExtents? _extents;
 
@@ -180,6 +190,29 @@ class _GroupTabsState extends State<GroupTabs> {
     );
   }
 
+  Widget _buildEdgeBlur() => PositionedDirectional(
+    end: 0,
+    top: 0,
+    bottom: 0,
+    width: _fadeExtent,
+    child: IgnorePointer(
+      child: FadeTransition(
+        opacity: _showBlur,
+        child: ClipRect(
+          child: BackdropFilter(
+            filter: _edgeBlur,
+            child: CustomPaint(
+              painter: _EdgeFadePainter(
+                fade: _fade,
+                textDirection: Directionality.of(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final extents = _extents = _TabExtents.of(context, widget.groups, _extents);
@@ -197,15 +230,12 @@ class _GroupTabsState extends State<GroupTabs> {
                   child: NotificationListener<ScrollUpdateNotification>(
                     onNotification: (notification) =>
                         _handleMetrics(notification.metrics),
-                    child: CustomPaint(
-                      foregroundPainter: _EdgeFadePainter(
-                        // Overlays tabs, so it must match the backdrop behind.
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                        fade: _fade,
-                        extent: _fadeExtent,
-                        textDirection: Directionality.of(context),
-                      ),
-                      child: _buildTabs(extents, hasMore),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildTabs(extents, hasMore),
+                        if (hasMore) _buildEdgeBlur(),
+                      ],
                     ),
                   ),
                 ),
@@ -225,45 +255,35 @@ class _GroupTabsState extends State<GroupTabs> {
 }
 
 class _EdgeFadePainter extends CustomPainter {
-  const _EdgeFadePainter({
-    required this.color,
-    required this.fade,
-    required this.extent,
-    required this.textDirection,
-  }) : super(repaint: fade);
+  const _EdgeFadePainter({required this.fade, required this.textDirection})
+    : super(repaint: fade);
 
-  final Color color;
   final ValueListenable<double> fade;
-  final double extent;
   final TextDirection textDirection;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final opacity = fade.value;
-    if (opacity <= 0 || size.width <= 0 || size.height <= 0) {
-      return;
-    }
-    final width = min(extent, size.width);
-    final isLtr = textDirection == TextDirection.ltr;
-    final rect = isLtr
-        ? Rect.fromLTWH(size.width - width, 0, width, size.height)
-        : Rect.fromLTWH(0, 0, width, size.height);
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
     final shader = LinearGradient(
-      begin: isLtr ? Alignment.centerLeft : Alignment.centerRight,
-      end: isLtr ? Alignment.centerRight : Alignment.centerLeft,
+      begin: AlignmentDirectional.centerStart,
+      end: AlignmentDirectional.centerEnd,
       colors: [
-        color.withValues(alpha: 0),
-        color.withValues(alpha: opacity),
+        Colors.transparent,
+        Colors.white.withValues(alpha: fade.value),
       ],
-    ).createShader(rect);
-    canvas.drawRect(rect, Paint()..shader = shader);
+    ).createShader(rect, textDirection: textDirection);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = shader,
+    );
   }
 
   @override
   bool shouldRepaint(_EdgeFadePainter oldDelegate) =>
-      oldDelegate.color != color ||
       !identical(oldDelegate.fade, fade) ||
-      oldDelegate.extent != extent ||
       oldDelegate.textDirection != textDirection;
 }
 

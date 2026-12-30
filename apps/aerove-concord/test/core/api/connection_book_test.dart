@@ -118,6 +118,28 @@ void main() {
     expect(read.details, [first, trackerDetailHash(read.trackers.last)]);
   });
 
+  test('the counters watch updates future reads while earlier reads retain '
+      'their totals and ordering', () {
+    final book = ConnectionBook()
+      ..apply(ConnectionsReset(ConnectionSnapshot([_info(2), _info(1)])));
+    final before = book.read();
+    const update = ConnectionsChanged(
+      ConnectionDelta(
+        counters: [ConnectionCounter(id: 2, upload: 3, download: 4)],
+      ),
+    );
+
+    expect(book.countersOf(update), {2: (upload: 3, download: 4)});
+    expect(book.countersOf(update), isEmpty);
+    final after = book.read();
+
+    expect(after.trackers.map((tracker) => tracker.id), [2, 1]);
+    expect(after.trackers.first.download, 4);
+    expect(before.trackers.first.download, 0);
+    expect(after.trackers.last, same(before.trackers.last));
+    expect(after.details, before.details);
+  });
+
   test('an opened connection names the rule that decided it by position', () {
     final book = ConnectionBook();
     final change = book.apply(

@@ -36,6 +36,47 @@ void _usePhoneView(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('the glass header preserves flat colors in light and dark mode', (
+    tester,
+  ) async {
+    _usePhoneView(tester);
+    // Channels at 0 and 255 stay exact through the gradient's alpha rounding.
+    const backdrop = Color(0xFF00FFFF);
+    final loading = ValueNotifier(false);
+    addTearDown(loading.dispose);
+    for (final brightness in Brightness.values) {
+      await tester.pumpWidget(
+        TestApp(
+          theme: ThemeData(brightness: brightness),
+          homeBuilder: (child) => ViewScope(
+            size: const Size(400, 700),
+            isMobile: true,
+            child: LiquidGlassScope(enabled: true, child: child),
+          ),
+          child: PrismScaffold(
+            bar: ScaffoldBar(
+              isCompact: false,
+              listenable: loading,
+              loading: loading,
+              builder: (_) => const AppBar(title: Text('Page title')),
+            ),
+            body: const SizedBox.expand(child: ColoredBox(color: backdrop)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final header = tester.getRect(find.byType(HeaderBlur));
+      final reference = await _pixelAt(tester, 350, header.bottom.ceil() + 8);
+      expect(reference, backdrop);
+      expect(
+        await _pixelAt(tester, 350, 12),
+        reference,
+        reason: brightness.name,
+      );
+      expect(await _pixelAt(tester, 350, header.center.dy.round()), reference);
+    }
+  });
+
   testWidgets('a compact glass toolbar softens the scrolling sheet content', (
     tester,
   ) async {

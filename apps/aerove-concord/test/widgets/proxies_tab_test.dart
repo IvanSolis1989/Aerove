@@ -76,15 +76,19 @@ void main() {
   });
 
   Future<GlobalKey<ProxiesTabViewState>> pumpTabView(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    ThemeData? theme,
+    Color? backgroundColor,
+  }) async {
     final key = GlobalKey<ProxiesTabViewState>();
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: globalContainer,
         child: TestApp(
+          theme: theme,
           child: ProxiesTabView(key: key),
-          homeBuilder: (child) => HostScaffold(body: child),
+          homeBuilder: (child) =>
+              HostScaffold(backgroundColor: backgroundColor, body: child),
         ),
       ),
     );
@@ -783,7 +787,7 @@ void main() {
   });
 
   testWidgets(
-    'GroupTabs fades its overflow edge without ShaderMask or tab rebuilds on scroll',
+    'GroupTabs blurs the trailing edge without tint or scroll rebuilds',
     (tester) async {
       globalContainer
           .read(_tabStateProvider.notifier)
@@ -792,108 +796,88 @@ void main() {
               for (var i = 0; i < 30; i++) _group('Overflow Group Name $i'),
             ], current: 'Overflow Group Name 0'),
           );
-      await pumpTabView(tester);
-      await tester.pump();
-      await tester.pump();
-
-      expect(
-        find.descendant(
-          of: find.byType(GroupTabs),
-          matching: find.byType(ShaderMask),
-        ),
-        findsNothing,
+      final strip = find.byType(GroupTabs);
+      final list = find.descendant(of: strip, matching: find.byType(ListView));
+      final blur = find.descendant(
+        of: strip,
+        matching: find.byType(BackdropFilter),
       );
-
-      var shaderMaskLayers = 0;
-      void walkLayers(Layer? layer) {
-        if (layer == null) return;
-        if (layer is ShaderMaskLayer) shaderMaskLayers++;
-        if (layer is ContainerLayer) {
-          for (
-            var child = layer.firstChild;
-            child != null;
-            child = child.nextSibling
-          ) {
-            walkLayers(child);
-          }
-        }
-      }
-
-      walkLayers(tester.binding.renderViews.first.debugLayer);
-      expect(shaderMaskLayers, 0);
-
-      final list = find.descendant(
-        of: find.byType(GroupTabs),
-        matching: find.byType(ListView),
-      );
-      final listRect = tester.getRect(list);
-      final cards = find.descendant(of: list, matching: find.byType(Card));
-      Rect? clippedCard;
-      for (final element in cards.evaluate()) {
-        final box = element.renderObject! as RenderBox;
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        if (rect.left < listRect.right - 2 && rect.right > listRect.right) {
-          clippedCard = rect;
-          break;
-        }
-      }
-      expect(clippedCard, isNotNull);
-
-      final bg = Theme.of(tester.element(find.byType(GroupTabs)))
-          .scaffoldBackgroundColor;
-      final dpr = tester.view.devicePixelRatio;
-      final (edgeRgb, interiorRgb) = (await tester.runAsync(() async {
-        final image = await captureImage(tester.element(find.byType(TestApp)));
-        try {
-          final data = await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
-          (int, int, int) sample(Offset logical) {
-            final px = (logical.dx * dpr).floor().clamp(0, image.width - 1);
-            final py = (logical.dy * dpr).floor().clamp(0, image.height - 1);
-            final i = (py * image.width + px) * 4;
-            return (
-              data!.getUint8(i),
-              data.getUint8(i + 1),
-              data.getUint8(i + 2),
+      const backdrop = Color(0xFF00FFFF);
+      for (final brightness in Brightness.values) {
+        await pumpTabView(
+          tester,
+          theme: ThemeData(
+            brightness: brightness,
+            scaffoldBackgroundColor: Colors.transparent,
+          ),
+          backgroundColor: backdrop,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: strip, matching: find.byType(ShaderMask)),
+          findsNothing,
+        );
+        expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
+        final listRect = tester.getRect(list);
+        final edge = tester.getRect(blur);
+        expect(edge.right, listRect.right);
+        expect(edge.width, lessThan(listRect.width));
+        final cards = find.descendant(of: list, matching: find.byType(Card));
+        final clipped = cards
+            .evaluate()
+            .map((element) {
+              final box = element.renderObject! as RenderBox;
+              return box.localToGlobal(Offset.zero) & box.size;
+            })
+            .singleWhere(
+              (rect) => rect.left < edge.left && rect.right > edge.right,
             );
-          }
 
-          return (
-            sample(Offset(listRect.right - 0.5, clippedCard!.top + 4)),
-            sample(Offset(clippedCard.left + 8, clippedCard.top + 4)),
+        final dpr = tester.view.devicePixelRatio;
+        final colors = (await tester.runAsync(() async {
+          final image = await captureImage(
+            tester.element(find.byType(TestApp)),
           );
-        } finally {
-          image.dispose();
-        }
-      }))!;
+          try {
+            final data = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            Color sample(double x) {
+              final px = (x * dpr).floor();
+              final py = ((clipped.top + 4) * dpr).floor();
+              final i = (py * image.width + px) * 4;
+              return Color.fromARGB(
+                data.getUint8(i + 3),
+                data.getUint8(i),
+                data.getUint8(i + 1),
+                data.getUint8(i + 2),
+              );
+            }
 
-      int channelDiff((int, int, int) rgb, Color c) => max(
-        (rgb.$1 - (c.r * 255).round()).abs(),
-        max(
-          (rgb.$2 - (c.g * 255).round()).abs(),
-          (rgb.$3 - (c.b * 255).round()).abs(),
-        ),
-      );
-      expect(channelDiff(interiorRgb, bg), greaterThan(8));
-      expect(channelDiff(edgeRgb, bg), lessThanOrEqualTo(3));
+            return (sample(edge.right - 0.5), sample(clipped.left + 8));
+          } finally {
+            image.dispose();
+          }
+        }))!;
+        final (rim, interior) = colors;
+        // The blurred edge mixes the clipped chip with the actual backdrop.
+        expect(max(interior.r, 1 - interior.g), greaterThan(8 / 255));
+        expect(rim.g - rim.r, greaterThan(max(0, interior.g - interior.r)));
+        expect(rim, isNot(backdrop));
+        expect(rim.a, 1);
+      }
 
       var fadeWrapperRebuilds = 0;
-      final groupTabsElement = tester.element(find.byType(GroupTabs));
+      final filterLayer = tester
+          .renderObject<RenderBackdropFilter>(blur)
+          .debugLayer!;
+      expect(tester.layers, contains(filterLayer));
       final previous = debugOnRebuildDirtyWidget;
       debugOnRebuildDirtyWidget = (element, _) {
-        var isInsideGroupTabs = false;
-        element.visitAncestorElements((ancestor) {
-          if (ancestor == groupTabsElement) {
-            isInsideGroupTabs = true;
-            return false;
-          }
-          return true;
-        });
-        if (isInsideGroupTabs &&
-            (element.widget is ValueListenableBuilder ||
+        if ((element.widget is ValueListenableBuilder ||
                 element.widget is CustomPaint ||
-                element.widget is ShaderMask)) {
+                element.widget is ShaderMask) &&
+            element.findAncestorWidgetOfExactType<GroupTabs>() != null) {
           fadeWrapperRebuilds++;
         }
       };
@@ -906,9 +890,14 @@ void main() {
       expect(maxExtent, greaterThan(48));
       scrollable.position.jumpTo(maxExtent - 12);
       await tester.pump();
+      expect(tester.layers, contains(filterLayer));
       scrollable.position.jumpTo(maxExtent);
       await tester.pump();
 
+      expect(tester.layers, isNot(contains(filterLayer)));
+      scrollable.position.jumpTo(0);
+      await tester.pump();
+      expect(tester.layers, contains(filterLayer));
       expect(fadeWrapperRebuilds, 0);
     },
   );

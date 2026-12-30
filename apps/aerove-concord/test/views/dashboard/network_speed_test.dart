@@ -2,6 +2,7 @@ import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/providers.dart';
+import 'package:aerove_concord/providers/ui_sampling.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/views/dashboard/widgets/traffic.dart';
 import 'package:flutter/rendering.dart';
@@ -407,6 +408,54 @@ void main() {
         await teardownCard(tester);
       },
     );
+
+    testWidgets('inactive speed card holds samples (mobile=$mobile)', (
+      tester,
+    ) async {
+      final totals = container.read(totalTrafficProvider.notifier);
+      for (var i = 0; i < trafficSampleLength; i++) {
+        addTraffic(const Traffic(up: 1024, down: 1024));
+      }
+      totals.value = const Traffic(up: 4096, down: 4096);
+      await pumpCard(
+        tester,
+        mobile
+            ? const NetworkSpeedCard()
+            : const SpeedCard(direction: TrafficDirection.upload),
+      );
+
+      final sampling = container.read(uiSamplingProvider.notifier);
+      sampling.interactive = false;
+      await tester.pump();
+      final previousRebuild = debugOnRebuildDirtyWidget;
+      var cards = 0;
+      var curves = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        final widget = element.widget;
+        if (widget is SpeedCard || widget is NetworkSpeedCard) cards++;
+        if (widget is LineChart) curves++;
+      };
+      try {
+        for (var i = 1; i <= trafficSampleLength; i++) {
+          final up = (i + 1) * 1024;
+          addTraffic(Traffic(up: up, down: up * 2));
+          totals.value = Traffic(up: up * 64, down: up * 128);
+          await tester.pump(const Duration(seconds: 1));
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = previousRebuild;
+      }
+      expect((cards, curves), (0, 0));
+      expect(find.textContaining('${_traffic(1024)}/s'), findsWidgets);
+      expect(find.text('Total ${_traffic(4096)}'), findsWidgets);
+
+      sampling.interactive = true;
+      await tester.pump();
+      final last = (trafficSampleLength + 1) * 1024;
+      expect(find.textContaining('${_traffic(last)}/s'), findsWidgets);
+      expect(find.text('Total ${_traffic(last * 64)}'), findsOneWidget);
+      await teardownCard(tester);
+    });
   }
 
   Finder tileOf(String label) => find.ancestor(

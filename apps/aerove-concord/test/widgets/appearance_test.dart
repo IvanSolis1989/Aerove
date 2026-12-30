@@ -221,7 +221,7 @@ void main() {
           surfaceBuilder: (child) => AeroApplicationSurface(child: child),
           onGenerateRoute: (settings) => HomeRoute<void>(
             settings: settings,
-            builder: (_) => const SizedBox.expand(),
+            builder: (_) => const LiquidGlassBackdrop(),
           ),
         ),
       ),
@@ -231,6 +231,11 @@ void main() {
     await tester.pump();
     final outgoing = tester.element(find.byType(SeededAuroraWallpaper));
     expect(TickerMode.valuesOf(outgoing).enabled, isTrue);
+    final first = LiquidGlassDebug.lastInkCapture!;
+    expect(first.sourceCaptures, 1);
+    expect(first.fallbackCaptures, 0);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(LiquidGlassDebug.lastInkCapture!.generation, first.generation);
 
     settings.update(
       (value) => value.copyWith(auroraSeed: value.auroraSeed + 1),
@@ -244,6 +249,7 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(SeededAuroraWallpaper), findsOneWidget);
+    expect(LiquidGlassDebug.lastInkCapture!.sourceCaptures, 2);
     final host = find.byType(LiquidGlassHost);
     final screens = container.read(screensSeenProvider.notifier);
     screens.value = false;

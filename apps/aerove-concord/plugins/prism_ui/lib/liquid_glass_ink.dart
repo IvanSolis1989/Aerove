@@ -46,19 +46,44 @@ typedef LiquidGlassInkCapture = ({
   int sourceMappingInversions,
 });
 
-/// An opaque, self-contained background whose ancestors may move independently.
+/// A self-contained background whose ancestors may move independently.
 class LiquidGlassColorSource extends SingleChildRenderObjectWidget {
-  const LiquidGlassColorSource({super.key, required super.child});
+  const LiquidGlassColorSource({
+    super.key,
+    this.coversUnderlay = false,
+    required super.child,
+  });
+
+  /// Every pixel inside the source is opaque and independent of its backdrop.
+  final bool coversUnderlay;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _ColorSourceBox();
+  RenderObject createRenderObject(BuildContext context) =>
+      _ColorSourceBox(coversUnderlay);
+
+  @override
+  void updateRenderObject(BuildContext context, _ColorSourceBox renderObject) {
+    renderObject.coversUnderlay = coversUnderlay;
+  }
 }
 
 class _ColorSourceBox extends RenderRepaintBoundary {
+  _ColorSourceBox(this._coversUnderlay);
+
+  bool _coversUnderlay;
+
+  set coversUnderlay(bool value) {
+    if (_coversUnderlay == value) return;
+    _coversUnderlay = value;
+    markNeedsPaint();
+  }
+
   @override
   _ColorSourceLayer updateCompositedLayer({
     required covariant _ColorSourceLayer? oldLayer,
-  }) => (oldLayer ?? _ColorSourceLayer())..size = size;
+  }) => (oldLayer ?? _ColorSourceLayer())
+    ..size = size
+    ..coversUnderlay = _coversUnderlay;
 }
 
 abstract class _ColorSnapshotLayer extends OffsetLayer {
@@ -124,7 +149,9 @@ abstract class _ColorSnapshotLayer extends OffsetLayer {
   }
 }
 
-class _ColorSourceLayer extends _ColorSnapshotLayer {}
+class _ColorSourceLayer extends _ColorSnapshotLayer {
+  bool coversUnderlay = false;
+}
 
 class _ColorFieldLayer extends _ColorSnapshotLayer {
   int generation = 0;
@@ -140,6 +167,7 @@ class _ColorFieldLayer extends _ColorSnapshotLayer {
     }());
     (_ColorSourceLayer, Matrix4)? candidate;
     var valid = true;
+    var hasUnderlay = false;
     void visit(ContainerLayer layer, Matrix4 matrix) {
       for (Layer? child = layer.firstChild; child != null;) {
         assert(() {
@@ -164,6 +192,13 @@ class _ColorFieldLayer extends _ColorSnapshotLayer {
               child is FollowerLayer) {
             valid = false;
           }
+          if (hasUnderlay &&
+              (child is ClipRRectLayer ||
+                  child is ClipRectLayer &&
+                      child.clipBehavior != Clip.hardEdge &&
+                      child.clipBehavior != Clip.none)) {
+            valid = false;
+          }
           final next = _within(child, matrix);
           if (child is ClipRectLayer && child.clipRect != null) {
             final inverse = Matrix4.tryInvert(next);
@@ -172,6 +207,10 @@ class _ColorFieldLayer extends _ColorSnapshotLayer {
             }
           }
           visit(child, next);
+        } else if (identical(layer, this) &&
+            identical(child, firstChild) &&
+            child is PictureLayer) {
+          hasUnderlay = true;
         } else {
           valid = false;
         }
@@ -181,7 +220,11 @@ class _ColorFieldLayer extends _ColorSnapshotLayer {
 
     visit(this, Matrix4.identity());
     final selected = candidate;
-    if (!valid || selected == null) return null;
+    if (!valid ||
+        selected == null ||
+        hasUnderlay && !selected.$1.coversUnderlay) {
+      return null;
+    }
     final matrix = selected.$2;
     final storage = matrix.storage;
     final inverse = Matrix4.tryInvert(matrix);

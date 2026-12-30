@@ -2,8 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
-import 'context.dart';
-
 /// Blurs the body behind the toolbar and feathers back into the rest of it.
 class HeaderBlur extends StatelessWidget {
   const HeaderBlur({
@@ -24,21 +22,15 @@ class HeaderBlur extends StatelessWidget {
   final double readableHeight;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    final tint = scheme.surface.withValues(
-      alpha: scheme.brightness == Brightness.dark ? 0.26 : 0.30,
-    );
-    return ClipRect(
-      child: BackdropFilter(
-        filter: _blur,
-        child: CustomPaint(
-          foregroundPainter: _HeaderMask(fullStrengthHeight, readableHeight),
-          child: ColoredBox(color: tint, child: const SizedBox.expand()),
-        ),
+  Widget build(BuildContext context) => ClipRect(
+    child: BackdropFilter(
+      filter: _blur,
+      child: CustomPaint(
+        foregroundPainter: _HeaderMask(fullStrengthHeight, readableHeight),
+        child: const SizedBox.expand(),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _HeaderMask extends CustomPainter {

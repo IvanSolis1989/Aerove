@@ -19,8 +19,19 @@ Iterable<Group> _shownGroups(Mode mode, List<Group> groups) => switch (mode) {
   Mode.rule => groups.where((item) => item.hidden == false),
 };
 
+// The worker reuses the immutable member list for metadata-only updates.
+final _displayMembers = Expando<List<Proxy>>();
+
 Group _withoutSelection(Group group) {
   final source = group.all;
+  final all = _displayMembers[source] ??= _stripMemberSelections(source);
+  if (group.now == '' && identical(all, source)) {
+    return group;
+  }
+  return group.copyWith(now: '', all: all);
+}
+
+List<Proxy> _stripMemberSelections(List<Proxy> source) {
   List<Proxy>? stripped;
   for (var i = 0; i < source.length; i++) {
     final proxy = source[i];
@@ -31,13 +42,7 @@ Group _withoutSelection(Group group) {
       stripped.add(proxy);
     }
   }
-  final all = stripped == null
-      ? source
-      : EqualUnmodifiableListView<Proxy>(stripped);
-  if (group.now == '' && identical(all, source)) {
-    return group;
-  }
-  return group.copyWith(now: '', all: all);
+  return stripped == null ? source : EqualUnmodifiableListView<Proxy>(stripped);
 }
 
 bool _hasSelection(Proxy proxy) => proxy.now?.isNotEmpty ?? false;

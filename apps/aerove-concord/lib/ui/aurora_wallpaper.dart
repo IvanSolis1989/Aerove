@@ -344,6 +344,7 @@ class _SeededAuroraWallpaperState extends State<SeededAuroraWallpaper>
         seed: widget.seed,
         frame: _frame,
         child: LiquidGlassColorSource(
+          coversUnderlay: true,
           child: CustomPaint(painter: _painter, isComplex: true),
         ),
       ),

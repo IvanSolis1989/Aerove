@@ -356,10 +356,14 @@ class SpeedCard extends ConsumerWidget {
     final scale = DashboardDensityScope.scaleOf(context);
     final padding = dashboardCardPadding(density);
     final appLocalizations = context.appLocalizations;
-    final traffics = ref.watch(trafficsProvider);
-    final total = ref.watch(
-      totalTrafficProvider.select((state) => direction.of(state)),
-    );
+    final visible = _trafficVisible(context, ref);
+    final traffics = visible
+        ? ref.watch(trafficsProvider)
+        : ref.read(trafficsProvider);
+    final directionTotal = totalTrafficProvider.select(direction.of);
+    final total = visible
+        ? ref.watch(directionTotal)
+        : ref.read(directionTotal);
     final current = direction.of(traffics.list.safeLast(const Traffic()));
     final peak = traffics.list.fold<num>(
       0,
@@ -443,8 +447,13 @@ class NetworkSpeedCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final traffics = ref.watch(trafficsProvider);
-    final total = ref.watch(totalTrafficProvider);
+    final visible = _trafficVisible(context, ref);
+    final traffics = visible
+        ? ref.watch(trafficsProvider)
+        : ref.read(trafficsProvider);
+    final total = visible
+        ? ref.watch(totalTrafficProvider)
+        : ref.read(totalTrafficProvider);
     final latest = traffics.list.safeLast(const Traffic());
     final tiles = Row(
       spacing: 10,

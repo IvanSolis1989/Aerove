@@ -420,26 +420,26 @@ void main() {
       Proxy(name: 'Leaf A', type: 'ss'),
       Proxy(name: 'Leaf B', type: 'ss'),
     ]);
-    container
-        .read(groupsProvider.notifier)
-        .update(
-          (_) => [
-            Group(
-              name: 'Proxy',
-              type: GroupType.Selector,
-              hidden: false,
-              now: 'Leaf A',
-              all: shared,
-            ),
-          ],
-        );
+    final groups = container.read(groupsProvider.notifier);
+    const base = Group(name: 'Proxy', type: GroupType.Selector, hidden: false);
+    final group = base.copyWith(now: 'Leaf A', all: shared);
+    groups.value = [group];
     container
         .read(patchClashConfigProvider.notifier)
         .update((state) => state.copyWith(mode: Mode.rule));
 
     final state = container.read(currentGroupsStateProvider);
-    expect(identical(state.value, state.value), isTrue);
-    expect(identical(state.value.single.all, shared), isTrue);
+    expect(state.value, same(state.value));
+    expect(state.value.single.all, same(shared));
+
+    final nested = EqualUnmodifiableListView([shared.first.copyWith(now: 'A')]);
+    groups.value = [group.copyWith(all: nested)];
+    final cleaned = container.read(currentGroupsStateProvider).value.single.all;
+    expect(cleaned.single.now, isEmpty);
+    groups.value = [group.copyWith(all: nested, icon: 'updated')];
+    final updated = container.read(currentGroupsStateProvider).value.single;
+    expect(updated.icon, 'updated');
+    expect(updated.all, same(cleaned));
   });
 
   test('the navigation learns of proxies without keeping the groups shown', () {

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:prism_ui/shape.dart';
 
 const _red = Color(0xFFFF0000);
 const _green = Color(0xFF00FF00);
@@ -159,6 +160,40 @@ void main() {
 
     expect(await _pixel(tester, const Offset(60, 48)), _blue);
     expect(await _pixel(tester, const Offset(156, 48)), _red);
+  });
+
+  testWidgets('a clipped source keeps the exposed wallpaper underlay', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _scene(
+        LiquidGlassQuality.standard,
+        const Stack(
+          fit: StackFit.expand,
+          children: [
+            LiquidGlassColorField(
+              child: ColoredBox(
+                color: _red,
+                child: ClipRRect(
+                  borderRadius: AppRadius.xl,
+                  child: LiquidGlassColorSource(
+                    coversUnderlay: true,
+                    child: ColoredBox(color: _blue),
+                  ),
+                ),
+              ),
+            ),
+            ColoredBox(color: _green),
+            LiquidGlassBackdrop(),
+          ],
+        ),
+      ),
+    );
+    expect(LiquidGlassDebug.lastInkCapture!.fallbackCaptures, 1);
+    expect(await _pixel(tester, const Offset(1, 1)), _red);
+    expect(await _pixel(tester, const Offset(60, 48)), _blue);
   });
 
   testWidgets('overlapping wallpaper panes share their exact unblurred slot', (
