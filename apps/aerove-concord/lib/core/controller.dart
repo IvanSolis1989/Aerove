@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/common/geo_files.dart';
 import 'package:aerove_concord/core/core.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -37,25 +39,20 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
 
   static Future<void> initGeo() async {
     final homePath = await appPath.homeDirPath;
-    const geoFileNameList = [MMDB, GEOSITE];
     try {
-      for (final geoFileName in geoFileNameList) {
-        final geoFile = File(join(homePath, geoFileName));
-        final isExists = await geoFile.exists();
-        if (isExists) {
-          continue;
-        }
-        final asset = 'assets/data/$geoFileName';
-        // rootBundle inflates the asset on the platform thread, which Android
-        // shares with the UI: the files stall frames for over 100 ms.
-        if (app case final app?) {
-          await app.extractAsset(asset, geoFile.path);
-          continue;
-        }
-        final data = await rootBundle.load(asset);
-        final List<int> bytes = data.buffer.asUint8List();
-        await geoFile.writeAsBytes(bytes, flush: true);
+      final existing = await Isolate.run(() => existingGeoFiles(homePath));
+      if (existing.containsKey(GeoResource.GEOSITE)) return;
+
+      const asset = 'assets/data/$GEOSITE';
+      final geoFile = File(join(homePath, GEOSITE));
+      if (app case final app?) {
+        await app.extractAsset(asset, geoFile.path);
+        return;
       }
+      final data = await rootBundle.load(asset);
+      await geoFile.writeAsBytesAtomically(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
     } catch (e) {
       commonPrint.log(
         'Failed to initialize geo data: $e',

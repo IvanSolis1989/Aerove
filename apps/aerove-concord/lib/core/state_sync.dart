@@ -41,6 +41,8 @@ class CoreStateSync {
   int _ownPatch = -1;
   int _patchWanted = 0;
   int _patchDone = 0;
+  int _geoPatchWanted = 0;
+  int _geoPatchDone = 0;
   bool _applying = false;
   bool _rejected = false;
   int? _profileId;
@@ -49,6 +51,13 @@ class CoreStateSync {
 
   /// Picks reported meanwhile may belong to the config being replaced.
   bool get applying => _applying;
+
+  bool get hasPendingPatch => _patchDone < _patchWanted;
+
+  bool get needsGeoSettingsPatch =>
+      hasPendingPatch || _geoPatchDone < _geoPatchWanted;
+
+  int get geoPatchRevision => _geoPatchWanted;
 
   /// True while the Core runs an empty config (rejected or failed profile
   /// build).
@@ -88,6 +97,7 @@ class CoreStateSync {
     _seen = state.seq;
     final writes = <StateWrite>[];
     if (state.fellBack) {
+      if (!_rejected) _geoPatchWanted++;
       _rejected = true;
       _profileId = null;
     } else {
@@ -163,17 +173,23 @@ class CoreStateSync {
 
   void patchScheduled() => _patchWanted++;
 
-  int patchStarted() => _patchWanted;
+  ({int config, int geo}) patchStarted() =>
+      (config: _patchWanted, geo: geoPatchRevision);
 
   /// A host patch carries every setting a dashboard can change, so any
   /// earlier change of them is overridden by it.
-  void patched(int token, int seq) {
-    if (token > _patchDone) {
-      _patchDone = token;
+  void patched(({int config, int geo}) token, int seq) {
+    if (token.config > _patchDone) {
+      _patchDone = token.config;
     }
+    geoSettingsPatched(token.geo);
     if (seq > _ownPatch) {
       _ownPatch = seq;
     }
+  }
+
+  void geoSettingsPatched(int revision) {
+    if (revision > _geoPatchDone) _geoPatchDone = revision;
   }
 
   void applyStarted() => _applying = true;
@@ -183,10 +199,12 @@ class CoreStateSync {
       case ApplyOutcome.applied:
         _rejected = false;
         _profileId = profileId;
+        geoSettingsPatched(geoPatchRevision);
       case ApplyOutcome.rejected:
         _rejected = true;
         _profileId = null;
         _generation++;
+        _geoPatchWanted++;
       case ApplyOutcome.failed:
         break;
     }

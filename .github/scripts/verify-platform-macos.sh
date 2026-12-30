@@ -4,7 +4,7 @@ export LC_ALL=C
 
 fail() { printf 'macOS candidate: %s\n' "$*" >&2; exit 1; }
 
-dmg= arch= bundle_id= version= build_number=
+dmg= arch= bundle_id= version= build_number= channel=pre
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] && [ -n "$2" ] || fail "missing value for $1"
   case "$1" in
@@ -13,6 +13,7 @@ while [ "$#" -gt 0 ]; do
     --bundle-id) bundle_id=$2 ;;
     --version) version=$2 ;;
     --build-number) build_number=$2 ;;
+    --channel) channel=$2 ;;
     *) fail "unknown argument $1" ;;
   esac
   shift 2
@@ -22,7 +23,19 @@ case "$arch" in
   amd64) slice=x86_64; asset_target=macos_x64 ;;
   *) fail 'expected --arch arm64 or amd64' ;;
 esac
-[ "$bundle_id" = dev.aerove.concord.preview ] || fail 'expected the preview bundle identifier'
+case "$channel" in
+  pre)
+    [ "$bundle_id" = dev.aerove.concord.preview ] || fail 'expected the preview bundle identifier'
+    app_name='AEROVE Concord Preview'
+    display_name='AEROVE Preview'
+    ;;
+  stable)
+    [ "$bundle_id" = dev.aerove.concord ] || fail 'expected the stable bundle identifier'
+    app_name='AEROVE Concord'
+    display_name='AEROVE'
+    ;;
+  *) fail 'expected --channel pre or stable' ;;
+esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'expected a numeric macOS version'
 [[ "$build_number" =~ ^[0-9]+$ ]] || fail 'expected a numeric build number'
 [ "$(uname -s)" = Darwin ] || fail 'this check requires macOS'
@@ -54,8 +67,8 @@ shopt -s nullglob
 apps=("$mount"/*.app)
 [ "${#apps[@]}" -eq 1 ] || fail 'DMG must contain exactly one app'
 app=${apps[0]}
-[ "${app##*/}" = 'AEROVE Concord Preview.app' ] && [ -d "$app" ] && [ ! -L "$app" ] \
-  || fail 'DMG must contain the distinct preview app bundle'
+[ "${app##*/}" = "$app_name.app" ] && [ -d "$app" ] && [ ! -L "$app" ] \
+  || fail "DMG must contain the $channel app bundle"
 [ -L "$mount/Applications" ] && [ "$(readlink "$mount/Applications")" = /Applications ] \
   || fail 'DMG is missing its Applications link'
 
@@ -69,17 +82,25 @@ expect_plist() {
 }
 plutil -lint "$plist" >/dev/null
 expect_plist CFBundleIdentifier "$bundle_id" "$plist"
-expect_plist CFBundleDisplayName 'AEROVE Preview' "$plist"
-expect_plist CFBundleExecutable 'AEROVE Concord Preview' "$plist"
+expect_plist CFBundleDisplayName "$display_name" "$plist"
+expect_plist CFBundleExecutable "$app_name" "$plist"
 expect_plist CFBundleShortVersionString "$version" "$plist"
 expect_plist CFBundleVersion "$build_number" "$plist"
 expect_plist CFBundleURLTypes 1 "$plist"
-expect_plist CFBundleURLTypes.0.CFBundleURLName "$bundle_id" "$plist"
-expect_plist CFBundleURLTypes.0.CFBundleURLSchemes 1 "$plist"
-expect_plist CFBundleURLTypes.0.CFBundleURLSchemes.0 aerove-concord-preview "$plist"
-if [ "$arch" = amd64 ]; then expect_plist FLTEnableImpeller false "$plist"; fi
+if [ "$channel" = pre ]; then
+  expect_plist CFBundleURLTypes.0.CFBundleURLName "$bundle_id" "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes 1 "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes.0 aerove-concord-preview "$plist"
+  if [ "$arch" = amd64 ]; then expect_plist FLTEnableImpeller false "$plist"; fi
+else
+  expect_plist CFBundleURLTypes.0.CFBundleURLName '' "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes 3 "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes.0 clash "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes.1 clashmeta "$plist"
+  expect_plist CFBundleURLTypes.0.CFBundleURLSchemes.2 flclash "$plist"
+fi
 
-runner="$contents/MacOS/AEROVE Concord Preview"
+runner="$contents/MacOS/$app_name"
 core="$contents/MacOS/FlClashCore"
 tsnet="$contents/MacOS/libconcord_tsnet.dylib"
 frameworks="$contents/Frameworks"

@@ -5,6 +5,7 @@ class GeoResourceAction extends _$GeoResourceAction {
   /// Whether each manual update announces a success; a failure always shows.
   final _manualUpdates = <GeoResource, bool>{};
   final _operations = <GeoResource, int>{};
+  var _checkedDefaultFiles = false;
 
   CoreController get _core => ref.read(coreHandlerProvider);
 
@@ -52,6 +53,7 @@ class GeoResourceAction extends _$GeoResourceAction {
     _manualUpdates[geoResource] = announceSuccess;
     final operation = _startUpdating(geoResource);
     try {
+      await _ensureGeoSettingsApplied();
       await _core.api.updateGeo(geoResource.name);
     } catch (_) {
       if (previous != null) {
@@ -64,6 +66,56 @@ class GeoResourceAction extends _$GeoResourceAction {
       }
       rethrow;
     }
+  }
+
+  Future<void> updateMissingDefaultFiles() async {
+    if (_checkedDefaultFiles ||
+        ref.read(coreStatusProvider) != CoreStatus.connected ||
+        !ref.read(patchClashConfigProvider).geoAutoUpdate) {
+      return;
+    }
+    _checkedDefaultFiles = true;
+
+    final core = _core;
+    final revision = core.lifecycleRevision;
+    final Map<GeoResource, String> files;
+    try {
+      final homePath = await appPath.homeDirPath;
+      files = await Isolate.run(() => existingGeoFiles(homePath));
+    } catch (error) {
+      commonPrint.log(
+        'Check missing Geo files: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+      return;
+    }
+    for (final type in [GeoResource.MMDB, GeoResource.ASN]) {
+      if (!ref.mounted || revision != core.lifecycleRevision) return;
+      if (files.containsKey(type) || !_usesDefaultSource(type)) continue;
+      try {
+        await _ensureGeoSettingsApplied();
+        if (!ref.mounted || revision != core.lifecycleRevision) return;
+        if (_usesDefaultSource(type)) {
+          await core.api.updateGeo(type.name);
+        }
+      } catch (error) {
+        commonPrint.log(
+          'Update missing ${type.name}: ${compactError(error)}',
+          logLevel: LogLevel.warning,
+        );
+      }
+    }
+  }
+
+  bool _usesDefaultSource(GeoResource type) {
+    final config = ref.read(patchClashConfigProvider);
+    return config.geoAutoUpdate && config.geoXUrl[type] == defaultGeoXUrl[type];
+  }
+
+  Future<void> _ensureGeoSettingsApplied() async {
+    final sync = ref.read(coreStateSyncProvider);
+    if (!sync.needsGeoSettingsPatch && !sync.applying) return;
+    await ref.read(setupActionProvider.notifier)._ensureGeoSettingsApplied(ref);
   }
 
   /// A fetch the Core cut short for a newer config or its shutdown ends
@@ -108,5 +160,34 @@ class GeoResourceAction extends _$GeoResourceAction {
     ref.read(patchClashConfigProvider.notifier).update((state) {
       return state.copyWith(geoXUrl: {...state.geoXUrl, geoResource: newUrl});
     });
+  }
+}
+
+extension _SetupGeoSettings on SetupAction {
+  Future<void> _ensureGeoSettingsApplied(Ref ref) async {
+    final sync = ref.read(coreStateSyncProvider);
+    final result = await _setupScheduler.run(() async {
+      if (sync.hasPendingPatch) {
+        debouncer.cancel(FunctionTag.updateConfig);
+        return _patchConfig();
+      }
+      if (!sync.needsGeoSettingsPatch) return SetupResult.applied;
+
+      final core = _core;
+      final session = core.session;
+      if (session == null && core.bindsSessions) {
+        return const SetupWithoutSession();
+      }
+      final revision = sync.geoPatchRevision;
+      await core.updateConfig(
+        ConfigPatch(geoxUrl: ref.read(patchClashConfigProvider).geoXUrl.raw),
+        generation: session?.connectionGeneration,
+      );
+      sync.geoSettingsPatched(revision);
+      return SetupResult.applied;
+    });
+    if (!await _settleSetup(result)) {
+      throw StateError('Failed to apply Geo resource settings to the core');
+    }
   }
 }

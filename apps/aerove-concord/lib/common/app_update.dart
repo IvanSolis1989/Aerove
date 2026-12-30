@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:isolate';
@@ -59,9 +60,10 @@ final class UpdateDownloading extends UpdateDownload {
 }
 
 final class UpdateReady extends UpdateDownload {
-  const UpdateReady(super.tag, this.path);
+  const UpdateReady(super.tag, this.path, {this.sha256});
 
   final String path;
+  final String? sha256;
 }
 
 @visibleForTesting
@@ -86,6 +88,12 @@ Future<String> get macosInstallFailurePath async {
 SelfUpdateAsset? get selfUpdateAsset =>
     desktopPreviewBuild ? null : resolveSelfUpdateAsset();
 
+List<SelfUpdateAsset> get compatibleUpdateAssets => releaseAssetsFor(
+  Abi.current(),
+  replaceable: false,
+  preferred: selfUpdateAsset,
+);
+
 @visibleForTesting
 Future<bool> Function(Uri uri) launchReleasePage = launchUrl;
 
@@ -105,6 +113,19 @@ ReleaseVersion installedReleaseVersion(
   return ReleaseVersion.tryParse(builtTag) ??
       ReleaseVersion.tryParse(packageVersion) ??
       const ReleaseVersion(0, 0, 0);
+}
+
+bool allowsUpdateTag(String tag, UpdateChannel channel) {
+  if (!namesReleaseFiles(tag)) return false;
+  final version = ReleaseVersion.tryParse(tag);
+  return version != null &&
+      version.isPublished &&
+      (channel == UpdateChannel.pre || !version.isPrerelease);
+}
+
+bool isNewerUpdateTag(String tag, String installedVersion) {
+  final version = ReleaseVersion.tryParse(tag);
+  return version != null && version > installedReleaseVersion(installedVersion);
 }
 
 /// About names a prerelease by its tag, which its version name leaves out.
@@ -156,6 +177,67 @@ Future<void> clearUpdateDownloads() async {
       logLevel: LogLevel.warning,
     );
   }
+}
+
+Future<String> get androidUpdateDirectory async =>
+    join(await appPath.homeDirPath, 'update');
+
+File _pendingApkRecord(String directory) => File(join(directory, 'ready.json'));
+
+Future<UpdateReady> stageAndroidUpdate({
+  required String directory,
+  required String tag,
+  required String name,
+  required ({String path, String sha256}) download,
+  required Future<void> Function(String path, String sha256) verify,
+}) async {
+  if (!namesReleaseFiles(tag) || basename(name) != name) {
+    throw FormatException('Invalid staged APK name', name);
+  }
+  await Directory(directory).create(recursive: true);
+  final pendingPath = join(directory, name);
+  final temporary = await File(download.path).copy('$pendingPath.partial');
+  await temporary.rename(pendingPath);
+  await verify(pendingPath, download.sha256);
+  final record = _pendingApkRecord(directory);
+  final pending = File('${record.path}.partial');
+  await pending.writeAsString(
+    jsonEncode({'tag': tag, 'name': name, 'sha256': download.sha256}),
+    flush: true,
+  );
+  await pending.rename(record.path);
+  return UpdateReady(tag, pendingPath, sha256: download.sha256);
+}
+
+Future<UpdateReady?> restoreAndroidUpdate({
+  required String directory,
+  required UpdateChannel channel,
+  required String installedVersion,
+  required Iterable<SelfUpdateAsset> assets,
+  required Future<void> Function(String path, String sha256) verify,
+}) async {
+  final record = _pendingApkRecord(directory);
+  if (!await record.exists()) return null;
+  final data = jsonDecode(await record.readAsString());
+  if (data
+      case {
+        'tag': final String tag,
+        'name': final String name,
+        'sha256': final String digest,
+      }
+      when allowsUpdateTag(tag, channel) &&
+          isNewerUpdateTag(tag, installedVersion) &&
+          RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) &&
+          assets.any(
+            (asset) =>
+                asset.os == ReleaseOs.android &&
+                updateAssetName(tag, asset) == name,
+          )) {
+    final path = join(directory, name);
+    await verify(path, digest);
+    return UpdateReady(tag, path, sha256: digest);
+  }
+  return null;
 }
 
 // Inno Setup writes unins000.exe beside the app; the portable zip has none.

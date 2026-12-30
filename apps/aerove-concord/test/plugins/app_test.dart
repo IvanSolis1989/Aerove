@@ -305,6 +305,7 @@ void main() {
     Future<void> download({
       CancelToken? cancelToken,
       void Function(int, int)? onReceiveProgress,
+      bool allowMetered = true,
     }) {
       return App().downloadFile(
         uri,
@@ -312,6 +313,7 @@ void main() {
         title: 'a.apk',
         onReceiveProgress: onReceiveProgress ?? (_, _) {},
         cancelToken: cancelToken ?? CancelToken(),
+        allowMetered: allowMetered,
       );
     }
 
@@ -327,6 +329,14 @@ void main() {
 
       expect(progress, [50, 100]);
       expect(calls.first.arguments, containsPair('path', '/files/a.apk'));
+      expect(calls.first.arguments, isNot(contains('allowMetered')));
+    });
+
+    test('passes the non-metered restriction to the system download', () async {
+      answerQueries([state(8, 100)]);
+      expect(await App().canAutoDownloadUpdate(), isTrue);
+      await download(allowMetered: false);
+      expect(calls[1].arguments, containsPair('allowMetered', false));
     });
 
     test('reports why a download failed', () async {

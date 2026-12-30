@@ -91,16 +91,19 @@ void _releaseLookupTests() {
       bool draft = false,
       String? body,
       bool uploaded = true,
+      bool prerelease = false,
+      ReleaseArch arch = ReleaseArch.arm64,
     }) {
       return {
         'tag_name': tag,
         'draft': draft,
+        'prerelease': prerelease,
         'body': ?body,
         'assets': [
           if (uploaded) {'name': updateChecksumsName(tag)},
           {
             'name':
-                'AEROVE-Concord-${releaseVersionOfTag(tag)}-android-arm64.apk',
+                'AEROVE-Concord-${releaseVersionOfTag(tag)}-android-${arch.name}.apk',
           },
         ],
       };
@@ -108,6 +111,58 @@ void _releaseLookupTests() {
 
     const api = 'api.github.com/repos/$repository/releases';
     const feed = 'github.com/$repository/releases.atom';
+
+    test(
+      'checks the formal release after its preview and matches the APK ABI',
+      () async {
+        const stable = 'concord-v0.2.1';
+        final assets = releaseAssetsFor(Abi.androidArm64, replaceable: false);
+        final request = requestAnswering({
+          api: () => json([
+            listed('concord-v0.4.0', prerelease: true),
+            listed('concord-v0.3.0', arch: ReleaseArch.amd64),
+            listed('concord-v0.3.0-pre.1', prerelease: true),
+            listed(stable),
+            listed('concord-v0.2.1-pre.1', prerelease: true),
+          ]),
+        });
+
+        final release = (await request.checkForUpdate(
+          UpdateChannel.stable,
+          installedVersion: '0.2.1-pre.1',
+          assets: assets,
+        ))!;
+        expect(release['tag_name'], stable);
+        expect(
+          chooseUpdateAsset(stable, assets, release['assets']),
+          'AEROVE-Concord-0.2.1-android-arm64.apk',
+        );
+        expect(
+          await request.checkForUpdate(
+            UpdateChannel.stable,
+            installedVersion: '0.2.1',
+            assets: assets,
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test('selects the published universal APK for a supported ABI', () async {
+      const tag = 'concord-v0.2.1';
+      final assets = releaseAssetsFor(Abi.androidArm64, replaceable: false);
+      final request = requestAnswering({
+        api: () => json([listed(tag, arch: ReleaseArch.universal)]),
+      });
+      final release = await request.newestRelease(
+        UpdateChannel.stable,
+        assets: assets,
+      );
+      expect(
+        chooseUpdateAsset(tag, assets, release['assets']),
+        'AEROVE-Concord-0.2.1-android-universal.apk',
+      );
+    });
 
     test(
       'stable skips prereleases and picks the newest stable release',
@@ -224,6 +279,31 @@ void _releaseLookupTests() {
     }
 
     ResponseBody redirect() => ResponseBody.fromString('', 302);
+
+    test(
+      'stable API fallback accepts only the GitHub stable redirect',
+      () async {
+        const tag = 'concord-v0.2.1';
+        final request = requestAnswering({
+          api: () => json({'message': 'rate limited'}, 403),
+          'github.com/$repository/releases/latest': () =>
+              ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  HttpHeaders.locationHeader: [
+                    '/$repository/releases/tag/$tag',
+                  ],
+                },
+              ),
+          published(tag): redirect,
+        });
+        expect(
+          (await request.newestRelease(UpdateChannel.stable))['tag_name'],
+          tag,
+        );
+      },
+    );
 
     test('pre falls back to the feed when the API is rate limited', () async {
       final request = requestAnswering({

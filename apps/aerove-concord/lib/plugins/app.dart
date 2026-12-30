@@ -202,6 +202,7 @@ class App extends AppIconSource {
     required String title,
     required ProgressCallback onReceiveProgress,
     required CancelToken cancelToken,
+    bool allowMetered = true,
   }) async {
     final int id;
     try {
@@ -210,6 +211,7 @@ class App extends AppIconSource {
         'path': path,
         'title': title,
         'userAgent': browserUa,
+        if (!allowMetered) 'allowMetered': false,
       }))!;
     } on PlatformException catch (error) {
       commonPrint.log(
@@ -256,8 +258,26 @@ class App extends AppIconSource {
       false;
 
   /// An accepted update ends this process before its status can arrive.
-  Future<int?> installPackage(String path) {
-    return methodChannel.invokeMethod<int>('installPackage', {'path': path});
+  Future<bool> canAutoDownloadUpdate() async {
+    return await methodChannel.invokeMethod<bool>('canAutoDownloadUpdate') ??
+        false;
+  }
+
+  Future<void> verifyUpdatePackage(String path, String sha256) async {
+    final verified = await methodChannel.invokeMethod<bool>(
+      'verifyUpdatePackage',
+      {'path': path, 'sha256': sha256},
+    );
+    if (verified != true) {
+      throw const FormatException('APK verification failed');
+    }
+  }
+
+  Future<int?> installPackage(String path, String? sha256) {
+    return methodChannel.invokeMethod<int>('installPackage', {
+      'path': path,
+      'sha256': sha256,
+    });
   }
 
   Future<bool?> openAppSettings() async {

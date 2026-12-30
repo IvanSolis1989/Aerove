@@ -2,6 +2,8 @@ package com.follow.clash.plugins
 
 import android.app.DownloadManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.core.net.toUri
 import java.io.File
@@ -14,6 +16,13 @@ internal class AppDownloadManager(
             application.getSystemService(DownloadManager::class.java),
         )
 
+    fun canAutoDownload(): Boolean {
+        val manager = application.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        return manager.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    }
+
     // The system download service keeps going while this app is in the
     // background, where its own network access may be cut off.
     fun enqueue(
@@ -21,12 +30,14 @@ internal class AppDownloadManager(
         destination: File,
         title: String?,
         userAgent: String?,
+        allowMetered: Boolean,
     ): Long {
         destination.delete()
         val request = DownloadManager.Request(url.toUri())
             .setDestinationUri(Uri.fromFile(destination))
             .setTitle(title)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setAllowedOverMetered(allowMetered)
         userAgent?.let { request.addRequestHeader("User-Agent", it) }
         return downloadManager.enqueue(request)
     }

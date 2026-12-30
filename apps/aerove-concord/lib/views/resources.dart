@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:aerove_concord/common/common.dart';
+import 'package:aerove_concord/common/geo_files.dart';
 import 'package:aerove_concord/enum/enum.dart';
 import 'package:aerove_concord/features/features.dart';
 import 'package:aerove_concord/models/models.dart';
@@ -64,8 +65,9 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
       return;
     }
     final resources = _readResources();
-    final fileInfos = await _loadFileInfos(resources)
-        .catchError((Object _) => const <String, FileInfo?>{});
+    final fileInfos = await _loadFileInfos(
+      resources,
+    ).catchError((Object _) => const <String, FileInfo?>{});
     if (!mounted) {
       return;
     }
@@ -429,15 +431,10 @@ class _FileInfoBuilderState extends ConsumerState<_FileInfoBuilder> {
   }
 }
 
-String _geoFileName(GeoResource type) => switch (type) {
-  GeoResource.MMDB => MMDB,
-  GeoResource.ASN => ASN,
-  GeoResource.GEOSITE => GEOSITE,
-};
-
 Future<FileInfo?> _geoFileInfo(GeoResource type) async {
   final homePath = await appPath.homeDirPath;
-  return File(join(homePath, _geoFileName(type))).getFileInfo();
+  final path = await Isolate.run(() => existingGeoFiles(homePath)[type]);
+  return path == null ? null : File(path).getFileInfo();
 }
 
 typedef _FileInfoQuery = ({
@@ -481,9 +478,10 @@ List<FileInfo?> _readFileInfos(_FileInfoQuery query) {
     }
   }
 
+  final geoFiles = existingGeoFiles(query.homeDir);
   return [
     for (final type in GeoResource.values)
-      read(join(query.homeDir, _geoFileName(type))),
+      if (geoFiles[type] case final path?) read(path) else null,
     for (final provider in query.providers)
       read(join(query.providersDir, provider.fileName)),
     for (final id in query.scriptIds)

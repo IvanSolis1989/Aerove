@@ -111,22 +111,35 @@ class Request {
   Future<Map<String, dynamic>?> checkForUpdate(
     UpdateChannel channel, {
     required String installedVersion,
+    List<SelfUpdateAsset> assets = const [],
   }) async {
-    final release = await newestRelease(channel);
+    final release = await _newestOfAllReleases(
+      stableOnly: channel == UpdateChannel.stable,
+      assets: assets,
+    );
+    if (release == null) return null;
     final remote = ReleaseVersion.tryParse(release['tag_name'] as String);
     final installed = installedReleaseVersion(installedVersion);
     return remote != null && remote > installed ? release : null;
   }
 
-  Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) {
-    return newestOfAllReleases(stableOnly: channel == UpdateChannel.stable);
+  Future<Map<String, dynamic>> newestRelease(
+    UpdateChannel channel, {
+    List<SelfUpdateAsset> assets = const [],
+  }) async {
+    return await _newestOfAllReleases(
+          stableOnly: channel == UpdateChannel.stable,
+          assets: assets,
+        ) ??
+        (throw const FormatException('No suitable release'));
   }
 
   /// `releases/latest` never names a prerelease, so this reads the list. The
   /// feed answers without the hourly API quota but carries no release body,
   /// and holds only GitHub's ten newest entries, so each can be probed.
-  Future<Map<String, dynamic>> newestOfAllReleases({
-    bool stableOnly = false,
+  Future<Map<String, dynamic>?> _newestOfAllReleases({
+    required bool stableOnly,
+    required List<SelfUpdateAsset> assets,
   }) async {
     try {
       for (var page = 1; page <= _releasePages; page++) {
@@ -138,12 +151,17 @@ class Request {
         final listed = response.data!;
         final releases = {
           for (final release in listed)
-            if (release case {'draft': false, 'tag_name': final String tag})
+            if (release case {
+              'draft': false,
+              'tag_name': final String tag,
+            } when !stableOnly || release['prerelease'] != true)
               tag: release as Map<String, dynamic>,
         };
         for (final tag in _candidates(releases.keys, stableOnly: stableOnly)) {
-          if (releases[tag] case {'assets': final List<dynamic> assets}
-              when _namesChecksums(assets, tag)) {
+          if (releases[tag] case {'assets': final List<dynamic> uploaded}
+              when _namesAsset(uploaded, updateChecksumsName(tag)) &&
+                  (assets.isEmpty ||
+                      chooseUpdateAsset(tag, assets, uploaded) != null)) {
             return releases[tag]!;
           }
         }
@@ -151,24 +169,40 @@ class Request {
           break;
         }
       }
-      throw const FormatException('No release in the list');
+      return null;
     } on DioException catch (error) {
       commonPrint.log(
         'release list API failed: ${compactError(error)}',
         logLevel: LogLevel.warning,
       );
     }
+    final tags = stableOnly
+        ? [await _stableReleaseTagFromRedirect()]
+        : await _releaseFeedTags();
+    for (final tag in _candidates(tags, stableOnly: stableOnly)) {
+      if (!await _hasReleaseFile(tag, updateChecksumsName(tag))) continue;
+      if (assets.isEmpty) return {'tag_name': tag};
+      for (final asset in assets) {
+        final name = updateAssetName(tag, asset);
+        if (await _hasReleaseFile(tag, name)) {
+          return {
+            'tag_name': tag,
+            'assets': [
+              {'name': name},
+            ],
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<Iterable<String>> _releaseFeedTags() async {
     final response = await dio.get<String>(
       'https://github.com/$repository/releases.atom',
       options: Options(responseType: ResponseType.plain),
     );
-    for (final tag in _candidates(
-      releaseTagsOfFeed(response.data ?? ''),
-      stableOnly: stableOnly,
-    )) {
-      if (await _hasChecksums(tag)) return {'tag_name': tag};
-    }
-    throw const FormatException('No release in the feed');
+    return releaseTagsOfFeed(response.data ?? '');
   }
 
   Iterable<String> _candidates(
@@ -184,16 +218,15 @@ class Request {
         return version != null && !version.isPrerelease;
       });
 
-  bool _namesChecksums(List<dynamic> assets, String tag) {
-    final name = updateChecksumsName(tag);
-    return assets.any((asset) => asset is Map && asset['name'] == name);
-  }
+  bool _namesAsset(List<dynamic> assets, String name) => assets.any(
+    (asset) => asset is Map && asset['name'] == name && asset['state'] != 'new',
+  );
 
   /// The feed lists bare tags too, such as one whose release is still building.
-  Future<bool> _hasChecksums(String tag) async {
+  Future<bool> _hasReleaseFile(String tag, String name) async {
     try {
       await dio.headUri<void>(
-        releaseAssetUri(tag, updateChecksumsName(tag)),
+        releaseAssetUri(tag, name),
         options: Options(
           followRedirects: false,
           validateStatus: (status) => status != null && status < 400,
@@ -220,6 +253,10 @@ class Request {
         logLevel: LogLevel.warning,
       );
     }
+    return {'tag_name': await _stableReleaseTagFromRedirect()};
+  }
+
+  Future<String> _stableReleaseTagFromRedirect() async {
     final response = await dio.get<void>(
       'https://github.com/$repository/releases/latest',
       options: Options(
@@ -233,15 +270,16 @@ class Request {
     if (tagIndex == 0 || tagIndex >= segments.length) {
       throw FormatException('No release tag in the redirect', location);
     }
-    return {'tag_name': segments[tagIndex]};
+    return segments[tagIndex];
   }
 
-  Future<String> downloadVerifiedRelease({
+  Future<({String path, String sha256})> downloadVerifiedRelease({
     required String tag,
     required String name,
     required String directory,
     ProgressCallback? onReceiveProgress,
     CancelToken? cancelToken,
+    bool allowMetered = true,
   }) async {
     final checksums = updateChecksumsName(tag);
     final sums = await _releaseFile(
@@ -266,6 +304,7 @@ class Request {
           title: name,
           onReceiveProgress: onReceiveProgress ?? (_, _) {},
           cancelToken: cancelToken ?? CancelToken(),
+          allowMetered: allowMetered,
         );
       } else {
         await releaseDio.downloadUri(
@@ -279,7 +318,7 @@ class Request {
     if (await fileSha256(path) != expected) {
       throw ReleaseNotVerifiedException(name);
     }
-    return path;
+    return (path: path, sha256: expected);
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:aerove_concord/common/app_update.dart';
 import 'package:aerove_concord/common/release_asset.dart';
 import 'package:aerove_concord/common/release_version.dart';
+import 'package:aerove_concord/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/app_paths.dart';
@@ -144,6 +145,62 @@ void main() {
       await fileSha256(file.path),
       sha256.convert(utf8.encode('package')).toString(),
     );
+  });
+
+  test('restores only an installable, opted-in APK from app storage', () async {
+    final root = await Directory.systemTemp.createTemp('pending_update');
+    addTearDown(() => root.delete(recursive: true));
+    final download = await File('${root.path}/download').writeAsString('apk');
+    final digest = await fileSha256(download.path);
+    final dir = '${root.path}/update';
+    final assets = releaseAssetsFor(Abi.androidArm64, replaceable: false);
+    const tag = 'concord-v0.2.1-pre.2';
+    final name = updateAssetName(tag, assets.first);
+    var verifications = 0;
+    Future<void> verify(String path, String sha256) async {
+      verifications++;
+      if (await fileSha256(path) != sha256) {
+        throw const FormatException('Wrong APK checksum');
+      }
+    }
+
+    final pending = await stageAndroidUpdate(
+      directory: dir,
+      tag: tag,
+      name: name,
+      download: (path: download.path, sha256: digest),
+      verify: verify,
+    );
+    await download.delete();
+
+    Future<UpdateReady?> restore(UpdateChannel channel, String installed) {
+      return restoreAndroidUpdate(
+        directory: dir,
+        channel: channel,
+        installedVersion: installed,
+        assets: assets,
+        verify: verify,
+      );
+    }
+
+    expect(await restore(UpdateChannel.stable, '0.2.0'), isNull);
+    expect(await restore(UpdateChannel.pre, '0.2.1'), isNull);
+    expect(verifications, 1);
+    final restored = (await restore(UpdateChannel.pre, '0.2.0'))!;
+    expect(restored.path, pending.path);
+    expect(restored.sha256, digest);
+    expect(verifications, 2);
+
+    await File(pending.path).writeAsString('corrupted');
+    await expectLater(
+      restore(UpdateChannel.pre, '0.2.0'),
+      throwsFormatException,
+    );
+    await File('$dir/ready.json').writeAsString(
+      jsonEncode({'tag': tag, 'name': '../$name', 'sha256': digest}),
+    );
+    expect(await restore(UpdateChannel.pre, '0.2.0'), isNull);
+    expect(verifications, 3);
   });
 
   test('windowsUpdateArguments installs silently on behalf of a pid', () {

@@ -183,7 +183,7 @@ void main() {
   setUpAll(() {
     globalState.packageInfo = PackageInfo(
       appName: 'FlClash',
-      packageName: 'com.follow.clash',
+      packageName: packageName,
       version: _runningVersion,
       buildNumber: '1',
     );

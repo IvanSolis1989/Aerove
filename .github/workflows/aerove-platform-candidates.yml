@@ -4,6 +4,18 @@ run-name: AEROVE candidate packages · ${{ github.sha }}
 on:
   push:
     branches: [codex/restore-aerove-optics]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Trusted main-only Android preview or the stable 15-package set
+        required: true
+        type: choice
+        options: [stable, preview]
+        default: stable
+      preview_version:
+        description: For trusted preview only, e.g. 0.2.1-pre.7+2026123007
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -17,6 +29,10 @@ env:
   CANDIDATE_VERSION: '0.2.1-pre.6+2026123005'
   CANDIDATE_TAG: concord-v0.2.1-pre.6+2026123005
   CANDIDATE_FILE_VERSION: '0.2.1-pre.6.2026123005'
+  STABLE_VERSION: '0.2.1+2026123006'
+  STABLE_TAG: concord-v0.2.1
+  STABLE_FILE_VERSION: '0.2.1'
+  ANDROID_PRODUCTION_CERT_SHA256: ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6
   FLUTTER_VERSION: '3.50.3'
   FLUTTER_REVISION: 493b58a7f990b9f69491a0116208c713946ece77
   GO_VERSION: '1.27.3'
@@ -31,9 +47,176 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    name: Plan the trusted AEROVE package set
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/codex/restore-aerove-optics') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      channel: ${{ steps.plan.outputs.channel }}
+      build_version: ${{ steps.plan.outputs.build_version }}
+      file_version: ${{ steps.plan.outputs.file_version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      last_distributed_version_code: ${{ steps.plan.outputs.last_distributed_version_code }}
+      minimum_release_version: ${{ steps.plan.outputs.minimum_release_version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+
+      - name: Validate the source channel and published version-code floor
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.channel }}
+          PREVIEW_VERSION: ${{ inputs.preview_version }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          env = os.environ
+          repo = env['GITHUB_REPOSITORY']
+          event = env['GITHUB_EVENT_NAME']
+          ref = env['GITHUB_REF']
+          source_version = next((line.split(':', 1)[1].strip() for line in Path('apps/aerove-concord/pubspec.yaml').read_text(encoding='utf-8').splitlines() if line.startswith('version:')), None)
+          if not source_version:
+              raise SystemExit('AEROVE pubspec version is missing')
+
+          if event == 'push':
+              if ref != 'refs/heads/codex/restore-aerove-optics':
+                  raise SystemExit('The internal pre workflow only accepts the optical development branch')
+              if source_version == env['CANDIDATE_VERSION']:
+                  mode, channel, build_version = 'pre', 'pre', env['CANDIDATE_VERSION']
+                  file_version, tag = env['CANDIDATE_FILE_VERSION'], env['CANDIDATE_TAG']
+              elif source_version == env['STABLE_VERSION']:
+                  print('Stable pubspec on the development branch: skip the internal pre package matrix')
+                  mode, channel, build_version = 'skip', 'pre', source_version
+                  file_version, tag = env['STABLE_FILE_VERSION'], env['STABLE_TAG']
+              else:
+                  raise SystemExit('The development branch version is neither the current internal pre nor the authorized stable version')
+          elif event == 'workflow_dispatch':
+              if ref != 'refs/heads/main':
+                  raise SystemExit('Trusted package dispatch requires the main branch')
+              requested = env['MODE']
+              if requested == 'stable':
+                  if source_version != env['STABLE_VERSION']:
+                      raise SystemExit('Stable dispatch requires the exact authorized stable pubspec version')
+                  mode, channel, build_version = 'stable', 'stable', env['STABLE_VERSION']
+                  file_version, tag = env['STABLE_FILE_VERSION'], env['STABLE_TAG']
+              elif requested == 'preview':
+                  build_version = env['PREVIEW_VERSION']
+                  if source_version != build_version:
+                      raise SystemExit('Trusted preview pubspec must equal the dispatched preview version')
+                  match = re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-pre\.([1-9][0-9]*)\+([1-9][0-9]*)', build_version)
+                  if match is None:
+                      raise SystemExit('Trusted preview needs X.Y.Z-pre.N+build')
+                  preview_core = tuple(int(part) for part in match.groups()[:3])
+                  stable_core = tuple(int(part) for part in env['STABLE_VERSION'].split('+', 1)[0].split('.'))
+                  if preview_core <= stable_core:
+                      raise SystemExit('Trusted preview version must sort after the configured stable version')
+                  channel, mode = 'preview', 'preview'
+                  file_version, tag = build_version.replace('+', '.'), f'concord-v{build_version}'
+              else:
+                  raise SystemExit('Unsupported trusted dispatch channel')
+          else:
+              raise SystemExit('Unsupported workflow event')
+
+          if mode == 'skip':
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                  print('mode=skip', file=output)
+                  print('channel=pre', file=output)
+                  print(f'build_version={build_version}', file=output)
+                  print(f'file_version={file_version}', file=output)
+                  print(f'tag={tag}', file=output)
+                  print('last_distributed_version_code=0', file=output)
+                  print('matrix={\"include\":[]}', file=output)
+                  print(f'minimum_release_version={env["STABLE_FILE_VERSION"]}', file=output)
+              print('Stable pubspec on the development branch: skip the internal pre package matrix')
+              raise SystemExit(0)
+
+          # Read all published official stable and prerelease AEROVE releases. A missing or
+          # unverifiable concord BUILD_INFO is a blocker because its versionCode may be installed.
+          pages = json.loads(subprocess.check_output([
+              'gh', 'api', '--paginate', '--slurp',
+              f'repos/{repo}/releases?per_page=100',
+          ]))
+          highest = 2026122902
+          cert = env['ANDROID_PRODUCTION_CERT_SHA256']
+          for page in pages:
+              for release in page:
+                  release_tag = release.get('tag_name', '')
+                  if release.get('draft') is not False or not release.get('published_at'):
+                      continue
+                  if not re.fullmatch(r'concord-v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+(?:\+[0-9]+)?)?', release_tag):
+                      continue
+                  infos = [asset for asset in release.get('assets', []) if asset.get('name') == 'BUILD_INFO.json' and asset.get('state') == 'uploaded']
+                  has_current_product_assets = any(asset.get('name', '').startswith('AEROVE-Concord-') for asset in release.get('assets', []))
+                  if not infos and not has_current_product_assets:
+                      # Ignore revoked/empty test releases and releases for the older product.
+                      continue
+                  if len(infos) != 1:
+                      raise SystemExit(f'{release_tag}: missing or duplicate published BUILD_INFO.json')
+                  info = json.loads(subprocess.check_output([
+                      'gh', 'api', '-H', 'Accept: application/octet-stream',
+                      f"repos/{repo}/releases/assets/{infos[0]['id']}",
+                  ]))
+                  if info.get('applicationId') != 'dev.aerove.concord':
+                      continue
+                  signer = info.get('signerSha256')
+                  if not isinstance(signer, str) or not re.fullmatch(r'[0-9a-f]{64}', signer):
+                      raise SystemExit(f'{release_tag}: published package has no verifiable Android signer')
+                  if signer != cert:
+                      continue
+                  code = info.get('versionCode')
+                  if isinstance(code, str) and code.isdecimal():
+                      code = int(code)
+                  if type(code) is not int or code <= 0:
+                      raise SystemExit(f'{release_tag}: published Android versionCode is invalid')
+                  highest = max(highest, code)
+
+          requested_code = int(build_version.rsplit('+', 1)[1])
+          if requested_code <= highest:
+              raise SystemExit(f'Android versionCode {requested_code} is not greater than last distributed {highest}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'mode={mode}', file=output)
+              print(f'channel={channel}', file=output)
+              print(f'build_version={build_version}', file=output)
+              print(f'file_version={file_version}', file=output)
+              print(f'tag={tag}', file=output)
+              print(f'last_distributed_version_code={highest}', file=output)
+              print(f'minimum_release_version={env["STABLE_FILE_VERSION"]}', file=output)
+              rows = [
+                  {'group': 'windows-amd64', 'platform': 'windows', 'runner': 'windows-2022', 'arch': 'amd64', 'formats': 'exe,zip', 'flutter-channel': 'master', 'rust-targets': 'x86_64-pc-windows-msvc'},
+                  {'group': 'windows-arm64', 'platform': 'windows', 'runner': 'windows-11-arm', 'arch': 'arm64', 'formats': 'exe,zip', 'flutter-channel': 'master', 'rust-targets': 'aarch64-pc-windows-msvc'},
+                  {'group': 'macos-amd64', 'platform': 'macos', 'runner': 'macos-15-intel', 'arch': 'amd64', 'formats': 'dmg', 'flutter-channel': 'stable', 'rust-targets': 'x86_64-apple-darwin'},
+                  {'group': 'macos-arm64', 'platform': 'macos', 'runner': 'macos-26', 'arch': 'arm64', 'formats': 'dmg', 'flutter-channel': 'stable', 'rust-targets': 'aarch64-apple-darwin'},
+                  {'group': 'linux-amd64', 'platform': 'linux', 'runner': 'ubuntu-22.04', 'arch': 'amd64', 'formats': 'deb,rpm,appimage', 'flutter-channel': 'stable', 'rust-targets': 'x86_64-unknown-linux-gnu'},
+                  {'group': 'linux-arm64', 'platform': 'linux', 'runner': 'ubuntu-24.04-arm', 'arch': 'arm64', 'formats': 'deb,rpm,appimage', 'flutter-channel': 'master', 'rust-targets': 'aarch64-unknown-linux-gnu'},
+              ]
+              if mode == 'preview':
+                  rows = []
+              print('matrix=' + json.dumps({'include': rows}, separators=(',', ':')), file=output)
+          print(f'Planned {mode}/{channel} for {tag}; Android code {requested_code} > published floor {highest}')
+          PY
+
   build:
     name: Candidate · ${{ matrix.group }}
-    if: github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/restore-aerove-optics'
+    needs: [plan]
+    if: >-
+      !cancelled() && github.repository == 'IvanSolis1989/Aerove' &&
+      (needs.plan.outputs.mode == 'pre' || needs.plan.outputs.mode == 'stable')
     # Use the last digit to alternate runners when retrying after an acquisition failure.
     runs-on: >-
       ${{ matrix.group == 'macos-arm64' &&
@@ -43,21 +226,17 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {group: android, platform: android, runner: ubuntu-24.04, arch: split, formats: apk, flutter-channel: stable, rust-targets: 'aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android'}
-          - {group: windows-amd64, platform: windows, runner: windows-2022, arch: amd64, formats: 'exe,zip', flutter-channel: master, rust-targets: x86_64-pc-windows-msvc}
-          - {group: windows-arm64, platform: windows, runner: windows-11-arm, arch: arm64, formats: 'exe,zip', flutter-channel: master, rust-targets: aarch64-pc-windows-msvc}
-          - {group: macos-amd64, platform: macos, runner: macos-15-intel, arch: amd64, formats: dmg, flutter-channel: stable, rust-targets: x86_64-apple-darwin}
-          - {group: macos-arm64, platform: macos, runner: macos-26, arch: arm64, formats: dmg, flutter-channel: stable, rust-targets: aarch64-apple-darwin}
-          - {group: linux-amd64, platform: linux, runner: ubuntu-22.04, arch: amd64, formats: 'deb,rpm,appimage', flutter-channel: stable, rust-targets: x86_64-unknown-linux-gnu}
-          - {group: linux-arm64, platform: linux, runner: ubuntu-24.04-arm, arch: arm64, formats: 'deb,rpm,appimage', flutter-channel: master, rust-targets: aarch64-unknown-linux-gnu}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       CANDIDATE_GROUP: ${{ matrix.group }}
       PLATFORM: ${{ matrix.platform }}
       ARCHITECTURE: ${{ matrix.arch }}
       PACKAGE_FORMATS: ${{ matrix.formats }}
       RUST_TARGETS: ${{ matrix.rust-targets }}
+      BUILD_CHANNEL: ${{ needs.plan.outputs.channel }}
+      BUILD_VERSION: ${{ needs.plan.outputs.build_version }}
+      BUILD_FILE_VERSION: ${{ needs.plan.outputs.file_version }}
+      BUILD_TAG: ${{ needs.plan.outputs.tag }}
 
     steps:
       - name: Enable Windows long paths
@@ -74,14 +253,19 @@ jobs:
       - name: Verify source identity and initialize the pinned core
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(sed -n 's/^version: //p' "$APP_DIRECTORY/pubspec.yaml" | tr -d '\r')" = "$CANDIDATE_VERSION"
-          test "concord-v$CANDIDATE_VERSION" = "$CANDIDATE_TAG"
-          test "${CANDIDATE_VERSION/+/.}" = "$CANDIDATE_FILE_VERSION"
+          test "$(sed -n 's/^version: //p' "$APP_DIRECTORY/pubspec.yaml" | tr -d '\r')" = "$BUILD_VERSION"
+          if [[ "$BUILD_CHANNEL" == pre ]]; then
+            test "concord-v$BUILD_VERSION" = "$BUILD_TAG"
+            test "${BUILD_VERSION/+/.}" = "$BUILD_FILE_VERSION"
+          else
+            test "$BUILD_FILE_VERSION" = "${BUILD_VERSION%%+*}"
+            test "concord-v$BUILD_FILE_VERSION" = "$BUILD_TAG"
+          fi
           core="$APP_DIRECTORY/concord"
           git submodule update --init --recursive -- "$core"
           test "$(git -C "$core" rev-parse HEAD)" = "$(git rev-parse "HEAD:$core")"
           bash "$APP_DIRECTORY/tool/verify_prism_source.sh"
-          printf 'AEROVE %s (%s), %s\n' "$CANDIDATE_VERSION" "$CANDIDATE_TAG" "$CANDIDATE_GROUP"
+          printf 'AEROVE %s (%s), %s\n' "$BUILD_VERSION" "$BUILD_TAG" "$CANDIDATE_GROUP"
           printf 'Source %s, tree %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
           git submodule status --recursive -- "$core"
           printf 'CANDIDATE_DIST=%s/aerove-platform/dist\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -232,34 +416,6 @@ jobs:
           test "$("$bin/appdmg" --version 2>&1)" = "node-appdmg v$APPDMG_VERSION"
           printf '%s\n' "$bin" >> "$GITHUB_PATH"
 
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        if: matrix.platform == 'android'
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        if: matrix.platform == 'android'
-        with:
-          packages: platform-tools platforms;android-37 build-tools;37.0.0
-          log-accepted-android-sdk-licenses: false
-          cmdline-tools-version: '16111833'
-
-      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
-        if: matrix.platform == 'android'
-        id: ndk
-        with:
-          ndk-version: ${{ env.NDK_VERSION }}
-          link-to-sdk: true
-
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
-        if: matrix.platform == 'android'
-        with:
-          cache-read-only: true
-
-      - uses: ./.github/actions/maven-central-mirror
-        if: matrix.platform == 'android'
-
       - name: Verify dependency inputs and resolve packages
         working-directory: apps/aerove-concord
         run: |
@@ -268,7 +424,6 @@ jobs:
           rustc --version
           rustc "+$NATIVE_RUST_VERSION" --version
           go version
-          if [[ "$PLATFORM" = android ]]; then java -version; fi
           if [[ "$PLATFORM" = linux ]]; then cmake --version; fi
           "$CANDIDATE_PYTHON" - <<'PY'
           import hashlib
@@ -288,38 +443,36 @@ jobs:
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.yaml pubspec.lock
 
-      - name: Build the three Android ABIs with a single temporary signing key
-        if: matrix.platform == 'android'
-        id: android_package
-        continue-on-error: true
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: bash .github/scripts/verify-platform-android.sh "$GITHUB_SHA" "$CANDIDATE_DIST"
-
       - name: Build once and package every requested desktop format
-        if: matrix.platform != 'android'
         id: desktop_package
-        continue-on-error: true
+        continue-on-error: ${{ needs.plan.outputs.mode == 'pre' }}
         working-directory: apps/aerove-concord
         env:
-          AEROVE_DESKTOP_PREVIEW: 'true'
+          AEROVE_DESKTOP_PREVIEW: ${{ needs.plan.outputs.mode == 'pre' && 'true' || 'false' }}
           INNO_OUTCOME: ${{ steps.inno.outcome }}
         run: |
           formats="$PACKAGE_FORMATS"
           if [[ "$PLATFORM" = windows && "$INNO_OUTCOME" != success ]]; then
-            echo '::warning::The pinned Setup compiler is unavailable; retaining the portable target'
-            formats=zip
+            if [[ "$BUILD_CHANNEL" = pre ]]; then
+              echo '::warning::The pinned Setup compiler is unavailable; retaining the portable target'
+              formats=zip
+            else
+              echo '::error::The pinned Setup compiler is required for the stable Windows package set'
+              exit 1
+            fi
           fi
-          dart tool/package.dart "$PLATFORM" --arch "$ARCHITECTURE" --targets "$formats" \
-            --env pre --tag "$CANDIDATE_TAG" --desktop-preview --keep-successful-targets --out "$CANDIDATE_DIST"
+          args=("$PLATFORM" --arch "$ARCHITECTURE" --targets "$formats" --env "$BUILD_CHANNEL" --tag "$BUILD_TAG" --out "$CANDIDATE_DIST")
+          if [[ "$BUILD_CHANNEL" = pre ]]; then
+            args+=(--desktop-preview --keep-successful-targets)
+          fi
+          dart tool/package.dart "${args[@]}"
 
       - name: Stage the verified subset of packages
         if: >-
           ${{ !cancelled() &&
-              (steps.android_package.outcome == 'success' || steps.android_package.outcome == 'failure' ||
-               steps.desktop_package.outcome == 'success' || steps.desktop_package.outcome == 'failure') }}
+              (steps.desktop_package.outcome == 'success' || steps.desktop_package.outcome == 'failure') }}
         id: stage
-        continue-on-error: true
+        continue-on-error: ${{ needs.plan.outputs.mode == 'pre' }}
         run: |
           "$CANDIDATE_PYTHON" - <<'PY'
           import hashlib
@@ -333,9 +486,11 @@ jobs:
           source = Path(os.environ['CANDIDATE_DIST'])
           output = Path(os.environ['VERIFIED_DIST'])
           commit = os.environ['GITHUB_SHA']
-          version = os.environ['CANDIDATE_VERSION']
-          file_version = os.environ['CANDIDATE_FILE_VERSION']
+          version = os.environ['BUILD_VERSION']
+          file_version = os.environ['BUILD_FILE_VERSION']
           platform = os.environ['PLATFORM']
+          channel = os.environ['BUILD_CHANNEL']
+          tag = os.environ['BUILD_TAG']
           arch = os.environ['ARCHITECTURE']
           package_prefix = f'AEROVE-Concord-{file_version}'
           checksum_name = f'{package_prefix}-SHA256SUMS'
@@ -347,13 +502,11 @@ jobs:
               raise SystemExit('The packager used a different candidate version')
 
           formats = {
-              'apk': ('apk', None), 'dmg': ('dmg', None),
+              'dmg': ('dmg', None),
               'exe': ('exe', 'setup'), 'zip': ('zip', 'portable'),
               'deb': ('deb', None), 'rpm': ('rpm', None), 'appimage': ('AppImage', None),
           }
           targets = [
-              (abi, 'apk') for abi in ('arm64', 'armv7', 'amd64')
-          ] if platform == 'android' else [
               (arch, fmt) for fmt in os.environ['PACKAGE_FORMATS'].split(',')
           ]
           by_name = {}
@@ -372,8 +525,7 @@ jobs:
               raise SystemExit('The package manifest contains an unexpected target')
 
           verified = []
-          signers = set()
-          evidence = output.parent / 'evidence'
+          evidence = output / 'evidence' if channel == 'stable' else output.parent / 'evidence'
           for name, (abi, fmt, form) in identities.items():
               try:
                   entry = by_name.get(name)
@@ -382,7 +534,7 @@ jobs:
                   file = source / name
                   digest = entry['sha256']
                   if (entry['commit'], entry['channel'], entry['version'], entry['os'], entry['arch'], entry['form']) != (
-                      commit, 'pre', file_version, platform, abi, form
+                      commit, channel, file_version, platform, abi, form
                   ):
                       raise ValueError('package manifest identity mismatch')
                   hashed = hashlib.sha256()
@@ -391,19 +543,14 @@ jobs:
                           hashed.update(chunk)
                   if hashed.hexdigest() != digest or file.stat().st_size != entry['size']:
                       raise ValueError('package SHA-256 or length does not match')
-                  if platform == 'android':
-                      signer = entry['signerSha256']
-                      if not re.fullmatch(r'[0-9a-f]{64}', signer):
-                          raise ValueError('missing verified Android test signer')
-                      signers.add(signer)
-                  elif platform == 'windows':
+                  if platform == 'windows':
                       flutter_arch = 'x64' if abi == 'amd64' else 'arm64'
                       build_directory = Path(os.environ['APP_DIRECTORY']).resolve() / f'build/windows/{flutter_arch}/runner/Release'
                       subprocess.run([
                           'pwsh', '-NoProfile', '-File', '.github/scripts/verify-platform-windows.ps1',
                           '-Manifest', str(manifest_path), '-Architecture', abi,
                           '-BuildDirectory', str(build_directory),
-                          '-ExpectedCommit', commit, '-ExpectedChannel', 'pre',
+                          '-ExpectedCommit', commit, '-ExpectedChannel', channel,
                           '-ExpectedVersion', file_version, '-ExpectedBuildVersion', version, '-Format', fmt,
                       ], check=True)
                       if fmt == 'exe':
@@ -414,14 +561,21 @@ jobs:
                       number, build = version.split('+')
                       subprocess.run([
                           'bash', '.github/scripts/verify-platform-macos.sh', '--arch', abi,
-                          '--dmg', str(file), '--bundle-id', 'dev.aerove.concord.preview',
-                          '--version', number.split('-')[0], '--build-number', build,
+                          '--dmg', str(file), '--bundle-id', 'dev.aerove.concord' if channel == 'stable' else 'dev.aerove.concord.preview',
+                          '--version', file_version if channel == 'stable' else number.split('-')[0],
+                          '--build-number', build, '--channel', channel,
                       ], check=True)
                   else:
-                      subprocess.run([
-                          'bash', '.github/scripts/verify-platform-linux.sh', str(source),
-                          abi, file_version, commit, fmt,
-                      ], check=True)
+                      if channel == 'stable':
+                          subprocess.run([
+                              'bash', '.github/scripts/verify-platform-linux.sh', str(source),
+                              abi, file_version, commit, fmt, channel, version.rsplit('+', 1)[1],
+                          ], check=True)
+                      else:
+                          subprocess.run([
+                              'bash', '.github/scripts/verify-platform-linux.sh', str(source),
+                              abi, file_version, commit, fmt,
+                          ], check=True)
                   output.mkdir(parents=True, exist_ok=True)
                   shutil.copyfile(file, output / name)
                   verified.append(entry)
@@ -429,8 +583,6 @@ jobs:
               except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as exc:
                   print(f'::error::{name}: {exc}', flush=True)
 
-          if platform == 'android' and len(signers) > 1:
-              raise SystemExit('The APKs do not share one temporary signer')
           if verified:
               verified.sort(key=lambda row: row['name'])
               (output / 'manifest.json').write_text(
@@ -441,17 +593,19 @@ jobs:
                   ''.join(f"{row['sha256']}  {row['name']}\n" for row in verified),
                   encoding='utf-8', newline='\n',
               )
-              receipt = {
-                  'commit': commit, 'version': version, 'group': os.environ['CANDIDATE_GROUP'],
-                  'runId': int(os.environ['GITHUB_RUN_ID']), 'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
-              }
-              if platform == 'android':
-                  receipt['androidSignerSha256'] = next(iter(signers))
-                  report = source / 'android-verification.json'
-                  if report.is_file():
-                      evidence.mkdir(parents=True, exist_ok=True)
-                      shutil.copyfile(report, evidence / report.name)
-              (output / 'candidate-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+              if channel == 'pre':
+                  receipt = {
+                      'commit': commit, 'version': version, 'group': os.environ['CANDIDATE_GROUP'],
+                      'runId': int(os.environ['GITHUB_RUN_ID']), 'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+                  }
+                  (output / 'candidate-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+              else:
+                  receipt = {
+                      'commit': commit, 'version': file_version, 'buildVersion': version,
+                      'channel': channel, 'tag': tag, 'group': os.environ['CANDIDATE_GROUP'],
+                      'runId': int(os.environ['GITHUB_RUN_ID']), 'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+                  }
+                  (output / 'release-group-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
               with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as handle:
                   print('has_artifacts=true', file=handle)
                   if evidence.is_dir():
@@ -461,7 +615,7 @@ jobs:
           PY
 
       - name: Upload verified packages even when another target failed
-        if: ${{ !cancelled() && steps.stage.outputs.has_artifacts == 'true' }}
+        if: ${{ !cancelled() && steps.stage.outputs.has_artifacts == 'true' && (needs.plan.outputs.mode == 'pre' || steps.stage.outcome == 'success') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aerove-platform-${{ github.sha }}-${{ github.run_id }}-${{ matrix.group }}-a${{ github.run_attempt }}
@@ -470,7 +624,7 @@ jobs:
           retention-days: 7
           compression-level: 0
       - name: Upload platform inspection metadata
-        if: ${{ !cancelled() && steps.stage.outputs.has_evidence == 'true' }}
+        if: ${{ !cancelled() && needs.plan.outputs.mode == 'pre' && steps.stage.outputs.has_evidence == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aerove-platform-evidence-${{ github.sha }}-${{ github.run_id }}-${{ matrix.group }}-a${{ github.run_attempt }}
@@ -481,14 +635,155 @@ jobs:
       - name: Require every target in this job to pass
         if: ${{ !cancelled() }}
         env:
-          PACKAGING: ${{ steps.android_package.outcome == 'skipped' && steps.desktop_package.outcome || steps.android_package.outcome }}
+          PACKAGING: ${{ steps.desktop_package.outcome }}
           STAGING: ${{ steps.stage.outcome }}
         run: test "$PACKAGING" = success && test "$STAGING" = success
 
+  android_production:
+    name: Signed Android · ${{ needs.plan.outputs.mode }}
+    needs: plan
+    if: >-
+      github.repository == 'IvanSolis1989/Aerove' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      (needs.plan.outputs.mode == 'stable' || needs.plan.outputs.mode == 'preview')
+    environment: android-production
+    concurrency:
+      group: aerove-android-signed-distribution
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      ANDROID_BUILD_CHANNEL: ${{ needs.plan.outputs.channel }}
+      BUILD_VERSION: ${{ needs.plan.outputs.build_version }}
+      FILE_VERSION: ${{ needs.plan.outputs.file_version }}
+      BUILD_TAG: ${{ needs.plan.outputs.tag }}
+      ANDROID_LAST_DISTRIBUTED_VERSION_CODE: ${{ needs.plan.outputs.last_distributed_version_code }}
+      ANDROID_MINIMUM_RELEASE_VERSION: ${{ needs.plan.outputs.minimum_release_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check the exact source, version and Concord revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "DIST=$RUNNER_TEMP/aerove-signed-android" >> "$GITHUB_ENV"
+          test "$(sed -n 's/^version: //p' "$APP_DIRECTORY/pubspec.yaml")" = "$BUILD_VERSION"
+          core="$APP_DIRECTORY/concord"
+          git submodule update --init --recursive -- "$core"
+          test "$(git -C "$core" rev-parse HEAD)" = "$(git rev-parse "HEAD:$core")"
+          bash "$APP_DIRECTORY/tool/verify_prism_source.sh"
+
+      - uses: ./.github/actions/flutter
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install the pinned native plugin targets
+        run: |
+          rustup toolchain install "$NATIVE_RUST_VERSION" --profile minimal \
+            --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools platforms;android-37 build-tools;37.0.0
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '16111833'
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-disabled: true
+      - uses: ./.github/actions/maven-central-mirror
+
+      - name: Resolve signed build inputs and reject published tags
+        working-directory: apps/aerove-concord
+        run: |
+          set -euo pipefail
+          test "$(git -C "$FLUTTER_ROOT" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          bundle=concord/assets/ca-certificates.crt
+          if [[ ! -s "$bundle" ]]; then
+            curl -fsSL --retry 3 "https://curl.se/ca/$CA_BUNDLE" -o "$bundle"
+          fi
+          printf '%s  %s\n' "$CA_BUNDLE_SHA256" "$bundle" | sha256sum -c -
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.yaml pubspec.lock
+          refs=$(git ls-remote --refs https://github.com/IvanSolis1989/Aerove.git refs/heads/main "refs/tags/$BUILD_TAG")
+          test "$refs" = "$GITHUB_SHA"$'\t'refs/heads/main
+
+      - name: Sign the three Android ABIs and verify production identity
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_STABLE_VERSION: ${{ needs.plan.outputs.build_version }}
+          ANDROID_STABLE_TAG: ${{ needs.plan.outputs.tag }}
+          ANDROID_PREVIEW_VERSION: ${{ needs.plan.outputs.build_version }}
+          ANDROID_PREVIEW_TAG: ${{ needs.plan.outputs.tag }}
+          AEROVE_CONCORD_KEYSTORE_BASE64: ${{ secrets.AEROVE_CONCORD_KEYSTORE_BASE64 }}
+          AEROVE_CONCORD_STORE_PASSWORD: ${{ secrets.AEROVE_CONCORD_STORE_PASSWORD }}
+          AEROVE_CONCORD_KEY_ALIAS: ${{ secrets.AEROVE_CONCORD_KEY_ALIAS }}
+          AEROVE_CONCORD_KEY_PASSWORD: ${{ secrets.AEROVE_CONCORD_KEY_PASSWORD }}
+        run: bash .github/scripts/verify-platform-android.sh "$GITHUB_SHA" "$DIST"
+
+      - name: Bind the signed Android group to its build run
+        run: |
+          set -euo pipefail
+          cd "$DIST"
+          sha256sum -c "AEROVE-Concord-$FILE_VERSION-SHA256SUMS"
+          jq -e --arg pin "$ANDROID_PRODUCTION_CERT_SHA256" \
+            '(.artifacts | length) == 3 and all(.artifacts[]; .signerSha256 == $pin)' manifest.json >/dev/null
+          jq -n --arg commit "$GITHUB_SHA" --arg tag "$BUILD_TAG" --arg version "$FILE_VERSION" \
+            --arg build "$BUILD_VERSION" --arg channel "$ANDROID_BUILD_CHANNEL" \
+            --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg signer "$ANDROID_PRODUCTION_CERT_SHA256" \
+            '{commit:$commit, version:$version, buildVersion:$build, tag:$tag, channel:$channel,
+              group:"android", runId:$run, runAttempt:$attempt, androidSignerSha256:$signer}' \
+            > release-group-receipt.json
+
+      - name: Retain the verified signed APKs and build receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aerove-platform-${{ github.sha }}-${{ github.run_id }}-android-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aerove-signed-android
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
   aggregate:
-    name: Verify and merge the 15 candidate packages
-    needs: build
-    if: ${{ !cancelled() && github.repository == 'IvanSolis1989/Aerove' && github.ref == 'refs/heads/codex/restore-aerove-optics' }}
+    name: Verify the complete ${{ needs.plan.outputs.mode }} package set
+    needs: [plan, build, android_production]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      github.repository == 'IvanSolis1989/Aerove' &&
+      ((needs.plan.outputs.mode == 'pre' && needs.build.result == 'success' &&
+         github.ref == 'refs/heads/codex/restore-aerove-optics') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        needs.android_production.result == 'success' &&
+        ((needs.plan.outputs.mode == 'stable' && needs.build.result == 'success') ||
+         (needs.plan.outputs.mode == 'preview' && needs.build.result == 'skipped'))))
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      BUILD_VERSION: ${{ needs.plan.outputs.build_version }}
+      FILE_VERSION: ${{ needs.plan.outputs.file_version }}
+      BUILD_TAG: ${{ needs.plan.outputs.tag }}
+      ANDROID_LAST_DISTRIBUTED_VERSION_CODE: ${{ needs.plan.outputs.last_distributed_version_code }}
+      ANDROID_MINIMUM_RELEASE_VERSION: ${{ needs.plan.outputs.minimum_release_version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -500,7 +795,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Fetch the same run's original candidate archives
+      - name: Fetch the original group archives from this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -544,14 +839,27 @@ jobs:
 
       - name: Recheck all hashes, identities and provenance
         run: |
+          set -euo pipefail
           base="$RUNNER_TEMP/aerove-platform"
-          python3 .github/scripts/verify-platform-candidates.py \
-            --version "$CANDIDATE_VERSION" --commit "$GITHUB_SHA" \
-            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --artifact-index "$base/artifact-index.json" --archives "$base/archives" --out "$base/merged"
-          printf 'Verified all 15 candidate packages from commit %s.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          args=(--commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+                --artifact-index "$base/artifact-index.json" --archives "$base/archives" --out "$base/merged")
+          if [[ "$MODE" = pre ]]; then
+            args+=(--version "$BUILD_VERSION" --exclude-android)
+          else
+            args+=(--channel "$MODE" --version "$FILE_VERSION" --build-version "$BUILD_VERSION"
+                   --release-tag "$BUILD_TAG" --expected-android-signer "$ANDROID_PRODUCTION_CERT_SHA256"
+                   --last-distributed-version-code "$ANDROID_LAST_DISTRIBUTED_VERSION_CODE"
+                   --minimum-release-version "$ANDROID_MINIMUM_RELEASE_VERSION"
+                   --source-tree "$(git rev-parse HEAD^{tree})"
+                   --concord-sha "$(git rev-parse "HEAD:$APP_DIRECTORY/concord")")
+            if [[ "$MODE" = preview ]]; then
+              args+=(--android-only)
+            fi
+          fi
+          python3 .github/scripts/verify-platform-candidates.py "${args[@]}"
+          printf 'Verified %s files for %s at %s.\n' "$MODE" "$BUILD_TAG" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the verified 15-package candidate set
+      - name: Upload the verified package set
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aerove-platform-set-${{ github.sha }}-${{ github.run_id }}-a${{ github.run_attempt }}

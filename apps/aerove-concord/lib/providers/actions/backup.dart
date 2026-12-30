@@ -163,11 +163,42 @@ class BackupAction extends _$BackupAction {
         vpnProps: config.vpnProps.copyWith(
           accessControlProps: accessControlProps,
         ),
+        patchClashConfig: _restoreGeoSettings(
+          config.patchClashConfig,
+          patchJson,
+        ),
       ),
     );
     if (unusableMixedPort(patchJson) case final value?) {
       dialogs.showMixedPortReset(value, config.patchClashConfig.mixedPort);
     }
+  }
+
+  PatchClashConfig _restoreGeoSettings(PatchClashConfig incoming, Object? raw) {
+    final current = ref.read(patchClashConfigProvider);
+    final fields = raw is Map ? raw : const {};
+    final sources = fields['geox-url'];
+    final restored = {
+      if (sources is Map)
+        for (final resource in GeoResource.values)
+          if (sources[resource.configKey] is String ||
+              (resource == GeoResource.GEOSITE &&
+                  sources['geo-site'] is String))
+            resource: ?incoming.geoXUrl[resource],
+    };
+    final migrated = restored.withCurrentDefaults();
+    return incoming.copyWith(
+      geoXUrl: {
+        ...current.geoXUrl,
+        for (final resource in restored.keys) resource: migrated[resource]!,
+      },
+      geoAutoUpdate: fields['geo-auto-update'] is bool
+          ? incoming.geoAutoUpdate
+          : current.geoAutoUpdate,
+      geoUpdateInterval: fields['geo-update-interval'] is num
+          ? incoming.geoUpdateInterval
+          : current.geoUpdateInterval,
+    );
   }
 
   /// The files go in before the rows that name them, so the returned callback

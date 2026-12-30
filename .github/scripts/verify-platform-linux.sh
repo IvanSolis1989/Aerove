@@ -7,15 +7,40 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 5 ]] || fail "usage: $0 DIST ARCH VERSION SOURCE_SHA deb|rpm|appimage"
+[[ $# -ge 5 && $# -le 7 ]] ||
+  fail "usage: $0 DIST ARCH VERSION SOURCE_SHA deb|rpm|appimage [pre|stable [BUILD_NUMBER]]"
 dist=$(realpath -- "$1")
 arch=$2
 version=$3
 source=$4
 format=$5
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+\.[0-9]+$ ]] ||
-  fail "expected a prerelease filename version with a build number"
+channel=${6:-pre}
 [[ $source =~ ^[0-9a-f]{40}$ ]] || fail "invalid candidate source SHA"
+
+case $channel in
+  pre)
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+\.[0-9]+$ ]] ||
+      fail "expected a prerelease filename version with a build number"
+    name=aerove-concord-preview
+    app_id=dev.aerove.concord.preview
+    build_number=${version##*.}
+    [[ $# -lt 7 || $7 == "$build_number" ]] || fail "prerelease build number does not match version"
+    build_version="${version%.*}+$build_number"
+    mime='x-scheme-handler/aerove-concord-preview;'
+    other_name=aerove-concord
+    ;;
+  stable)
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "expected a stable release version"
+    [[ $# -eq 7 && $7 =~ ^[0-9]+$ ]] || fail "stable needs a numeric build number"
+    build_number=$7
+    build_version="$version+$build_number"
+    name=aerove-concord
+    app_id=dev.aerove.concord
+    mime='x-scheme-handler/clash;x-scheme-handler/clashmeta;x-scheme-handler/flclash;'
+    other_name=aerove-concord-preview
+    ;;
+  *) fail "unsupported release channel $channel" ;;
+esac
 
 case $arch in
   amd64) machine='Advanced Micro Devices X86-64'; rpm_arch=x86_64; runtime_size=944632 ;;
@@ -28,11 +53,7 @@ case $format in
   *) fail "unsupported Linux format $format" ;;
 esac
 
-name=aerove-concord-preview
-app_id=dev.aerove.concord.preview
 unit="$name-helper.service"
-build_number=${version##*.}
-build_version="${version%.*}+$build_number"
 native_version="${build_version/-pre./~pre.}"
 asset_name="AEROVE-Concord-$version-linux-$arch.$extension"
 artifact="$dist/$asset_name"
@@ -40,11 +61,11 @@ checksums="AEROVE-Concord-$version-SHA256SUMS"
 [[ -f $artifact && ! -L $artifact ]] || fail "missing package $asset_name"
 
 entry=$(jq -ce --arg name "$asset_name" --arg arch "$arch" \
-  --arg version "$version" --arg source "$source" --arg sums "$checksums" '
+  --arg version "$version" --arg source "$source" --arg sums "$checksums" --arg channel "$channel" '
   select(.checksums == $sums) |
   [.artifacts[] | select(.name == $name)] |
   select(length == 1) | .[0] |
-  select(.arch == $arch and .os == "linux" and .channel == "pre" and
+  select(.arch == $arch and .os == "linux" and .channel == $channel and
     .version == $version and .commit == $source and .form == null)
 ' "$dist/manifest.json") || fail "manifest does not bind this Linux package"
 expected_sha=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' <<< "$entry")
@@ -79,11 +100,11 @@ case $format in
     sh -n "$scratch/control/postinst"
     sh -n "$scratch/control/postrm"
     grep -Fq "/opt/$name/$name /usr/bin/$name" "$scratch/control/postinst" ||
-      fail "Debian launcher is not preview-specific"
+      fail "Debian launcher does not match $channel identity"
     grep -Fq 'remove|purge' "$scratch/control/postrm" ||
       fail "Debian removal does not distinguish upgrades"
     uninstall=$(cat "$scratch/control/postrm")
-    [[ ! -e "$expanded/opt/aerove-concord" ]] || fail "Debian package owns the stable app directory"
+    [[ ! -e "$expanded/opt/$other_name" ]] || fail "Debian package owns the other channel's app directory"
     bundle="$expanded/opt/$name"
     desktop="$expanded/usr/share/applications/$app_id.desktop"
     ;;
@@ -99,8 +120,8 @@ case $format in
     bsdtar -x -f "$artifact" -C "$expanded" --no-same-owner
     uninstall=$(rpm -qp --nosignature --scripts "$artifact")
     [[ $(readlink -- "$expanded/usr/bin/$name") == "/usr/share/$name/$name" ]] ||
-      fail "RPM launcher is not preview-specific"
-    [[ ! -e "$expanded/usr/share/aerove-concord" ]] || fail "RPM owns the stable app directory"
+      fail "RPM launcher does not match $channel identity"
+    [[ ! -e "$expanded/usr/share/$other_name" ]] || fail "RPM owns the other channel's app directory"
     [[ -s "$expanded/usr/share/pixmaps/$name.png" ]] || fail "RPM desktop icon is missing"
     bundle="$expanded/usr/share/$name"
     desktop="$expanded/usr/share/applications/$app_id.desktop"
@@ -128,23 +149,23 @@ esac
 
 if [[ $format != appimage ]]; then
   grep -Fq "/etc/systemd/system/$unit" <<< "$uninstall" ||
-    fail "package does not clean up the preview unit"
-  if grep -Fq 'aerove-concord-helper.service' <<< "$uninstall"; then
-    fail "package uninstaller can affect the stable helper"
+    fail "package does not clean up its $channel unit"
+  if grep -Fq "$other_name-helper.service" <<< "$uninstall"; then
+    fail "package uninstaller can affect the other channel's helper"
   fi
 fi
 
 grep -Fxq "StartupWMClass=$app_id" "$desktop" || fail "wrong GTK desktop ID"
 grep -Fxq "Exec=$name %U" "$desktop" || fail "wrong desktop executable"
-grep -Fxq 'MimeType=x-scheme-handler/aerove-concord-preview;' "$desktop" ||
-  fail "desktop entry does not isolate preview URLs"
+grep -Fxq "MimeType=$mime" "$desktop" ||
+  fail "desktop entry has incorrect $channel URLs"
 
 core="$bundle/FlClashCore"
 helper="$bundle/AEROVEConcordHelperService"
 for executable in "$bundle/$name" "$core" "$helper"; do
   [[ -x $executable ]] || fail "missing executable $executable"
 done
-[[ ! -e "$bundle/aerove-concord" ]] || fail "bundle includes the stable executable"
+[[ ! -e "$bundle/$other_name" ]] || fail "bundle includes the other channel's executable"
 for elf in "$bundle/$name" "$core" "$helper" "$bundle/libconcord_tsnet.so" \
   "$bundle/lib/libflutter_linux_gtk.so" "$bundle/lib/libapp.so"; do
   verify_elf "$elf"
@@ -158,7 +179,10 @@ core_record=$(jq -er '.coreSha256 | select(test("^[0-9a-f]{64}$"))' "$bundle/man
 core_hash=$(sha256sum -- "$core")
 [[ ${core_hash%% *} == "$core_record" ]] || fail "packaged core does not match its setup manifest"
 grep -aFq "$core_record" "$helper" || fail "Helper is paired to a different core"
-grep -aFq "/etc/systemd/system/$unit" "$helper" || fail "Helper has a non-preview unit"
-grep -aFq "/run/$name/helper.sock" "$helper" || fail "Helper has a non-preview socket"
-grep -aFq "$app_id" "$bundle/$name" || fail "GTK runner has a non-preview application ID"
+grep -aFq "/etc/systemd/system/$unit" "$helper" || fail "Helper has an incorrect $channel unit"
+grep -aFq "/run/$name/helper.sock" "$helper" || fail "Helper has an incorrect $channel socket"
+grep -aFq "$app_id" "$bundle/$name" || fail "GTK runner has an incorrect $channel application ID"
+if [[ $channel == stable ]] && grep -aFq 'dev.aerove.concord.preview' "$bundle/$name"; then
+  fail "GTK runner contains the preview application ID"
+fi
 printf '%s\n' "$artifact"

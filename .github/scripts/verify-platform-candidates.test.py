@@ -37,6 +37,13 @@ def package_bytes(suffix, attempt):
         with zipfile.ZipFile(buffer, "w") as archive:
             path = "AndroidManifest.xml" if extension == "apk" else "Release/FlClash.exe"
             archive.writestr(path, identity)
+            if extension == "apk":
+                abi = {"amd64": "x86_64", "arm64": "arm64-v8a", "armv7": "armeabi-v7a"}[suffix.split("-")[1].split(".")[0]]
+                for library in (
+                    "libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so",
+                    "libsqlite3.so", "libapp.so", "libflutter.so", "libdartjni.so",
+                ):
+                    archive.writestr(f"lib/{abi}/{library}", b"fixture")
         return buffer.getvalue()
     if extension == "dmg":
         return identity + b"koly" + b"\0" * 508
@@ -98,7 +105,7 @@ class VerifyPlatformCandidatesTest(unittest.TestCase):
         for group in MATRIX.keys() - set(omit):
             self.artifact(group)
 
-    def run_script(self, error=None, paginated=False):
+    def run_script(self, error=None, paginated=False, exclude_android=False):
         document = {"artifacts": self.items}
         if paginated:
             document = [{"artifacts": self.items[:4]}, {"artifacts": self.items[4:]}]
@@ -107,6 +114,7 @@ class VerifyPlatformCandidatesTest(unittest.TestCase):
             sys.executable, str(SCRIPT), "--version", VERSION, "--commit", COMMIT,
             "--run-id", str(RUN_ID), "--run-attempt", "2", "--artifact-index", str(self.index),
             "--archives", str(self.archives), "--out", str(self.out),
+            *( ["--exclude-android"] if exclude_android else [] ),
         ], capture_output=True, text=True, check=False)
         if error is None:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -218,6 +226,241 @@ class VerifyPlatformCandidatesTest(unittest.TestCase):
         self.matrix(omit=("android",))
         self.artifact("android", mutate=lambda entries, *_: entries[-1].update(signerSha256="f" * 64))
         self.run_script("incorrect Android signing certificate")
+
+    def test_internal_pre_can_publish_the_twelve_desktop_diagnostics_without_android(self):
+        self.matrix()
+        android = next(item for item in self.items if item["name"].endswith("-android-a1"))
+        (self.archives / f"{android['id']}.zip").unlink()
+        self.run_script(exclude_android=True)
+        self.assertEqual(len([item for item in json.loads((self.out / "manifest.json").read_bytes())["artifacts"]]), 12)
+        self.assertFalse(any("-android-" in path.name for path in self.out.iterdir()))
+
+
+class VerifyStableReleaseTest(unittest.TestCase):
+    version = "0.2.1"
+    build_version = "0.2.1+2026123006"
+    tag = "concord-v0.2.1"
+    commit = "c" * 40
+    source_tree = "d" * 40
+    concord_sha = "e" * 40
+    signer = "ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6"
+    run_id = 987654
+    matrix = {
+        "android": ("android-amd64.apk", "android-arm64.apk", "android-armv7.apk"),
+        "windows-amd64": ("windows-amd64-setup.exe", "windows-amd64-portable.zip"),
+        "windows-arm64": ("windows-arm64-setup.exe", "windows-arm64-portable.zip"),
+        "macos-amd64": ("macos-amd64.dmg",),
+        "macos-arm64": ("macos-arm64.dmg",),
+        "linux-amd64": ("linux-amd64.deb", "linux-amd64.AppImage", "linux-amd64.rpm"),
+        "linux-arm64": ("linux-arm64.deb", "linux-arm64.AppImage", "linux-arm64.rpm"),
+    }
+    bundled = {
+        "assets/data/GEOSITE.dat": "1" * 64,
+        "assets/data/smart-config-kit-concord.js": "2" * 64,
+        "assets/data/smart-config-kit-concord.source.json": "3" * 64,
+    }
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.archives = self.root / "archives"
+        self.archives.mkdir()
+        self.out = self.root / "verified"
+        self.index = self.root / "index.json"
+        self.items = []
+        self.channel = "stable"
+        self.android_only = False
+        self.last_distributed_code = 2026122902
+
+    def release_artifact(self, group, *, attempt=1, channel="stable", mutate_report=None):
+        identity = len(self.items) + 1
+        path = self.archives / f"{identity}.zip"
+        entries, files = [], {}
+        for suffix in self.matrix[group]:
+            name = f"AEROVE-Concord-{self.version}-{suffix}"
+            suffix_stem = suffix.rsplit(".", 1)[0]
+            parts = suffix_stem.split("-")
+            os_name, arch = parts[0], parts[1]
+            form = parts[2] if len(parts) == 3 else None
+            content = package_bytes(suffix, attempt)
+            files[name] = content
+            entry = {
+                "name": name,
+                "size": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "version": self.version,
+                "channel": channel,
+                "os": os_name,
+                "arch": arch,
+                "form": form,
+                "commit": self.commit,
+            }
+            if group == "android":
+                entry["signerSha256"] = self.signer
+            entries.append(entry)
+        sums_name = f"AEROVE-Concord-{self.version}-SHA256SUMS"
+        sums = "".join(f"{entry['sha256']}  {entry['name']}\n" for entry in sorted(entries, key=lambda item: item["name"]))
+        receipt = {
+            "commit": self.commit,
+            "version": self.version,
+            "buildVersion": self.build_version,
+            "channel": channel,
+            "tag": self.tag,
+            "group": group,
+            "runId": self.run_id,
+            "runAttempt": attempt,
+        }
+        if group == "android":
+            receipt["androidSignerSha256"] = self.signer
+            targets = {}
+            for entry in entries:
+                arch = entry["arch"]
+                abi = {"amd64": "x86_64", "arm64": "arm64-v8a", "armv7": "armeabi-v7a"}[arch]
+                targets[arch] = {
+                    "abi": {"amd64": "x86_64", "arm64": "arm64-v8a", "armv7": "armeabi-v7a"}[arch],
+                    "flutterOutput": f"app-{abi}-release.apk",
+                    "verified": True,
+                    "name": entry["name"],
+                    "sha256": entry["sha256"],
+                    "nativeLibraries": sorted(f"lib/{abi}/{library}" for library in (
+                        "libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so",
+                        "libsqlite3.so", "libapp.so", "libflutter.so", "libdartjni.so",
+                    )),
+                    "bundledAssetSha256": self.bundled,
+                }
+            report = {
+                "source": self.commit,
+                "tree": self.source_tree,
+                "concord": self.concord_sha,
+                "applicationId": "dev.aerove.concord",
+                "versionName": self.build_version.split("+", 1)[0],
+                "versionCode": self.build_version.rsplit("+", 1)[1],
+                "signerSha256": self.signer,
+                "channel": channel,
+                "appEnv": "stable" if channel == "stable" else "pre",
+                "tag": self.tag,
+                "lastDistributedVersionCode": str(self.last_distributed_code),
+                "buildExitCode": 0,
+                "sourceExitCode": 0,
+                "targets": targets,
+                "bundledAssetSha256": self.bundled,
+            }
+            if channel == "preview":
+                report["minimumReleaseVersion"] = "0.2.1"
+            if mutate_report is not None:
+                mutate_report(report)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({"checksums": sums_name, "artifacts": entries}))
+            archive.writestr("release-group-receipt.json", json.dumps(receipt))
+            archive.writestr(sums_name, sums.encode("ascii"))
+            for name, content in files.items():
+                archive.writestr(name, content)
+            if group == "android":
+                archive.writestr("android-verification.json", json.dumps(report))
+            if group.startswith("windows-"):
+                setup = next(name for name in files if name.endswith("-setup.exe"))
+                archive.writestr(f"evidence/{setup[:-4]}.windows-setup.json", "{}")
+        self.items.append({
+            "id": identity,
+            "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
+            "name": f"aerove-platform-{self.commit}-{self.run_id}-{group}-a{attempt}",
+            "expired": False,
+            "workflow_run": {"id": self.run_id, "head_sha": self.commit},
+        })
+
+    def run_release(self, expected_error=None):
+        self.index.write_text(json.dumps({"artifacts": self.items}), encoding="utf-8")
+        result = subprocess.run([
+            sys.executable, str(SCRIPT), "--channel", self.channel, "--version", self.version,
+            "--build-version", self.build_version, "--release-tag", self.tag,
+            "--expected-android-signer", self.signer, "--last-distributed-version-code", str(self.last_distributed_code),
+            "--source-tree", self.source_tree, "--concord-sha", self.concord_sha,
+            "--commit", self.commit, "--run-id", str(self.run_id), "--run-attempt", "2",
+            "--artifact-index", str(self.index), "--archives", str(self.archives), "--out", str(self.out),
+            *( ["--android-only"] if self.android_only else [] ),
+        ], capture_output=True, text=True, check=False)
+        if expected_error is None:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(expected_error, result.stderr)
+            self.assertFalse(self.out.exists())
+
+    def test_collects_exact_fifteen_stable_packages_and_future_identity_inputs(self):
+        for group in self.matrix:
+            self.release_artifact(group)
+        self.run_release()
+        releases = self.out / "release-assets"
+        package_names = {name for suffixes in self.matrix.values() for name in (f"AEROVE-Concord-{self.version}-{suffix}" for suffix in suffixes)}
+        self.assertEqual({path.name for path in releases.iterdir()}, package_names | {f"AEROVE-Concord-{self.version}-SHA256SUMS", "BUILD_INFO.json"})
+        self.assertEqual(len(package_names), 15)
+        self.assertFalse(any(path.name.endswith("windows-setup.json") for path in releases.iterdir()))
+        build_info = json.loads((releases / "BUILD_INFO.json").read_bytes())
+        self.assertEqual(build_info["applicationId"], "dev.aerove.concord")
+        self.assertEqual(build_info["signerSha256"], self.signer)
+        self.assertEqual(build_info["versionName"], "0.2.1")
+        self.assertEqual(build_info["versionCode"], 2026123006)
+        self.assertIs(type(build_info["versionCode"]), int)
+        self.assertEqual(build_info["abi"], "arm64-v8a")
+        self.assertEqual(build_info["originalBuildFilename"], "app-arm64-v8a-release.apk")
+        self.assertEqual(build_info["source"], self.commit)
+        self.assertEqual(build_info["tree"], self.source_tree)
+        self.assertEqual(build_info["workflowRun"], str(self.run_id))
+        self.assertEqual(build_info["concordSha"], self.concord_sha)
+        self.assertEqual(build_info["bundledAssets"], self.bundled)
+        self.assertEqual(len(build_info["androidApks"]), 3)
+        for apk in build_info["androidApks"]:
+            self.assertEqual(
+                hashlib.sha256((releases / apk["filename"]).read_bytes()).hexdigest(),
+                apk["sha256"],
+            )
+        next_code = build_info["versionCode"] + 1
+        next_signer = build_info["signerSha256"]
+        self.assertGreater(next_code, build_info["versionCode"])
+        self.assertEqual(next_signer, self.signer)
+        verification = self.out / "verification"
+        manifest = json.loads((verification / "manifest.json").read_bytes())
+        self.assertEqual(len(manifest["artifacts"]), 15)
+        self.assertTrue((verification / "android-verification.json").is_file())
+
+    def test_rejects_pre_channel_assets_in_stable_release(self):
+        for group in self.matrix:
+            self.release_artifact(group, channel="pre" if group == "android" else "stable")
+        self.run_release("release group receipt differs")
+
+    def test_rejects_native_library_evidence_that_differs_from_the_apks(self):
+        self.release_artifact(
+            "android",
+            mutate_report=lambda report: report["targets"]["amd64"]["nativeLibraries"].append("lib/x86_64/libunexpected.so"),
+        )
+        for group in tuple(self.matrix)[1:]:
+            self.release_artifact(group)
+        self.run_release("Android native library evidence differs from APK contents")
+
+    def test_trusted_preview_requires_a_version_above_stable_and_keeps_android_only(self):
+        self.channel = "preview"
+        self.android_only = True
+        self.version = "0.2.2-pre.1.2026123007"
+        self.build_version = "0.2.2-pre.1+2026123007"
+        self.tag = "concord-v0.2.2-pre.1+2026123007"
+        self.last_distributed_code = 2026123006
+        self.release_artifact("android", channel="preview")
+        self.run_release()
+        releases = self.out / "release-assets"
+        self.assertEqual(len([path for path in releases.iterdir() if path.suffix == ".apk"]), 3)
+        self.assertEqual(json.loads((releases / "BUILD_INFO.json").read_bytes())["channel"], "preview")
+        self.assertFalse(any(path.suffix in {".exe", ".dmg", ".deb", ".rpm"} for path in releases.iterdir()))
+
+    def test_rejects_preview_on_the_stable_version_line(self):
+        self.channel = "preview"
+        self.android_only = True
+        self.version = "0.2.1-pre.7.2026123007"
+        self.build_version = "0.2.1-pre.7+2026123007"
+        self.tag = "concord-v0.2.1-pre.7+2026123007"
+        self.last_distributed_code = 2026123006
+        self.release_artifact("android", channel="preview")
+        self.run_release("trusted preview version must rank above the current stable release")
 
 
 if __name__ == "__main__":

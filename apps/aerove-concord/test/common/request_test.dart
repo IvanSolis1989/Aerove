@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -193,7 +194,7 @@ void main() {
       });
     }
 
-    Future<String> download(Request request) {
+    Future<({String path, String sha256})> download(Request request) {
       return request.downloadVerifiedRelease(
         tag: 'concord-v1.2.3',
         name: name,
@@ -204,9 +205,10 @@ void main() {
     test('keeps a file matching the published digest', () async {
       final request = requestServing('$digest  $name\n', package);
 
-      final path = await download(request);
+      final result = await download(request);
 
-      expect(await File(path).readAsBytes(), package);
+      expect(await File(result.path).readAsBytes(), package);
+      expect(result.sha256, digest);
     });
 
     test('refuses a file that does not match', () async {

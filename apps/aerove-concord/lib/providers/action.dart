@@ -13,6 +13,7 @@ import 'package:aerove_concord/providers/app_data.dart';
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/database/bundled_concord_script.dart';
 import 'package:aerove_concord/common/macos_update.dart';
+import 'package:aerove_concord/common/geo_files.dart';
 import 'package:aerove_concord/common/mitm_module_file.dart';
 import 'package:aerove_concord/common/release_asset.dart';
 import 'package:aerove_concord/core/api/core_client.dart' show coreOffloadBytes;

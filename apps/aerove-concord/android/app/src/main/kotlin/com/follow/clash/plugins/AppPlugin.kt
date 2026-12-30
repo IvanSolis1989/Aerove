@@ -266,12 +266,14 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 true
             }
 
+            "canAutoDownloadUpdate" -> reply(result) { downloads.canAutoDownload() }
             "enqueueDownload" -> reply(result) {
                 downloads.enqueue(
                     requireNotNull(call.argument<String>("url")),
                     File(requireNotNull(call.argument<String>("path"))),
                     call.argument<String>("title"),
                     call.argument<String>("userAgent"),
+                    allowMetered = call.argument<Boolean>("allowMetered") ?: true,
                 )
             }
             "queryDownload" -> reply(result) {
@@ -283,12 +285,20 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             }
             "canRequestPackageInstalls" -> result.success(systemActions.canRequestPackageInstalls())
             "openInstallPermissionSettings" -> result.success(systemActions.openInstallPermissionSettings())
+            "verifyUpdatePackage" -> reply(result) {
+                installer.verify(
+                    File(requireNotNull(call.argument<String>("path"))),
+                    requireNotNull(call.argument<String>("sha256")),
+                )
+                true
+            }
             "installPackage" -> {
                 val path = call.argument<String>("path")
-                if (path == null) {
-                    result.error("INVALID_ARGUMENT", "installPackage needs a path", null)
+                val sha256 = call.argument<String>("sha256")
+                if (path == null || sha256 == null) {
+                    result.error("INVALID_ARGUMENT", "installPackage needs a path and SHA-256", null)
                 } else {
-                    installer.install(File(path)) { status -> result.success(status) }
+                    installer.install(File(path), sha256) { status -> result.success(status) }
                 }
             }
 

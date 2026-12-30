@@ -139,6 +139,26 @@ jobs:
           flutter test --no-pub --reporter expanded \
             --plain-name 'runs the bundled JS with a regular' test/common/bundled_concord_script_test.dart
 
+      - name: Resolve country, ASN and domain rules with the pinned Concord core
+        working-directory: apps/aerove-concord
+        env:
+          CONCORD_BIN: ${{ runner.temp }}/concord-script-test-target/debug/concord
+          CONCORD_GEO_TEST_DIR: ${{ runner.temp }}/concord-geo-preflight
+        run: |
+          set -euo pipefail
+          test -x "$CONCORD_BIN"
+          mkdir -p "$CONCORD_GEO_TEST_DIR"
+          base=https://raw.githubusercontent.com/Loyalsoldier/geoip/59a496cc9dccc27246a0642106218d0defd6a7fe
+          curl -fsSL --retry 3 "$base/Country.mmdb" -o "$CONCORD_GEO_TEST_DIR/GEOIP.metadb"
+          curl -fsSL --retry 3 "$base/GeoLite2-ASN.mmdb" -o "$CONCORD_GEO_TEST_DIR/ASN.mmdb"
+          cp assets/data/GEOSITE.dat "$CONCORD_GEO_TEST_DIR/GEOSITE.dat"
+          (cd "$CONCORD_GEO_TEST_DIR" && sha256sum -c -) <<'CHECKSUMS'
+          fded1433834a974a398e7c8f2841246df152badbbb69264e4c14b24b98a63a66  GEOIP.metadb
+          397f7c0549849a70463779c0710aa17c098ab705d98d0231f97e4cf4127a88c8  ASN.mmdb
+          bec00d6af03846c07318a7c362887d69d08530c4ea14979049138381d24c8ece  GEOSITE.dat
+          CHECKSUMS
+          flutter test --no-pub --reporter expanded test/core/geo_rule_lookup_test.dart
+
       - name: Run Flutter tests
         working-directory: apps/aerove-concord
         run: flutter test --no-pub --reporter expanded

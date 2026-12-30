@@ -8,7 +8,7 @@ This directory is the application build root for AEROVE. It contains the FlClash
 
 See the [fixed release page](https://github.com/IvanSolis1989/Aerove/releases/tag/concord-v0.2.0) for `0.2.0+2026122902` and the [installation, migration and verification details](../../docs/aerove-concord/README.md#verification-and-release). Physical-device testing and the complete Android visual review are still pending.
 
-The optical and interface restoration branch uses development candidate `0.2.1-pre.6+2026123005` for branch validation. The stable Android ARM64 release above remains the download entry point.
+The planned next release is `0.2.1+2026123006`; builds and acceptance are still in progress. Until it is published, the stable Android ARM64 release above remains the download entry point. Trusted previews are planned to share the production app ID and signer for upgrades with increasing version codes. Existing temporarily signed `.dev` builds require configuration export and manual migration; the stable channel does not automatically install previews. See the [version and release policy](../../docs/development/VERSIONING.md).
 
 ## Build from source
 

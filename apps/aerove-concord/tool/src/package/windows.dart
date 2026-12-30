@@ -94,6 +94,7 @@ TargetPlan planExe(PackageContext context) {
   final name = context.assetName(context.arch, 'exe', form: ReleaseForm.setup);
   final baseName = p.basenameWithoutExtension(name);
   final evidenceName = '$baseName.windows-setup.json';
+  final recordEvidence = context.desktopPreview || context.channel == 'stable';
   final stage = context.outputPath('${baseName}_exe');
   final script = context.outputPath('$baseName.iss');
   final variables = innoVariables(
@@ -121,7 +122,7 @@ TargetPlan planExe(PackageContext context) {
         },
       ),
       Command(isccPath(), [script]),
-      if (context.desktopPreview)
+      if (recordEvidence)
         Task('record the setup identity and its staged payload', () async {
           final payload = <String, String>{};
           for (final entity in Directory(stage).listSync(recursive: true)) {
@@ -157,7 +158,7 @@ TargetPlan planExe(PackageContext context) {
     artifacts: [
       PlannedArtifact(name: name, arch: context.arch, form: ReleaseForm.setup),
     ],
-    evidenceNames: [if (context.desktopPreview) evidenceName],
+    evidenceNames: [if (recordEvidence) evidenceName],
   );
 }
 

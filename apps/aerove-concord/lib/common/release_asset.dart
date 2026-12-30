@@ -100,6 +100,49 @@ SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
   };
 }
 
+List<SelfUpdateAsset> releaseAssetsFor(
+  Abi abi, {
+  required bool replaceable,
+  SelfUpdateAsset? preferred,
+}) {
+  if ((preferred ?? selfUpdateAssetFor(abi, replaceable: replaceable))
+      case final asset?) {
+    return [
+      asset,
+      if (asset.os == ReleaseOs.android)
+        (
+          os: asset.os,
+          arch: ReleaseArch.universal,
+          form: null,
+          extension: 'apk',
+        ),
+    ];
+  }
+  final arch = switch (abi) {
+    Abi.windowsX64 || Abi.macosX64 || Abi.linuxX64 => ReleaseArch.amd64,
+    Abi.windowsArm64 || Abi.macosArm64 || Abi.linuxArm64 => ReleaseArch.arm64,
+    _ => null,
+  };
+  if (arch == null) return [];
+  return switch (abi) {
+    Abi.windowsX64 || Abi.windowsArm64 => [
+      (
+        os: ReleaseOs.windows,
+        arch: arch,
+        form: ReleaseForm.portable,
+        extension: 'zip',
+      ),
+    ],
+    Abi.macosX64 || Abi.macosArm64 => [
+      (os: ReleaseOs.macos, arch: arch, form: null, extension: 'dmg'),
+    ],
+    _ => [
+      for (final extension in ['AppImage', 'deb', 'rpm'])
+        (os: ReleaseOs.linux, arch: arch, form: null, extension: extension),
+    ],
+  };
+}
+
 String updateAssetName(String tag, SelfUpdateAsset asset) {
   return releaseAssetName(
     version: releaseVersionOfTag(tag),
@@ -108,6 +151,24 @@ String updateAssetName(String tag, SelfUpdateAsset asset) {
     form: asset.form,
     extension: asset.extension,
   );
+}
+
+String? chooseUpdateAsset(
+  String tag,
+  Iterable<SelfUpdateAsset> assets,
+  Object? uploaded,
+) {
+  if (uploaded is! List) return null;
+  final names = {
+    for (final asset in uploaded)
+      if (asset case {'name': final String name} when asset['state'] != 'new')
+        name,
+  };
+  for (final asset in assets) {
+    final name = updateAssetName(tag, asset);
+    if (names.contains(name)) return name;
+  }
+  return null;
 }
 
 /// False for a tag such as `nightly`, `v1.2.0-beta-1` or a stable rebuild

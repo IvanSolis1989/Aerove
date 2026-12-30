@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:aerove_concord/common/constant.dart';
@@ -22,7 +23,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appDisplayName));
-    expect(pubspec['version'], '0.2.1-pre.6+2026123005');
+    expect(pubspec['version'], '0.2.1+2026123006');
   });
 
   test('build config keeps the Concord Core product identity', () {
@@ -310,6 +311,65 @@ void main() {
       planExe(candidate).evidenceNames.single,
       endsWith('-windows-arm64-setup.windows-setup.json'),
     );
+  });
+
+  test('stable Windows setup records its installer and staged payload', () async {
+    final output = await Directory.systemTemp.createTemp('aerove-win-setup-');
+    addTearDown(() => output.delete(recursive: true));
+    const commit = 'bf01cca0dc1b45dab6f9e66a6887159078dd0e24';
+    const appVersion = '0.2.1+2026123006';
+    for (final (arch, installArch) in [
+      (ReleaseArch.amd64, 'x64'),
+      (ReleaseArch.arm64, 'arm64'),
+    ]) {
+      final context = PackageContext(
+        root: Directory.current.path,
+        os: ReleaseOs.windows,
+        arch: arch,
+        version: '0.2.1',
+        channel: 'stable',
+        commit: commit,
+        pubspecVersion: appVersion,
+        description: 'AEROVE',
+        outputDirectory: output.path,
+      );
+      final plan = planExe(context);
+      final base = 'AEROVE-Concord-0.2.1-windows-${arch.name}-setup';
+      expect(plan.artifacts.map((artifact) => artifact.name), ['$base.exe']);
+      expect(plan.evidenceNames, ['$base.windows-setup.json']);
+      expect(plan.steps, [
+        isA<Task>(),
+        isA<Command>(),
+        isA<Task>(),
+        isA<Task>(),
+      ]);
+      await File(context.outputPath('$base.exe')).writeAsString('abc');
+      final payload = File(context.outputPath('${base}_exe/data/app.so'));
+      await payload.parent.create(recursive: true);
+      await payload.writeAsString('hello');
+
+      // Run only evidence recording. The test does not invoke the compiler.
+      await plan.steps[2].run(verbose: false);
+
+      final sidecar = File(context.outputPath(plan.evidenceNames.single));
+      expect(jsonDecode(await sidecar.readAsString()), {
+        'commit': commit,
+        'installerSha256':
+            'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        'appId': '7E9F0B3A-4D5C-4C1E-9B2A-6F8D1E3C5A71',
+        'appVersion': appVersion,
+        'installDirectory': r'{autopf64}\AEROVE Concord',
+        'appDataDirectory': 'concord',
+        'helperName': 'AEROVEConcordHelperService',
+        'autostartId': 'AEROVE Concord',
+        'protocolSchemes': "'clash', 'clashmeta', 'flclash'",
+        'architecture': installArch,
+        'payloadSha256': {
+          'data/app.so':
+              '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+        },
+      });
+    }
   });
 
   test('Linux uses its own application id and visible package names', () {

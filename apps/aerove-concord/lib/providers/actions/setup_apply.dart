@@ -69,10 +69,11 @@ final class Refused extends SetupAdmission {
   const Refused(this.result);
 }
 
-typedef BuildProfileFn = Future<BuiltProfile> Function({
-  required SetupState setupState,
-  required ConfigInputs inputs,
-});
+typedef BuildProfileFn =
+    Future<BuiltProfile> Function({
+      required SetupState setupState,
+      required ConfigInputs inputs,
+    });
 
 class SetupConfigApplier {
   SetupConfigApplier({
@@ -306,6 +307,13 @@ class SetupConfigApplier {
     await loadConfigWarnings();
     recordConfig(applied);
     _ref.invalidate(activeRulesProvider);
+    if (applied is AppliedRunning) {
+      unawaited(
+        _ref
+            .read(geoResourceActionProvider.notifier)
+            .updateMissingDefaultFiles(),
+      );
+    }
     await onUpdated();
   }
 
@@ -424,8 +432,9 @@ class SetupConfigApplier {
             tailscaleInbound: tailscaleInbound,
             host: host,
           );
-          if (onceApplied case AppliedRunning(:final key)
-              when !force && canSkipApply(globalState.appliedConfig, key)) {
+          if (onceApplied case AppliedRunning(
+            :final key,
+          ) when !force && canSkipApply(globalState.appliedConfig, key)) {
             unchanged = onceApplied;
             return;
           }

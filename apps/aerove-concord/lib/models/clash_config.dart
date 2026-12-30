@@ -20,9 +20,21 @@ const defaultProfileTun = ProfileTun();
 const defaultMitm = Mitm();
 
 const defaultGeoXUrl = {
-  GeoResource.MMDB: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
-  GeoResource.ASN: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
-  GeoResource.GEOSITE: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+  GeoResource.MMDB:
+      'https://fastly.jsdelivr.net/gh/Loyalsoldier/geoip@release/Country.mmdb',
+  GeoResource.ASN:
+      'https://fastly.jsdelivr.net/gh/Loyalsoldier/geoip@release/GeoLite2-ASN.mmdb',
+  GeoResource.GEOSITE:
+      'https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat',
+};
+
+const _formerDefaultGeoXUrl = {
+  GeoResource.MMDB:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+  GeoResource.ASN:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb',
+  GeoResource.GEOSITE:
+      'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
 };
 
 const defaultMixedPort = 7890;
@@ -1700,10 +1712,9 @@ Map<String, Object?> _overrideJson<K extends OverrideKey>(
       result[key.path] = value;
       continue;
     }
-    final nested = result.putIfAbsent(
-      parent,
-      () => <String, Object?>{},
-    ) as Map<String, Object?>;
+    final nested =
+        result.putIfAbsent(parent, () => <String, Object?>{})
+            as Map<String, Object?>;
     nested[key.field] = value;
   }
   return result;
@@ -2400,6 +2411,12 @@ abstract class ClashConfig with _$ClashConfig {
 extension GeoResourceUrlMapExt on Map<GeoResource, String> {
   Map<String, String> get raw =>
       map((key, value) => MapEntry(key.configKey, value));
+
+  Map<GeoResource, String> withCurrentDefaults() => {
+    ...defaultGeoXUrl,
+    for (final MapEntry(:key, :value) in entries)
+      if (value != _formerDefaultGeoXUrl[key]) key: value,
+  };
 }
 
 Map<GeoResource, String> _geoXUrlFromJson(Map<String, Object?>? json) {

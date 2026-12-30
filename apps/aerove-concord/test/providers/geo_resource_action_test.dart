@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:aerove_concord/common/common.dart';
 import 'package:aerove_concord/core/core.dart';
 import 'package:aerove_concord/enum/enum.dart';
+import 'package:aerove_concord/models/models.dart';
 import 'package:aerove_concord/providers/action.dart';
 import 'package:aerove_concord/providers/app.dart';
+import 'package:aerove_concord/providers/config.dart';
 import 'package:aerove_concord/providers/core.dart';
 import 'package:aerove_concord/state.dart';
 import 'package:aerove_concord/ui/icons/icons.dart';
@@ -12,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
@@ -41,6 +47,146 @@ Future<ProviderContainer> _pumpGeoResourceAction(
 }
 
 void main() {
+  testWidgets(
+    'a rejected config gets one Geo-only patch before manual updates',
+    (tester) async {
+      final mocks = coreMocks();
+      registerFallbackValue(const ConfigPatch());
+      when(
+        () =>
+            mocks.api.patchConfig(any(), generation: any(named: 'generation')),
+      ).thenAnswer((_) async => 1);
+      when(() => mocks.api.updateGeo('MMDB')).thenAnswer((_) async {});
+      when(() => mocks.api.updateGeo('ASN')).thenAnswer((_) async {});
+      final container = await _pumpGeoResourceAction(tester, mocks.controller);
+      final sync = container.read(coreStateSyncProvider);
+      sync
+        ..applyEnded(null, outcome: ApplyOutcome.rejected)
+        ..reset();
+      expect(sync.hasPendingPatch, isFalse);
+      final action = container.read(geoResourceActionProvider.notifier);
+
+      await action.updateGeoResource(GeoResource.MMDB, announceSuccess: false);
+      await action.updateGeoResource(GeoResource.ASN, announceSuccess: false);
+
+      final sent =
+          verifyInOrder([
+                () => mocks.api.patchConfig(
+                  captureAny(),
+                  generation: any(named: 'generation'),
+                ),
+                () => mocks.api.updateGeo('MMDB'),
+                () => mocks.api.updateGeo('ASN'),
+              ]).first.captured.single
+              as ConfigPatch;
+      expect(sent.toJson(), {'geoxUrl': defaultGeoXUrl.raw});
+      verifyNever(
+        () =>
+            mocks.api.patchConfig(any(), generation: any(named: 'generation')),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('a manual update waits for the new Geo source to be applied', (
+    tester,
+  ) async {
+    final mocks = coreMocks();
+    final applied = Completer<int>();
+    const url = 'https://example.com/custom.mmdb';
+    registerFallbackValue(const ConfigPatch());
+    when(
+      () => mocks.api.patchConfig(any(), generation: any(named: 'generation')),
+    ).thenAnswer((_) => applied.future);
+    when(() => mocks.api.updateGeo('MMDB')).thenAnswer((_) async {});
+    final container = await _pumpGeoResourceAction(tester, mocks.controller);
+    addTearDown(container.listen(patchClashConfigProvider, (_, _) {}).close);
+    final action = container.read(geoResourceActionProvider.notifier);
+    action.updateGeoResourceUrl(GeoResource.MMDB, url);
+    await container.read(setupActionProvider.notifier).updateConfigDebounce();
+
+    final update = action.updateGeoResource(GeoResource.MMDB);
+    await tester.pump();
+    final patch =
+        verify(
+              () => mocks.api.patchConfig(
+                captureAny(),
+                generation: any(named: 'generation'),
+              ),
+            ).captured.single
+            as ConfigPatch;
+    expect(patch.geoxUrl?['mmdb'], url);
+    verifyNever(() => mocks.api.updateGeo('MMDB'));
+
+    applied.complete(1);
+    await update;
+    verify(() => mocks.api.updateGeo('MMDB')).called(1);
+    await tester.pump(const Duration(seconds: 1));
+    verifyNever(
+      () => mocks.api.patchConfig(any(), generation: any(named: 'generation')),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('startup requests only a missing preferred file once', () async {
+    final home = await Directory.systemTemp.createTemp('geo-bootstrap-');
+    addTearDown(() => home.delete(recursive: true));
+    await useAppPaths(home);
+    final ip = File('${home.path}/Country.MMDB');
+    await ip.writeAsString('local IP cache');
+
+    final mocks = coreMocks();
+    when(() => mocks.api.updateGeo('ASN')).thenAnswer((_) async {});
+    final container = ProviderContainer(
+      overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+    );
+    addTearDown(container.dispose);
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    addTearDown(container.listen(patchClashConfigProvider, (_, _) {}).close);
+    final config = container.read(patchClashConfigProvider.notifier);
+    config.update((settings) => settings.copyWith(geoAutoUpdate: false));
+    final action = container.read(geoResourceActionProvider.notifier);
+    await action.updateMissingDefaultFiles();
+    verifyNever(() => mocks.api.updateGeo(any()));
+
+    config.update((settings) => settings.copyWith(geoAutoUpdate: true));
+    await Future.wait([
+      action.updateMissingDefaultFiles(),
+      action.updateMissingDefaultFiles(),
+    ]);
+    await action.updateMissingDefaultFiles();
+
+    verify(() => mocks.api.updateGeo('ASN')).called(1);
+    verifyNever(() => mocks.api.updateGeo('MMDB'));
+    verifyNever(() => mocks.api.updateGeo('GEOSITE'));
+    expect(await ip.readAsString(), 'local IP cache');
+  });
+
+  test('startup does not prefetch a user-selected Geo URL', () async {
+    final home = await Directory.systemTemp.createTemp('geo-custom-');
+    addTearDown(() => home.delete(recursive: true));
+    await useAppPaths(home);
+
+    final mocks = coreMocks();
+    when(() => mocks.api.updateGeo('MMDB')).thenAnswer((_) async {});
+    final container = ProviderContainer(
+      overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
+    );
+    addTearDown(container.dispose);
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    addTearDown(container.listen(patchClashConfigProvider, (_, _) {}).close);
+    final action = container.read(geoResourceActionProvider.notifier);
+    action.updateGeoResourceUrl(
+      GeoResource.ASN,
+      'https://example.com/asn.mmdb',
+    );
+
+    await action.updateMissingDefaultFiles();
+
+    verify(() => mocks.api.updateGeo('MMDB')).called(1);
+    verifyNever(() => mocks.api.updateGeo('ASN'));
+  });
+
   testWidgets('passive updates change progress without surfacing messages', (
     tester,
   ) async {

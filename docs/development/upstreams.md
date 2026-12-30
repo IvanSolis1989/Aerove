@@ -30,6 +30,12 @@
 - Git blob `a7b8ff0d99e485f5ae7b9e01ddc54c470bdc952b`，191243 字节。SHA-256 为 `796a1c7358cef7e48a1c15564f5e260572f2f1298728ccbe87496cac705e64f6`。
 - 运行时手动更新从上游主线获取，与随包固定快照分别记录。[更新地址](https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js)。
 
+
+- **Concord YAML 的 Geo 推荐源。** 同一固定提交的 [Concord YAML](https://github.com/IvanSolis1989/Smart-Config-Kit/blob/c6a2254f7f9329c8afc94168130ebe52f5ceef31/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.yaml) 推荐使用 [Country.mmdb 更新地址](https://fastly.jsdelivr.net/gh/Loyalsoldier/geoip@release/Country.mmdb)、[GeoLite2-ASN.mmdb 更新地址](https://fastly.jsdelivr.net/gh/Loyalsoldier/geoip@release/GeoLite2-ASN.mmdb)和 [geosite.dat 更新地址](https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat)。这些 `@release` 地址随上游变化，也可能返回缓存内容。Country 和 ASN 目前登记为运行时更新源及 CI 读取样本，不在此声明随包分发。
+- **GeoIP 样本来源。** 采集的 Country 与 ASN 样本分别对应 [Loyalsoldier/geoip 的固定提交](https://github.com/Loyalsoldier/geoip/tree/59a496cc9dccc27246a0642106218d0defd6a7fe)中的 [Country.mmdb](https://raw.githubusercontent.com/Loyalsoldier/geoip/59a496cc9dccc27246a0642106218d0defd6a7fe/Country.mmdb) 与 [GeoLite2-ASN.mmdb](https://raw.githubusercontent.com/Loyalsoldier/geoip/59a496cc9dccc27246a0642106218d0defd6a7fe/GeoLite2-ASN.mmdb)。样本 SHA-256 分别为 `fded1433834a974a398e7c8f2841246df152badbbb69264e4c14b24b98a63a66` 和 `397f7c0549849a70463779c0710aa17c098ab705d98d0231f97e4cf4127a88c8`。Loyalsoldier 项目列有 [CC BY-SA 4.0 与 GPL-3.0](https://github.com/Loyalsoldier/geoip#license)，具体数据仍遵循其上游条款。
+- **GeoLite 署名与条款。** GeoLite Data 由 [MaxMind](https://www.maxmind.com/) 创建；其[GeoLite EULA](https://www.maxmind.com/en/geolite/eula) 引用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 并要求署名。具体使用、更新和再分发应遵循适用条款；本来源登记不代表已获得额外分发授权。
+- **GeoSite 固定候选与更新地址。** 验证用固定样本为 [MetaCubeX/meta-rules-dat 的 geosite.dat](https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/7f362b4db618e9dc94229d68b685e116ca8da380/geosite.dat)，提交 `7f362b4db618e9dc94229d68b685e116ca8da380`，SHA-256 为 `bec00d6af03846c07318a7c362887d69d08530c4ea14979049138381d24c8ece`。采集时上述动态更新地址返回的 `geosite.dat` SHA-256 为 `7c52dd8f1085a863529743896badb8a034b37b28f66f783dd62215b1f5c514e8`，与固定样本不同，不能互换身份。MetaCubeX 项目的[仓库许可证](https://github.com/MetaCubeX/meta-rules-dat/blob/master/LICENSE)为 GPL-3.0；其[来源说明](https://github.com/MetaCubeX/meta-rules-dat#geosite-完整版geositedat--geositedb)列出 [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) 等数据来源，保留各自许可及版权；v2fly 的[许可](https://github.com/v2fly/domain-list-community/blob/master/LICENSE)为 MIT。
+
 ### AEROVE 自定义界面
 
 - 本轮恢复以历史发布标签 [`v0.13.0+2026102340`](https://github.com/IvanSolis1989/Aerove/releases/tag/v0.13.0%2B2026102340) 的提交 [`6beb1dc1d2597a9b55c9264440b2307975a159ee`](https://github.com/IvanSolis1989/Aerove/commit/6beb1dc1d2597a9b55c9264440b2307975a159ee) 为界面基线。在该树的 `packages/aerove_client/lib/` 中检索 `LiquidGlassCapture`、`GlassInk`、`AuroraAppSurface`、`NavigationDock`、`initial_theme.dart` 和 `views/dashboard/widgets/traffic.dart`。采用仪表盘、采样层次、逐像素前景取色、磨砂和清透、导航状态与首次外观推荐的已发布行为，适配当前 Concord 客户端和 Prism UI。保留移植文件适用的版权与 GPL-3.0 许可证。
@@ -45,6 +51,12 @@
 - **通知生命周期。** 以 [FlClash v0.9.7 的通知模块](https://github.com/concord-net/FlClash/blob/d488ab617865816df06690b39a98f5a14c9b7f46/android/service/src/main/java/com/follow/clash/service/modules/NotificationModule.kt)为基线，参考[本仓历史实现](https://github.com/IvanSolis1989/Aerove/blob/d54e6cded9a87db4ce51ebac3682c8c9a69f8808/apps/aerove/android/service/src/main/java/com/follow/clash/service/modules/NotificationModule.kt)对首条通知去重，协调通知更新和服务停止。
 - **熄屏流量订阅。** 检索 `ServiceNotification`、`ACTION_SCREEN_OFF` 和 `bandwidth`，参考 [shadowsocks/shadowsocks-android](https://github.com/shadowsocks/shadowsocks-android) 的 [ServiceNotification.kt](https://github.com/shadowsocks/shadowsocks-android/blob/ae28fd91931fe4d2d5aab044de9ceaf9ed07ad56/core/src/main/java/com/github/shadowsocks/bg/ServiceNotification.kt)（`ae28fd91`，GPL-3.0-or-later）。仅借鉴关屏时取消带宽回调并保留前台通知的做法。AEROVE 使用自身的 Concord 流量订阅和服务状态，未移植该文件。
 - **系统生命周期。** 对照 Android 的 [VPN 授权与撤销](https://developer.android.com/develop/connectivity/vpn)、[用户停止前台服务](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)与 [Doze 和应用待机](https://developer.android.com/training/monitoring-device-state/doze-standby)说明。通知与界面停止采样时，用户已启用的代理仍由原生服务管理。
+
+
+### Android 安装签名校验
+
+- **安装前核验参考。** 参考 [ImranR98/Obtainium 固定提交的安装前签名核验](https://github.com/ImranR98/Obtainium/blob/6d104b8a485e03a9c6d9ef8b6986f55b5291cc2e/lib/providers/apps_provider_install.dart#L1626-L1641)思路，在安装会话前核对签名；未移植上游源码。Obtainium 的[固定版本许可证](https://github.com/ImranR98/Obtainium/blob/6d104b8a485e03a9c6d9ef8b6986f55b5291cc2e/LICENSE.txt)为 GPL-3.0。
+- **平台接口参考。** 核对 Android Open Source Project `android-15.0.0_r1` 的 [PackageManager.java](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/content/pm/PackageManager.java)；该文件保留 Android Open Source Project 版权，采用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)。仅参考平台接口，未移植源码。
 
 ### Android 模拟器渲染
 

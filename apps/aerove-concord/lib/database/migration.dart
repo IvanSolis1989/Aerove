@@ -61,7 +61,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 9;
+  static const upgradeVersion = 10;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -73,6 +73,7 @@ class Migration {
     7: _adoptBloomStatusCard,
     8: _followIconColor,
     9: _dropSystemRed,
+    10: _adoptGeoDefaults,
   };
 
   Future<Config> run({Future<ThemeProps> Function()? initialTheme}) async {
@@ -93,6 +94,10 @@ class Migration {
       }
     }
     if (upgraded != config && !await _store.saveConfig(upgraded)) {
+      commonPrint.log(
+        'Failed to save upgraded preferences',
+        logLevel: LogLevel.warning,
+      );
       return config;
     }
     await _store.setUpgradeVersion(upgradeVersion);
@@ -153,7 +158,7 @@ class Migration {
       }
     }
 
-    config = Config.realFromJson(data.configMap);
+    config = _adoptGeoDefaults(Config.realFromJson(data.configMap));
     await _store.restore(data);
     if (initialTheme != null &&
         oldVersion == 0 &&
@@ -176,6 +181,12 @@ class Migration {
     return config;
   }
 }
+
+Config _adoptGeoDefaults(Config config) => config.copyWith(
+  patchClashConfig: config.patchClashConfig.copyWith(
+    geoXUrl: config.patchClashConfig.geoXUrl.withCurrentDefaults(),
+  ),
+);
 
 Config _resetThemeColors(Config config) => config.copyWith(
   themeProps: config.themeProps.copyWith(

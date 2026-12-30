@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [ValidateSet('amd64', 'arm64')] [string] $Architecture,
     [Parameter(Mandatory)] [ValidateSet('exe', 'zip')] [string] $Format,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9a-f]{40}$')] [string] $ExpectedCommit,
-    [Parameter(Mandatory)] [ValidateSet('pre')] [string] $ExpectedChannel,
+    [Parameter(Mandatory)] [ValidateSet('pre', 'stable')] [string] $ExpectedChannel,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?$')]
     [string] $ExpectedVersion,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?\+[0-9]+$')]
@@ -118,6 +118,36 @@ function Get-PortableHashes([string] $Path) {
     return ,$hashes
 }
 
+$isPreview = $ExpectedChannel -eq 'pre'
+$versionParts = $ExpectedBuildVersion -split '\+'
+if (-not $isPreview -and ($ExpectedVersion.Contains('-') -or $versionParts[0] -cne $ExpectedVersion)) {
+    throw 'A stable Windows build must match its release version'
+}
+
+$identity = if ($isPreview) {
+    @{
+        Launcher = 'concord-preview'
+        Setup = 'AEROVE Preview'
+        AppId = '6A662713-E59A-5029-8CB2-FB07F2F158B2'
+        InstallDirectory = '{autopf64}\AEROVE Concord Preview'
+        AutostartId = 'AEROVE Concord Preview'
+        Helper = 'AEROVEConcordPreviewHelperService'
+        OtherHelper = 'AEROVEConcordHelperService'
+        ProtocolSchemes = "'aerove-concord-preview'"
+    }
+} else {
+    @{
+        Launcher = 'concord'
+        Setup = 'AEROVE'
+        AppId = '7E9F0B3A-4D5C-4C1E-9B2A-6F8D1E3C5A71'
+        InstallDirectory = '{autopf64}\AEROVE Concord'
+        AutostartId = 'AEROVE Concord'
+        Helper = 'AEROVEConcordHelperService'
+        OtherHelper = 'AEROVEConcordPreviewHelperService'
+        ProtocolSchemes = "'clash', 'clashmeta', 'flclash'"
+    }
+}
+
 $manifestFile = Get-Item -LiteralPath $Manifest
 $manifestData = Get-Content -LiteralPath $manifestFile.FullName -Raw | ConvertFrom-Json -AsHashtable
 $form = if ($Format -eq 'exe') { 'setup' } else { 'portable' }
@@ -139,7 +169,7 @@ if ($package.Length -ne $entry.size -or (Get-Sha256 $package.FullName) -cne $ent
 }
 
 $bundle = (Get-Item -LiteralPath $BuildDirectory).FullName
-$helperName = 'AEROVEConcordPreviewHelperService'
+$helperName = $identity.Helper
 $bundleHashes = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
 $peFiles = [Collections.Generic.List[IO.FileInfo]]::new()
 $expectedMachine = if ($Architecture -eq 'arm64') { 0xAA64 } else { 0x8664 }
@@ -171,8 +201,8 @@ foreach ($required in @('FlClash.exe', 'FlClashCore.exe', "$helperName.exe", 'fl
         'data/flutter_assets/AssetManifest.bin', 'msvcp140.dll', 'vcruntime140.dll')) {
     if (-not $bundleHashes.ContainsKey($required)) { throw "Windows build is missing $required" }
 }
-if ($bundleHashes.ContainsKey('AEROVEConcordHelperService.exe')) {
-    throw 'Preview build contains the production Windows Helper'
+if ($bundleHashes.ContainsKey("$($identity.OtherHelper).exe")) {
+    throw "The $ExpectedChannel build contains the other channel's Windows Helper"
 }
 $dumpbin = Find-VisualStudioDumpbin
 $crtImports = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -186,24 +216,25 @@ foreach ($file in $peFiles) {
 }
 $helperImage = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $bundle "$helperName.exe")))
 if (-not $helperImage.Contains($helperName, [StringComparison]::Ordinal)) {
-    throw 'Windows Helper does not carry the compiled preview service name'
+    throw "Windows Helper does not carry the compiled $ExpectedChannel service name"
 }
 $core = Get-Content -LiteralPath (Join-Path $bundle 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable
-if ($core.coreSha256 -cne $bundleHashes['FlClashCore.exe'] -or "$helperName.exe" -cnotin $core.files) {
-    throw 'Core manifest does not bind the bundled Core and preview Helper'
+if ($core.coreSha256 -cne $bundleHashes['FlClashCore.exe'] -or "$helperName.exe" -cnotin $core.files -or
+    "$($identity.OtherHelper).exe" -iin $core.files) {
+    throw "Core manifest does not bind the bundled Core and $ExpectedChannel Helper"
 }
 $launcherVersion = (Get-Item -LiteralPath (Join-Path $bundle 'FlClash.exe')).VersionInfo
-if ($launcherVersion.CompanyName -cne 'dev.aerove' -or $launcherVersion.ProductName -cne 'concord-preview' -or
+if ($launcherVersion.CompanyName -cne 'dev.aerove' -or $launcherVersion.ProductName -cne $identity.Launcher -or
     $launcherVersion.ProductVersion -cne $ExpectedBuildVersion) {
-    throw 'Windows launcher VERSIONINFO does not match the preview identity and build version'
+    throw "Windows launcher VERSIONINFO does not match the $ExpectedChannel identity and build version"
 }
-$buildNumber = [long](($ExpectedBuildVersion -split '\+')[1])
+$buildNumber = [long]$versionParts[1]
 $fileBuildNumber = if ($buildNumber -gt 65535) { 0 } else { $buildNumber }
 if ($launcherVersion.FilePrivatePart -ne $fileBuildNumber) {
     throw 'Windows launcher binary build number does not match its 16-bit VERSIONINFO field'
 }
 if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $bundle 'FlClash.exe')).Status -ne 'NotSigned') {
-    throw 'The private candidate launcher must be unsigned'
+    throw "The $ExpectedChannel launcher produced by this packager must be unsigned"
 }
 
 if ($Format -eq 'zip') {
@@ -212,24 +243,24 @@ if ($Format -eq 'zip') {
     # Inno Setup 6 uses an x86 loader even for the native arm64 payload.
     $setupVersion = $package.VersionInfo
     if ((Read-PeMachine $package.FullName) -ne 0x014C -or
-        $setupVersion.ProductName.TrimEnd() -cne 'AEROVE Preview' -or
+        $setupVersion.ProductName.TrimEnd() -cne $identity.Setup -or
         $setupVersion.ProductVersion.TrimEnd() -cne $ExpectedBuildVersion) {
-        throw 'Setup loader or embedded version does not match the preview installer'
+        throw "Setup loader or embedded version does not match the $ExpectedChannel installer"
     }
     if ((Get-AuthenticodeSignature -LiteralPath $package.FullName).Status -ne 'NotSigned') {
-        throw 'The private candidate installer must be unsigned'
+        throw "The $ExpectedChannel installer produced by this packager must be unsigned"
     }
     $evidencePath = Join-Path $manifestFile.DirectoryName ($package.BaseName + '.windows-setup.json')
     $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json -AsHashtable
     $installArchitecture = if ($Architecture -eq 'arm64') { 'arm64' } else { 'x64' }
     if ($evidence.commit -cne $ExpectedCommit -or $evidence.installerSha256 -cne $entry.sha256 -or
-        $evidence.appId -cne '6A662713-E59A-5029-8CB2-FB07F2F158B2' -or
+        $evidence.appId -cne $identity.AppId -or
         $evidence.appVersion -cne $ExpectedBuildVersion -or $evidence.architecture -cne $installArchitecture -or
-        $evidence.installDirectory -cne '{autopf64}\AEROVE Concord Preview' -or
-        $evidence.appDataDirectory -cne 'concord-preview' -or $evidence.helperName -cne $helperName -or
-        $evidence.autostartId -cne 'AEROVE Concord Preview' -or
-        $evidence.protocolSchemes -cne "'aerove-concord-preview'") {
-        throw 'Setup evidence does not match the artifact, payload architecture and preview installation identity'
+        $evidence.installDirectory -cne $identity.InstallDirectory -or
+        $evidence.appDataDirectory -cne $identity.Launcher -or $evidence.helperName -cne $helperName -or
+        $evidence.autostartId -cne $identity.AutostartId -or
+        $evidence.protocolSchemes -cne $identity.ProtocolSchemes) {
+        throw "Setup evidence does not match the artifact, payload architecture and $ExpectedChannel installation identity"
     }
     Confirm-FileHashes $bundleHashes $evidence.payloadSha256 'Setup staging'
 }
