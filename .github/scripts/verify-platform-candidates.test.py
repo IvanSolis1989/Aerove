@@ -11,8 +11,8 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("verify-platform-candidates.py")
-VERSION = "0.2.1-pre.5+2026123004"
-ASSET_VERSION = "0.2.1-pre.5.2026123004"
+VERSION = "0.2.1-pre.6+2026123005"
+ASSET_VERSION = "0.2.1-pre.6.2026123005"
 PREFIX = f"AEROVE-Concord-{ASSET_VERSION}"
 CHECKSUMS = f"{PREFIX}-SHA256SUMS"
 COMMIT = "a" * 40

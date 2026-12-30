@@ -13,11 +13,13 @@ Future<void> main() async {
   final interactions = Directory('$path/interactions');
   final controls = Directory('$path/interaction-controls');
   final appearance = Directory('$path/appearance');
+  final headerTransitions = Directory('$path/header-transitions');
   await screenshots.create(recursive: true);
   await pages.create(recursive: true);
   await interactions.create(recursive: true);
   await controls.create(recursive: true);
   await appearance.create(recursive: true);
+  await headerTransitions.create(recursive: true);
   final names = <String>{};
   await integrationDriver(
     onScreenshot: (name, bytes, [_]) async {
@@ -36,11 +38,15 @@ Future<void> main() async {
       final isAppearance = RegExp(
         r'^appearance-((profiles-empty|theme-preview|theme-controls|classic-picker)-(light|dark)-(red|blue)|dock-(standard|ultra)-aurora-(light|dark)-(before|after))$',
       ).hasMatch(name);
+      final isHeaderTransition = RegExp(
+        r'^header-(standard|ultra)-(uncovered|unfiltered|masked|exiting|dashboard|entering|returned)$',
+      ).hasMatch(name);
       if ((!isDashboard &&
               !isPage &&
               !isInteraction &&
               !isControl &&
-              !isAppearance) ||
+              !isAppearance &&
+              !isHeaderTransition) ||
           !names.add(name)) {
         return false;
       }
@@ -52,6 +58,8 @@ Future<void> main() async {
           ? interactions
           : isAppearance
           ? appearance
+          : isHeaderTransition
+          ? headerTransitions
           : controls;
       await File('${directory.path}/$name.png').writeAsBytes(bytes);
       return true;
@@ -68,6 +76,11 @@ Future<void> main() async {
       );
       await File('$path/appearance-frames.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert(data?['appearanceFrames']),
+      );
+      await File('$path/header-transition-frames.json').writeAsString(
+        const JsonEncoder.withIndent(
+          '  ',
+        ).convert(data?['headerTransitionFrames']),
       );
       await File('$path/performance.json').writeAsString(
         const JsonEncoder.withIndent('  ').convert(data?['performance']),

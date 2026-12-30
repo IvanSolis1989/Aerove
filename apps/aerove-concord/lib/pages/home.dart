@@ -504,7 +504,7 @@ const _restingDelta = 0.001;
 
 /// Cancels the page view's slide so a tab switch cross-fades in place, and
 /// wraps every page even when off so switching the setting keeps their state.
-/// A page off its resting place is drawn from a snapshot, as a moving route is.
+/// Pages without a live backdrop can cross-fade from snapshots.
 class _FadeTabPage extends StatefulWidget {
   const _FadeTabPage({
     super.key,
@@ -626,12 +626,15 @@ class _FadeTabPageState extends State<_FadeTabPage> {
 
   @override
   Widget build(BuildContext context) {
+    final liveBackdrop =
+        LiquidGlassScope.of(context) && !MediaQuery.highContrastOf(context);
     return AnimatedBuilder(
       animation: Listenable.merge([widget.controller, widget.switching]),
       builder: (_, child) {
         final offset = _delta;
         _snapshot.allowSnapshotting =
-            widget.switching.value || offset.abs() > _restingDelta;
+            !liveBackdrop &&
+            (widget.switching.value || offset.abs() > _restingDelta);
         final delta = widget.enabled ? offset : 0.0;
         _painter.opacity = 1 - delta.abs();
         return FractionalTranslation(
@@ -644,7 +647,10 @@ class _FadeTabPageState extends State<_FadeTabPage> {
         painter: _painter,
         mode: SnapshotMode.permissive,
         autoresize: true,
-        child: widget.child,
+        child: TransitionHeaderBackdrop(
+          moving: liveBackdrop && widget.enabled ? widget.switching : null,
+          child: widget.child,
+        ),
       ),
     );
   }

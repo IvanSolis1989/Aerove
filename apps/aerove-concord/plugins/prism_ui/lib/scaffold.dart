@@ -16,6 +16,7 @@ import 'package:prism_ui/view_scope.dart';
 
 import 'button.dart';
 import 'common_button.dart';
+import 'header_blur.dart';
 import 'inherited.dart';
 import 'liquid_glass.dart';
 import 'loading.dart';
@@ -23,6 +24,24 @@ import 'popup.dart';
 import 'sheet.dart';
 import 'sheet_header.dart';
 import 'bar_item_presence.dart';
+
+class TransitionHeaderBackdrop extends InheritedWidget {
+  const TransitionHeaderBackdrop({
+    super.key,
+    required this.moving,
+    required super.child,
+  });
+
+  final ValueListenable<bool>? moving;
+
+  static ValueListenable<bool>? of(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<TransitionHeaderBackdrop>()
+      ?.moving;
+
+  @override
+  bool updateShouldNotify(TransitionHeaderBackdrop oldWidget) =>
+      moving != oldWidget.moving;
+}
 
 class ScaffoldSurface {
   const ScaffoldSurface._({
@@ -827,12 +846,41 @@ class _ScaffoldFrame extends StatelessWidget {
         padding: bodyData.padding.copyWith(top: barHeight),
       );
     }
+    final color = GlassSurfaceScope.of(context)
+        ? Colors.transparent
+        : backgroundColor ?? Theme.of(context).scaffoldBackgroundColor;
+    final moving = bar is ScaffoldBar && color.a < 1
+        ? TransitionHeaderBackdrop.of(context)
+        : null;
+    final headerExtent = barHeight + _headerOverhang;
+    final backdropExtent = headerExtent + HeaderBlur.samplingOutset;
     return Surface(
-      color: GlassSurfaceScope.of(context)
-          ? Colors.transparent
-          : backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
+      color: color,
       child: Stack(
         children: [
+          if (moving != null)
+            Positioned(
+              key: const ValueKey('transition-header-backdrop'),
+              top: 0,
+              left: 0,
+              right: 0,
+              height: backdropExtent,
+              child: ValueListenableBuilder(
+                valueListenable: moving,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) => LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: const [Colors.white, Colors.transparent],
+                    stops: [headerExtent / backdropExtent, 1],
+                  ).createShader(bounds),
+                  child: const LiquidGlassBackdrop(),
+                ),
+                builder: (_, value, child) =>
+                    value ? child! : const SizedBox.shrink(),
+              ),
+            ),
           Positioned(
             left: 0,
             top: 0,

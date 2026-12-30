@@ -13,6 +13,7 @@ class HeaderBlur extends StatelessWidget {
   });
 
   static const _sigma = 12.0;
+  static const samplingOutset = 3 * _sigma;
   static final _blur = ui.ImageFilter.blur(
     sigmaX: _sigma,
     sigmaY: _sigma,

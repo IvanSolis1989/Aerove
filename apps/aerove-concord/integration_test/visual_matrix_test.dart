@@ -37,7 +37,7 @@ import 'package:aerove_concord/widgets/appearance.dart';
 import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import 'package:flutter/scheduler.dart' show SchedulerPhase, timeDilation;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +50,7 @@ import '../test/helpers/mitm_fakes.dart';
 import '../test/helpers/test_profiles.dart';
 
 part 'visual_matrix_appearance.dart';
+part 'visual_matrix_header_transition.dart';
 part 'visual_matrix_interactions.dart';
 part 'visual_matrix_performance.dart';
 
@@ -145,12 +146,14 @@ void main() {
   final pageFrames = <String, Object?>{};
   final interactionFrames = <String, Object?>{};
   final appearanceFrames = <String, Object?>{};
+  final headerTransitionFrames = <String, Object?>{};
   final performance = <String, Object?>{};
   binding.reportData = {
     'dashboardFrames': frames,
     'pageFrames': pageFrames,
     'interactionFrames': interactionFrames,
     'appearanceFrames': appearanceFrames,
+    'headerTransitionFrames': headerTransitionFrames,
     'performance': performance,
   };
   setUpAll(GlassInk.prepare);
@@ -323,6 +326,7 @@ void main() {
   }
   _registerInteractionCaptures(binding, interactionFrames, appearanceFrames);
   _registerAppearanceCaptures(binding, appearanceFrames);
+  _registerHeaderTransitionCaptures(binding, headerTransitionFrames);
   if (performanceBinding != null) {
     _registerPerformanceProbe(performanceBinding, performance);
   }
@@ -334,18 +338,22 @@ Future<ProviderContainer> _mountFixture(
   bool demoProfiles = false,
   bool scrollableProxies = false,
   bool enableAnimations = false,
+  List<Group>? proxyGroups,
+  Widget Function(Widget)? wrapFixture,
 }) async {
-  final groups = scrollableProxies
-      ? [
-          _sampleGroups.single.copyWith(
-            all: [
-              ..._sampleGroups.single.all,
-              for (var number = 1; number <= 40; number++)
-                Proxy(name: '演示节点 $number', type: 'Direct'),
-            ],
-          ),
-        ]
-      : _sampleGroups;
+  final groups =
+      proxyGroups ??
+      (scrollableProxies
+          ? [
+              _sampleGroups.single.copyWith(
+                all: [
+                  ..._sampleGroups.single.all,
+                  for (var number = 1; number <= 40; number++)
+                    Proxy(name: '演示节点 $number', type: 'Direct'),
+                ],
+              ),
+            ]
+          : _sampleGroups);
   final previousNavigation = navigationPort;
   navigationPort = navigation;
   addTearDown(() => navigationPort = previousNavigation);
@@ -392,13 +400,12 @@ Future<ProviderContainer> _mountFixture(
   for (final (up, down) in _traffic) {
     traffic.addTraffic(Traffic(up: up * 1024, down: down * 1024));
   }
-  await tester.pumpWidget(
-    _DashboardApp(
-      container: container,
-      theme: theme,
-      enableAnimations: enableAnimations,
-    ),
+  final app = _DashboardApp(
+    container: container,
+    theme: theme,
+    enableAnimations: enableAnimations,
   );
+  await tester.pumpWidget(wrapFixture?.call(app) ?? app);
   return container;
 }
 
