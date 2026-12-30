@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 0
           persist-credentials: false
           submodules: false
 
@@ -181,7 +181,7 @@ jobs:
               (work / 'evidence' / f'{stage}-signer.txt').write_text(signature)
           PY
 
-      - name: Prepare the pinned Android 13 Google APIs emulator
+      - name: Prepare the pinned Android 15 Google APIs emulator
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -190,25 +190,25 @@ jobs:
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
           cd "$UPGRADE_WORK"
-          # Same emulator build and Google APIs image as aerove-visual-matrix.yaml.
+          # Android 15 r09 includes ARM64 translation for the original release APKs.
           curl -fLsS --retry 2 --max-time 300 https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip -o emulator.zip
-          curl -fLsS --retry 2 --max-time 300 https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r17.zip -o image.zip
+          curl -fLsS --retry 2 --max-time 300 https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip -o image.zip
           test "$(stat -c %s emulator.zip)" = 350068887
-          test "$(stat -c %s image.zip)" = 1707857511
+          test "$(stat -c %s image.zip)" = 1738815903
           echo 'a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  emulator.zip' | sha256sum --check --strict | tee evidence/emulator-archive-check.txt
-          echo '2b96f5bd5c79bfe1cc645e70b3e630b5755d9711  image.zip' | sha1sum --check --strict | tee evidence/system-image-archive-check.txt
-          image=sdk/system-images/android-33/google_apis/x86_64
+          echo '0103e6dab21290c4b9d16550a3ce99476f884eef  image.zip' | sha1sum --check --strict | tee evidence/system-image-archive-check.txt
+          image=sdk/system-images/android-35/google_apis/x86_64
           mkdir -p "$(dirname "$image")" avd/upgrade.avd home
           unzip -q emulator.zip -d sdk
           unzip -q image.zip
           mv x86_64 "$image"
-          grep -E '^Pkg\.Revision[[:space:]]*=[[:space:]]*17[[:space:]]*$' "$image/source.properties"
+          grep -E '^Pkg\.Revision[[:space:]]*=[[:space:]]*9[[:space:]]*$' "$image/source.properties"
           cp "$image/source.properties" evidence/system-image-source.properties
           ln -s "$ANDROID_HOME/platform-tools" sdk/platform-tools
           cat > avd/upgrade.ini <<AVD
           avd.ini.encoding=UTF-8
           path=$UPGRADE_WORK/avd/upgrade.avd
-          target=android-33
+          target=android-35
           AVD
           cat > avd/upgrade.avd/config.ini <<'AVD'
           AvdId=upgrade
@@ -221,7 +221,7 @@ jobs:
           hw.lcd.width=1080
           hw.lcd.height=2400
           hw.ramSize=4096
-          image.sysdir.1=system-images/android-33/google_apis/x86_64/
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
           tag.id=google_apis
           tag.display=Google APIs
           AVD
@@ -284,7 +284,7 @@ jobs:
           done
           test "$boot" = 1
           property() { "${device[@]}" shell -n getprop "$1" | tr -d '\r'; }
-          test "$(property ro.build.version.sdk)" = 33
+          test "$(property ro.build.version.sdk)" = 35
           test "$(property ro.product.cpu.abi)" = x86_64
           abilist=$(property ro.product.cpu.abilist)
           bridge=$(property ro.dalvik.vm.native.bridge)
