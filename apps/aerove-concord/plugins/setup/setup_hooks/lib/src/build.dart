@@ -76,10 +76,7 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
       if (File(configFile).existsSync()) configFile,
     };
     final ext = target.executableExtension;
-    final files = {
-      '$coreName$ext': dist.core,
-      dist.manifest.library: dist.library,
-    };
+    final files = {'$coreName$ext': dist.core};
 
     final coreSha256 = target.hasHelper ? dist.manifest.core.sha256 : null;
     if (coreSha256 != null) {
@@ -88,7 +85,7 @@ Future<BuildReport> buildPlatform(BuildRequest request) async {
         config: config,
         cache: cache,
         harnessInputs: harnessInputs,
-      ).build(target, coreSha256, dist.manifest.library);
+      ).build(target, coreSha256);
       final name = config.desktopPreview && target.os == OS.windows
           ? previewHelperName
           : helperName;

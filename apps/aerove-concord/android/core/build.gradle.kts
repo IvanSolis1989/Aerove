@@ -88,12 +88,6 @@ val cargoExecutablePath =
         "The Android Core is built with cargo, which needs Rust on PATH",
     )
 
-val goExecutablePath =
-    toolPath(
-        "go",
-        listOf("/opt/homebrew/bin", "/usr/local/go/bin", "/usr/local/bin"),
-        "The Tailscale library in the Android Core is built with Go, which needs Go on PATH",
-    )
 
 // An object, not a script function: a task class that calls a script function becomes an inner
 // class, which Gradle cannot instantiate.
@@ -119,8 +113,6 @@ abstract class CargoBuild : DefaultTask() {
     @get:Internal
     abstract val cargoExecutable: Property<String>
 
-    @get:Internal
-    abstract val goExecutable: Property<String>
 
     @get:Internal
     abstract val checkoutDirectory: DirectoryProperty
@@ -190,7 +182,6 @@ abstract class CargoBuild : DefaultTask() {
             }
             execOperations.exec {
                 ndkEnvironment()
-                environment("GO", goExecutable.get())
                 workingDir(workspace)
                 commandLine(
                     cargoExecutable.get(), "run", "--locked", "--target", "host-tuple", "-p", "xtask", "--",
@@ -210,9 +201,10 @@ abstract class CargoBuild : DefaultTask() {
                 workingDir(glue)
                 commandLine(cargoExecutable.get(), "build", "--release", "--locked", "--target", triple)
             }
-            val manifest = JsonSlurper().parse(dist.resolve("dist.json")) as Map<*, *>
-            val published = listOf("core", "tsnet").map { dist.resolve((manifest[it] as Map<*, *>)["file"] as String) }
-            built += abi to published + target.resolve("$triple/release/libcore_jni.so")
+            val manifest = JsonSlurper().parse(dist.resolve("dist.json")) as? Map<*, *>
+            val coreFile = (manifest?.get("core") as? Map<*, *>)?.get("file")
+            check(coreFile == "libconcord.so") { "Invalid Concord dist manifest for $abi: expected libconcord.so, got $coreFile" }
+            built += abi to listOf(dist.resolve("libconcord.so"), target.resolve("$triple/release/libcore_jni.so"))
         }
         // Only this run's ABIs, and only their named files, so nothing from an earlier selection stays;
         // copyTo fails on a missing source where a copy spec would skip it.
@@ -261,7 +253,6 @@ val cargoCore =
         glue.set(layout.projectDirectory.dir("jni"))
         checkoutDirectory.set(rootProject.layout.projectDirectory.dir(".."))
         cargoExecutable.set(cargoExecutablePath)
-        goExecutable.set(goExecutablePath)
         abis.set(cargoAbis.map { listOf(it.triple, it.abi, it.clangPrefix) })
         androidApi.set(libs.versions.minSdk.get().toInt())
         ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)

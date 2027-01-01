@@ -23,7 +23,7 @@ ANDROID_VERIFICATION_PATH = ANDROID_VERIFICATION
 PRODUCTION_SIGNER_SHA256 = "ae9d3354775c57485842246eeaeba65d24f5918f85ef0e68885c8e4db952f6d6"
 PRODUCTION_APPLICATION_ID = "dev.aerove.concord"
 REQUIRED_ANDROID_LIBRARIES = {
-    "libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so",
+    "libconcord.so", "libcore_jni.so", "libnative.so",
     "libsqlite3.so", "libapp.so", "libflutter.so", "libdartjni.so",
 }
 SHA256 = re.compile(r"[0-9a-f]{64}")

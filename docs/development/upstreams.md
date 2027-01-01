@@ -22,6 +22,8 @@
 
 [concord-net/concord](https://github.com/concord-net/concord) 固定到 FlClash `v0.9.8-pre.1+2` 使用的 [`c6d556a108df6e2127832515b945c9c2cc086fa1`](https://github.com/concord-net/concord/tree/c6d556a108df6e2127832515b945c9c2cc086fa1)。作为 `apps/aerove-concord/concord` 子模块，为应用提供 Rust 核心及 Android、桌面嵌入实现。保留原版权、第三方声明及 [GPL-3.0-or-later 许可](https://github.com/concord-net/concord/blob/c6d556a108df6e2127832515b945c9c2cc086fa1/LICENSE)。许可证标识可在[固定版本 Cargo.toml](https://github.com/concord-net/concord/blob/c6d556a108df6e2127832515b945c9c2cc086fa1/Cargo.toml)复核。
 
+- **Tailscale 随核心交付。** Concord [`b24a75f8`](https://github.com/concord-net/concord/commit/b24a75f86c53060c92df38a5c097ad60ae322fb8) 将 Tailscale 运行时移入 Rust 内核。Android 和桌面打包采用新版 `dist.json` 中的核心产物，继续核对核心、包身份及签名。
+
 ### Prism UI
 
 - 上游为 [chen08209/prism_ui](https://github.com/chen08209/prism_ui) `0.1.3`，固定提交 [`c661c8040033daac613f12e8bedae0f4d061e69f`](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f)，原树 `6a675e7b20a3c94cef3f456fcc92a234e3b50186`。复用其 Flutter 组件、玻璃合成和着色器。

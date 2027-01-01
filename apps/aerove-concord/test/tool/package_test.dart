@@ -178,7 +178,7 @@ hooks:
       });
       expect(
         steps.map((step) => step.describe()),
-        contains('# check that the app, Core and tsnet runtime are $slice'),
+        contains('# check that the app and Core are $slice'),
       );
     }
   });

@@ -102,7 +102,6 @@ fi
 
 runner="$contents/MacOS/$app_name"
 core="$contents/MacOS/FlClashCore"
-tsnet="$contents/MacOS/libconcord_tsnet.dylib"
 frameworks="$contents/Frameworks"
 assets="$frameworks/App.framework/Resources/flutter_assets"
 expect_slice() {
@@ -115,13 +114,10 @@ expect_slice() {
 [ -x "$runner" ] && [ -x "$core" ] || fail 'the runner and Core must be executable'
 expect_slice "$runner"
 expect_slice "$core"
-expect_slice "$tsnet"
 expect_slice "$frameworks/App.framework/App"
 expect_slice "$frameworks/FlutterMacOS.framework/FlutterMacOS"
 otool -P "$core" | tr -d '\000' | sed -n '/^[[:space:]]*<[?]xml/,/<\/plist>/p' > "$work/core.plist"
 expect_plist CFBundleIdentifier "$bundle_id.core" "$work/core.plist"
-tsnet_hash=$(shasum -a 256 "$tsnet" | awk '{print $1}')
-grep -aFq "$tsnet_hash" "$core" || fail 'the bundled Core does not pin the bundled tsnet dylib'
 
 [ -s "$contents/Resources/AppIcon.icns" ] || [ -s "$contents/Resources/Assets.car" ] \
   || fail 'the bundle has no app icon resource'

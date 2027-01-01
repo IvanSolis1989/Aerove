@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../tool/src/package/context.dart';
 import '../../../tool/src/package/linux.dart';
-import '../../../tool/src/package/tsnet_pin.dart';
 
 void main() {
   test('the app looks for the names the Helper is built with', () {
@@ -88,7 +87,7 @@ void main() {
         'staged', () {
       final project = File(
         'macos/Runner.xcodeproj/project.pbxproj',
-      ).readAsStringSync();
+      ).readAsStringSync().replaceAll('\r\n', '\n');
       String phase(String name) => RegExp(
         '/\\* $name \\*/ = \\{\\n(.*?)\\n\\t\\t\\};',
         dotAll: true,
@@ -117,7 +116,7 @@ void main() {
           output[1]!,
       ];
 
-      expect(copied, [coreFileName, tsnetLibraries[ReleaseOs.macos]]);
+      expect(copied, [coreFileName]);
       expect(staged, copied);
       expect(
         stage,

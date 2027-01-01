@@ -33,7 +33,6 @@ NATIVE_ASSETS = {
 }
 EXPORTS = {
     "libconcord.so": {"concord_open_callback", "concord_send", "concord_adopt_fd"},
-    "libconcord_tsnet.so": {"cts_abi_version", "cts_start"},
     "libcore_jni.so": {"JNI_OnLoad"},
     "libnative.so": {"frb_get_rust_content_hash", "frb_dart_fn_deliver_output"},
     "libsqlite3.so": {"sqlite3_open_v2"},

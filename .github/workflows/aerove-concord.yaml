@@ -658,7 +658,7 @@ jobs:
           except (OSError, RuntimeError, zipfile.BadZipFile) as error:
               (bundle / 'apk-native-libraries.error.txt').write_text(str(error), encoding='utf-8')
           zip_abis = sorted({path.split('/')[1] for path in library_paths if path.count('/') >= 2})
-          required_names = ('libapp.so', 'libflutter.so', 'libconcord.so', 'libconcord_tsnet.so', 'libcore_jni.so')
+          required_names = ('libapp.so', 'libflutter.so', 'libconcord.so', 'libcore_jni.so')
           missing = [name for name in required_names if f'lib/{abi}/{name}' not in library_paths]
           (bundle / 'apk-native-libraries.txt').write_text('\n'.join(library_paths) + '\n', encoding='utf-8')
 

@@ -155,7 +155,7 @@ else:
         (bundle / 'AEROVEConcordHelperService').write_text(
             f'#!/bin/sh\n# {digest}\n# /etc/systemd/system/{unit}\n# /run/{self.name}/helper.sock\n', encoding='utf-8',
         )
-        for rel in ['libconcord_tsnet.so', 'lib/libflutter_linux_gtk.so', 'lib/libapp.so']:
+        for rel in ['lib/libflutter_linux_gtk.so', 'lib/libapp.so']:
             (bundle / rel).write_bytes(b'fake elf')
         for rel in [self.name, 'FlClashCore', 'AEROVEConcordHelperService']:
             (bundle / rel).chmod(0o755)

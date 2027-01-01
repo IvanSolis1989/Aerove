@@ -125,28 +125,25 @@ void checkMacosSlice(String binary, String lipoArchs, String slice) {
 /// A global `flutter config` outranks [macosBuildEnvironment].
 Task verifyMacosSlice(PackageContext context) {
   final slice = macosSlice(context.arch);
-  return Task(
-    'check that the app, Core and tsnet runtime are $slice',
-    () async {
-      final app = macosAppPath(context);
-      final executable = await capture('plutil', [
-        '-extract',
-        'CFBundleExecutable',
-        'raw',
-        '-o',
-        '-',
-        p.join(app, 'Contents', 'Info.plist'),
-      ]);
-      for (final name in [executable, coreFileName, 'libconcord_tsnet.dylib']) {
-        final binary = p.join(app, 'Contents', 'MacOS', name);
-        final result = await Process.run('lipo', ['-archs', binary]);
-        if (result.exitCode != 0) {
-          throw PackageError('lipo cannot read $binary: ${result.stderr}');
-        }
-        checkMacosSlice(binary, result.stdout as String, slice);
+  return Task('check that the app and Core are $slice', () async {
+    final app = macosAppPath(context);
+    final executable = await capture('plutil', [
+      '-extract',
+      'CFBundleExecutable',
+      'raw',
+      '-o',
+      '-',
+      p.join(app, 'Contents', 'Info.plist'),
+    ]);
+    for (final name in [executable, coreFileName]) {
+      final binary = p.join(app, 'Contents', 'MacOS', name);
+      final result = await Process.run('lipo', ['-archs', binary]);
+      if (result.exitCode != 0) {
+        throw PackageError('lipo cannot read $binary: ${result.stderr}');
       }
-    },
-  );
+      checkMacosSlice(binary, result.stdout as String, slice);
+    }
+  });
 }
 
 /// appdmg writes the window layout into `.DS_Store` itself, so packaging

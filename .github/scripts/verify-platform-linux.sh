@@ -166,7 +166,7 @@ for executable in "$bundle/$name" "$core" "$helper"; do
   [[ -x $executable ]] || fail "missing executable $executable"
 done
 [[ ! -e "$bundle/$other_name" ]] || fail "bundle includes the other channel's executable"
-for elf in "$bundle/$name" "$core" "$helper" "$bundle/libconcord_tsnet.so" \
+for elf in "$bundle/$name" "$core" "$helper" \
   "$bundle/lib/libflutter_linux_gtk.so" "$bundle/lib/libapp.so"; do
   verify_elf "$elf"
 done

@@ -197,7 +197,7 @@ foreach ($file in Get-ChildItem -LiteralPath $bundle -File -Recurse) {
     }
 }
 foreach ($required in @('FlClash.exe', 'FlClashCore.exe', "$helperName.exe", 'flutter_windows.dll',
-        'concord_tsnet.dll', 'EnableLoopback.exe', 'manifest.json', 'data/app.so', 'data/icudtl.dat',
+        'EnableLoopback.exe', 'manifest.json', 'data/app.so', 'data/icudtl.dat',
         'data/flutter_assets/AssetManifest.bin', 'msvcp140.dll', 'vcruntime140.dll')) {
     if (-not $bundleHashes.ContainsKey($required)) { throw "Windows build is missing $required" }
 }

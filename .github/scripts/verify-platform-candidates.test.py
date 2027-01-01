@@ -40,7 +40,7 @@ def package_bytes(suffix, attempt):
             if extension == "apk":
                 abi = {"amd64": "x86_64", "arm64": "arm64-v8a", "armv7": "armeabi-v7a"}[suffix.split("-")[1].split(".")[0]]
                 for library in (
-                    "libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so",
+                    "libconcord.so", "libcore_jni.so", "libnative.so",
                     "libsqlite3.so", "libapp.so", "libflutter.so", "libdartjni.so",
                 ):
                     archive.writestr(f"lib/{abi}/{library}", b"fixture")
@@ -324,7 +324,7 @@ class VerifyStableReleaseTest(unittest.TestCase):
                     "name": entry["name"],
                     "sha256": entry["sha256"],
                     "nativeLibraries": sorted(f"lib/{abi}/{library}" for library in (
-                        "libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so",
+                        "libconcord.so", "libcore_jni.so", "libnative.so",
                         "libsqlite3.so", "libapp.so", "libflutter.so", "libdartjni.so",
                     )),
                     "bundledAssetSha256": self.bundled,
