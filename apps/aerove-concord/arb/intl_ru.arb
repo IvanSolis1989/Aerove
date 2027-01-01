@@ -441,6 +441,7 @@
   "fakeipRange6": "Диапазон Fake-IP (IPv6)",
   "fakeipFilterMode": "Режим фильтра Fake-IP",
   "fakeipTtl": "TTL Fake-IP",
+  "fakeipDisableMapping": "Отключить сопоставление Fake-IP",
   "reset": "Сброс",
   "actionView": "Показать/Скрыть",
   "actionStart": "Старт/Стоп",

@@ -441,6 +441,7 @@
   "fakeipRange6": "Plage Fake-IP (IPv6)",
   "fakeipFilterMode": "Mode du filtre Fake-IP",
   "fakeipTtl": "TTL Fake-IP",
+  "fakeipDisableMapping": "Désactiver le mappage Fake-IP",
   "reset": "Réinitialiser",
   "actionView": "Afficher/Masquer",
   "actionStart": "Démarrer/Arrêter",

@@ -16,7 +16,10 @@ class _RustSource {
   final Map<String, String> _aliases;
 
   String alias(String name) {
-    final match = RegExp('pub type $name\\s*=\\s*([^;]+);').firstMatch(_text);
+    final match = RegExp(
+      '^(?:pub )?type $name\\s*=\\s*([^;]+);',
+      multiLine: true,
+    ).firstMatch(_text);
     expect(match, isNotNull, reason: 'type $name');
     return _shape(match!.group(1)!);
   }
@@ -103,7 +106,12 @@ void main() {
   };
   late final theirs = _RustSource(
     [host, ...ffi],
-    aliases: {...callbacks, 'ConcordPlatformHost': 'PlatformHost'},
+    aliases: {
+      ...callbacks,
+      'ConcordPlatformHost': 'PlatformHost',
+      for (final alias in ['Protect', 'ResolveUid', 'ResolvePackage'])
+        alias: concord.alias(alias),
+    },
   );
   late final ours = _RustSource(
     [glue],

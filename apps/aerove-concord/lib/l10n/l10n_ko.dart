@@ -1378,6 +1378,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get fakeipTtl => 'Fake-IP TTL';
 
   @override
+  String get fakeipDisableMapping => 'Fake-IP 매핑 비활성화';
+
+  @override
   String get reset => '초기화';
 
   @override

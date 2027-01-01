@@ -1378,6 +1378,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get fakeipTtl => 'Fake-IP TTL';
 
   @override
+  String get fakeipDisableMapping => 'Fake-IP マッピングを無効化';
+
+  @override
   String get reset => 'リセット';
 
   @override

@@ -1416,6 +1416,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get fakeipTtl => 'TTL Fake-IP';
 
   @override
+  String get fakeipDisableMapping => 'Отключить сопоставление Fake-IP';
+
+  @override
   String get reset => 'Сброс';
 
   @override

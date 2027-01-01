@@ -1375,6 +1375,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fakeipTtl => 'Fake-IP TTL';
 
   @override
+  String get fakeipDisableMapping => '禁用 Fake-IP 映射';
+
+  @override
   String get reset => '重置';
 
   @override

@@ -2757,6 +2757,12 @@ abstract class AppLocalizations {
   /// **'Fake-IP TTL'**
   String get fakeipTtl;
 
+  /// No description provided for @fakeipDisableMapping.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable Fake-IP mapping'**
+  String get fakeipDisableMapping;
+
   /// No description provided for @reset.
   ///
   /// In en, this message translates to:

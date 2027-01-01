@@ -441,6 +441,7 @@
   "fakeipRange6": "Fake-IP範囲（IPv6）",
   "fakeipFilterMode": "Fake-IPフィルターモード",
   "fakeipTtl": "Fake-IP TTL",
+  "fakeipDisableMapping": "Fake-IP マッピングを無効化",
   "reset": "リセット",
   "actionView": "表示/非表示",
   "actionStart": "開始/停止",

@@ -21,21 +21,22 @@ import '../helpers/concord_config.dart';
 Map<String, ({Set<String> top, Set<String> nested})> _parserFunctions() {
   const root = 'concord/crates/config/src/proxy';
   final function = RegExp(
-    r'^(?:pub(?:\(super\))? )?fn (\w+)[\s\S]*?^\}',
+    r'^(?:pub(?:\((?:super|crate)\))? )?fn (\w+)[\s\S]*?^\}',
     multiLine: true,
   );
   final read = RegExp(
     r'(?:\b(\w+)\s*\.(?:req_string|string|strings|boolean|opt_bool|opt_string|'
     r'opt_u16|u16|req_u16|u32|u64|i64|loose|string_map|list_map|u8_list|sub|'
-    r'object|mark|has|raw)\(\s*'
-    r'|\b(?:headers|seconds|reuse_settings|tls_opts|tls_without_reality)'
-    r'\((?:&mut )?(\w+),\s*'
+    r'object|mark|has|raw|ignore_switch)\(\s*'
+    r'|\b(?:headers|seconds|reuse_settings|tls_opts|tls_without_reality|uot_version|placement|opt_text)'
+    r'\(\s*(?:&mut )?(\w+),\s*'
     r'|\bport_or_ports\(f, port, '
     r'|\bnon_negative\()'
-    r'"([\w-]+)"',
+    r'(?:"([\w-]+)"|key\b)',
   );
   final functions = <String, ({Set<String> top, Set<String> nested})>{};
   for (final file in const [
+    '../congestion',
     'parse',
     'parse/easytier',
     'parse/gost_relay',
@@ -44,6 +45,7 @@ Map<String, ({Set<String> top, Set<String> nested})> _parserFunctions() {
     'parse/ss',
     'parse/tls',
     'parse/transport',
+    'parse/trusttunnel',
     'parse/wireguard',
     'openvpn',
     'rematch',
@@ -52,14 +54,19 @@ Map<String, ({Set<String> top, Set<String> nested})> _parserFunctions() {
     for (final match in function.allMatches(source)) {
       final name = match.group(1)!;
       final body = match.group(0)!;
+      final literalKey = RegExp(
+        r'\blet key\s*=\s*"([\w-]+)"',
+      ).firstMatch(body)?.group(1);
       final takesSubMap = body.contains('(mut f: Fields<');
       final top = <String>{};
       final nested = <String>{};
       for (final key in read.allMatches(body)) {
+        final field = key.group(3) ?? literalKey;
+        if (field == null) continue;
         final receiver = key.group(1) ?? key.group(2) ?? 'f';
         const nodeMapNames = {'f', 'fields'};
         final ofNode = nodeMapNames.contains(receiver) && !takesSubMap;
-        (ofNode ? top : nested).add(key.group(3)!);
+        (ofNode ? top : nested).add(field);
       }
       functions[name == 'parse' ? file.split('/').last : name] = (
         top: top,
@@ -1071,14 +1078,15 @@ void main() {
     final overQuic = overH2.withField(ProxyField.quic, true);
 
     expect(
-      {for (final field in overQuic.options) field.path.first}
-          .intersection(const {
-            'alpn',
-            'certificate',
-            'client-fingerprint',
-            'private-key',
-            'reality-opts',
-          }),
+      {
+        for (final field in overQuic.options) field.path.first,
+      }.intersection(const {
+        'alpn',
+        'certificate',
+        'client-fingerprint',
+        'private-key',
+        'reality-opts',
+      }),
       isEmpty,
     );
     const quicOnly = [
@@ -1117,7 +1125,9 @@ void main() {
     Set<String> nestedKeys(Iterable<String> names) => {
       for (final name in names) ...functions[name]!.nested,
     };
-    const tls = ['tls_fields', 'ech_opts'];
+    const tls = ['tls_fields', 'certificates', 'ech_opts'];
+    const congestion = ['congestion_controller', 'bbr_profile'];
+    const tunnel = ['remote_dns', 'ip_stack'];
     const covers = ['tls_opts', 'reality_opts', 'shadow_tls_layer', 'jls_opts'];
     const v2ray = [
       ...tls,
@@ -1129,25 +1139,31 @@ void main() {
     const parsers = {
       'ss': ['parse_ss'],
       'ssr': ['parse_ssr'],
-      'socks5': ['parse_socks5', 'plain_tls'],
-      'http': ['parse_http', 'plain_tls'],
+      'socks5': ['parse_socks5', 'plain_tls', 'certificates'],
+      'http': ['parse_http', 'plain_tls', 'certificates'],
       'vmess': ['parse_vmess', 'packet_fields', ...v2ray],
       'vless': ['parse_vless', 'packet_fields', ...v2ray],
       'trojan': ['parse_trojan', ...v2ray],
       'anytls': ['parse_anytls', ...tls, 'shadow_tls_layer', 'jls_opts'],
       'naive': ['naive', ...tls],
+      'trusttunnel': [
+        'trusttunnel',
+        'tls_without_reality',
+        ...tls,
+        ...congestion,
+      ],
       'snell': ['parse_snell'],
       'hysteria': ['parse_hysteria', ...tls],
-      'hysteria2': ['parse_hysteria2', ...tls],
-      'tuic': ['parse_tuic', ...tls],
-      'wireguard': ['parse_wireguard'],
-      'shadowquic': ['parse_shadowquic'],
-      'gost-relay': ['gost_relay_opts'],
+      'hysteria2': ['parse_hysteria2', ...tls, 'bbr_profile'],
+      'tuic': ['parse_tuic', ...tls, ...congestion],
+      'wireguard': ['parse_wireguard', ...tunnel],
+      'shadowquic': ['parse_shadowquic', ...congestion],
+      'gost-relay': ['gost_relay_opts', 'certificates'],
       'ssh': ['parse_ssh'],
       'mieru': ['parse_mieru'],
       'easytier': ['easytier'],
-      'masque': ['masque'],
-      'openvpn': ['openvpn'],
+      'masque': ['kind', 'connect_ip', 'cloudflare', ...congestion, ...tunnel],
+      'openvpn': ['openvpn', ...tunnel],
       'rematch': ['rematch'],
       'direct': <String>[],
       'dns': <String>[],
@@ -1164,7 +1180,8 @@ void main() {
       'shadow-tls-opts': ['shadow_tls_layer'],
       'jls-opts': ['jls_auth'],
       'ss-opts': ['parse_trojan'],
-      'realm-opts': ['parse_hysteria2'],
+      'realm-opts': ['hysteria2_realm'],
+      'ip-stack': ['ip_stack'],
       'smux': ['smux_opts'],
       'brutal-opts': ['smux_opts'],
     };
@@ -1203,6 +1220,7 @@ void main() {
       ),
     );
     final checked = <ProxyField>{};
+    final keysWithoutReaders = <String>{};
     for (final MapEntry(key: type, value: names) in parsers.entries) {
       final top = topKeys([...names, 'common_opts', 'smux_opts']);
       var all = CustomProxy(id: 0, definition: {'type': type});
@@ -1233,11 +1251,9 @@ void main() {
         for (final field in offered) {
           checked.add(field);
           final path = field.path;
-          expect(
-            top,
-            contains(path.first.toLowerCase()),
-            reason: '$type $field',
-          );
+          if (!top.contains(path.first.toLowerCase())) {
+            keysWithoutReaders.add('$type $field: ${path.first}');
+          }
           if (path.length == 1 || path.last == 'Host') {
             continue;
           }
@@ -1249,14 +1265,18 @@ void main() {
               obfsParsers[proxy.valueOf(ProxyField.obfsMode)] ?? names,
             _ => nested[parent] ?? names,
           };
-          expect(
-            nestedKeys(readers),
-            contains(path.last),
-            reason: '$type $field',
-          );
+          if (!nestedKeys(readers).contains(path.last)) {
+            keysWithoutReaders.add('$type $field: ${path.join('.')}');
+          }
         }
       }
     }
+    expect(
+      keysWithoutReaders,
+      isEmpty,
+      reason:
+          'Proxy keys with no core reader\n${keysWithoutReaders.join('\n')}',
+    );
     // The rest belong to transports and plugins the core does not have, or
     // to types it sets aside.
     expect(ProxyField.values.toSet().difference(checked), {

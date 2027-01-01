@@ -421,10 +421,10 @@ void main() {
       isA<GlyphIcon>().having((icon) => icon.glyph, 'glyph', AppGlyphs.layers),
     );
     expect(glyphToneOf(AppGlyphs.layers), GlyphTone.settings);
-    expectVariedGlyphSections([4, 3, 5, 6, 3]);
+    expectVariedGlyphSections([4, 4, 5, 6, 3]);
     for (final hidden in [AppGlyphs.logs, AppGlyphs.requests]) {
       expectVariedGlyphSections(
-        [3, 3, 5, 5, 3],
+        [3, 4, 5, 5, 3],
         hidden: {hidden, AppGlyphs.keyboard, AppGlyphs.appsList},
       );
     }
@@ -432,7 +432,7 @@ void main() {
         .read(appSettingProvider.notifier)
         .update((s) => s.copyWith(developerMode: false));
     await tester.pumpAndSettle();
-    expectVariedGlyphSections([4, 3, 5, 6]);
+    expectVariedGlyphSections([4, 4, 5, 6]);
     expect(glyphToneOf(AppGlyphs.appsList), GlyphTone.connection);
   });
 

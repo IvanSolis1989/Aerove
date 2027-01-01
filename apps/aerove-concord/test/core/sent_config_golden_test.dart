@@ -74,6 +74,7 @@ const _tun = ProfileTun(
 
 const _dns = Dns(
   enable: true,
+  fakeIpDisableMapping: true,
   listen: '127.0.0.1:1053',
   ipv6: true,
   preferH3: true,
@@ -151,9 +152,9 @@ PatchInputs _inputs(String os) => PatchInputs(
 );
 
 String _recipe(String os) => yaml.encode({
-  'compose': const Recipe(source: _source)
-      .withPatch(recipePatchOf(_inputs(os)), hostEffects: true)
-      .toJson(),
+  'compose': const Recipe(
+    source: _source,
+  ).withPatch(recipePatchOf(_inputs(os)), hostEffects: true).toJson(),
 });
 
 void _expectFile(String path, String actual) {
@@ -195,9 +196,10 @@ Set<String> _sentPaths(List<PatchEntry> patch) => {
     if (entry.op != PatchOp.delete)
       ..._paths(
         entry.path.reversed.fold<Object?>(
-          entry.value,
-          (value, key) => {key: value},
-        ) as Map,
+              entry.value,
+              (value, key) => {key: value},
+            )
+            as Map,
       ),
 };
 

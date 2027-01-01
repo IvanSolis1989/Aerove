@@ -491,6 +491,7 @@
   "fakeipRange6": "Fake-IP range (IPv6)",
   "fakeipFilterMode": "Fake-IP filter mode",
   "fakeipTtl": "Fake-IP TTL",
+  "fakeipDisableMapping": "Disable Fake-IP mapping",
   "reset": "Reset",
   "actionView": "Show/Hide",
   "actionStart": "Start/Stop",

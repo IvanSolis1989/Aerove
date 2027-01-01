@@ -164,15 +164,18 @@ void main() {
       final result = dns.applyOverrideYaml('''
 nameserver:
   - 1.1.1.1
+fake-ip-disable-mapping: true
 fallback-filter:
   geoip: false
 ''');
 
       expect(result.keys, {
         DnsOverrideKey.nameserver,
+        DnsOverrideKey.fakeIpDisableMapping,
         DnsOverrideKey.fallbackFilterGeoip,
       });
       expect(result.dns.nameserver, ['1.1.1.1']);
+      expect(result.dns.fakeIpDisableMapping, isTrue);
       expect(result.dns.fallbackFilter.geoip, isFalse);
       expect(result.dns.fallbackFilter.geoipCode, 'US');
       expect(result.dns.ipv6, isTrue);

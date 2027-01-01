@@ -1430,6 +1430,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get fakeipTtl => 'TTL de Fake-IP';
 
   @override
+  String get fakeipDisableMapping => 'Desactivar la asignación de Fake-IP';
+
+  @override
   String get reset => 'Restablecer';
 
   @override
