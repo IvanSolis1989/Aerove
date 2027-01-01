@@ -366,13 +366,15 @@ class _DnsOverrideSpec extends OverrideSpec<DnsOverrideKey, Dns> {
       itemValidator: validateCidr,
       description: (l) => l.fallbackFilterIpcidrDesc,
     ),
-    DnsOverrideKey.fallbackFilterDomain => ListOverrideField(
-      (dns) => dns.fallbackFilter.domain,
-      (dns, value) => dns.copyWith.fallbackFilter(domain: value),
-      itemMaxLength: TextInputLimits.domain,
-      description: (l) => l.fallbackFilterDomainDesc,
-    ),
+    DnsOverrideKey.fallbackFilterDomain => _fallbackDomainField(),
   };
+
+  ListOverrideField<Dns> _fallbackDomainField() => ListOverrideField(
+    (dns) => dns.fallbackFilter.domain,
+    (dns, value) => dns.copyWith.fallbackFilter(domain: value),
+    itemMaxLength: TextInputLimits.domain,
+    description: (l) => l.fallbackFilterDomainDesc,
+  );
 }
 
 class _ProfileDnsOverrideSpec extends _DnsOverrideSpec
