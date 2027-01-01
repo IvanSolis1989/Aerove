@@ -8,9 +8,16 @@ name = "native"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
+anyhow = "1"
+concord-compose = { path = "../../../concord/crates/compose" }
+concord-config = { path = "../../../concord/crates/config" }
+concord-platform = { path = "../../../concord/crates/platform" }
 flutter_rust_bridge = "=2.13.0"
 encoding_rs = "0.8"
+hex = "0.4"
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+serde_json = "1"
+sha2 = "0.11"
 
 # The IPC server exists so a desktop Core process can talk to the app. Android
 # loads the Core in-process, so nothing below is built into the Android library.
@@ -113,4 +120,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
-serde_json = "1"
+tempfile = "3"
+
+[patch.crates-io]
+mio = { path = "../../../concord/vendor/mio" }
+tokio = { path = "../../../concord/vendor/tokio" }

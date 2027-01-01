@@ -34,47 +34,15 @@ enum MitmKind {
   static MitmKind parse(Object? name) => _enum(values, name, MitmKind.other);
 }
 
-/// An empty list or an absent field lets every exchange through; a list keeps
-/// the exchanges matching any of its items. Times are Unix milliseconds.
+/// Core-side search. The requests view applies its other filters locally.
 @immutable
 class MitmFilter {
-  final List<MitmStatus> statuses;
-  final List<String> methods;
-  final List<MitmKind> kinds;
   final List<String> hosts;
-  final List<String> apps;
-  final bool? rewritten;
-  final int? slowMs;
   final String? text;
-  final int? from;
-  final int? to;
 
-  const MitmFilter({
-    this.statuses = const [],
-    this.methods = const [],
-    this.kinds = const [],
-    this.hosts = const [],
-    this.apps = const [],
-    this.rewritten,
-    this.slowMs,
-    this.text,
-    this.from,
-    this.to,
-  });
+  const MitmFilter({this.hosts = const [], this.text});
 
-  JsonMap toJson() => {
-    if (statuses.isNotEmpty)
-      'statuses': [for (final status in statuses) status.wire],
-    if (methods.isNotEmpty) 'methods': methods,
-    if (kinds.isNotEmpty) 'kinds': [for (final kind in kinds) kind.name],
-    if (hosts.isNotEmpty) 'hosts': hosts,
-    if (apps.isNotEmpty) 'apps': apps,
-    'rewritten': ?rewritten,
-    'slowMs': ?slowMs,
-    'text': ?text,
-    'from': ?from,
-    'to': ?to,
-  };
+  JsonMap toJson() => {if (hosts.isNotEmpty) 'hosts': hosts, 'text': ?text};
 }
 
 @immutable

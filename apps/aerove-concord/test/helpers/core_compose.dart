@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:aerove_concord/common/recipe.dart';
+import 'package:aerove_concord/core/api/errors.dart';
+import 'package:aerove_concord/core/api/profile_host.dart';
 import 'package:aerove_concord/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:native/native.dart';
 import 'package:path/path.dart';
 import 'package:yaml/yaml.dart';
 
@@ -14,7 +17,7 @@ const concordSkip = 'CONCORD_BIN names no concord binary';
 void composedTest(String description, Future<void> Function() body) =>
     test(description, body, skip: concordBinary == null ? concordSkip : false);
 
-/// Holds the values the Core fills in for keys a profile leaves out.
+/// The checked document without an app patch. The Core fills defaults at load time.
 Future<Map<String, dynamic>> unpatchedByCore(Map<String, Object?> source) =>
     composedByCore(source, const []);
 
@@ -29,8 +32,9 @@ Future<Map<String, dynamic>> composedByCore(
 }) async {
   final dir = await Directory.systemTemp.createTemp('composed');
   try {
-    await File(join(dir.path, 'source.yaml'))
-        .writeAsString(json.encode(source));
+    await File(
+      join(dir.path, 'source.yaml'),
+    ).writeAsString(json.encode(source));
     final recipe = Recipe(
       source: 'source.yaml',
       inbounds: inbounds,
@@ -47,22 +51,35 @@ Future<Map<String, dynamic>> composedRecipeByCore(
   Directory directory, {
   bool android = false,
 }) async {
-  final recipeFile = File(join(directory.path, 'recipe.yaml'));
-  await recipeFile.writeAsString(json.encode({'compose': recipe.toJson()}));
-  final result = await Process.run(concordBinary!, [
-    '-t',
-    '-c',
-    recipeFile.path,
-    '--document',
-    if (android) '--android',
-  ]);
-  final report = json.decode(result.stdout as String) as Map;
-  if (report['error'] case final Object error) {
-    throw StateError('$error (${report['reason']} at ${report['path']})');
+  await initProfileHostForTest();
+  final prepared = await directory.createTemp('prepared-');
+  try {
+    final path = join(prepared.path, 'profile.yaml');
+    await ProfileHost(home: directory.path).compose(recipe, output: path);
+    final result = await Process.run(concordBinary!, [
+      '-t',
+      '-c',
+      path,
+      '--document',
+      if (android) '--android',
+    ]);
+    final report = json.decode(result.stdout as String) as Map;
+    if (report['error'] case final Object error) {
+      throw StateError('$error (${report['reason']} at ${report['path']})');
+    }
+    return json.decode(json.encode(loadYaml(report['document'] as String)))
+        as Map<String, dynamic>;
+  } on CoreMethodException catch (error) {
+    if (error.kind != 'rejected') rethrow;
+    throw StateError(error.rejection);
+  } finally {
+    await prepared.delete(recursive: true);
   }
-  return json.decode(json.encode(loadYaml(report['document'] as String)))
-      as Map<String, dynamic>;
 }
+
+Future<void>? _nativeProfiles;
+
+Future<void> initProfileHostForTest() => _nativeProfiles ??= RustLib.init();
 
 Future<Map<String, dynamic>> composedWithPatch(
   Map<String, Object?> source, {

@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aerove_concord/common/constant.dart';
+import 'package:aerove_concord/common/file.dart';
+import 'package:aerove_concord/common/path.dart';
+import 'package:aerove_concord/common/print.dart';
 import 'package:aerove_concord/common/recipe.dart';
 import 'package:aerove_concord/enum/enum.dart';
 
@@ -8,6 +12,7 @@ import 'core_api.dart';
 import 'core_client.dart';
 import 'dto.dart';
 import 'errors.dart';
+import 'profile_host.dart';
 
 JsonMap _profile(String path) => {'path': path};
 
@@ -24,8 +29,9 @@ const _tailnet = {'network': 'tailscale'};
 /// [CoreApi] over a JSON-RPC session.
 final class RpcCoreApi implements CoreApi {
   final CoreClient client;
+  final ProfileHost profileHost;
 
-  RpcCoreApi(this.client);
+  RpcCoreApi(this.client, {this.profileHost = const ProfileHost()});
 
   Future<T> _call<T>(
     String method,
@@ -157,24 +163,82 @@ final class RpcCoreApi implements CoreApi {
     required HostSettings host,
     required JsonMap tailscaleInbound,
     int? generation,
-  }) {
-    final (kind, fields) = profile.source;
-    return _call(
-      'config.apply',
-      (r) => ConfigApplyResult.fromJson(_object(r)),
-      generation: generation,
-      params: {
-        'source': {
-          kind: {
-            ...fields,
-            'selection': selection,
-            'options': options.toJson(),
-            'host': host.toJson(),
-            'tailscaleInbound': tailscaleInbound,
+  }) async {
+    File? compiled;
+    ProfilePreview? made;
+    CoreMethodException? rejected;
+    try {
+      final String kind;
+      final JsonMap fields;
+      switch (profile) {
+        case ComposeProfile(:final recipe):
+          try {
+            compiled = File(await appPath.coreTempFilePath);
+            made = await profileHost.compose(recipe, output: compiled.path);
+          } on CoreMethodException catch (error) {
+            if (error.kind != 'rejected') rethrow;
+            rejected = error;
+          } catch (error, stack) {
+            Error.throwWithStackTrace(
+              ProfilePreparationException(error),
+              stack,
+            );
+          }
+          if (rejected case final error?) {
+            kind = 'fallback';
+            fields = {'reason': error.rejection};
+          } else {
+            final digest = made?.digest;
+            if (digest == null || compiled == null) {
+              throw const ProfilePreparationException(
+                'Compiled profile is incomplete',
+              );
+            }
+            kind = 'whole';
+            fields = {'path': compiled.path, 'sha256': digest};
+          }
+        case FallbackProfile(:final reason):
+          kind = 'fallback';
+          fields = {'reason': reason};
+      }
+      final result = await _call(
+        'config.apply',
+        (r) => ConfigApplyResult.fromJson(_object(r)),
+        generation: generation,
+        params: {
+          'source': {
+            kind: {
+              ...fields,
+              'selection': selection,
+              'options': options.toJson(),
+              'host': host.toJson(),
+              'tailscaleInbound': tailscaleInbound,
+            },
           },
         },
-      },
-    );
+      );
+      if (rejected case final error?) {
+        throw CoreMethodException(
+          code: error.code,
+          message: error.message,
+          details: const {'kind': 'rejected', 'fellBack': true},
+        );
+      }
+      return ConfigApplyResult(
+        warnings: result.warnings,
+        compose: made?.report,
+        digest: made?.digest,
+      );
+    } finally {
+      try {
+        await compiled?.safeDelete();
+      } on FileSystemException catch (error) {
+        commonPrint.log(
+          'Compiled profile cleanup: $error',
+          logLevel: LogLevel.warning,
+        );
+      }
+    }
   }
 
   @override
@@ -194,29 +258,17 @@ final class RpcCoreApi implements CoreApi {
     String profilePath,
     String key, {
     String? outputFile,
-  }) => _call(
-    'config.decrypt',
-    (r) => TextOutput.fromJson(_object(r)),
-    params: {
-      'profile': _profile(profilePath),
-      'key': key,
-      ..._output(outputFile),
-    },
-  );
+  }) => profileHost.decrypt(profilePath, key, outputFile);
 
   @override
   Future<ProfilePreview> previewProfile(
     Recipe recipe, {
     bool document = false,
-  }) => _call(
-    'profile.preview',
-    (r) => ProfilePreview.fromJson(_object(r)),
-    params: {'compose': recipe.toJson(), if (document) 'document': true},
-  );
+  }) => profileHost.compose(recipe, document: document);
 
   @override
   Future<void> clearEffect(int profileId) =>
-      _command('profile.clearEffect', params: {'profileId': profileId});
+      profileHost.clearProviders(profileId);
 
   @override
   Stream<ProxyUpdate> watchProxies() {
@@ -280,11 +332,8 @@ final class RpcCoreApi implements CoreApi {
   );
 
   @override
-  Future<List<JsonMap>> convertSubscription(String profilePath) => _call(
-    'convert.subscription',
-    (r) => [for (final item in _object(r)['proxies'] as List) _object(item)],
-    params: {'profile': _profile(profilePath)},
-  );
+  Future<List<JsonMap>> convertSubscription(String profilePath) =>
+      profileHost.convert(profilePath);
 
   @override
   Future<List<String>> encodeLinks(List<JsonMap> proxies) => _call(
@@ -552,13 +601,25 @@ final class RpcCoreApi implements CoreApi {
   );
 
   @override
+  Future<RuleLookupMatch> matchRule(String host, {required int port}) => _call(
+    'rule.match',
+    (r) => RuleLookupMatch.fromJson(_object(r)),
+    params: {'host': host, 'port': port},
+  );
+
+  @override
+  Future<DnsLookup> queryDns(String name, {required String type}) => _call(
+    'dns.query',
+    (r) => DnsLookup.fromJson(_object(r)),
+    params: {'name': name, 'qtype': type},
+  );
+
+  @override
   Future<MitmQueryAnswer> mitmQuery({
     MitmFilter filter = const MitmFilter(),
     int? before,
     int? limit,
     int? since,
-    bool facets = false,
-    int? rateFrom,
   }) => _call(
     'mitm.query',
     (r) => MitmQueryAnswer.fromJson(_object(r)),
@@ -567,8 +628,6 @@ final class RpcCoreApi implements CoreApi {
       'before': ?before,
       'limit': ?limit,
       'since': ?since,
-      if (facets) 'facets': true,
-      'rateFrom': ?rateFrom,
     },
   );
 

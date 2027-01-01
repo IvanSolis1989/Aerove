@@ -9,6 +9,40 @@ class AppLocalizationsFr extends AppLocalizations {
   AppLocalizationsFr([String locale = 'fr']) : super(locale);
 
   @override
+  String get lookupJudgedBy => 'Adresse utilisée pour décider';
+
+  @override
+  String get lookup => 'Recherche';
+
+  @override
+  String get lookupHint => 'Domaine, IP ou URL';
+
+  @override
+  String get lookupInvalid => 'Recherche impossible';
+
+  @override
+  String get lookupPending => 'Recherche en cours';
+
+  @override
+  String get lookupRuleFailed => 'Échec de la recherche de règle';
+
+  @override
+  String get lookupNoRule => 'Aucune règle ne correspond';
+
+  @override
+  String get lookupUnknownRules => 'Règles pouvant s’appliquer avant';
+
+  @override
+  String get lookupUnknownTip =>
+      'Ces règles sont placées avant, mais seule une vraie connexion permet de les évaluer. Le résultat suppose qu’aucune ne correspond.';
+
+  @override
+  String get lookupNoAddress => 'Aucune adresse';
+
+  @override
+  String get lookupStoppedTip => 'Démarrez-le pour lancer une recherche';
+
+  @override
   String get rule => 'Règle';
 
   @override

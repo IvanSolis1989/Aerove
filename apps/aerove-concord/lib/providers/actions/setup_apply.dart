@@ -249,6 +249,9 @@ class SetupConfigApplier {
           ? ApplyOutcome.rejected
           : ApplyOutcome.applied;
       return pushed;
+    } on ProfilePreparationException catch (error, stack) {
+      keep();
+      Error.throwWithStackTrace(error.cause, stack);
     } on CoreMethodException catch (error) {
       if (error.kind != 'rejected') {
         rethrow;

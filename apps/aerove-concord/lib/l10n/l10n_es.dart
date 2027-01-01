@@ -9,6 +9,40 @@ class AppLocalizationsEs extends AppLocalizations {
   AppLocalizationsEs([String locale = 'es']) : super(locale);
 
   @override
+  String get lookupJudgedBy => 'Dirección usada para decidir';
+
+  @override
+  String get lookup => 'Consulta';
+
+  @override
+  String get lookupHint => 'Dominio, IP o URL';
+
+  @override
+  String get lookupInvalid => 'No se puede consultar';
+
+  @override
+  String get lookupPending => 'Consultando';
+
+  @override
+  String get lookupRuleFailed => 'Error al consultar las reglas';
+
+  @override
+  String get lookupNoRule => 'Ninguna regla coincide';
+
+  @override
+  String get lookupUnknownRules => 'Reglas que pueden coincidir antes';
+
+  @override
+  String get lookupUnknownTip =>
+      'Estas reglas están antes, pero solo una conexión real permite evaluarlas. El resultado supone que ninguna coincide.';
+
+  @override
+  String get lookupNoAddress => 'Sin direcciones';
+
+  @override
+  String get lookupStoppedTip => 'Inícialo para poder consultar';
+
+  @override
   String get rule => 'Regla';
 
   @override

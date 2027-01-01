@@ -455,6 +455,7 @@ final class _ProxyWorkerState {
           name: node.name,
           type: node.type,
           providerName: node.provider,
+          unavailable: node.unavailable,
         );
       }
       return switch (_book.groupOf(name)) {

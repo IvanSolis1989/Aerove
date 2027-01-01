@@ -20,6 +20,7 @@ import 'config/network.dart';
 import 'config/tailscale.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
+import 'lookup.dart';
 import 'theme.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
@@ -72,6 +73,11 @@ class _ToolViewState extends ConsumerState<ToolsView> {
       items: [
         const _NetworkItem(),
         const _DnsItem(),
+        ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.search),
+          title: Text(context.appLocalizations.lookup),
+          widget: const LookupView(),
+        ),
         if (system.isAndroid) const _AccessItem(),
         const TailscaleEntry(),
       ],

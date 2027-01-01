@@ -3,6 +3,11 @@ import 'dart:io';
 
 import 'package:aerove_concord/common/path.dart';
 import 'package:aerove_concord/common/recipe.dart';
+import 'package:aerove_concord/core/api/core_api.dart';
+import 'package:aerove_concord/core/api/core_client.dart';
+import 'package:aerove_concord/core/api/dto.dart';
+import 'package:aerove_concord/core/api/errors.dart';
+import 'package:aerove_concord/core/api/rpc_core_api.dart';
 import 'package:aerove_concord/database/bundled_concord_script.dart';
 import 'package:aerove_concord/database/database.dart';
 import 'package:aerove_concord/enum/enum.dart';
@@ -11,16 +16,19 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' show join;
 
 import '../helpers/app_paths.dart';
+import '../core/api/fake_channel.dart';
+import '../helpers/core_mocks.dart';
 import '../helpers/core_compose.dart';
 
 const _updateUrl =
     'https://raw.githubusercontent.com/IvanSolis1989/Smart-Config-Kit/refs/heads/main/Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
 final _shortUpdateUrl = _updateUrl.replaceFirst('/refs/heads/main/', '/main/');
 const _sourceDigest =
-    '52fea993ad5290b91b4cf4177c52dd8dd42334166d01bf611a6e9ec7d60ddee2';
+    '139ce4f8b72fad8f386d1051b100e0d3c8c6589b648a917cd9b6ac6d463212f6';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +57,7 @@ void main() {
       final bytes = await file.readAsBytes();
       expect(bundled.label, 'Smart-Config-Kit · Concord Smart');
       expect(bundled.url, _updateUrl);
-      expect(bytes.length, 183573);
+      expect(bytes.length, 184562);
       expect(sha256.convert(bytes).toString(), _sourceDigest);
       expect(installation.scriptId, bundled.id);
       expect(installation.requiresManualUpdate(bundled), isTrue);
@@ -170,6 +178,89 @@ void main() {
 
       expect((await db.scriptsDao.query().get()).single.id, id);
       expect(resumedId.scriptId, id);
+    },
+  );
+
+  composedTest(
+    'imports a share-link subscription after the host rejects it as YAML',
+    () async {
+      await initProfileHostForTest();
+      final client = CoreClient(FakeFrameChannel());
+      addTearDown(client.close);
+      final mocks = coreMocks();
+      when(() => mocks.backend.api).thenReturn(RpcCoreApi(client));
+      final file = File(join(home.path, 'imported-profile.yaml'));
+      await file.writeAsString(
+        base64Encode(utf8.encode('socks5://192.0.2.10:1080#Fixture')),
+      );
+      expect(await mocks.controller.validateProfile(file.path), isNull);
+      expect(await file.readAsString(), contains('Fixture'));
+    },
+  );
+
+  composedTest(
+    'sends a whole profile and applies fallback after a script rejection',
+    () async {
+      await initProfileHostForTest();
+      final channel = FakeFrameChannel()..connect();
+      final client = CoreClient(channel);
+      addTearDown(client.close);
+      String? preparedPath;
+      channel.sentListener = (message) {
+        switch (message['method']) {
+          case 'core.hello':
+            channel.answerHello();
+          case 'config.apply':
+            final params = message['params'] as Map;
+            if ((params['source'] as Map)['whole'] case final Map whole) {
+              preparedPath = whole['path'] as String;
+              final file = File(preparedPath!);
+              expect(
+                whole['sha256'],
+                sha256.convert(file.readAsBytesSync()).toString(),
+              );
+              expect(file.readAsStringSync(), contains('MATCH,DIRECT'));
+            }
+            channel.answer(message['id'], {'warnings': []});
+        }
+      };
+      final api = RpcCoreApi(client);
+      final profileFile = File(join(home.path, 'source.yaml'));
+      await profileFile.writeAsString('rules: ["MATCH,DIRECT"]');
+      Future<ConfigApplyResult> apply(Recipe recipe) => api.applyConfig(
+        profile: ComposeProfile(recipe),
+        selection: const {},
+        options: const CoreOptionsArg(testUrl: 'https://example.test'),
+        host: const HostSettings(
+          externalController: '',
+          secret: '',
+          externalControllerCors: ControllerCorsArg(
+            allowOrigins: [],
+            allowPrivateNetwork: false,
+          ),
+          hostCredential: '',
+        ),
+        tailscaleInbound: const {},
+      );
+      final prepared = await apply(Recipe(source: profileFile.path));
+      expect(prepared.digest, isNotNull);
+      expect(File(preparedPath!).existsSync(), isFalse);
+      final scriptFile = File(join(home.path, 'bad.js'));
+      await scriptFile.writeAsString(
+        "function main() { throw new Error('bad test script') }",
+      );
+      await expectLater(
+        apply(Recipe(source: profileFile.path, script: scriptFile.path)),
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.details,
+            'details',
+            {'kind': 'rejected', 'fellBack': true},
+          ),
+        ),
+      );
+      final params = channel.lastCall('config.apply')['params'] as Map;
+      expect((params['source'] as Map)['fallback'], isA<Map>());
     },
   );
 

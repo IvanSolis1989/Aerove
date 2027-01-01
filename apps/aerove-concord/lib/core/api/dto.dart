@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 part 'event_dto.dart';
+part 'lookup_dto.dart';
 part 'mesh_dto.dart';
 part 'mitm_query_dto.dart';
 part 'module_dto.dart';
@@ -300,8 +301,10 @@ class CoreStats {
   factory CoreStats.fromJson(JsonMap json) {
     int? count(Object? n) => n is int && n >= 0 ? n : null;
     ({int used, int limit})? budget(Object? pair) {
-      if (pair case {'used': final int used, 'limit': final int limit}
-          when used >= 0 && limit >= 0) {
+      if (pair case {
+        'used': final int used,
+        'limit': final int limit,
+      } when used >= 0 && limit >= 0) {
         return (used: used, limit: limit);
       }
       return null;
@@ -576,13 +579,20 @@ class NodeInfo {
   final String name;
   final String type;
   final String? provider;
+  final String? unavailable;
 
-  const NodeInfo({required this.name, required this.type, this.provider});
+  const NodeInfo({
+    required this.name,
+    required this.type,
+    this.provider,
+    this.unavailable,
+  });
 
   factory NodeInfo.fromJson(JsonMap json) => NodeInfo(
     name: json['name'] as String,
     type: json['type'] as String,
     provider: json['provider'] as String?,
+    unavailable: json['unavailable'] as String?,
   );
 }
 

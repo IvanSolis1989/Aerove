@@ -59,7 +59,7 @@ jobs:
 
       - name: Install the pinned native plugin toolchain
         run: |
-          rustup toolchain install 1.99.0 --profile minimal --target x86_64-linux-android
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-linux-android
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:

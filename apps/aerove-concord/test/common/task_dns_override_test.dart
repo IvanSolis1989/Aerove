@@ -163,7 +163,7 @@ void main() {
         'nameserver': ['1.1.1.1'],
         'ipv6': true,
         'fallback-filter': {
-          ...fallback['fallback-filter'] as Map,
+          ...?fallback['fallback-filter'] as Map?,
           'geoip': true,
         },
       });

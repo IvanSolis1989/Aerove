@@ -127,16 +127,16 @@ void main() {
             },
           ],
           'nodes': [
-            {'name': 'a', 'type': 'ss'},
+            {'name': 'a', 'type': 'ss', 'unavailable': 'No such plugin'},
           ],
         }),
       ),
     );
 
-    final groups = await _build(worker);
-
-    expect(groups!.single.name, 'G');
-    expect(groups.single.all.single.name, 'a');
+    final group = (await _build(worker))!.single;
+    final node = group.all.single;
+    expect((group.name, node.name), ('G', 'a'));
+    expect(node.unavailable, 'No such plugin');
   });
 
   test('the listing reaches the worker undecoded, and one it cannot read '

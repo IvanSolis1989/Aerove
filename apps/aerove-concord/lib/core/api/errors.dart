@@ -2,6 +2,13 @@ import 'dart:async';
 
 import 'package:aerove_concord/enum/enum.dart';
 
+/// An apply failed in the host before a profile was sent to Concord.
+class ProfilePreparationException implements Exception {
+  const ProfilePreparationException(this.cause);
+
+  final Object cause;
+}
+
 /// [code] is the protocol's error kind, narrowed to a rejection's `reason`
 /// when it names one.
 class CoreMethodException implements Exception {
@@ -45,8 +52,9 @@ class CoreMethodException implements Exception {
     final where = [
       if (details case {'issues': final List<Object?> issues})
         for (final issue in issues)
-          if (issue case {'path': final String path}
-              when path.isNotEmpty && !message.contains(path))
+          if (issue case {
+            'path': final String path,
+          } when path.isNotEmpty && !message.contains(path))
             path,
     ];
     return where.isEmpty ? message : '$message (${where.join(', ')})';

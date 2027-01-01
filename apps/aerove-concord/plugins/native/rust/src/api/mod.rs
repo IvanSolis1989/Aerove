@@ -9,6 +9,7 @@ pub mod ipc;
 pub mod launch;
 pub mod link;
 pub mod network;
+pub mod profile;
 pub mod proxy;
 pub mod tray;
 pub mod wifi;

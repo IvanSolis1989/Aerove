@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:aerove_concord/common/recipe.dart';
 import 'package:aerove_concord/core/api/core_api.dart';
 import 'package:aerove_concord/core/api/dto.dart';
 import 'package:aerove_concord/core/api/rpc_core_api.dart';
@@ -12,24 +11,17 @@ import 'schema_core.dart';
 /// Methods of the schema this app never calls: the Kotlin service owns the
 /// first three, the next four serve the views of a dashboard on the external
 /// controller, the app follows `proxy.watch` rather than ask for
-/// `proxy.groups`, a config is checked by `profile.preview` and then by
-/// applying it, rule sets load from their source, so none is compiled, and an exit node
-/// changes with the apply that carries it.
+/// `proxy.groups`. The host composes previews locally and loads the result
+/// through `config.apply`.
 const _notCalledByDart = {
   'config.validate',
-  'config.compose',
-  'profile.inspect',
   'core.setPressure',
   'tun.start',
   'tun.stop',
   'dns.flushFakeIp',
-  'dns.query',
-  'delay.run',
-  'provider.healthCheck',
   'proxy.states',
   'proxy.groups',
-  'ruleSet.compile',
-  'mesh.setExitNode',
+  'network.closeIdle',
 };
 
 /// Listed by a Core older than its removal and by none after it.
@@ -71,11 +63,7 @@ final Map<String, _Call> _calls = {
       api.pingPeer('100.64.0.1', timeout: const Duration(seconds: 5)),
   'engine.stop': (api) => api.stopEngine(),
   'config.apply': (api) => api.applyConfig(
-    profile: ComposeProfile(
-      const Recipe(source: '/profile.yaml', inbounds: false).withPatch([
-        const PatchEntry.prepend(['rules'], ['MATCH,DIRECT']),
-      ], hostEffects: false),
-    ),
+    profile: const FallbackProfile('No profile'),
     selection: const {'g': 'p'},
     options: const CoreOptionsArg(
       testUrl: 'http://t',
@@ -125,18 +113,10 @@ final Map<String, _Call> _calls = {
     ),
   ),
   'config.general': (api) => api.general(),
-  'config.decrypt': (api) => api.decryptConfig('/p.yaml', 'key'),
-  'profile.preview': (api) async {
-    await api.previewProfile(const Recipe(source: '/p.yaml'));
-    return api.previewProfile(
-      const Recipe(source: '/p.yaml', script: '/s.js'),
-      document: true,
-    );
-  },
-  'profile.clearEffect': (api) => api.clearEffect(1),
-  'proxy.watch': (api) async => (await api.watchProxies().first.timeout(
-    const Duration(seconds: 2),
-  ) as ProxiesReset).groups,
+  'proxy.watch': (api) async =>
+      (await api.watchProxies().first.timeout(const Duration(seconds: 2))
+              as ProxiesReset)
+          .groups,
   'proxy.select': (api) => api.selectProxy('g', 'p'),
   'proxy.definition': (api) => api.proxyDefinition('p'),
   'delay.test': (api) => api.testDelay('p', url: 'http://u', timeout: 1000),
@@ -144,7 +124,6 @@ final Map<String, _Call> _calls = {
     {'name': 'a'},
   ]),
   'validate.filters': (api) => api.validateFilters(['x']),
-  'convert.subscription': (api) => api.convertSubscription('/p.yaml'),
   'convert.encodeLinks': (api) => api.encodeLinks([
     {'name': 'a'},
   ]),
@@ -203,24 +182,13 @@ final Map<String, _Call> _calls = {
   'mitm.runScript': (api) =>
       api.runMitmScript('s', guard: const Duration(seconds: 5)),
   'mitm.exchanges': (api) => api.mitmExchanges(1),
+  'rule.match': (api) => api.matchRule('example.test', port: 443),
+  'dns.query': (api) => api.queryDns('example.test', type: 'AAAA'),
   'mitm.query': (api) => api.mitmQuery(
-    filter: const MitmFilter(
-      statuses: [MitmStatus.clientError, MitmStatus.failed],
-      methods: ['GET'],
-      kinds: [MitmKind.json],
-      hosts: ['example.com'],
-      apps: [''],
-      rewritten: true,
-      slowMs: 1,
-      text: 'a',
-      from: 1,
-      to: 2,
-    ),
+    filter: const MitmFilter(hosts: ['example.com'], text: 'a'),
     before: 1,
     limit: 1,
     since: 1,
-    facets: true,
-    rateFrom: 1,
   ),
   'mitm.exchange': (api) => api.mitmExchange(1),
   'mitm.body': (api) async {

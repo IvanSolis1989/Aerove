@@ -9,6 +9,39 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get lookupJudgedBy => '判断用的地址';
+
+  @override
+  String get lookup => '查询';
+
+  @override
+  String get lookupHint => '域名、IP 或网址';
+
+  @override
+  String get lookupInvalid => '无法查询';
+
+  @override
+  String get lookupPending => '正在查询';
+
+  @override
+  String get lookupRuleFailed => '规则查询失败';
+
+  @override
+  String get lookupNoRule => '没有命中规则';
+
+  @override
+  String get lookupUnknownRules => '可能先命中的规则';
+
+  @override
+  String get lookupUnknownTip => '这些规则排在前面，要有真实连接才能判断。结果按都没有命中得出。';
+
+  @override
+  String get lookupNoAddress => '没有地址';
+
+  @override
+  String get lookupStoppedTip => '启动后可以查询';
+
+  @override
   String get rule => '规则';
 
   @override

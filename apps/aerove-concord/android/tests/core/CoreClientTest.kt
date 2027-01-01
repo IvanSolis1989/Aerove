@@ -271,7 +271,20 @@ class CoreClientTest {
         val apply = core.sent.single { it.get("method").asString == "config.apply" }
         val replay = apply.getAsJsonObject("params").getAsJsonObject("source").getAsJsonObject("replay")
         assertEquals("F", replay.getAsJsonObject("platform").get("mitmTrustedCa").asString)
-        assertEquals("config.apply", core.methods().last())
+        assertEquals(listOf("config.apply", "config.general"), core.methods().takeLast(2))
+        assertFalse("engine.start" in core.methods())
+    }
+
+    @Test
+    fun `a saved fallback does not count as a recovered configuration`() {
+        val core = FakeCore { method, _ ->
+            if (method == "config.general") """"result":{"fellBack":true}""" else RESULT
+        }
+        val setup = CoreClient(core).quickSetup(JsonObject(), JsonObject()) { false }
+        val error = assertThrows(ExecutionException::class.java) {
+            setup.get(5, TimeUnit.SECONDS)
+        }
+        assertEquals("no_config", (error.cause as CoreCallException).kind)
         assertFalse("engine.start" in core.methods())
     }
 
@@ -620,7 +633,7 @@ class CoreClientTest {
         val params = core.sent.first { it.get("method").asString == "traffic.watch" }.getAsJsonObject("params")
         assertTrue(params.get("changesOnly").asBoolean)
         assertTrue(params.get("onlyProxy").asBoolean)
-        assertEquals(1000, params.get("intervalMs").asInt)
+        assertEquals(3000, params.get("intervalMs").asInt)
     }
 
     @Test

@@ -69,7 +69,7 @@ void main() {
     final ntp = await _ntpOf(rawConfig: {});
 
     expect(ntp, {
-      ...(await unpatchedByCore({}))['ntp'] as Map,
+      ...?(await unpatchedByCore({}))['ntp'] as Map?,
       'server': 'time.cloudflare.com',
       'interval': 60,
     });

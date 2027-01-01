@@ -8,6 +8,7 @@ mod hotkey;
 mod ipc;
 mod launch;
 mod network;
+mod profile;
 mod proxy;
 mod tray;
 mod wifi;

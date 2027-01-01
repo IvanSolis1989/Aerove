@@ -9,6 +9,13 @@ import 'package:aerove_concord/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+void _showUnavailableProxy(String reason) {
+  dialogs.showAlert(
+    title: currentAppLocalizations.serviceUnavailable,
+    message: TextSpan(text: reason),
+  );
+}
+
 void selectGroupProxy(
   WidgetRef ref, {
   required String groupName,
@@ -84,6 +91,10 @@ class ProxyCard extends ConsumerWidget {
   }
 
   void _handleSelect(WidgetRef ref) {
+    if (proxy.unavailable case final reason?) {
+      _showUnavailableProxy(reason);
+      return;
+    }
     selectGroupProxy(
       ref,
       groupName: groupName,
@@ -299,6 +310,10 @@ class _DelayTextState extends ConsumerState<_DelayText> {
   }
 
   void _handleTestCurrentDelay() {
+    if (widget.proxy.unavailable case final reason?) {
+      _showUnavailableProxy(reason);
+      return;
+    }
     ref
         .read(proxiesActionProvider.notifier)
         .proxyDelayTest(widget.proxy, widget.testUrl);
@@ -334,6 +349,20 @@ class _DelayTextState extends ConsumerState<_DelayText> {
   @override
   Widget build(BuildContext context) {
     final slot = globalState.measure.textHeight(AppTextStyle.footnote);
+    if (widget.proxy.unavailable != null) {
+      return HoverTooltip(
+        message: context.appLocalizations.serviceUnavailable,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _handleTestCurrentDelay,
+          child: GlyphIcon(
+            AppGlyphs.warning,
+            size: slot,
+            color: context.colorScheme.error,
+          ),
+        ),
+      );
+    }
     final delay = ref.watch(
       delayProvider(proxyName: widget.proxy.name, testUrl: widget.testUrl),
     );

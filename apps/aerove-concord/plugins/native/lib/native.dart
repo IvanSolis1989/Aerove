@@ -10,6 +10,7 @@ export 'src/rust/api/hotkey.dart';
 export 'src/rust/api/ipc.dart';
 export 'src/rust/api/launch.dart';
 export 'src/rust/api/network.dart';
+export 'src/rust/api/profile.dart';
 export 'src/rust/api/proxy.dart';
 export 'src/rust/api/wifi.dart';
 export 'src/rust/frb_generated.dart' show RustLib, RustLibApi;

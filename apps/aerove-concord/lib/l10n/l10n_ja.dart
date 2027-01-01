@@ -9,6 +9,40 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get lookupJudgedBy => '判定に使ったアドレス';
+
+  @override
+  String get lookup => '照会';
+
+  @override
+  String get lookupHint => 'ドメイン、IP または URL';
+
+  @override
+  String get lookupInvalid => '照会できません';
+
+  @override
+  String get lookupPending => '照会中';
+
+  @override
+  String get lookupRuleFailed => 'ルールの照会に失敗';
+
+  @override
+  String get lookupNoRule => '一致するルールなし';
+
+  @override
+  String get lookupUnknownRules => '先に一致する可能性があるルール';
+
+  @override
+  String get lookupUnknownTip =>
+      'これらのルールは前にありますが、実際の接続がないと判定できません。結果はどれも一致しないものとしています。';
+
+  @override
+  String get lookupNoAddress => 'アドレスなし';
+
+  @override
+  String get lookupStoppedTip => '起動すると照会できます';
+
+  @override
   String get rule => 'ルール';
 
   @override

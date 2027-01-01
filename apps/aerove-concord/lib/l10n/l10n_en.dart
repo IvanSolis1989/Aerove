@@ -9,6 +9,40 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get lookupJudgedBy => 'Address judged by';
+
+  @override
+  String get lookup => 'Lookup';
+
+  @override
+  String get lookupHint => 'Domain, IP or URL';
+
+  @override
+  String get lookupInvalid => 'Cannot look this up';
+
+  @override
+  String get lookupPending => 'Looking up';
+
+  @override
+  String get lookupRuleFailed => 'Rule lookup failed';
+
+  @override
+  String get lookupNoRule => 'No rule matched';
+
+  @override
+  String get lookupUnknownRules => 'Rules that may match first';
+
+  @override
+  String get lookupUnknownTip =>
+      'These rules come earlier, but only a real connection can decide them. The result assumes none of them matches.';
+
+  @override
+  String get lookupNoAddress => 'No addresses';
+
+  @override
+  String get lookupStoppedTip => 'Start it to look things up';
+
+  @override
   String get rule => 'Rule';
 
   @override

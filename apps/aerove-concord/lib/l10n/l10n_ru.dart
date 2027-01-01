@@ -9,6 +9,40 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get lookupJudgedBy => 'Адрес для проверки правил';
+
+  @override
+  String get lookup => 'Проверка';
+
+  @override
+  String get lookupHint => 'Домен, IP или URL';
+
+  @override
+  String get lookupInvalid => 'Не удаётся проверить';
+
+  @override
+  String get lookupPending => 'Проверка';
+
+  @override
+  String get lookupRuleFailed => 'Не удалось проверить правила';
+
+  @override
+  String get lookupNoRule => 'Ни одно правило не сработало';
+
+  @override
+  String get lookupUnknownRules => 'Правила, которые могут сработать раньше';
+
+  @override
+  String get lookupUnknownTip =>
+      'Эти правила стоят раньше, но проверить их можно только на реальном соединении. Результат предполагает, что ни одно из них не сработало.';
+
+  @override
+  String get lookupNoAddress => 'Нет адресов';
+
+  @override
+  String get lookupStoppedTip => 'Проверка доступна после запуска';
+
+  @override
   String get rule => 'Правило';
 
   @override

@@ -115,6 +115,10 @@ object Core {
         onTraffic: (up: Long, down: Long) -> Unit,
     ): AutoCloseable = client.watchTraffic(onlyProxy, onLost, onTraffic)
 
+    fun closeIdle() {
+        client.send("network.closeIdle")
+    }
+
     /** Starts the Core on its home and replays what it saved there; [callback] gets the failure, or null. */
     fun quickSetup(
         initParams: String,
@@ -172,4 +176,14 @@ internal fun CoreClient.quickSetup(
         .thenCompose { replay ->
             val source = JsonObject().apply { add("replay", replay) }
             callAsync("config.apply", JsonObject().apply { add("source", source) })
+        }
+        .thenCompose { applied ->
+            callAsync("config.general").thenApply { general ->
+                val state = general as? JsonObject
+                    ?: throw CoreCallException("no_config", "No configuration state returned")
+                if (state.get("fellBack")?.asBoolean == true) {
+                    throw CoreCallException("no_config", "No configuration found")
+                }
+                applied
+            }
         }

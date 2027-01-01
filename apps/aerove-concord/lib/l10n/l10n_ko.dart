@@ -9,6 +9,40 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get lookupJudgedBy => '판단에 사용한 주소';
+
+  @override
+  String get lookup => '조회';
+
+  @override
+  String get lookupHint => '도메인, IP 또는 URL';
+
+  @override
+  String get lookupInvalid => '조회할 수 없음';
+
+  @override
+  String get lookupPending => '조회 중';
+
+  @override
+  String get lookupRuleFailed => '규칙 조회 실패';
+
+  @override
+  String get lookupNoRule => '일치하는 규칙 없음';
+
+  @override
+  String get lookupUnknownRules => '먼저 일치할 수 있는 규칙';
+
+  @override
+  String get lookupUnknownTip =>
+      '이 규칙들은 앞에 있지만 실제 연결이 있어야 판단할 수 있습니다. 결과는 모두 일치하지 않는다고 보고 계산했습니다.';
+
+  @override
+  String get lookupNoAddress => '주소 없음';
+
+  @override
+  String get lookupStoppedTip => '시작하면 조회할 수 있습니다';
+
+  @override
   String get rule => '규칙';
 
   @override

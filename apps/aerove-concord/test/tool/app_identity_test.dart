@@ -23,7 +23,7 @@ void main() {
     expect(packageName, 'dev.aerove.concord');
     expect(pubspec['name'], 'aerove_concord');
     expect(pubspec['description'], contains(appDisplayName));
-    expect(pubspec['version'], '0.2.2-pre.2+2026123101');
+    expect(pubspec['version'], '0.2.2-pre.3+2027010101');
   });
 
   test('build config keeps the Concord Core product identity', () {

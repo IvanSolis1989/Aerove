@@ -20,9 +20,9 @@ const _concordManifest = 'assets/data/smart-config-kit-concord.source.json';
 const _concordSource = 'lib/database/bundled_concord_script.dart';
 const _concordTest = 'test/common/bundled_concord_script_test.dart';
 const _concordSha256 =
-    '52fea993ad5290b91b4cf4177c52dd8dd42334166d01bf611a6e9ec7d60ddee2';
+    '139ce4f8b72fad8f386d1051b100e0d3c8c6589b648a917cd9b6ac6d463212f6';
 const _smartKit = 'IvanSolis1989/Smart-Config-Kit';
-const _concordRevision = 'd61f21be4f4f3b70406616876324f9d5442b1a4b';
+const _concordRevision = '6508ad6c888ab7b25c40047ae487b9cc082107be';
 const _concordSourcePath =
     'Concord%E5%86%85%E6%A0%B8%E7%B3%BB/FlClash/FlClash%28concord%29.js';
 const _concordUpdateUrl =

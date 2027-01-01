@@ -105,6 +105,72 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @lookupJudgedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Address judged by'**
+  String get lookupJudgedBy;
+
+  /// No description provided for @lookup.
+  ///
+  /// In en, this message translates to:
+  /// **'Lookup'**
+  String get lookup;
+
+  /// No description provided for @lookupHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Domain, IP or URL'**
+  String get lookupHint;
+
+  /// No description provided for @lookupInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot look this up'**
+  String get lookupInvalid;
+
+  /// No description provided for @lookupPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking up'**
+  String get lookupPending;
+
+  /// No description provided for @lookupRuleFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule lookup failed'**
+  String get lookupRuleFailed;
+
+  /// No description provided for @lookupNoRule.
+  ///
+  /// In en, this message translates to:
+  /// **'No rule matched'**
+  String get lookupNoRule;
+
+  /// No description provided for @lookupUnknownRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Rules that may match first'**
+  String get lookupUnknownRules;
+
+  /// No description provided for @lookupUnknownTip.
+  ///
+  /// In en, this message translates to:
+  /// **'These rules come earlier, but only a real connection can decide them. The result assumes none of them matches.'**
+  String get lookupUnknownTip;
+
+  /// No description provided for @lookupNoAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'No addresses'**
+  String get lookupNoAddress;
+
+  /// No description provided for @lookupStoppedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Start it to look things up'**
+  String get lookupStoppedTip;
+
   /// No description provided for @rule.
   ///
   /// In en, this message translates to:

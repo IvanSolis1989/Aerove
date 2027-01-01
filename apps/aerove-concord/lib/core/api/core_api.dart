@@ -8,8 +8,6 @@ import 'dto.dart';
 
 sealed class ApplyProfile {
   const ApplyProfile();
-
-  (String, JsonMap) get source;
 }
 
 /// The profile [recipe] makes; one that makes nothing loadable leaves the
@@ -18,9 +16,6 @@ final class ComposeProfile extends ApplyProfile {
   final Recipe recipe;
 
   const ComposeProfile(this.recipe);
-
-  @override
-  (String, JsonMap) get source => ('compose', {'compose': recipe.toJson()});
 }
 
 /// The built-in default, for a profile the app could not build.
@@ -28,9 +23,6 @@ final class FallbackProfile extends ApplyProfile {
   final String reason;
 
   const FallbackProfile(this.reason);
-
-  @override
-  (String, JsonMap) get source => ('fallback', {'reason': reason});
 }
 
 /// The options `config.apply` and `config.patch` carry to the Core.
@@ -389,13 +381,15 @@ abstract interface class CoreApi {
 
   Future<Object?> mitmExchanges(int connectionId);
 
+  Future<RuleLookupMatch> matchRule(String host, {required int port});
+
+  Future<DnsLookup> queryDns(String name, {required String type});
+
   Future<MitmQueryAnswer> mitmQuery({
     MitmFilter filter = const MitmFilter(),
     int? before,
     int? limit,
     int? since,
-    bool facets = false,
-    int? rateFrom,
   });
 
   Future<Object?> mitmExchange(int id);
